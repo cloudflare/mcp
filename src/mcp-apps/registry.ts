@@ -2,6 +2,7 @@ import type { McpServer, Tool } from '@modelcontextprotocol/server'
 import { cloudflareTool } from '../forge-tools/cloudflare'
 import type { StaticResource } from '../skills/handlers'
 // App imports, one per line.
+import { d1StudioApp } from '../d1-studio/tool'
 import type { AppContext, AppToolArguments, McpApp } from './define'
 import { withoutAppView } from './capability'
 
@@ -9,6 +10,7 @@ const apps: Array<McpApp> = []
 // Each App adds its import above and one push here; nothing else in the server
 // changes. One statement per App, on either side of this comment, so Apps in
 // flight at once merge in any order.
+apps.push(d1StudioApp)
 
 /** Every MCP App this Worker serves, in listing order. */
 export const MCP_APPS: ReadonlyArray<McpApp> = apps
