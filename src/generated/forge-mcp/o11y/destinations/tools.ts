@@ -1094,6 +1094,476 @@ export const tools: readonly Tool[] = [
     },
   },
   {
+    name: "o11y_destinations_get",
+    title: "Get Destination",
+    description: "Get a Workers Observability Telemetry Destination.\n\nGET /accounts/{account_id}/workers/observability/destinations/{slug}",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Your Cloudflare account ID.",
+              "type": "string"
+            },
+            "slug": {
+              "description": "The destination's slug, which is its name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "slug"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path"
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      "properties": {
+        "errors": {
+          "items": {
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "messages": {
+          "items": {
+            "properties": {
+              "message": {
+                "enum": [
+                  "Successful request"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "result": {
+          "properties": {
+            "configuration": {
+              "properties": {
+                "headers": {
+                  "additionalProperties": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": "object"
+                },
+                "jobStatus": {
+                  "properties": {
+                    "error_message": {
+                      "type": "string"
+                    },
+                    "last_complete": {
+                      "type": "string"
+                    },
+                    "last_error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error_message",
+                    "last_complete",
+                    "last_error"
+                  ],
+                  "type": "object"
+                },
+                "logpushDataset": {
+                  "enum": [
+                    "opentelemetry-traces",
+                    "opentelemetry-logs",
+                    "opentelemetry-metrics"
+                  ],
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "logpush"
+                  ],
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "headers",
+                "jobStatus",
+                "logpushDataset",
+                "type",
+                "url"
+              ],
+              "type": "object"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "name": {
+              "type": "string"
+            },
+            "scripts": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "slug": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "configuration",
+            "enabled",
+            "name",
+            "scripts",
+            "slug"
+          ],
+          "type": "object"
+        },
+        "success": {
+          "enum": [
+            true
+          ],
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "errors",
+        "messages",
+        "result",
+        "success"
+      ],
+      "type": "object",
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true,
+      "title": "Get Destination"
+    },
+    [OPERATION]: {
+      method: "GET",
+      path: "/accounts/{account_id}/workers/observability/destinations/{slug}",
+      pathOf: encodePath`/accounts/${"account_id"}/workers/observability/destinations/${"slug"}`,
+      responses: {
+        schemas: {
+          "200": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "properties": {
+                    "message": {
+                      "enum": [
+                        "Successful request"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "result": {
+                "properties": {
+                  "configuration": {
+                    "properties": {
+                      "headers": {
+                        "additionalProperties": {
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "type": "object"
+                      },
+                      "jobStatus": {
+                        "properties": {
+                          "error_message": {
+                            "type": "string"
+                          },
+                          "last_complete": {
+                            "type": "string"
+                          },
+                          "last_error": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "error_message",
+                          "last_complete",
+                          "last_error"
+                        ],
+                        "type": "object"
+                      },
+                      "logpushDataset": {
+                        "enum": [
+                          "opentelemetry-traces",
+                          "opentelemetry-logs",
+                          "opentelemetry-metrics"
+                        ],
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "logpush"
+                        ],
+                        "type": "string"
+                      },
+                      "url": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "headers",
+                      "jobStatus",
+                      "logpushDataset",
+                      "type",
+                      "url"
+                    ],
+                    "type": "object"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "scripts": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "slug": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "configuration",
+                  "enabled",
+                  "name",
+                  "scripts",
+                  "slug"
+                ],
+                "type": "object"
+              },
+              "success": {
+                "enum": [
+                  true
+                ],
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "messages",
+              "result",
+              "success"
+            ],
+            "type": "object"
+          },
+          "401": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "enum": [
+                        "Unauthorized"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "success": {
+                "enum": [
+                  false
+                ],
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "messages",
+              "success"
+            ],
+            "type": "object"
+          },
+          "404": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "enum": [
+                        "Not found"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "success": {
+                "enum": [
+                  false
+                ],
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "messages",
+              "success"
+            ],
+            "type": "object"
+          },
+          "500": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "enum": [
+                        "Internal error"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "success": {
+                "enum": [
+                  false
+                ],
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "messages",
+              "success"
+            ],
+            "type": "object"
+          }
+        },
+      },
+    },
+  },
+  {
     name: "o11y_destinations_list",
     title: "Get Destinations",
     description: "List your Workers Observability Telemetry Destinations.\n\nGET /accounts/{account_id}/workers/observability/destinations",

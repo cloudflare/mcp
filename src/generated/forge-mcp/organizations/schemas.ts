@@ -4,9 +4,9 @@
 import type { JSONObject } from "@modelcontextprotocol/server";
 
 /**
- * The schema of `organizations-api_CreateOrganizationProfileRequest`.
+ * The schema of `organizations_CreateOrganizationProfileRequest`.
  */
-export const organizations$$api_CreateOrganizationProfileRequest: JSONObject = {
+export const organizations_CreateOrganizationProfileRequest: JSONObject = {
   "description": "Optional profile fields, each limited to 1,000 UTF-8 bytes. An empty profile is ignored.",
   "properties": {
     "business_address": {
@@ -29,9 +29,9 @@ export const organizations$$api_CreateOrganizationProfileRequest: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_CreateOrganizationRequest`.
+ * The schema of `organizations_CreateOrganizationRequest`.
  */
-export const organizations$$api_CreateOrganizationRequest: JSONObject = {
+export const organizations_CreateOrganizationRequest: JSONObject = {
   "properties": {
     "name": {
       "description": "The Organization name, limited to 65 UTF-8 bytes.",
@@ -50,7 +50,7 @@ export const organizations$$api_CreateOrganizationRequest: JSONObject = {
       "type": "object"
     },
     "profile": {
-      "$ref": "#/$defs/organizations-api_CreateOrganizationProfileRequest",
+      "$ref": "#/$defs/organizations_CreateOrganizationProfileRequest",
       "description": "Optional profile fields, each limited to 1,000 UTF-8 bytes. An empty profile is ignored."
     }
   },
@@ -61,9 +61,9 @@ export const organizations$$api_CreateOrganizationRequest: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_ModifyOrganizationRequest`.
+ * The schema of `organizations_ModifyOrganizationRequest`.
  */
-export const organizations$$api_ModifyOrganizationRequest: JSONObject = {
+export const organizations_ModifyOrganizationRequest: JSONObject = {
   "properties": {
     "name": {
       "description": "The Organization name, limited to 65 UTF-8 bytes. An omitted, empty, or unchanged value is a no-op.",

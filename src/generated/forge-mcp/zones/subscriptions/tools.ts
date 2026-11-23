@@ -3,26 +3,26 @@
 
 import { OPERATION, type Tool, encodePath } from "../../_/tool.js";
 import {
-  bill$$subs$$api_api$$response$$common,
-  bill$$subs$$api_api$$response$$common$$failure,
-  bill$$subs$$api_api$$response$$single,
-  bill$$subs$$api_component_value,
-  bill$$subs$$api_component_values,
-  bill$$subs$$api_messages,
-  bill$$subs$$api_rate_plan,
-  bill$$subs$$api_subscription$$v2,
-  bill$$subs$$api_zone,
+  bill$$subs_api$$response$$common,
+  bill$$subs_api$$response$$common$$failure,
+  bill$$subs_api$$response$$single,
+  bill$$subs_component_value,
+  bill$$subs_component_values,
+  bill$$subs_messages,
+  bill$$subs_rate_plan,
+  bill$$subs_subscription$$v2,
+  bill$$subs_zone,
 } from "../../outputs.js";
 import {
-  bill$$subs$$api_component_value as bill$$subs$$api_component_value$,
-  bill$$subs$$api_component_values as bill$$subs$$api_component_values$,
-  bill$$subs$$api_rate_plan as bill$$subs$$api_rate_plan$,
-  bill$$subs$$api_subscription$$v2 as bill$$subs$$api_subscription$$v2$,
-  bill$$subs$$api_zone as bill$$subs$$api_zone$,
+  bill$$subs_component_value as bill$$subs_component_value$,
+  bill$$subs_component_values as bill$$subs_component_values$,
+  bill$$subs_rate_plan as bill$$subs_rate_plan$,
+  bill$$subs_subscription$$v2 as bill$$subs_subscription$$v2$,
+  bill$$subs_zone as bill$$subs_zone$,
 } from "../../schemas.js";
 import {
-  bill$$subs$$api_subscription_response,
-  bill$$subs$$api_zone_subscription_response_single,
+  bill$$subs_subscription_response,
+  bill$$subs_zone_subscription_response_single,
 } from "./outputs.js";
 
 /**
@@ -32,12 +32,12 @@ export const tools: readonly Tool[] = [
   {
     name: "zones_subscriptions_create",
     title: "Create Zone Subscription",
-    description: "Create a zone subscription, either plan or add-ons.\n\nPOST /zones/{zone_id}/subscription",
+    description: "Create a zone subscription, either plan or add-ons. Requesting the `free` rate plan does not create a subscription.\n\nPOST /zones/{zone_id}/subscription",
     inputSchema: {
       type: "object",
       properties: {
         "body": {
-          "$ref": "#/$defs/bill-subs-api_subscription-v2"
+          "$ref": "#/$defs/bill-subs_subscription-v2"
         },
         "path": {
           "additionalProperties": false,
@@ -59,26 +59,26 @@ export const tools: readonly Tool[] = [
       ],
       additionalProperties: false,
       $defs: {
-        "bill-subs-api_component_value": bill$$subs$$api_component_value$,
-        "bill-subs-api_component_values": bill$$subs$$api_component_values$,
-        "bill-subs-api_rate_plan": bill$$subs$$api_rate_plan$,
-        "bill-subs-api_subscription-v2": bill$$subs$$api_subscription$$v2$,
-        "bill-subs-api_zone": bill$$subs$$api_zone$,
+        "bill-subs_component_value": bill$$subs_component_value$,
+        "bill-subs_component_values": bill$$subs_component_values$,
+        "bill-subs_rate_plan": bill$$subs_rate_plan$,
+        "bill-subs_subscription-v2": bill$$subs_subscription$$v2$,
+        "bill-subs_zone": bill$$subs_zone$,
       },
     },
     outputSchema: {
-      "$ref": "#/$defs/bill-subs-api_zone_subscription_response_single",
+      "$ref": "#/$defs/bill-subs_zone_subscription_response_single",
       $defs: {
-        "bill-subs-api_api-response-common": bill$$subs$$api_api$$response$$common,
-        "bill-subs-api_api-response-single": bill$$subs$$api_api$$response$$single,
-        "bill-subs-api_component_value": bill$$subs$$api_component_value,
-        "bill-subs-api_component_values": bill$$subs$$api_component_values,
-        "bill-subs-api_messages": bill$$subs$$api_messages,
-        "bill-subs-api_rate_plan": bill$$subs$$api_rate_plan,
-        "bill-subs-api_subscription-v2": bill$$subs$$api_subscription$$v2,
-        "bill-subs-api_subscription_response": bill$$subs$$api_subscription_response,
-        "bill-subs-api_zone": bill$$subs$$api_zone,
-        "bill-subs-api_zone_subscription_response_single": bill$$subs$$api_zone_subscription_response_single,
+        "bill-subs_api-response-common": bill$$subs_api$$response$$common,
+        "bill-subs_api-response-single": bill$$subs_api$$response$$single,
+        "bill-subs_component_value": bill$$subs_component_value,
+        "bill-subs_component_values": bill$$subs_component_values,
+        "bill-subs_messages": bill$$subs_messages,
+        "bill-subs_rate_plan": bill$$subs_rate_plan,
+        "bill-subs_subscription-v2": bill$$subs_subscription$$v2,
+        "bill-subs_subscription_response": bill$$subs_subscription_response,
+        "bill-subs_zone": bill$$subs_zone,
+        "bill-subs_zone_subscription_response_single": bill$$subs_zone_subscription_response_single,
       },
     },
     annotations: {
@@ -113,24 +113,24 @@ export const tools: readonly Tool[] = [
       responses: {
         schemas: {
           "200": {
-            "$ref": "#/$defs/bill-subs-api_zone_subscription_response_single"
+            "$ref": "#/$defs/bill-subs_zone_subscription_response_single"
           },
           "4XX": {
-            "$ref": "#/$defs/bill-subs-api_api-response-common-failure"
+            "$ref": "#/$defs/bill-subs_api-response-common-failure"
           }
         },
         $defs: {
-          "bill-subs-api_api-response-common": bill$$subs$$api_api$$response$$common,
-          "bill-subs-api_api-response-common-failure": bill$$subs$$api_api$$response$$common$$failure,
-          "bill-subs-api_api-response-single": bill$$subs$$api_api$$response$$single,
-          "bill-subs-api_component_value": bill$$subs$$api_component_value,
-          "bill-subs-api_component_values": bill$$subs$$api_component_values,
-          "bill-subs-api_messages": bill$$subs$$api_messages,
-          "bill-subs-api_rate_plan": bill$$subs$$api_rate_plan,
-          "bill-subs-api_subscription-v2": bill$$subs$$api_subscription$$v2,
-          "bill-subs-api_subscription_response": bill$$subs$$api_subscription_response,
-          "bill-subs-api_zone": bill$$subs$$api_zone,
-          "bill-subs-api_zone_subscription_response_single": bill$$subs$$api_zone_subscription_response_single,
+          "bill-subs_api-response-common": bill$$subs_api$$response$$common,
+          "bill-subs_api-response-common-failure": bill$$subs_api$$response$$common$$failure,
+          "bill-subs_api-response-single": bill$$subs_api$$response$$single,
+          "bill-subs_component_value": bill$$subs_component_value,
+          "bill-subs_component_values": bill$$subs_component_values,
+          "bill-subs_messages": bill$$subs_messages,
+          "bill-subs_rate_plan": bill$$subs_rate_plan,
+          "bill-subs_subscription-v2": bill$$subs_subscription$$v2,
+          "bill-subs_subscription_response": bill$$subs_subscription_response,
+          "bill-subs_zone": bill$$subs_zone,
+          "bill-subs_zone_subscription_response_single": bill$$subs_zone_subscription_response_single,
         },
       },
     },
@@ -164,7 +164,7 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "allOf": [
         {
-          "$ref": "#/$defs/bill-subs-api_api-response-single"
+          "$ref": "#/$defs/bill-subs_api-response-single"
         },
         {
           "properties": {
@@ -181,9 +181,9 @@ export const tools: readonly Tool[] = [
         }
       ],
       $defs: {
-        "bill-subs-api_api-response-common": bill$$subs$$api_api$$response$$common,
-        "bill-subs-api_api-response-single": bill$$subs$$api_api$$response$$single,
-        "bill-subs-api_messages": bill$$subs$$api_messages,
+        "bill-subs_api-response-common": bill$$subs_api$$response$$common,
+        "bill-subs_api-response-single": bill$$subs_api$$response$$single,
+        "bill-subs_messages": bill$$subs_messages,
       },
     },
     annotations: {
@@ -218,7 +218,7 @@ export const tools: readonly Tool[] = [
           "200": {
             "allOf": [
               {
-                "$ref": "#/$defs/bill-subs-api_api-response-single"
+                "$ref": "#/$defs/bill-subs_api-response-single"
               },
               {
                 "properties": {
@@ -236,14 +236,14 @@ export const tools: readonly Tool[] = [
             ]
           },
           "4XX": {
-            "$ref": "#/$defs/bill-subs-api_api-response-common-failure"
+            "$ref": "#/$defs/bill-subs_api-response-common-failure"
           }
         },
         $defs: {
-          "bill-subs-api_api-response-common": bill$$subs$$api_api$$response$$common,
-          "bill-subs-api_api-response-common-failure": bill$$subs$$api_api$$response$$common$$failure,
-          "bill-subs-api_api-response-single": bill$$subs$$api_api$$response$$single,
-          "bill-subs-api_messages": bill$$subs$$api_messages,
+          "bill-subs_api-response-common": bill$$subs_api$$response$$common,
+          "bill-subs_api-response-common-failure": bill$$subs_api$$response$$common$$failure,
+          "bill-subs_api-response-single": bill$$subs_api$$response$$single,
+          "bill-subs_messages": bill$$subs_messages,
         },
       },
     },
@@ -251,7 +251,7 @@ export const tools: readonly Tool[] = [
   {
     name: "zones_subscriptions_get",
     title: "Zone Subscription Details",
-    description: "Lists zone subscription details.\n\nGET /zones/{zone_id}/subscription",
+    description: "Lists zone subscription details. Zones on the Free plan normally have no zone subscription, so this returns 404 with error code 1207.\n\nGET /zones/{zone_id}/subscription",
     inputSchema: {
       type: "object",
       properties: {
@@ -275,18 +275,18 @@ export const tools: readonly Tool[] = [
       additionalProperties: false,
     },
     outputSchema: {
-      "$ref": "#/$defs/bill-subs-api_zone_subscription_response_single",
+      "$ref": "#/$defs/bill-subs_zone_subscription_response_single",
       $defs: {
-        "bill-subs-api_api-response-common": bill$$subs$$api_api$$response$$common,
-        "bill-subs-api_api-response-single": bill$$subs$$api_api$$response$$single,
-        "bill-subs-api_component_value": bill$$subs$$api_component_value,
-        "bill-subs-api_component_values": bill$$subs$$api_component_values,
-        "bill-subs-api_messages": bill$$subs$$api_messages,
-        "bill-subs-api_rate_plan": bill$$subs$$api_rate_plan,
-        "bill-subs-api_subscription-v2": bill$$subs$$api_subscription$$v2,
-        "bill-subs-api_subscription_response": bill$$subs$$api_subscription_response,
-        "bill-subs-api_zone": bill$$subs$$api_zone,
-        "bill-subs-api_zone_subscription_response_single": bill$$subs$$api_zone_subscription_response_single,
+        "bill-subs_api-response-common": bill$$subs_api$$response$$common,
+        "bill-subs_api-response-single": bill$$subs_api$$response$$single,
+        "bill-subs_component_value": bill$$subs_component_value,
+        "bill-subs_component_values": bill$$subs_component_values,
+        "bill-subs_messages": bill$$subs_messages,
+        "bill-subs_rate_plan": bill$$subs_rate_plan,
+        "bill-subs_subscription-v2": bill$$subs_subscription$$v2,
+        "bill-subs_subscription_response": bill$$subs_subscription_response,
+        "bill-subs_zone": bill$$subs_zone,
+        "bill-subs_zone_subscription_response_single": bill$$subs_zone_subscription_response_single,
       },
     },
     annotations: {
@@ -320,24 +320,24 @@ export const tools: readonly Tool[] = [
       responses: {
         schemas: {
           "200": {
-            "$ref": "#/$defs/bill-subs-api_zone_subscription_response_single"
+            "$ref": "#/$defs/bill-subs_zone_subscription_response_single"
           },
           "4XX": {
-            "$ref": "#/$defs/bill-subs-api_api-response-common-failure"
+            "$ref": "#/$defs/bill-subs_api-response-common-failure"
           }
         },
         $defs: {
-          "bill-subs-api_api-response-common": bill$$subs$$api_api$$response$$common,
-          "bill-subs-api_api-response-common-failure": bill$$subs$$api_api$$response$$common$$failure,
-          "bill-subs-api_api-response-single": bill$$subs$$api_api$$response$$single,
-          "bill-subs-api_component_value": bill$$subs$$api_component_value,
-          "bill-subs-api_component_values": bill$$subs$$api_component_values,
-          "bill-subs-api_messages": bill$$subs$$api_messages,
-          "bill-subs-api_rate_plan": bill$$subs$$api_rate_plan,
-          "bill-subs-api_subscription-v2": bill$$subs$$api_subscription$$v2,
-          "bill-subs-api_subscription_response": bill$$subs$$api_subscription_response,
-          "bill-subs-api_zone": bill$$subs$$api_zone,
-          "bill-subs-api_zone_subscription_response_single": bill$$subs$$api_zone_subscription_response_single,
+          "bill-subs_api-response-common": bill$$subs_api$$response$$common,
+          "bill-subs_api-response-common-failure": bill$$subs_api$$response$$common$$failure,
+          "bill-subs_api-response-single": bill$$subs_api$$response$$single,
+          "bill-subs_component_value": bill$$subs_component_value,
+          "bill-subs_component_values": bill$$subs_component_values,
+          "bill-subs_messages": bill$$subs_messages,
+          "bill-subs_rate_plan": bill$$subs_rate_plan,
+          "bill-subs_subscription-v2": bill$$subs_subscription$$v2,
+          "bill-subs_subscription_response": bill$$subs_subscription_response,
+          "bill-subs_zone": bill$$subs_zone,
+          "bill-subs_zone_subscription_response_single": bill$$subs_zone_subscription_response_single,
         },
       },
     },
@@ -345,12 +345,12 @@ export const tools: readonly Tool[] = [
   {
     name: "zones_subscriptions_update",
     title: "Update Zone Subscription",
-    description: "Updates zone subscriptions, either plan or add-ons.\n\nPUT /zones/{zone_id}/subscription",
+    description: "Updates zone subscriptions, either plan or add-ons. Updating to the `free` rate plan downgrades the zone to the Free plan, after which the zone has no zone subscription.\n\nPUT /zones/{zone_id}/subscription",
     inputSchema: {
       type: "object",
       properties: {
         "body": {
-          "$ref": "#/$defs/bill-subs-api_subscription-v2"
+          "$ref": "#/$defs/bill-subs_subscription-v2"
         },
         "path": {
           "additionalProperties": false,
@@ -372,26 +372,26 @@ export const tools: readonly Tool[] = [
       ],
       additionalProperties: false,
       $defs: {
-        "bill-subs-api_component_value": bill$$subs$$api_component_value$,
-        "bill-subs-api_component_values": bill$$subs$$api_component_values$,
-        "bill-subs-api_rate_plan": bill$$subs$$api_rate_plan$,
-        "bill-subs-api_subscription-v2": bill$$subs$$api_subscription$$v2$,
-        "bill-subs-api_zone": bill$$subs$$api_zone$,
+        "bill-subs_component_value": bill$$subs_component_value$,
+        "bill-subs_component_values": bill$$subs_component_values$,
+        "bill-subs_rate_plan": bill$$subs_rate_plan$,
+        "bill-subs_subscription-v2": bill$$subs_subscription$$v2$,
+        "bill-subs_zone": bill$$subs_zone$,
       },
     },
     outputSchema: {
-      "$ref": "#/$defs/bill-subs-api_zone_subscription_response_single",
+      "$ref": "#/$defs/bill-subs_zone_subscription_response_single",
       $defs: {
-        "bill-subs-api_api-response-common": bill$$subs$$api_api$$response$$common,
-        "bill-subs-api_api-response-single": bill$$subs$$api_api$$response$$single,
-        "bill-subs-api_component_value": bill$$subs$$api_component_value,
-        "bill-subs-api_component_values": bill$$subs$$api_component_values,
-        "bill-subs-api_messages": bill$$subs$$api_messages,
-        "bill-subs-api_rate_plan": bill$$subs$$api_rate_plan,
-        "bill-subs-api_subscription-v2": bill$$subs$$api_subscription$$v2,
-        "bill-subs-api_subscription_response": bill$$subs$$api_subscription_response,
-        "bill-subs-api_zone": bill$$subs$$api_zone,
-        "bill-subs-api_zone_subscription_response_single": bill$$subs$$api_zone_subscription_response_single,
+        "bill-subs_api-response-common": bill$$subs_api$$response$$common,
+        "bill-subs_api-response-single": bill$$subs_api$$response$$single,
+        "bill-subs_component_value": bill$$subs_component_value,
+        "bill-subs_component_values": bill$$subs_component_values,
+        "bill-subs_messages": bill$$subs_messages,
+        "bill-subs_rate_plan": bill$$subs_rate_plan,
+        "bill-subs_subscription-v2": bill$$subs_subscription$$v2,
+        "bill-subs_subscription_response": bill$$subs_subscription_response,
+        "bill-subs_zone": bill$$subs_zone,
+        "bill-subs_zone_subscription_response_single": bill$$subs_zone_subscription_response_single,
       },
     },
     annotations: {
@@ -426,24 +426,24 @@ export const tools: readonly Tool[] = [
       responses: {
         schemas: {
           "200": {
-            "$ref": "#/$defs/bill-subs-api_zone_subscription_response_single"
+            "$ref": "#/$defs/bill-subs_zone_subscription_response_single"
           },
           "4XX": {
-            "$ref": "#/$defs/bill-subs-api_api-response-common-failure"
+            "$ref": "#/$defs/bill-subs_api-response-common-failure"
           }
         },
         $defs: {
-          "bill-subs-api_api-response-common": bill$$subs$$api_api$$response$$common,
-          "bill-subs-api_api-response-common-failure": bill$$subs$$api_api$$response$$common$$failure,
-          "bill-subs-api_api-response-single": bill$$subs$$api_api$$response$$single,
-          "bill-subs-api_component_value": bill$$subs$$api_component_value,
-          "bill-subs-api_component_values": bill$$subs$$api_component_values,
-          "bill-subs-api_messages": bill$$subs$$api_messages,
-          "bill-subs-api_rate_plan": bill$$subs$$api_rate_plan,
-          "bill-subs-api_subscription-v2": bill$$subs$$api_subscription$$v2,
-          "bill-subs-api_subscription_response": bill$$subs$$api_subscription_response,
-          "bill-subs-api_zone": bill$$subs$$api_zone,
-          "bill-subs-api_zone_subscription_response_single": bill$$subs$$api_zone_subscription_response_single,
+          "bill-subs_api-response-common": bill$$subs_api$$response$$common,
+          "bill-subs_api-response-common-failure": bill$$subs_api$$response$$common$$failure,
+          "bill-subs_api-response-single": bill$$subs_api$$response$$single,
+          "bill-subs_component_value": bill$$subs_component_value,
+          "bill-subs_component_values": bill$$subs_component_values,
+          "bill-subs_messages": bill$$subs_messages,
+          "bill-subs_rate_plan": bill$$subs_rate_plan,
+          "bill-subs_subscription-v2": bill$$subs_subscription$$v2,
+          "bill-subs_subscription_response": bill$$subs_subscription_response,
+          "bill-subs_zone": bill$$subs_zone,
+          "bill-subs_zone_subscription_response_single": bill$$subs_zone_subscription_response_single,
         },
       },
     },

@@ -4,9 +4,9 @@
 import type { JSONObject } from "@modelcontextprotocol/server";
 
 /**
- * The schema of `organizations-api_ProfileResponse` in responses.
+ * The schema of `organizations_ProfileResponse` in responses.
  */
-export const organizations$$api_ProfileResponse: JSONObject = {
+export const organizations_ProfileResponse: JSONObject = {
   "properties": {
     "errors": {
       "items": {
@@ -17,12 +17,12 @@ export const organizations$$api_ProfileResponse: JSONObject = {
     },
     "messages": {
       "items": {
-        "$ref": "#/$defs/organizations-api_V4Message"
+        "$ref": "#/$defs/organizations_V4Message"
       },
       "type": "array"
     },
     "result": {
-      "$ref": "#/$defs/organizations-api_Profile"
+      "$ref": "#/$defs/organizations_Profile"
     },
     "success": {
       "enum": [

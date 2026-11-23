@@ -44,6 +44,43 @@ export const aaa_filters: JSONObject = {
       },
       "type": "array"
     },
+    "alert_trigger_preferences_long_window": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 1,
+      "type": "array"
+    },
+    "alert_trigger_preferences_minimum_threshold": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 1,
+      "type": "array"
+    },
+    "alert_trigger_preferences_operator": {
+      "items": {
+        "enum": [
+          "<",
+          ">",
+          "<=",
+          ">=",
+          "==",
+          "!="
+        ],
+        "type": "string"
+      },
+      "maxItems": 1,
+      "minItems": 1,
+      "type": "array"
+    },
+    "alert_trigger_preferences_short_window": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 1,
+      "type": "array"
+    },
     "alert_trigger_preferences_value": {
       "items": {
         "type": "string"
@@ -86,6 +123,13 @@ export const aaa_filters: JSONObject = {
       "items": {
         "type": "string"
       },
+      "type": "array"
+    },
+    "execution_interval": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 1,
       "type": "array"
     },
     "group_by": {
@@ -226,6 +270,18 @@ export const aaa_filters: JSONObject = {
       "items": {
         "type": "string"
       },
+      "type": "array"
+    },
+    "source": {
+      "items": {
+        "enum": [
+          "workers_analytics_engine",
+          "sql_api"
+        ],
+        "type": "string"
+      },
+      "maxItems": 1,
+      "minItems": 1,
       "type": "array"
     },
     "status": {

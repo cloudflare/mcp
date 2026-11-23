@@ -3,17 +3,17 @@
 
 import { OPERATION, type Tool, encodePath } from "../../_/tool.js";
 import {
-  organizations$$api_V4ErrorResponse,
-  organizations$$api_V4Message,
+  organizations_V4ErrorResponse,
+  organizations_V4Message,
 } from "../../outputs.js";
 import {
-  organizations$$api_Feature,
-  organizations$$api_LegacyTenant,
-  organizations$$api_TenantUnit,
-  organizations$$api_TenantUnitMembership,
-  organizations$$api_UserTenantAllocation,
-  organizations$$api_UserTenantAllocationValue,
-  organizations$$api_UserTenantEntitlement,
+  organizations_Feature,
+  organizations_LegacyTenant,
+  organizations_TenantUnit,
+  organizations_TenantUnitMembership,
+  organizations_UserTenantAllocation,
+  organizations_UserTenantAllocationValue,
+  organizations_UserTenantEntitlement,
 } from "./outputs.js";
 
 /**
@@ -40,13 +40,13 @@ export const tools: readonly Tool[] = [
         },
         "messages": {
           "items": {
-            "$ref": "#/$defs/organizations-api_V4Message"
+            "$ref": "#/$defs/organizations_V4Message"
           },
           "type": "array"
         },
         "result": {
           "items": {
-            "$ref": "#/$defs/organizations-api_LegacyTenant"
+            "$ref": "#/$defs/organizations_LegacyTenant"
           },
           "type": "array"
         },
@@ -65,14 +65,14 @@ export const tools: readonly Tool[] = [
       ],
       "type": "object",
       $defs: {
-        "organizations-api_Feature": organizations$$api_Feature,
-        "organizations-api_LegacyTenant": organizations$$api_LegacyTenant,
-        "organizations-api_TenantUnit": organizations$$api_TenantUnit,
-        "organizations-api_TenantUnitMembership": organizations$$api_TenantUnitMembership,
-        "organizations-api_UserTenantAllocation": organizations$$api_UserTenantAllocation,
-        "organizations-api_UserTenantAllocationValue": organizations$$api_UserTenantAllocationValue,
-        "organizations-api_UserTenantEntitlement": organizations$$api_UserTenantEntitlement,
-        "organizations-api_V4Message": organizations$$api_V4Message,
+        "organizations_Feature": organizations_Feature,
+        "organizations_LegacyTenant": organizations_LegacyTenant,
+        "organizations_TenantUnit": organizations_TenantUnit,
+        "organizations_TenantUnitMembership": organizations_TenantUnitMembership,
+        "organizations_UserTenantAllocation": organizations_UserTenantAllocation,
+        "organizations_UserTenantAllocationValue": organizations_UserTenantAllocationValue,
+        "organizations_UserTenantEntitlement": organizations_UserTenantEntitlement,
+        "organizations_V4Message": organizations_V4Message,
       },
     },
     annotations: {
@@ -90,6 +90,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "User Details Write",
           "User Details Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "user-details.read",
+          "user-details.write"
         ]
       },
       responses: {
@@ -105,13 +109,13 @@ export const tools: readonly Tool[] = [
               },
               "messages": {
                 "items": {
-                  "$ref": "#/$defs/organizations-api_V4Message"
+                  "$ref": "#/$defs/organizations_V4Message"
                 },
                 "type": "array"
               },
               "result": {
                 "items": {
-                  "$ref": "#/$defs/organizations-api_LegacyTenant"
+                  "$ref": "#/$defs/organizations_LegacyTenant"
                 },
                 "type": "array"
               },
@@ -131,22 +135,22 @@ export const tools: readonly Tool[] = [
             "type": "object"
           },
           "4XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           },
           "5XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           }
         },
         $defs: {
-          "organizations-api_Feature": organizations$$api_Feature,
-          "organizations-api_LegacyTenant": organizations$$api_LegacyTenant,
-          "organizations-api_TenantUnit": organizations$$api_TenantUnit,
-          "organizations-api_TenantUnitMembership": organizations$$api_TenantUnitMembership,
-          "organizations-api_UserTenantAllocation": organizations$$api_UserTenantAllocation,
-          "organizations-api_UserTenantAllocationValue": organizations$$api_UserTenantAllocationValue,
-          "organizations-api_UserTenantEntitlement": organizations$$api_UserTenantEntitlement,
-          "organizations-api_V4ErrorResponse": organizations$$api_V4ErrorResponse,
-          "organizations-api_V4Message": organizations$$api_V4Message,
+          "organizations_Feature": organizations_Feature,
+          "organizations_LegacyTenant": organizations_LegacyTenant,
+          "organizations_TenantUnit": organizations_TenantUnit,
+          "organizations_TenantUnitMembership": organizations_TenantUnitMembership,
+          "organizations_UserTenantAllocation": organizations_UserTenantAllocation,
+          "organizations_UserTenantAllocationValue": organizations_UserTenantAllocationValue,
+          "organizations_UserTenantEntitlement": organizations_UserTenantEntitlement,
+          "organizations_V4ErrorResponse": organizations_V4ErrorResponse,
+          "organizations_V4Message": organizations_V4Message,
         },
       },
     },

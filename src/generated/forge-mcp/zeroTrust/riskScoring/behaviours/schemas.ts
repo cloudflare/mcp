@@ -4,14 +4,28 @@
 import type { JSONObject } from "@modelcontextprotocol/server";
 
 /**
- * The schema of `dlp_UpdateBehavior`.
+ * The schema of `risk-scoring_UpdateBehavior`.
  */
-export const dlp_UpdateBehavior: JSONObject = {
+export const risk$$scoring_UpdateBehavior: JSONObject = {
+  "description": "Settings for one risk behavior. Supply risk_level, points, or both. When you supply both,\npoints must be in the range of risk_level. When you supply only one, the server derives the\nother.",
   "properties": {
     "enabled": {
+      "description": "Whether the behavior counts toward the risk score.",
       "type": "boolean"
     },
+    "points": {
+      "description": "Risk score points of the behavior. A null value is the same as an omitted value.",
+      "oneOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "risk_level": {
+      "description": "Risk level of a behavior or an event.",
       "enum": [
         "info",
         "low",
@@ -22,21 +36,22 @@ export const dlp_UpdateBehavior: JSONObject = {
     }
   },
   "required": [
-    "enabled",
-    "risk_level"
+    "enabled"
   ],
   "type": "object"
 };
 
 /**
- * The schema of `dlp_UpdateBehaviors`.
+ * The schema of `risk-scoring_UpdateBehaviors`.
  */
-export const dlp_UpdateBehaviors: JSONObject = {
+export const risk$$scoring_UpdateBehaviors: JSONObject = {
+  "description": "Settings for one or more risk behaviors, keyed by behavior ID.",
   "properties": {
     "behaviors": {
       "additionalProperties": {
-        "$ref": "#/$defs/dlp_UpdateBehavior"
+        "$ref": "#/$defs/risk-scoring_UpdateBehavior"
       },
+      "description": "Settings for each behavior to update, keyed by behavior ID.",
       "type": "object"
     }
   },

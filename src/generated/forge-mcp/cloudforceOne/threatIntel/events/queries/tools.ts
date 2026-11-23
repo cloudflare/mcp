@@ -18,8 +18,7 @@ export const tools: readonly Tool[] = [
           "properties": {
             "alert_enabled": {
               "default": false,
-              "deprecated": true,
-              "description": "Deprecated and ignored: saved-query alerting and rules were removed.",
+              "description": "Send an hourly notification when new events match this saved view. Receive it by adding the view to a Threat Events saved query notification policy.",
               "type": "boolean"
             },
             "alert_rollup_enabled": {
@@ -152,6 +151,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -298,11 +301,289 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
         ]
       },
       responses: {
         schemas: {
           "200": null,
+          "404": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "result": {
+                "type": "object"
+              },
+              "success": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "result",
+              "success"
+            ],
+            "type": "object"
+          }
+        },
+      },
+    },
+  },
+  {
+    name: "cloudforceOne_threatIntel_events_queries_edit",
+    title: "Update a saved event query",
+    description: "Updates the given fields of a saved event query.\n\nPATCH /accounts/{account_id}/cloudforce-one/events/queries/{query_id}",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "body": {
+          "properties": {
+            "alert_enabled": {
+              "description": "Send an hourly notification when new events match this saved view. Receive it by adding the view to a Threat Events saved query notification policy.",
+              "type": "boolean"
+            },
+            "alert_rollup_enabled": {
+              "deprecated": true,
+              "description": "Deprecated and ignored: saved-query alerting and rules were removed.",
+              "type": "boolean"
+            },
+            "name": {
+              "description": "Unique name for the saved query",
+              "type": "string"
+            },
+            "query_json": {
+              "description": "JSON string containing the query parameters",
+              "type": "string"
+            },
+            "rule_enabled": {
+              "deprecated": true,
+              "description": "Deprecated and ignored: saved-query alerting and rules were removed.",
+              "type": "boolean"
+            },
+            "rule_scope": {
+              "deprecated": true,
+              "description": "Deprecated and ignored: saved-query alerting and rules were removed.",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Account ID.",
+              "type": "string"
+            },
+            "query_id": {
+              "description": "Event query ID",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "account_id",
+            "query_id"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path"
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      "properties": {
+        "account_id": {
+          "type": "integer"
+        },
+        "alert_enabled": {
+          "type": "boolean"
+        },
+        "alert_rollup_enabled": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "custom_threat_feed_id": {
+          "oneOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "query_json": {
+          "type": "string"
+        },
+        "rule_enabled": {
+          "type": "boolean"
+        },
+        "rule_list_id": {
+          "type": "string"
+        },
+        "rule_scope": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        },
+        "user_email": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "account_id",
+        "alert_enabled",
+        "alert_rollup_enabled",
+        "created_at",
+        "id",
+        "name",
+        "query_json",
+        "rule_enabled",
+        "updated_at",
+        "user_email"
+      ],
+      "type": "object",
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Update a saved event query"
+    },
+    [OPERATION]: {
+      method: "PATCH",
+      path: "/accounts/{account_id}/cloudforce-one/events/queries/{query_id}",
+      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/events/queries/${"query_id"}`,
+      body: { mediaTypes: ["application/json"] },
+      extensions: {
+        "x-api-token-group": [
+          "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "properties": {
+              "account_id": {
+                "type": "integer"
+              },
+              "alert_enabled": {
+                "type": "boolean"
+              },
+              "alert_rollup_enabled": {
+                "type": "boolean"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "custom_threat_feed_id": {
+                "oneOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "query_json": {
+                "type": "string"
+              },
+              "rule_enabled": {
+                "type": "boolean"
+              },
+              "rule_list_id": {
+                "type": "string"
+              },
+              "rule_scope": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "user_email": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "account_id",
+              "alert_enabled",
+              "alert_rollup_enabled",
+              "created_at",
+              "id",
+              "name",
+              "query_json",
+              "rule_enabled",
+              "updated_at",
+              "user_email"
+            ],
+            "type": "object"
+          },
+          "400": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "result": {
+                "type": "object"
+              },
+              "success": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "result",
+              "success"
+            ],
+            "type": "object"
+          },
           "404": {
             "properties": {
               "errors": {
@@ -446,6 +727,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -654,6 +939,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -726,279 +1015,6 @@ export const tools: readonly Tool[] = [
           },
           "4XX": null,
           "500": {
-            "properties": {
-              "errors": {
-                "items": {
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "message"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "result": {
-                "type": "object"
-              },
-              "success": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "errors",
-              "result",
-              "success"
-            ],
-            "type": "object"
-          }
-        },
-      },
-    },
-  },
-  {
-    name: "cloudforceOne_threatIntel_events_queries_update",
-    title: "Update a saved event query",
-    description: "Updates the given fields of a saved event query.\n\nPATCH /accounts/{account_id}/cloudforce-one/events/queries/{query_id}",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "body": {
-          "properties": {
-            "alert_enabled": {
-              "deprecated": true,
-              "description": "Deprecated and ignored: saved-query alerting and rules were removed.",
-              "type": "boolean"
-            },
-            "alert_rollup_enabled": {
-              "deprecated": true,
-              "description": "Deprecated and ignored: saved-query alerting and rules were removed.",
-              "type": "boolean"
-            },
-            "name": {
-              "description": "Unique name for the saved query",
-              "type": "string"
-            },
-            "query_json": {
-              "description": "JSON string containing the query parameters",
-              "type": "string"
-            },
-            "rule_enabled": {
-              "deprecated": true,
-              "description": "Deprecated and ignored: saved-query alerting and rules were removed.",
-              "type": "boolean"
-            },
-            "rule_scope": {
-              "deprecated": true,
-              "description": "Deprecated and ignored: saved-query alerting and rules were removed.",
-              "type": "string"
-            }
-          },
-          "type": "object"
-        },
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "description": "Account ID.",
-              "type": "string"
-            },
-            "query_id": {
-              "description": "Event query ID",
-              "type": "integer"
-            }
-          },
-          "required": [
-            "account_id",
-            "query_id"
-          ],
-          "type": "object"
-        }
-      },
-      required: [
-        "path"
-      ],
-      additionalProperties: false,
-    },
-    outputSchema: {
-      "properties": {
-        "account_id": {
-          "type": "integer"
-        },
-        "alert_enabled": {
-          "type": "boolean"
-        },
-        "alert_rollup_enabled": {
-          "type": "boolean"
-        },
-        "created_at": {
-          "type": "string"
-        },
-        "custom_threat_feed_id": {
-          "oneOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "id": {
-          "type": "integer"
-        },
-        "name": {
-          "type": "string"
-        },
-        "query_json": {
-          "type": "string"
-        },
-        "rule_enabled": {
-          "type": "boolean"
-        },
-        "rule_list_id": {
-          "type": "string"
-        },
-        "rule_scope": {
-          "type": "string"
-        },
-        "updated_at": {
-          "type": "string"
-        },
-        "user_email": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "account_id",
-        "alert_enabled",
-        "alert_rollup_enabled",
-        "created_at",
-        "id",
-        "name",
-        "query_json",
-        "rule_enabled",
-        "updated_at",
-        "user_email"
-      ],
-      "type": "object",
-    },
-    annotations: {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Update a saved event query"
-    },
-    [OPERATION]: {
-      method: "PATCH",
-      path: "/accounts/{account_id}/cloudforce-one/events/queries/{query_id}",
-      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/events/queries/${"query_id"}`,
-      body: { mediaTypes: ["application/json"] },
-      extensions: {
-        "x-api-token-group": [
-          "Cloudforce One Write"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "properties": {
-              "account_id": {
-                "type": "integer"
-              },
-              "alert_enabled": {
-                "type": "boolean"
-              },
-              "alert_rollup_enabled": {
-                "type": "boolean"
-              },
-              "created_at": {
-                "type": "string"
-              },
-              "custom_threat_feed_id": {
-                "oneOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "id": {
-                "type": "integer"
-              },
-              "name": {
-                "type": "string"
-              },
-              "query_json": {
-                "type": "string"
-              },
-              "rule_enabled": {
-                "type": "boolean"
-              },
-              "rule_list_id": {
-                "type": "string"
-              },
-              "rule_scope": {
-                "type": "string"
-              },
-              "updated_at": {
-                "type": "string"
-              },
-              "user_email": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "account_id",
-              "alert_enabled",
-              "alert_rollup_enabled",
-              "created_at",
-              "id",
-              "name",
-              "query_json",
-              "rule_enabled",
-              "updated_at",
-              "user_email"
-            ],
-            "type": "object"
-          },
-          "400": {
-            "properties": {
-              "errors": {
-                "items": {
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "message"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "result": {
-                "type": "object"
-              },
-              "success": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "errors",
-              "result",
-              "success"
-            ],
-            "type": "object"
-          },
-          "404": {
             "properties": {
               "errors": {
                 "items": {
