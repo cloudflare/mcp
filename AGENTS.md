@@ -23,7 +23,7 @@ cloudflare-mcp/
 │   ├── server.ts                  # MCP server setup & tool registration
 │   ├── events/                    # Stateless MCP Events mapping to ANS policies and Vega automations
 │   ├── mcp-apps/                  # Shared MCP Apps: defineMcpApp, read-only apiReader, registry, app-shell
-│   ├── d1-studio/                 # d1_studio MCP App: compact D1 SQL editor and table explorer (scaffold)
+│   ├── d1-studio/                 # d1_studio MCP App: read-only D1 query card, steps, edit and re-run, fullscreen console (app/machines.ts)
 │   ├── executor.ts                # Code executor (Worker Loader API)
 │   ├── spec-processor.ts          # OpenAPI spec $ref resolution & splitting merged paths
 │   ├── spec-release.ts            # The pinned spec release and its artifact names
@@ -172,6 +172,18 @@ The core innovation: instead of 2,500 MCP tools (~244K tokens), two tools handle
 ### Asset upload tokens
 
 `GlobalOutbound` checks the configured API origin and base path before selecting credentials for any `execute` request. The four asset upload POSTs (`/pages/assets/check-missing`, `/pages/assets/upload`, `/pages/assets/upsert-hashes`, `/accounts/{account_id}/workers/assets/upload`) require the upload JWT rather than the MCP session token. `src/asset-upload-token.ts` checks shape and expiry; the upload API owns signature and upload-scope validation. The proxy rejects missing or unusable JWTs without sending the request, does not follow redirects or retry network failures, and skips MCP scope refusal review for these requests. All other requests keep session authentication and policy checks.
+
+### D1 Studio App
+
+`src/d1-studio/` is the `d1_studio` MCP App: one card per call with the answer's rows (Studio's table look, sortable, copyable) and the earlier queries the agent passed as `steps`. The tool runs only statements `classifyStatement` (`statement.ts`) proves are one read, and refuses the whole call before sending anything otherwise, since D1's `/raw` has no read-only mode. The view's own re-runs go through `d1_raw`, and in Code Mode the server checks those too (`rawCallRefusal`, behind the App's `allowsAppToolCall`): one read as `body.sql`, never a write or a `batch`, whatever the view sends. A read from the view waits at most 35 s (`READ_TIMEOUT_MS` in `app/run.ts`), just past D1's own query limit. A refused unknown column or table carries `fix` (`withFix` in `read.ts`: one `PRAGMA table_info` read, then `closest`), so the card can offer `Use starts_at`. The model's text holds at most 20 rows (`modelText`), with a note that the user already sees them in the view, so the model doesn't repeat them as its own table; the view gets up to 200. The view:
+
+- Nothing in the tray's corner at rest (hover or focus shows an Edit face). Ten rows a page; past ten the band says `Rows 11–20 of 1,284` with a Go to row field and ‹ ›, reading blocks of 200 past the tool's (`sliceSql` in `app/run.ts`). Sort and page combine, as in the dashboard's Studio: a partial result is sorted by D1, the page stays, and the page asked for last (during a sort too) is the one shown. A query's own small LIMIT pages by writing OFFSET into its SQL (`limitPaging`, `withOffset`).
+- Under the editor, the reason lines (`app/verdict.ts`): text after a `;`, several statements or a typo block Run with the reason, a wavy mark and a fix; a write is sent to the chat (`ui/message`) and waits at most 5 s (`unconfirmed`, then Copy SQL); D1's own error for a read, over the agent's rows kept dimmed.
+- The copy trio copies every row held; past that the toast (`app/copy.tsx`) offers Copy all (up to 10,000 rows, read with `d1_raw` 200 at a time) or Export in D1 Studio. A newer copy supersedes a Copy all still reading.
+- In a frame taller than the card (ChatGPT's ~200 px minimum) the card fills it (`app/fill.tsx`): a closed card peeks rows or spreads the slack, and the band is always last. The view reports its own height (`measure` in `mount.tsx`, with `data-measuring` turning the fill off for one layout).
+- In the host's fullscreen the view is the console (`app/console.tsx`): the agent's queries and the ones run here, the tables (one `sqlite_master` read), the editor and the result 100 rows a page. Its history lives above the display switch (`useConsoleHistory`, in `Studio`), so it survives leaving fullscreen, and a read you leave keeps going and lands in it (`letGo` in `useRunEffects`), as a Studio tab's run does.
+
+Its states are explicit reducers in `app/machines.ts` (card, run, copy; the console reuses the card machine with `pageSize: 100`), tested in `tests/d1-studio-machines.test.ts`. Each state machine has a TLA+ verification skill in `.agents/skills/verify-d1-*/` (`.claude/skills` links there): run the one whose description names the code you change.
 
 ### MCP Apps
 
