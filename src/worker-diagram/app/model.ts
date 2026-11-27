@@ -1,0 +1,1234 @@
+import type { WorkerDiagram } from '../contract'
+import { presentationValue } from './presentation-contract'
+
+export type Relationship = WorkerDiagram['relationships'][number]
+export type CoverageKey = keyof WorkerDiagram['coverage']
+export type CoverageEntry = WorkerDiagram['coverage'][CoverageKey]
+export type ResourceType = Extract<
+  Relationship,
+  { kind: 'resourceBinding' }
+>['endpoint']['resourceType']
+
+export interface DraftSpec {
+  readonly id: string
+  readonly title: string
+  readonly label: string
+  readonly message: string
+}
+
+export interface GroundedAction {
+  readonly id: string
+  readonly label: string
+  readonly kind: 'open-link' | 'call-worker-diagram' | 'draft'
+  readonly url?: string
+  readonly scriptName?: string
+  readonly draft?: DraftSpec
+  readonly primary?: boolean
+}
+
+export interface CompactItem {
+  readonly id: string
+  readonly kind: Relationship['kind']
+  readonly group: 'domains' | 'workers' | 'queues' | 'triggers' | 'bindings' | 'outputs'
+  readonly subSection: string
+  readonly typeShort: string
+  readonly typeLabel: string
+  readonly bindingName?: string
+  readonly primaryText: string
+  readonly secondaryText?: string
+  readonly status?: 'enabled' | 'disabled' | 'unknown'
+  readonly unresolvedName?: boolean
+  readonly unresolvedReason?: string
+  readonly qualifiers: readonly string[]
+  readonly actions: readonly GroundedAction[]
+  readonly raw: Relationship
+}
+
+export interface InputGroup {
+  readonly id: 'domains' | 'workers' | 'queues' | 'triggers'
+  readonly label: string
+  readonly count: number
+  readonly badgeText: string
+  readonly incomplete: boolean
+  readonly coverageNote: string | null
+  readonly preview: string
+  readonly previewLead: string
+  readonly previewMore?: string
+  readonly previewMono?: boolean
+  readonly items: readonly CompactItem[]
+  readonly dashboardAction: GroundedAction
+  readonly draftActions: readonly GroundedAction[]
+  readonly emptyNote?: string
+}
+
+export interface CoverageItem {
+  readonly key: CoverageKey
+  readonly label: string
+  readonly state: CoverageEntry['state']
+  readonly summary: string
+  readonly isGap: boolean
+  readonly isUnsupported: boolean
+}
+
+export interface PreviewUrlInfo {
+  readonly url: string
+  readonly hostPath: string
+  readonly enabled: 'enabled' | 'disabled' | 'unknown'
+  readonly versionShort: string
+  readonly percentage: number
+}
+
+export interface DeploymentSummary {
+  readonly id: string
+  readonly createdOn: string
+  readonly versions: readonly {
+    readonly id: string
+    readonly shortId: string
+    readonly percentage: number
+  }[]
+  readonly omittedVersions: number
+  readonly isGradual: boolean
+  readonly splitLabel: string | null
+  readonly previews: readonly PreviewUrlInfo[]
+}
+
+export interface CompactWorkerModel {
+  readonly accountId: string
+  readonly workerName: string
+  readonly fetchedAt: string
+  readonly requestId: string
+  readonly reads: WorkerDiagram['reads']
+  readonly totalRelationships: number
+  readonly headerCountLabel: string
+  readonly collapsedSummary: string
+  readonly observability: {
+    readonly logs: 'enabled' | 'disabled' | 'unknown'
+    readonly traces: 'enabled' | 'disabled' | 'unknown'
+    readonly previews: 'enabled' | 'disabled' | 'unknown'
+    readonly logsIncomplete: boolean
+    readonly tracesIncomplete: boolean
+  }
+  readonly deployment: DeploymentSummary | null
+  readonly inputs: readonly [InputGroup, InputGroup, InputGroup, InputGroup]
+  readonly bindings: {
+    readonly items: readonly CompactItem[]
+    readonly inlineItems: readonly CompactItem[]
+    readonly overflowCount: number
+    readonly overflowSummary: string
+    readonly count: number
+    readonly badgeText: string
+    readonly incomplete: boolean
+    readonly coverageNote: string | null
+    readonly dashboardAction: GroundedAction
+    readonly addAction: GroundedAction
+  }
+  readonly outputs: {
+    readonly items: readonly CompactItem[]
+    readonly count: number
+    readonly badgeText: string
+    readonly incomplete: boolean
+    readonly coverageNote: string | null
+    readonly preview: string
+    readonly dashboardAction: GroundedAction
+  }
+  readonly coverage: {
+    readonly items: readonly CoverageItem[]
+    readonly gaps: readonly CoverageItem[]
+    readonly unsupported: readonly CoverageItem[]
+    readonly hasGaps: boolean
+    readonly bannerText: string | null
+    readonly footerPrimary: string
+    readonly footerNarrow: string
+  }
+  readonly workerUrls: {
+    readonly overview: string
+    readonly domains: string
+    readonly triggers: string
+    readonly bindings: string
+    readonly observability: string
+    readonly deployments: string
+    readonly settings: string
+  }
+  readonly workerActions: readonly GroundedAction[]
+  readonly footerDraftAction: GroundedAction | null
+}
+
+const DASH = 'https://dash.cloudflare.com'
+const enc = encodeURIComponent
+
+export function safeText(value: string): string {
+  return presentationValue(value)
+}
+
+const COVERAGE_LABELS: Record<CoverageKey, string> = {
+  workerSettings: 'Worker settings',
+  logs: 'Workers Logs',
+  traces: 'Workers Traces',
+  deployment: 'Active deployment',
+  deployedBindings: 'Deployed bindings',
+  previews: 'Version previews',
+  d1Names: 'D1 names',
+  kvNames: 'KV names',
+  durableObjectNames: 'Durable Object names',
+  deadLetters: 'Dead-letter queues',
+  workersDev: 'workers.dev',
+  customDomains: 'Custom domains',
+  routes: 'Routes',
+  schedules: 'Cron triggers',
+  incomingServices: 'Incoming services',
+  queues: 'Queues',
+  incomingTails: 'Incoming tails',
+  outgoingTails: 'Outgoing tails',
+  resourceBindings: 'Resource bindings',
+  emailTriggers: 'Email triggers'
+}
+
+const RESOURCE_META: Record<ResourceType, { short: string; label: string }> = {
+  d1: { short: 'D1', label: 'D1 database' },
+  kv: { short: 'KV', label: 'KV namespace' },
+  r2: { short: 'R2', label: 'R2 bucket' },
+  durableObject: { short: 'DO', label: 'Durable Object' },
+  workflow: { short: 'Workflow', label: 'Workflow' },
+  vectorize: { short: 'Vectorize', label: 'Vectorize' },
+  analyticsEngine: { short: 'Analytics', label: 'Analytics Engine' },
+  hyperdrive: { short: 'Hyperdrive', label: 'Hyperdrive' },
+  assets: { short: 'Assets', label: 'Static assets' },
+  ai: { short: 'AI', label: 'Workers AI' },
+  browser: { short: 'Browser', label: 'Browser' },
+  email: { short: 'Email', label: 'Email Service' }
+}
+
+const SHORT_OVERFLOW_LABEL: Record<string, string> = {
+  Service: 'Svc',
+  Queue: 'Queue',
+  D1: 'D1',
+  KV: 'KV',
+  R2: 'R2',
+  DO: 'DO',
+  Workflow: 'WF',
+  Vectorize: 'Vec',
+  Analytics: 'AE',
+  Hyperdrive: 'HD',
+  Assets: 'Assets',
+  AI: 'AI',
+  Browser: 'Browser',
+  Email: 'Email'
+}
+
+function isCoverageGap(entry: CoverageEntry): boolean {
+  return (
+    entry.state === 'denied' ||
+    entry.state === 'partial' ||
+    entry.state === 'failed' ||
+    entry.state === 'notAttempted'
+  )
+}
+
+function describeCoverage(entry: CoverageEntry): string {
+  switch (entry.state) {
+    case 'complete':
+      return `Complete (${entry.reads} ${entry.reads === 1 ? 'read' : 'reads'})`
+    case 'partial':
+      return `Partial (${entry.reasons.join(', ')}${entry.omittedVersions ? `, ${entry.omittedVersions} omitted` : ''})`
+    case 'denied':
+      return 'Access denied'
+    case 'unsupported':
+      return 'Not read by this tool'
+    case 'failed':
+      return 'Read failed'
+    case 'notAttempted':
+      return `Not attempted (${entry.reason})`
+  }
+}
+
+function shortState(state: CoverageEntry['state']): string {
+  switch (state) {
+    case 'denied':
+      return 'denied'
+    case 'partial':
+      return 'partial'
+    case 'failed':
+      return 'failed'
+    case 'notAttempted':
+      return 'skipped'
+    case 'unsupported':
+      return 'unsupported'
+    case 'complete':
+      return 'complete'
+  }
+}
+
+function groupCoverageCheck(
+  graph: WorkerDiagram,
+  keys: readonly CoverageKey[]
+): { incomplete: boolean; note: string | null } {
+  const gaps = keys
+    .map((key) => ({ key, entry: graph.coverage[key] }))
+    .filter(({ entry }) => isCoverageGap(entry))
+  if (gaps.length === 0) return { incomplete: false, note: null }
+  const note = gaps
+    .map(({ key, entry }) => `${COVERAGE_LABELS[key]} ${shortState(entry.state)}`)
+    .join(', ')
+  return { incomplete: true, note }
+}
+
+function formatBadgeCount(count: number, incomplete: boolean): string {
+  if (!incomplete) return String(count)
+  return count > 0 ? `${count}+` : '?'
+}
+
+/** Verified Stratus routes from stratus/src/apps/dash/react/routes/zoneless-workers/index.ts */
+function workerUrlsFor(accountId: string, workerName: string) {
+  const base = `${DASH}/${enc(accountId)}/workers/services/view/${enc(workerName)}/production`
+  return {
+    overview: base,
+    domains: `${base}/domains`,
+    triggers: `${base}/triggers`,
+    bindings: `${base}/bindings`,
+    observability: `${base}/observability`,
+    deployments: `${base}/deployments`,
+    settings: `${base}/settings`
+  }
+}
+
+function makeDraft(id: string, title: string, label: string, body: string): DraftSpec {
+  return {
+    id,
+    title,
+    label,
+    message: `${body} Show me the proposed change and wait for my confirmation before applying it.`
+  }
+}
+
+function makeReadDraft(id: string, title: string, label: string, message: string): DraftSpec {
+  return { id, title, label, message }
+}
+
+function resourceDashboardUrl(
+  accountId: string,
+  workerName: string,
+  endpoint: Extract<Relationship, { kind: 'resourceBinding' }>['endpoint']
+): { url: string; label: string } {
+  const acct = enc(accountId)
+  switch (endpoint.resourceType) {
+    case 'd1':
+      // pages/d1/routes.ts: routes.studio / routes.root
+      return endpoint.id
+        ? {
+            url: `${DASH}/${acct}/workers/d1/databases/${enc(endpoint.id)}/studio`,
+            label: 'Open D1 Studio'
+          }
+        : { url: `${DASH}/${acct}/workers/d1`, label: 'Open D1' }
+    case 'kv':
+      // routes/zoneless-workers/index.ts: routes.kvNamespace / routes.kvStore
+      return endpoint.id
+        ? { url: `${DASH}/${acct}/workers/kv/namespaces/${enc(endpoint.id)}`, label: 'Open KV' }
+        : { url: `${DASH}/${acct}/workers/kv/namespaces`, label: 'Open KV' }
+    case 'r2':
+      // pages/r2/routes.ts: routes.bucketDetails / routes.overview
+      return endpoint.name
+        ? {
+            url: `${DASH}/${acct}/r2/default/buckets/${enc(endpoint.name)}`,
+            label: 'Open R2 bucket'
+          }
+        : { url: `${DASH}/${acct}/r2/overview`, label: 'Open R2' }
+    case 'durableObject':
+      // pages/durable-objects/routes.ts: routes.durableObjectDetails / routes.root
+      return endpoint.id
+        ? {
+            url: `${DASH}/${acct}/workers/durable-objects/view/${enc(endpoint.id)}`,
+            label: 'Open Durable Object'
+          }
+        : { url: `${DASH}/${acct}/workers/durable-objects`, label: 'Open Durable Objects' }
+    case 'hyperdrive':
+      // pages/hyperdrive/routes.ts: routes.details / routes.root
+      return endpoint.id
+        ? {
+            url: `${DASH}/${acct}/workers/hyperdrive/${enc(endpoint.id)}`,
+            label: 'Open Hyperdrive'
+          }
+        : { url: `${DASH}/${acct}/workers/hyperdrive`, label: 'Open Hyperdrive' }
+    case 'workflow':
+      // pages/workflows/routes.ts: routes.workflow / routes.root
+      return endpoint.name
+        ? { url: `${DASH}/${acct}/workers/workflows/${enc(endpoint.name)}`, label: 'Open Workflow' }
+        : { url: `${DASH}/${acct}/workers/workflows`, label: 'Open Workflows' }
+    case 'vectorize':
+      // routes/ai/routes.ts: routes.aiVectorize
+      return { url: `${DASH}/${acct}/ai/vectorize`, label: 'Open Vectorize' }
+    case 'ai':
+      // routes/ai/routes.ts: routes.aiWorkers
+      return { url: `${DASH}/${acct}/ai/workers-ai`, label: 'Open Workers AI' }
+    case 'analyticsEngine':
+      // routes/zoneless-workers/index.ts: routes.analyticsEngine
+      return { url: `${DASH}/${acct}/workers/analytics-engine`, label: 'Open Analytics Engine' }
+    case 'assets':
+    case 'browser':
+    case 'email':
+      // routes/zoneless-workers/index.ts: routes.serviceDetailsBindings
+      return {
+        url: `${DASH}/${acct}/workers/services/view/${enc(workerName)}/production/bindings`,
+        label: 'Open Bindings'
+      }
+  }
+}
+
+function buildCompactItem(
+  edge: Relationship,
+  index: number,
+  graph: WorkerDiagram,
+  urls: ReturnType<typeof workerUrlsFor>
+): CompactItem | null {
+  if (edge.kind === 'preview') return null
+  const id = `r${String(index + 1).padStart(2, '0')}`
+  const accountId = graph.accountId
+  const workerName = graph.worker.name
+  const qualifiers: string[] = []
+  if ('environment' in edge && edge.environment) qualifiers.push(`env: ${edge.environment}`)
+  if ('entrypoint' in edge && edge.entrypoint) qualifiers.push(`entrypoint: ${edge.entrypoint}`)
+  if ('deployedVersion' in edge && edge.deployedVersion) {
+    qualifiers.push(
+      `${edge.deployedVersion.percentage}% · version ${edge.deployedVersion.id.slice(0, 8)}`
+    )
+  }
+
+  switch (edge.kind) {
+    case 'workersDev':
+      return {
+        id,
+        kind: edge.kind,
+        group: 'domains',
+        subSection: 'workers.dev',
+        typeShort: 'dev',
+        typeLabel: 'workers.dev',
+        primaryText: safeText(edge.endpoint.hostname),
+        status: edge.enabled ? 'enabled' : 'disabled',
+        qualifiers,
+        actions: [
+          {
+            id: `${id}-dash`,
+            label: 'Manage in dashboard',
+            kind: 'open-link',
+            url: urls.domains,
+            primary: true
+          }
+        ],
+        raw: edge
+      }
+
+    case 'customDomain':
+      return {
+        id,
+        kind: edge.kind,
+        group: 'domains',
+        subSection: 'Custom domains',
+        typeShort: 'Domain',
+        typeLabel: 'Custom domain',
+        primaryText: safeText(edge.endpoint.hostname),
+        status: edge.enabled ? 'enabled' : 'disabled',
+        qualifiers,
+        actions: [
+          {
+            id: `${id}-dash`,
+            label: 'Open Domains',
+            kind: 'open-link',
+            url: urls.domains,
+            primary: true
+          }
+        ],
+        raw: edge
+      }
+
+    case 'route':
+      return {
+        id,
+        kind: edge.kind,
+        group: 'domains',
+        subSection: 'Routes',
+        typeShort: 'Route',
+        typeLabel: 'Route',
+        primaryText: safeText(edge.endpoint.pattern),
+        secondaryText: `zone ${edge.endpoint.zoneId.slice(0, 8)}…`,
+        qualifiers: [`zone ${edge.endpoint.zoneId}`, ...qualifiers],
+        actions: [
+          {
+            id: `${id}-dash`,
+            label: 'Open Domains',
+            kind: 'open-link',
+            url: urls.domains,
+            primary: true
+          }
+        ],
+        raw: edge
+      }
+
+    case 'schedule':
+      return {
+        id,
+        kind: edge.kind,
+        group: 'triggers',
+        subSection: 'Cron triggers',
+        typeShort: 'Cron',
+        typeLabel: 'Cron trigger',
+        primaryText: safeText(edge.endpoint.cron),
+        qualifiers,
+        actions: [
+          {
+            id: `${id}-dash`,
+            label: 'Open Triggers',
+            kind: 'open-link',
+            url: urls.triggers,
+            primary: true
+          }
+        ],
+        raw: edge
+      }
+
+    case 'serviceBinding': {
+      const target = edge.endpoint.name
+      const targetEnv = edge.environment ?? 'production'
+      const targetUrl = `${DASH}/${enc(accountId)}/workers/services/view/${enc(target)}/${enc(targetEnv)}`
+      const actions: GroundedAction[] = [
+        {
+          id: `${id}-dash`,
+          label: 'Open Worker',
+          kind: 'open-link',
+          url: targetUrl,
+          primary: true
+        },
+        {
+          id: `${id}-map`,
+          label: `Map ${safeText(target)}`,
+          kind: 'call-worker-diagram',
+          scriptName: target
+        }
+      ]
+      if (edge.direction === 'incoming') {
+        return {
+          id,
+          kind: edge.kind,
+          group: 'workers',
+          subSection: 'Service bindings',
+          typeShort: 'Service',
+          typeLabel: 'Incoming service',
+          bindingName: safeText(edge.bindingName),
+          primaryText: safeText(target),
+          secondaryText: `${safeText(edge.bindingName)}${edge.environment ? ` · ${safeText(edge.environment)}` : ''}`,
+          qualifiers: [`caller binding ${edge.bindingName}`, ...qualifiers],
+          actions,
+          raw: edge
+        }
+      }
+      return {
+        id,
+        kind: edge.kind,
+        group: 'bindings',
+        subSection: 'Service',
+        typeShort: 'Service',
+        typeLabel: 'Service binding',
+        bindingName: safeText(edge.bindingName),
+        primaryText: safeText(target),
+        secondaryText: edge.environment ? safeText(edge.environment) : undefined,
+        qualifiers,
+        actions,
+        raw: edge
+      }
+    }
+
+    case 'queue': {
+      const qName = edge.endpoint.name ?? edge.endpoint.id
+      // pages/queues-2/routes.ts: routes.queues.queue.root
+      const qUrl = `${DASH}/${enc(accountId)}/workers/queues/${enc(edge.endpoint.id)}`
+      const actions: GroundedAction[] = [
+        {
+          id: `${id}-dash`,
+          label: 'Open Queue',
+          kind: 'open-link',
+          url: qUrl,
+          primary: true
+        }
+      ]
+      if (edge.direction === 'incoming') {
+        return {
+          id,
+          kind: edge.kind,
+          group: 'queues',
+          subSection: 'Queue consumers',
+          typeShort: 'Queue',
+          typeLabel: 'Queue consumer',
+          primaryText: safeText(qName),
+          secondaryText: edge.endpoint.name ? edge.endpoint.id : undefined,
+          qualifiers: [`id ${edge.endpoint.id}`, ...qualifiers],
+          actions,
+          raw: edge
+        }
+      }
+      return {
+        id,
+        kind: edge.kind,
+        group: 'bindings',
+        subSection: 'Queue',
+        typeShort: 'Queue',
+        typeLabel: 'Queue producer',
+        bindingName: edge.bindingName ? safeText(edge.bindingName) : undefined,
+        primaryText: safeText(qName),
+        secondaryText: edge.endpoint.name ? edge.endpoint.id : undefined,
+        qualifiers: [`id ${edge.endpoint.id}`, ...qualifiers],
+        actions,
+        raw: edge
+      }
+    }
+
+    case 'tail': {
+      const target = edge.endpoint.name
+      const targetEnv = edge.environment ?? 'production'
+      const targetUrl = `${DASH}/${enc(accountId)}/workers/services/view/${enc(target)}/${enc(targetEnv)}`
+      const actions: GroundedAction[] = [
+        {
+          id: `${id}-dash`,
+          label: 'Open Worker',
+          kind: 'open-link',
+          url: targetUrl,
+          primary: true
+        },
+        {
+          id: `${id}-map`,
+          label: `Map ${safeText(target)}`,
+          kind: 'call-worker-diagram',
+          scriptName: target
+        }
+      ]
+      return {
+        id,
+        kind: edge.kind,
+        group: edge.direction === 'incoming' ? 'workers' : 'outputs',
+        subSection: edge.direction === 'incoming' ? 'Tail producers' : 'Outgoing tails',
+        typeShort: 'Tail',
+        typeLabel: edge.direction === 'incoming' ? 'Tail producer' : 'Tail consumer',
+        primaryText: safeText(target),
+        secondaryText: edge.environment ? safeText(edge.environment) : undefined,
+        qualifiers,
+        actions,
+        raw: edge
+      }
+    }
+
+    case 'deadLetter': {
+      const src = edge.source.name ?? edge.source.id
+      const dst = edge.endpoint.name ?? edge.endpoint.id
+      const dstUrl = `${DASH}/${enc(accountId)}/workers/queues/${enc(edge.endpoint.id)}`
+      return {
+        id,
+        kind: edge.kind,
+        group: 'outputs',
+        subSection: 'Dead-letter queues',
+        typeShort: 'DLQ',
+        typeLabel: 'Dead-letter queue',
+        primaryText: `${safeText(src)} → ${safeText(dst)}`,
+        secondaryText: safeText(dst),
+        qualifiers: [`source ${edge.source.id}`, `target ${edge.endpoint.id}`],
+        actions: [
+          {
+            id: `${id}-dash`,
+            label: 'Open Queue',
+            kind: 'open-link',
+            url: dstUrl,
+            primary: true
+          }
+        ],
+        raw: edge
+      }
+    }
+
+    case 'resourceBinding': {
+      const ep = edge.endpoint
+      const meta = RESOURCE_META[ep.resourceType]
+      const nameCov =
+        ep.resourceType === 'd1'
+          ? graph.coverage.d1Names
+          : ep.resourceType === 'kv'
+            ? graph.coverage.kvNames
+            : ep.resourceType === 'durableObject'
+              ? graph.coverage.durableObjectNames
+              : undefined
+      const unresolvedName =
+        !ep.name && !ep.className && Boolean(ep.id) && Boolean(nameCov && isCoverageGap(nameCov))
+      const unresolvedReason = unresolvedName && nameCov ? describeCoverage(nameCov) : undefined
+      const targetLabel = ep.name ?? ep.className ?? ep.id ?? meta.label
+      if (ep.id && (ep.name || ep.className)) qualifiers.unshift(`id ${ep.id}`)
+      if (ep.className && ep.name && ep.className !== ep.name) {
+        qualifiers.unshift(`class ${ep.className}`)
+      }
+      if (ep.scriptName) qualifiers.unshift(`script ${ep.scriptName}`)
+
+      const dashLink = resourceDashboardUrl(accountId, workerName, ep)
+      const actions: GroundedAction[] = [
+        {
+          id: `${id}-dash`,
+          label: dashLink.label,
+          kind: 'open-link',
+          url: dashLink.url,
+          primary: true
+        }
+      ]
+
+      if (ep.resourceType === 'd1') {
+        actions.push({
+          id: `${id}-d1-query`,
+          label: 'Query in chat',
+          kind: 'draft',
+          draft: makeReadDraft(
+            `${id}-d1-query`,
+            `Query ${safeText(targetLabel)}`,
+            'Query in chat',
+            `Query D1 database "${targetLabel}" (binding ${edge.bindingName} on Worker "${workerName}") and list its tables.`
+          )
+        })
+      }
+
+      return {
+        id,
+        kind: edge.kind,
+        group: 'bindings',
+        subSection: meta.label,
+        typeShort: meta.short,
+        typeLabel: meta.label,
+        bindingName: safeText(edge.bindingName),
+        primaryText: safeText(targetLabel),
+        secondaryText: unresolvedName ? 'name unknown' : undefined,
+        unresolvedName,
+        unresolvedReason,
+        qualifiers,
+        actions,
+        raw: edge
+      }
+    }
+  }
+}
+
+/** Pick up to `limit` inline bindings: all when <= limit, else representative across distinct types first. */
+function selectInlineBindings(
+  items: readonly CompactItem[],
+  limit: number
+): { inlineItems: readonly CompactItem[]; overflowCount: number; overflowSummary: string } {
+  if (items.length <= limit) {
+    return { inlineItems: items, overflowCount: 0, overflowSummary: '' }
+  }
+  const picked: CompactItem[] = []
+  const pickedIds = new Set<string>()
+  const seenTypes = new Set<string>()
+
+  // Pass 1: one representative per distinct type
+  for (const item of items) {
+    if (picked.length >= limit) break
+    if (!seenTypes.has(item.typeShort)) {
+      seenTypes.add(item.typeShort)
+      picked.push(item)
+      pickedIds.add(item.id)
+    }
+  }
+  // Pass 2: fill remaining slots in original order
+  for (const item of items) {
+    if (picked.length >= limit) break
+    if (!pickedIds.has(item.id)) {
+      picked.push(item)
+      pickedIds.add(item.id)
+    }
+  }
+
+  const remaining = items.filter((item) => !pickedIds.has(item.id))
+  const counts = new Map<string, number>()
+  for (const item of remaining) {
+    const label = SHORT_OVERFLOW_LABEL[item.typeShort] ?? item.typeShort
+    counts.set(label, (counts.get(label) ?? 0) + 1)
+  }
+  const overflowSummary = Array.from(counts.entries())
+    .map(([k, n]) => (n > 1 ? `${n} ${k}` : k))
+    .join(' · ')
+
+  return {
+    inlineItems: picked,
+    overflowCount: remaining.length,
+    overflowSummary
+  }
+}
+
+export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
+  const workerName = safeText(graph.worker.name)
+  const urls = workerUrlsFor(graph.accountId, graph.worker.name)
+
+  const previewRels = graph.relationships.filter(
+    (r): r is Extract<Relationship, { kind: 'preview' }> => r.kind === 'preview'
+  )
+  const allItems = graph.relationships
+    .map((edge, idx) => buildCompactItem(edge, idx, graph, urls))
+    .filter((item): item is CompactItem => item !== null)
+
+  const domainItems = allItems.filter((i) => i.group === 'domains')
+  const workerItems = allItems.filter((i) => i.group === 'workers')
+  const queueItems = allItems.filter((i) => i.group === 'queues')
+  const triggerItems = allItems.filter((i) => i.group === 'triggers')
+  const bindingOrder = (item: CompactItem) =>
+    item.kind === 'serviceBinding' ? 0 : item.kind === 'queue' ? 1 : 2
+  const bindingItems = allItems
+    .filter((i) => i.group === 'bindings')
+    .sort((a, b) => bindingOrder(a) - bindingOrder(b))
+  const outputItems = allItems.filter((i) => i.group === 'outputs')
+
+  // Manager ruling #1: Stratus DomainsGroup routeCount rule:
+  // workers.dev counts as 1 if production or any preview is enabled, plus custom domains + routes.
+  const devItem = domainItems.find((i) => i.kind === 'workersDev')
+  const hasEnabledPreview = previewRels.some((p) => p.enabled === 'enabled')
+  const devCount = devItem?.status === 'enabled' || hasEnabledPreview ? 1 : 0
+  const customDomainItems = domainItems.filter((i) => i.kind === 'customDomain')
+  const routeItems = domainItems.filter((i) => i.kind === 'route')
+  const domainCount = devCount + customDomainItems.length + routeItems.length
+
+  const domainsCov = groupCoverageCheck(graph, ['workersDev', 'customDomains', 'routes'])
+  const workersCov = groupCoverageCheck(graph, ['incomingServices', 'incomingTails'])
+  const queuesCov = groupCoverageCheck(graph, ['queues'])
+  const triggersCov = groupCoverageCheck(graph, ['schedules'])
+  // Exact binding count coverage: only deployedBindings & resourceBindings affect the count
+  const bindingsCov = groupCoverageCheck(graph, ['deployedBindings', 'resourceBindings'])
+  const outputsCov = groupCoverageCheck(graph, ['outgoingTails', 'deadLetters'])
+
+  // Domains preview MUST show workers.dev on/off without a click; keep +N as unclippable suffix
+  const primaryCustom =
+    customDomainItems.find((i) => i.status === 'enabled') ?? customDomainItems[0] ?? routeItems[0]
+  const devFlag =
+    devItem?.status === 'enabled' ? 'dev on' : devItem?.status === 'disabled' ? 'dev off' : null
+  const domainsPreviewLead = primaryCustom
+    ? devFlag
+      ? `${devFlag} · ${primaryCustom.primaryText}`
+      : primaryCustom.primaryText
+    : devItem
+      ? devItem.status === 'enabled'
+        ? 'workers.dev on'
+        : 'workers.dev off'
+      : domainsCov.incomplete
+        ? 'Incomplete'
+        : 'None'
+  const shownDomainUnits = (primaryCustom ? 1 : 0) + (devCount > 0 ? 1 : 0)
+  const extraDomains = Math.max(0, domainCount - shownDomainUnits)
+  const domainsPreviewMore = extraDomains > 0 ? `+${extraDomains}` : undefined
+  const domainsPreview = domainsPreviewMore
+    ? `${domainsPreviewLead} ${domainsPreviewMore}`
+    : domainsPreviewLead
+
+  const workersPreviewLead =
+    workerItems.length === 0
+      ? workersCov.incomplete
+        ? 'Unknown'
+        : 'None'
+      : workerItems[0]!.primaryText
+  const workersPreviewMore = workerItems.length > 1 ? `+${workerItems.length - 1}` : undefined
+  const workersPreview = workersPreviewMore
+    ? `${workersPreviewLead} ${workersPreviewMore}`
+    : workersPreviewLead
+
+  const queuesPreviewLead =
+    queueItems.length === 0
+      ? queuesCov.incomplete
+        ? 'Unknown'
+        : 'None'
+      : queueItems[0]!.primaryText
+  const queuesPreviewMore = queueItems.length > 1 ? `+${queueItems.length - 1}` : undefined
+  const queuesPreview = queuesPreviewMore
+    ? `${queuesPreviewLead} ${queuesPreviewMore}`
+    : queuesPreviewLead
+
+  const triggersPreviewLead =
+    triggerItems.length === 0
+      ? triggersCov.incomplete
+        ? 'Unknown'
+        : 'None'
+      : triggerItems[0]!.primaryText
+  const triggersPreviewMore = triggerItems.length > 1 ? `+${triggerItems.length - 1}` : undefined
+  const triggersPreview = triggersPreviewMore
+    ? `${triggersPreviewLead} ${triggersPreviewMore}`
+    : triggersPreviewLead
+
+  const inputs: [InputGroup, InputGroup, InputGroup, InputGroup] = [
+    {
+      id: 'domains',
+      label: 'Domains',
+      count: domainCount,
+      badgeText: formatBadgeCount(domainCount, domainsCov.incomplete),
+      incomplete: domainsCov.incomplete,
+      coverageNote: domainsCov.note,
+      preview: domainsPreview,
+      previewLead: domainsPreviewLead,
+      previewMore: domainsPreviewMore,
+      items: domainItems,
+      dashboardAction: {
+        id: 'open-domains',
+        label: 'Open Domains',
+        kind: 'open-link',
+        url: urls.domains,
+        primary: true
+      },
+      draftActions: [
+        {
+          id: 'add-domain-route',
+          label: 'Add domain or route',
+          kind: 'draft',
+          draft: makeDraft(
+            'add-domain-route',
+            'Add domain or route',
+            'Add domain or route',
+            `Help me add a custom domain or route to Worker "${graph.worker.name}". Ask me whether to attach a custom domain hostname or a route pattern (with its zone).`
+          )
+        }
+      ]
+    },
+    {
+      id: 'workers',
+      label: 'Workers',
+      count: workerItems.length,
+      badgeText: formatBadgeCount(workerItems.length, workersCov.incomplete),
+      incomplete: workersCov.incomplete,
+      coverageNote: workersCov.note,
+      preview: workersPreview,
+      previewLead: workersPreviewLead,
+      previewMore: workersPreviewMore,
+      items: workerItems,
+      dashboardAction: {
+        id: 'open-incoming-workers',
+        label: 'Open Bindings',
+        kind: 'open-link',
+        url: urls.bindings,
+        primary: true
+      },
+      draftActions: []
+    },
+    {
+      id: 'queues',
+      label: 'Queues',
+      count: queueItems.length,
+      badgeText: formatBadgeCount(queueItems.length, queuesCov.incomplete),
+      incomplete: queuesCov.incomplete,
+      coverageNote: queuesCov.note,
+      preview: queuesPreview,
+      previewLead: queuesPreviewLead,
+      previewMore: queuesPreviewMore,
+      items: queueItems,
+      dashboardAction: {
+        id: 'open-queues',
+        label: 'Open Queues',
+        kind: 'open-link',
+        url: `${DASH}/${enc(graph.accountId)}/workers/queues`,
+        primary: true
+      },
+      draftActions: [
+        {
+          id: 'add-queue-consumer',
+          label: 'Add consumer',
+          kind: 'draft',
+          draft: makeDraft(
+            'add-queue-consumer',
+            'Add queue consumer',
+            'Add consumer',
+            `Help me attach a Queue consumer to Worker "${graph.worker.name}". Ask me which queue to consume.`
+          )
+        }
+      ]
+    },
+    {
+      id: 'triggers',
+      label: 'Triggers',
+      count: triggerItems.length,
+      badgeText: formatBadgeCount(triggerItems.length, triggersCov.incomplete),
+      incomplete: triggersCov.incomplete,
+      coverageNote: triggersCov.note,
+      preview: triggersPreview,
+      previewLead: triggersPreviewLead,
+      previewMore: triggersPreviewMore,
+      previewMono: triggerItems.length > 0,
+      items: triggerItems,
+      emptyNote:
+        graph.coverage.emailTriggers.state === 'unsupported'
+          ? 'Email input triggers are not read by this tool.'
+          : undefined,
+      dashboardAction: {
+        id: 'open-triggers',
+        label: 'Open Triggers',
+        kind: 'open-link',
+        url: urls.triggers,
+        primary: true
+      },
+      draftActions: [
+        {
+          id: 'add-cron',
+          label: 'Add cron',
+          kind: 'draft',
+          draft: makeDraft(
+            'add-cron',
+            'Add cron trigger',
+            'Add cron',
+            `Help me add a cron trigger to Worker "${graph.worker.name}". Ask me what schedule expression to use.`
+          )
+        }
+      ]
+    }
+  ]
+
+  // Coverage summary
+  const coverageItems = (Object.entries(COVERAGE_LABELS) as [CoverageKey, string][]).map(
+    ([key, label]): CoverageItem => {
+      const entry = graph.coverage[key]
+      return {
+        key,
+        label,
+        state: entry.state,
+        summary: describeCoverage(entry),
+        isGap: isCoverageGap(entry),
+        isUnsupported: entry.state === 'unsupported'
+      }
+    }
+  )
+  const gaps = coverageItems.filter((c) => c.isGap)
+  const unsupported = coverageItems.filter((c) => c.isUnsupported)
+
+  const shortGapLabel = (key: CoverageKey): string => {
+    switch (key) {
+      case 'logs':
+        return 'logs'
+      case 'traces':
+        return 'traces'
+      case 'routes':
+        return 'routes'
+      case 'customDomains':
+        return 'domains'
+      case 'workersDev':
+        return 'workers.dev'
+      case 'd1Names':
+      case 'kvNames':
+      case 'durableObjectNames':
+        return 'names'
+      case 'incomingServices':
+      case 'incomingTails':
+        return 'workers'
+      case 'schedules':
+        return 'triggers'
+      case 'deployedBindings':
+      case 'resourceBindings':
+        return 'bindings'
+      default:
+        return COVERAGE_LABELS[key].toLowerCase()
+    }
+  }
+  const gapTags = Array.from(new Set(gaps.map((g) => shortGapLabel(g.key))))
+
+  const bannerText =
+    gaps.length > 0
+      ? `Partial coverage · ${gaps.length} ${gaps.length === 1 ? 'check' : 'checks'} limited (${gapTags.join(', ')})`
+      : null
+
+  const totalRelationships = graph.relationships.length
+  const headerCountLabel =
+    gaps.length > 0
+      ? `${totalRelationships} returned`
+      : `${totalRelationships} ${totalRelationships === 1 ? 'connection' : 'connections'}`
+
+  // Say partial coverage ONCE (in the banner); keep Email triggers unsupported in the footer
+  const footerPrimary =
+    gaps.length > 0
+      ? unsupported.length > 0
+        ? 'Email triggers unsupported'
+        : 'Missing items are not absence'
+      : unsupported.length > 0
+        ? 'Configuration, not traffic · Email triggers unsupported'
+        : 'Configuration, not traffic'
+
+  const footerNarrow =
+    gaps.length > 0
+      ? unsupported.length > 0
+        ? 'Email triggers unsupported'
+        : 'Missing items are not absence'
+      : unsupported.length > 0
+        ? 'Email triggers unsupported'
+        : 'Configuration, not traffic'
+
+  // Deployment summary (including preview URLs per Manager ruling #1)
+  const dep = graph.worker.deployment
+  const previewsList: PreviewUrlInfo[] = previewRels.map((p) => ({
+    url: p.endpoint.url,
+    hostPath: safeText(p.endpoint.url.replace(/^https?:\/\//, '')),
+    enabled: p.enabled,
+    versionShort: p.deployedVersion.id.slice(0, 8),
+    percentage: p.deployedVersion.percentage
+  }))
+  const deployment: DeploymentSummary | null = dep
+    ? {
+        id: dep.id,
+        createdOn: dep.createdOn,
+        versions: dep.versions.map((v) => ({
+          id: v.id,
+          shortId: v.id.slice(0, 8),
+          percentage: v.percentage
+        })),
+        omittedVersions: dep.omittedVersions,
+        isGradual: dep.versions.length > 1,
+        splitLabel:
+          dep.versions.length > 1
+            ? dep.versions.map((v) => `${Math.round(v.percentage)}`).join('/')
+            : null,
+        previews: previewsList
+      }
+    : null
+
+  const logs = graph.worker.logs ?? 'unknown'
+  const traces = graph.worker.traces ?? 'unknown'
+  const previews = graph.worker.previews ?? 'unknown'
+
+  const enableLogsAction: GroundedAction | null =
+    logs === 'disabled'
+      ? {
+          id: 'enable-logs',
+          label: 'Enable logs',
+          kind: 'draft',
+          draft: makeDraft(
+            'enable-logs',
+            'Enable Workers Logs',
+            'Enable logs',
+            `Help me enable Workers Logs for Worker "${graph.worker.name}".`
+          )
+        }
+      : null
+
+  const enableTracesAction: GroundedAction | null =
+    traces === 'disabled'
+      ? {
+          id: 'enable-traces',
+          label: 'Enable traces',
+          kind: 'draft',
+          draft: makeDraft(
+            'enable-traces',
+            'Enable Workers Traces',
+            'Enable traces',
+            `Help me enable Workers Traces for Worker "${graph.worker.name}".`
+          )
+        }
+      : null
+
+  const workerActions: GroundedAction[] = [
+    ...(enableLogsAction ? [enableLogsAction] : []),
+    ...(enableTracesAction ? [enableTracesAction] : []),
+    {
+      id: 'open-observability',
+      label: 'Observability',
+      kind: 'open-link',
+      url: urls.observability,
+      primary: true
+    },
+    {
+      id: 'open-deployments',
+      label: 'Deployments',
+      kind: 'open-link',
+      url: urls.deployments
+    }
+  ]
+
+  const footerDraftAction = enableLogsAction ?? enableTracesAction
+
+  const bindingSelection = selectInlineBindings(bindingItems, 8)
+
+  // Outputs preview showing both tail and DLQ names at a glance
+  const outputPreview =
+    outputItems.length === 0
+      ? outputsCov.incomplete
+        ? 'Unknown'
+        : 'None'
+      : outputItems
+          .map((item) =>
+            item.kind === 'deadLetter'
+              ? `DLQ ${item.secondaryText ?? item.primaryText}`
+              : item.primaryText
+          )
+          .join(' · ')
+
+  const collapsedParts: string[] = [
+    `${formatBadgeCount(domainCount, domainsCov.incomplete)} domains`,
+    `${formatBadgeCount(bindingItems.length, bindingsCov.incomplete)} bindings`
+  ]
+  if (logs === 'enabled') collapsedParts.push('Logs on')
+  else if (logs === 'disabled') collapsedParts.push('Logs off')
+  if (deployment?.splitLabel) collapsedParts.push(`Gradual ${deployment.splitLabel}`)
+  if (gaps.length > 0) collapsedParts.push(`${gaps.length} checks limited`)
+  const collapsedSummary = collapsedParts.join(' · ')
+
+  return {
+    accountId: graph.accountId,
+    workerName,
+    fetchedAt: graph.fetchedAt,
+    requestId: graph.requestId,
+    reads: graph.reads,
+    totalRelationships,
+    headerCountLabel,
+    collapsedSummary,
+    observability: {
+      logs,
+      traces,
+      previews,
+      logsIncomplete: isCoverageGap(graph.coverage.logs),
+      tracesIncomplete: isCoverageGap(graph.coverage.traces)
+    },
+    deployment,
+    inputs,
+    bindings: {
+      items: bindingItems,
+      inlineItems: bindingSelection.inlineItems,
+      overflowCount: bindingSelection.overflowCount,
+      overflowSummary: bindingSelection.overflowSummary,
+      count: bindingItems.length,
+      badgeText: formatBadgeCount(bindingItems.length, bindingsCov.incomplete),
+      incomplete: bindingsCov.incomplete,
+      coverageNote: bindingsCov.note,
+      dashboardAction: {
+        id: 'open-bindings',
+        label: 'Open Bindings',
+        kind: 'open-link',
+        url: urls.bindings,
+        primary: true
+      },
+      addAction: {
+        id: 'add-binding',
+        label: 'Add binding',
+        kind: 'draft',
+        draft: makeDraft(
+          'add-binding',
+          'Add binding',
+          'Add binding',
+          `Help me add a binding to Worker "${graph.worker.name}". Ask me which resource type (D1, KV, R2, Durable Object, Queue, Service, or AI), variable name, and target resource to attach.`
+        )
+      }
+    },
+    outputs: {
+      items: outputItems,
+      count: outputItems.length,
+      badgeText: formatBadgeCount(outputItems.length, outputsCov.incomplete),
+      incomplete: outputsCov.incomplete,
+      coverageNote: outputsCov.note,
+      preview: outputPreview,
+      dashboardAction: {
+        id: 'open-settings',
+        label: 'Open Settings',
+        kind: 'open-link',
+        url: urls.settings,
+        primary: true
+      }
+    },
+    coverage: {
+      items: coverageItems,
+      gaps,
+      unsupported,
+      hasGaps: gaps.length > 0,
+      bannerText,
+      footerPrimary,
+      footerNarrow
+    },
+    workerUrls: urls,
+    workerActions,
+    footerDraftAction
+  }
+}

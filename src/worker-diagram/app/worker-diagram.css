@@ -1,450 +1,2076 @@
 @import '../../mcp-apps/app-shell/base.css';
 @source './Diagram.tsx';
 
-html,
-body {
-  margin: 0;
-  background: transparent;
-  color: var(--text-color-kumo-default);
+/* Paper Mono (D1 Studio's mono, SIL OFL 1.1: ./fonts/PaperMono-LICENSE.txt). */
+@font-face {
+  font-family: 'Paper Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/PaperMono-Regular.subset.woff2') format('woff2');
 }
-body {
-  font-family: ui-sans-serif, system-ui, sans-serif;
-  font-size: 14px;
-  line-height: 1.5;
-}
-main {
+
+#root {
   padding: 0;
-  display: grid;
-  gap: 12px;
-  min-width: 0;
 }
-h1,
-h2 {
-  font-size: 16px;
-  font-weight: 500;
-}
-p {
-  margin: 4px 0;
-}
-code {
-  font-size: 0.9em;
-}
-/* Menus follow the dashboard's Worker architecture cards (Stratus ServiceArchitecture): a tinted
-   frame, a raised control, then divided sections with small subtle headings. */
-summary {
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 12px;
-  font-weight: 500;
-  list-style: none;
-  border-radius: 8px;
-  background: var(--color-kumo-control);
-  box-shadow:
-    0 0 0 1px var(--color-kumo-line),
-    0 4px 6px -1px #00000012,
-    0 2px 4px -2px #00000012;
-}
-summary::-webkit-details-marker {
-  display: none;
-}
-summary:focus-visible {
-  outline: 2px solid var(--color-kumo-brand);
-  outline-offset: 2px;
-}
-.caret {
-  flex: none;
-  margin-left: auto;
-}
-details[open] > summary .caret {
-  transform: rotate(180deg);
-}
-.arrow {
-  flex: none;
-  margin-top: 4px;
-  color: var(--text-color-kumo-subtle);
-}
-.count {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 400;
-  background: var(--color-kumo-fill);
-  color: var(--text-color-kumo-subtle);
-}
-.count-some {
-  background: var(--color-neutral-500, #737373);
-  color: #fff;
-}
-section,
-details,
-li,
-code,
-span {
-  min-width: 0;
-}
-.muted {
-  color: var(--text-color-kumo-subtle);
-}
-.diagram-header {
-  display: grid;
-  gap: 2px;
-}
-.diagram-header p {
-  margin: 0;
-  font-weight: 400;
-}
-.architecture {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0;
-  padding: 24px 20px 12px;
-}
-.inputs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  align-items: stretch;
+
+.wd {
+  --text: 40px;
+  --pad-r: 8px;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+
+  /* Family surfaces from mcp-apps-design.md */
+  --bg: light-dark(
+    var(--color-kumo-base),
+    color-mix(in oklch, var(--color-kumo-base) 55%, var(--color-kumo-tint))
+  );
+  --tray: light-dark(
+    var(--color-kumo-elevated),
+    color-mix(in oklch, var(--color-kumo-base) 85%, var(--color-kumo-tint))
+  );
+  --hover: light-dark(
+    var(--color-kumo-tint),
+    color-mix(in oklch, var(--color-kumo-base) 30%, var(--color-kumo-tint))
+  );
+
+  /* AA-verified inks (>= 5.5:1 on both --bg and --tray in light and dark) */
+  --muted: light-dark(
+    color-mix(in oklch, var(--text-color-kumo-default) 56%, var(--text-color-kumo-subtle)),
+    color-mix(in oklch, var(--text-color-kumo-default) 58%, var(--text-color-kumo-subtle))
+  );
+  --rollout-ink: light-dark(
+    color-mix(in oklch, var(--color-kumo-brand) 68%, var(--text-color-kumo-strong)),
+    color-mix(in oklch, var(--text-color-kumo-link) 82%, var(--text-color-kumo-strong))
+  );
+  --ok-ink: light-dark(
+    color-mix(in srgb, var(--text-color-kumo-success) 75%, var(--text-color-kumo-strong)),
+    color-mix(in srgb, var(--text-color-kumo-success) 90%, #fff)
+  );
+  --ok-bg: light-dark(
+    color-mix(in srgb, var(--text-color-kumo-success) 8%, var(--bg)),
+    color-mix(in srgb, var(--text-color-kumo-success) 13%, var(--bg))
+  );
+  --ok-border: light-dark(
+    color-mix(in srgb, var(--text-color-kumo-success) 32%, var(--color-kumo-line)),
+    color-mix(in srgb, var(--text-color-kumo-success) 40%, var(--color-kumo-line))
+  );
+  --warn-ink: light-dark(
+    color-mix(in srgb, var(--text-color-kumo-warning) 68%, var(--text-color-kumo-strong)),
+    color-mix(in srgb, var(--text-color-kumo-warning) 88%, #fff)
+  );
+  --warn-bg: light-dark(
+    color-mix(in srgb, var(--text-color-kumo-warning) 7%, var(--bg)),
+    color-mix(in srgb, var(--text-color-kumo-warning) 13%, var(--bg))
+  );
+  --warn-border: light-dark(
+    color-mix(in srgb, var(--text-color-kumo-warning) 36%, var(--color-kumo-line)),
+    color-mix(in srgb, var(--text-color-kumo-warning) 44%, var(--color-kumo-line))
+  );
+  --brand-soft: light-dark(
+    color-mix(in srgb, var(--color-kumo-brand) 14%, var(--bg)),
+    color-mix(in srgb, var(--text-color-kumo-link) 20%, var(--bg))
+  );
+  --wire: light-dark(
+    color-mix(in oklch, var(--color-kumo-line) 82%, var(--text-color-kumo-subtle)),
+    color-mix(in oklch, var(--color-kumo-line) 76%, var(--text-color-kumo-subtle))
+  );
+  --badge-some-bg: light-dark(var(--color-neutral-500), var(--color-neutral-500));
+  --badge-zero-bg: light-dark(var(--color-neutral-200), var(--color-neutral-800));
+  --face-shadow: 0 1px 2px light-dark(oklch(0% 0 0 / 0.05), oklch(0% 0 0 / 0.25));
+  --font-mono:
+    'Paper Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
+    'Courier New', monospace;
+
+  container: wd / inline-size;
   position: relative;
-}
-/* Each column stretches to the common bus, while its card keeps its natural height.
-   The flexible stem starts at that card's own bottom, not the tallest sibling's. */
-.input-rail {
-  display: none;
-}
-.input-group {
-  display: flex;
-  flex-direction: column;
-  position: relative;
-  min-width: 0;
-}
-.input-stem {
-  align-self: center;
-  flex: 1;
-  min-height: 24px;
-  width: 1px;
-  border-left: 1px solid var(--color-kumo-line);
-}
-.input-bus {
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  width: calc(100% + 17px);
-  height: 1px;
-  border-bottom: 1px solid var(--color-kumo-line);
-}
-.input-group:last-child > .input-bus {
-  width: 1px;
-}
-.input-subject-connector {
-  align-self: center;
-  height: 24px;
-  width: 1px;
-  border-left: 1px solid var(--color-kumo-line);
-}
-.input-subject-connector + .worker-card {
-  margin-top: 0;
-}
-.group-card,
-.worker-card {
-  padding: 4px;
-  border: 1px solid var(--color-kumo-line);
+  overflow: hidden;
   border-radius: 12px;
-  background: var(--color-kumo-elevated);
+  background: var(--bg);
+  color: var(--text-color-kumo-default);
+  font-size: 14px;
+  line-height: 20px;
 }
-.group-card[open] {
-  padding-bottom: 0;
+
+/* Inside 1px ring so no host clips it; no outer shadow. */
+.wd::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border: 1px solid var(--color-kumo-line);
+  border-radius: inherit;
+  pointer-events: none;
 }
-.group-body {
-  margin: 0 -4px;
-  padding-top: 2px;
-}
-.card-section {
-  padding: 10px 12px;
-}
-.card-section + .card-section {
-  border-top: 1px solid var(--color-kumo-line);
-}
-.card-section h3 {
-  margin: 0 0 4px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-color-kumo-subtle);
-}
-.card-section p {
+
+.wd p,
+.wd h1,
+.wd h2,
+.wd ul,
+.wd dl,
+.wd dd {
   margin: 0;
 }
-.card-section ul {
-  display: grid;
-  gap: 2px;
-  margin: 0;
+
+.wd ul {
   padding: 0;
   list-style: none;
 }
-.card-section li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: 6px;
+
+@layer base {
+  .wd button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    text-align: left;
+    touch-action: manipulation;
+  }
 }
-.card-section li small {
-  flex-basis: 100%;
+
+.wd :focus-visible,
+.wd[data-kbd] :focus {
+  outline: 2px solid var(--color-kumo-focus, var(--color-kumo-brand));
+  outline-offset: -2px;
+}
+
+.wd [data-focus-heading]:focus {
+  outline: none;
+}
+
+.wd [data-focus-heading]:focus-visible,
+.wd[data-kbd] [data-focus-heading]:focus {
+  outline: 2px solid var(--color-kumo-focus, var(--color-kumo-brand));
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.wd-mono {
+  font-family: var(--font-mono);
   font-size: 12px;
+  line-height: 16px;
 }
-.row-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.9em;
-}
-.worker-card {
-  width: 100%;
-  max-width: 292px;
-  align-self: center;
-}
-.worker-card-inner {
-  border-radius: 8px;
-  background: var(--color-kumo-base);
-  box-shadow:
-    0 0 0 1px var(--color-kumo-line),
-    0 10px 15px -3px #00000012,
-    0 4px 6px -4px #00000012;
-}
-.worker-card h2 {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  min-height: 40px;
-  padding: 8px 10px;
-  font-size: 14px;
+
+.wd-strong {
+  color: var(--text-color-kumo-strong);
   font-weight: 500;
-  border-bottom: 1px solid var(--color-kumo-line);
 }
-.subject-icon {
-  flex: none;
-  width: 14px;
-  line-height: inherit;
+
+.wd-muted {
+  color: var(--muted);
 }
-.worker-card h2 .row-label {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  flex: 1;
+
+.wd-danger-text {
+  color: var(--text-color-kumo-danger);
 }
-.worker-dot {
-  flex: none;
-  margin-top: 3px;
-  margin-left: auto;
-  width: 14px;
-  height: 14px;
-  border: 3px solid color-mix(in oklab, var(--color-blue-500, #3b82f6) 20%, var(--color-kumo-base));
-  border-radius: 50%;
-  background: var(--color-blue-500, #3b82f6);
+
+.wd-tabnum {
+  font-variant-numeric: tabular-nums;
 }
-.observability p {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 6px 0 0;
-  font-size: 12px;
-}
-.leader {
-  flex: 1;
-  border-bottom: 1px solid var(--color-kumo-line);
-}
-.bindings {
-  width: 100%;
-  max-width: 350px;
-  align-self: center;
-}
-.binding-row {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr);
-  gap: 8px;
-  padding: 2px 0;
-  align-items: start;
-}
-.binding-row code {
+
+.wd-truncate {
+  min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.binding-target {
+
+.wd-break {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ── Family Title Line: 40px glyph | 15/20 500 title with 0.75em baseline mark | meta + 26px controls ── */
+.wd-head {
   display: grid;
+  grid-template-columns: var(--text) minmax(0, 1fr) auto;
+  grid-template-areas: 'glyph title meta';
+  align-items: center;
+  min-height: 28px;
+  padding: 6px var(--pad-r) 6px 0;
 }
-.binding-qualifier {
-  font-size: 12px;
-  overflow-wrap: anywhere;
+
+.wd-glyph {
+  grid-area: glyph;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: 8px;
+  border-radius: 6px;
+  color: var(--muted);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    scale 160ms var(--ease);
 }
-.compact-value {
+
+.wd-caret {
+  transition: rotate 160ms var(--ease);
+}
+
+.wd-caret[data-open] {
+  rotate: 90deg;
+}
+
+.wd-glyph-danger {
+  color: var(--text-color-kumo-danger);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  button.wd-glyph:hover {
+    background: var(--hover);
+    color: var(--text-color-kumo-strong);
+  }
+}
+
+.wd-title {
+  grid-area: title;
+  display: flex;
+  align-items: baseline;
+  gap: 0.35em;
   min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--text-color-kumo-strong);
 }
-.full-value {
+
+.wd-mark {
+  flex: none;
+  width: calc(0.75em * 49 / 22);
+  height: 0.75em;
+}
+
+.wd-titletext {
   min-width: 0;
-  font-size: 14px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wd-crumb {
+  flex: none;
   font-weight: 400;
-  padding: 4px 10px;
+  color: var(--muted);
 }
-.compact-value .full-value {
-  padding: 4px 0;
-}
-.full-value summary {
+
+.wd-meta {
+  grid-area: meta;
   display: flex;
   align-items: center;
   gap: 4px;
-  cursor: pointer;
-  height: auto;
-  min-height: 24px;
-  padding: 0;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-  font-family: ui-sans-serif, system-ui, sans-serif;
+  padding-left: 8px;
 }
-.full-value > bdi {
-  display: block;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+
+.wd-count {
+  flex: none;
+  padding-right: 4px;
+  font-size: 12.5px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
 }
-.outputs {
+
+.wd-head-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.wd-ib {
   display: grid;
-  gap: 12px;
-  width: 100%;
-  max-width: 350px;
-  align-self: center;
-  margin-top: 16px;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--muted);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    scale 160ms var(--ease);
 }
-.coverage {
-  margin-top: 20px;
-  border-top: 1px solid var(--color-kumo-line);
-  color: var(--text-color-kumo-subtle);
-}
-.coverage > summary {
-  height: auto;
-  padding: 8px 0 0;
-  font-weight: 400;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-}
-.coverage > p,
-.coverage dl {
-  padding: 0 0 8px;
-}
-.coverage dl > div {
-  padding: 6px 0;
-  border-bottom: 1px solid var(--color-kumo-line);
-}
-.coverage dt {
-  font-weight: 500;
-  color: var(--text-color-kumo-default);
-}
-.coverage dd {
-  margin: 0;
-}
-@media (max-width: 460px) {
-  .inputs {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
-  /* Stacked inputs branch into a side rail rather than through sibling cards. */
-  .input-rail {
-    display: block;
-    position: absolute;
-    inset: 0 auto 0 0;
-    border-left: 1px solid var(--color-kumo-line);
-  }
-  .input-group {
-    padding-left: 12px;
-  }
-  .inputs > .input-group > .input-bus {
-    left: 0;
-    width: calc(50% + 6.5px);
-  }
-  .input-subject-connector {
-    align-self: flex-start;
-    width: calc(50% + 0.5px);
-    border-bottom: 1px solid var(--color-kumo-line);
-  }
-  .architecture {
-    padding: 16px 12px 8px;
+
+@media (hover: hover) and (pointer: fine) {
+  .wd-ib:hover {
+    background: var(--hover);
+    color: var(--text-color-kumo-strong);
   }
 }
 
-.worker-card,
-.bindings {
-  margin-top: 12px;
-}
-.relationship-detail {
-  flex-basis: 100%;
-  width: 100%;
-  margin: 4px 0 8px;
-}
-.relationship-detail > summary {
-  height: auto;
-  min-height: 28px;
-  padding: 4px 0;
-  background: none;
-  box-shadow: none;
-  font-weight: 400;
-  font-size: 14px;
-}
-.relationship-detail dl {
-  margin: 4px 0;
-}
-.relationship-detail dt {
+.wd-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  line-height: 20px;
   font-weight: 500;
+  color: var(--text-color-kumo-default);
+  white-space: nowrap;
+  transition:
+    background-color 120ms ease,
+    scale 160ms var(--ease);
 }
-.relationship-detail dd {
-  margin: 0 0 6px;
+
+@media (hover: hover) and (pointer: fine) {
+  .wd-ghost:hover {
+    background: var(--hover);
+  }
 }
-.relationship-detail p,
-.relationship-detail dd,
-.coverage,
-.diagram-header {
-  overflow-wrap: anywhere;
-  white-space: normal;
+
+.wd-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    scale 160ms var(--ease);
 }
-/* Received generic values retain leading, repeated and trailing spaces at every width. */
-.diagram-shell bdi,
-.diagram-shell .observability [data-kumo-component='Badge'] {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+
+.wd-btn-primary {
+  padding: 0 10px;
+  background: var(--color-kumo-brand);
+  color: #fff;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wd-btn-primary:hover {
+    background: var(--color-kumo-brand-hover);
+  }
+}
+
+.wd-btn-ghost {
+  background: var(--bg);
+  color: var(--text-color-kumo-default);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wd-btn-ghost:hover {
+    background: var(--hover);
+  }
+}
+
+.wd-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+:is(button.wd-glyph, .wd-ib, .wd-ghost, .wd-btn, .wd-head-add, .wd-mini-add):active:not(:disabled) {
+  scale: 0.96;
+}
+
+/* ── Collapsed summary strip (when user folds the card via the disclosure caret) ── */
+.wd-collapsed-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+  padding: 3px var(--pad-r) 3px var(--text);
+  border-top: 1px solid var(--color-kumo-hairline);
+  background: var(--tray);
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.wd-collapsed-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Incomplete coverage notice (S6 only; count said once; single Coverage button in footer) ── */
+.wd-warn-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 12px 6px var(--text);
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: var(--warn-bg);
+  box-shadow: inset 0 0 0 1px var(--warn-border);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-color-kumo-strong);
+}
+
+.wd-warn-ico {
+  flex: none;
+  color: var(--warn-ink);
+}
+
+.wd-warn-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ── Stratus CountBadge (neutral-500 white when > 0, neutral-200/800 at 0, amber on incomplete) ── */
+.wd-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.wd-count-badge[data-tone='some'] {
+  background: var(--badge-some-bg);
+  color: #fff;
+}
+
+.wd-count-badge[data-tone='zero'] {
+  background: var(--badge-zero-bg);
+  color: var(--muted);
+}
+
+.wd-count-badge[data-tone='warn'] {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  box-shadow: inset 0 0 0 1px var(--warn-border);
+}
+
+/* ── Observability status badge (Stratus dot pill) ── */
+.wd-obs-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1;
+  font-weight: 500;
+  background: var(--bg);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+  white-space: nowrap;
+}
+
+.wd-obs-badge[data-state='enabled'] {
+  background: var(--ok-bg);
+  color: var(--ok-ink);
+  box-shadow: inset 0 0 0 1px var(--ok-border);
+}
+
+.wd-obs-badge[data-state='unknown'] {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  box-shadow: inset 0 0 0 1px var(--warn-border);
+}
+
+.wd-obs-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--muted);
+}
+
+.wd-obs-badge[data-state='enabled'] .wd-obs-dot {
+  background: var(--ok-ink);
+}
+
+.wd-obs-badge[data-state='unknown'] .wd-obs-dot {
+  background: var(--warn-ink);
+}
+
+/* ── Inline Compact 2-Column Stratus Canvas ── */
+.wd-canvas {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 12px 8px;
+}
+
+/* Row 1: 4 Stratus Expandable input shells (balanced so Domains +3/+9, Workers +5, Queues +1, Triggers +1/+2 fit whole) */
+.wd-in-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.46fr) minmax(0, 1.04fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 5px;
+}
+
+.wd-in-shell {
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--tray);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
   min-width: 0;
 }
 
-/* The read-only connection continues from the subject into the bindings card. */
-.subject-bindings-connector {
+.wd-in-shell[data-incomplete] {
+  background: var(--warn-bg);
+  box-shadow: inset 0 0 0 1px var(--warn-border);
+}
+
+.wd-in-face {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 4px 5px;
+  border-radius: 7px;
+  background: var(--bg);
+  box-shadow:
+    inset 0 0 0 1px var(--color-kumo-line),
+    var(--face-shadow);
+  transition:
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wd-in-face:hover {
+    background: var(--hover);
+  }
+}
+
+.wd-in-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wd-in-label {
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--text-color-kumo-strong);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wd-in-preview {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+
+.wd-in-lead {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wd-in-lead.wd-mono {
+  word-spacing: -0.25em;
+}
+
+.wd-in-more {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.wd-in-lead.wd-mono + .wd-in-more {
+  margin-left: 5px;
+}
+
+.wd-in-shell[data-incomplete] .wd-in-preview,
+.wd-in-shell[data-incomplete] .wd-in-more {
+  color: var(--warn-ink);
+}
+
+/* Rounded SVG connectors */
+.wd-bus-wrap {
+  height: 18px;
+  width: 100%;
+}
+
+.wd-bus-svg {
+  display: block;
+  width: 100%;
+  height: 18px;
+}
+
+.wd-bus-svg path,
+.wd-h-arrow-svg path,
+.wd-v-arrow-svg path {
+  fill: none;
+  stroke: var(--wire);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.wd-h-arrow-svg {
+  display: block;
+  width: 16px;
+  height: 14px;
+}
+
+.wd-v-arrow-svg {
+  display: block;
+  width: 14px;
+  height: 12px;
+}
+
+/* Row 2: 2-column body (ServiceCard left | arrow | Bindings right) */
+.wd-body-2col {
+  display: grid;
+  grid-template-columns: minmax(0, 202px) 14px minmax(0, 1fr);
+  align-items: start;
+}
+
+.wd-left-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wd-mid-wire {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 14px;
+}
+
+/* Stratus ServiceCard */
+.wd-service-shell {
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--tray);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+}
+
+.wd-service-card {
+  border-radius: 7px;
+  background: var(--bg);
+  box-shadow:
+    inset 0 0 0 1px var(--color-kumo-line),
+    var(--face-shadow);
+  overflow: hidden;
+}
+
+.wd-service-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--color-kumo-hairline);
+  transition: background-color 120ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wd-service-head:hover {
+    background: var(--hover);
+  }
+}
+
+.wd-code-ico {
+  flex: none;
+  color: var(--text-color-kumo-strong);
+}
+
+/* Wraps cleanly at hyphens for long Worker names like platform-gateway-production */
+.wd-service-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: break-word;
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--text-color-kumo-strong);
+}
+
+.wd-live-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--color-kumo-brand);
+  box-shadow: 0 0 0 2.5px var(--brand-soft);
+}
+
+.wd-service-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+}
+
+.wd-service-sec + .wd-service-sec {
+  border-top: 1px solid var(--color-kumo-hairline);
+}
+
+.wd-sec-label {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.wd-kv-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--text-color-kumo-default);
+}
+
+.wd-kv-row > :first-child {
+  white-space: nowrap;
+}
+
+.wd-leader {
+  flex: 1 1 auto;
+  min-width: 4px;
+  border-bottom: 1px dotted var(--color-kumo-line);
+}
+
+.wd-deploy-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.wd-deploy-lbl {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.wd-rollout-label {
+  color: var(--rollout-ink);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wd-split-bar {
+  display: flex;
+  gap: 2px;
+  height: 5px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--tray);
+}
+
+.wd-split-seg {
+  height: 100%;
+  border-radius: 2px;
+}
+
+.wd-split-primary {
+  background: var(--color-kumo-brand);
+}
+
+.wd-split-alt {
+  background: light-dark(
+    color-mix(in srgb, var(--color-kumo-brand) 42%, var(--bg)),
+    color-mix(in srgb, var(--text-color-kumo-link) 52%, var(--bg))
+  );
+}
+
+.wd-ver-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+
+.wd-ver-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wd-ver-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.wd-ver-dot-primary {
+  background: var(--color-kumo-brand);
+}
+
+.wd-ver-dot-alt {
+  background: light-dark(
+    color-mix(in srgb, var(--color-kumo-brand) 42%, var(--bg)),
+    color-mix(in srgb, var(--text-color-kumo-link) 52%, var(--bg))
+  );
+}
+
+.wd-out-desktop {
+  display: flex;
+  flex-direction: column;
+}
+
+.wd-out-arrow {
+  display: flex;
+  justify-content: center;
+  height: 12px;
+}
+
+/* Right column: Stratus Bindings Expandable Card */
+.wd-bind-shell {
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--tray);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+  min-width: 0;
+}
+
+.wd-bind-shell[data-incomplete] {
+  box-shadow: inset 0 0 0 1px var(--warn-border);
+}
+
+.wd-bind-head-face {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 30px;
+  padding: 2px 4px 2px 8px;
+  border-radius: 7px;
+  background: var(--bg);
+  box-shadow:
+    inset 0 0 0 1px var(--color-kumo-line),
+    var(--face-shadow);
+}
+
+.wd-bind-title-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--text-color-kumo-strong);
+  border-radius: 4px;
+  padding: 2px 3px;
+  margin-left: -3px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wd-bind-title-btn:hover {
+    background: var(--hover);
+  }
+}
+
+.wd-head-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    scale 160ms var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wd-head-add:hover {
+    background: var(--hover);
+    color: var(--text-color-kumo-strong);
+  }
+}
+
+.wd-bind-body {
+  padding: 4px 2px 2px;
+}
+
+.wd-bind-empty {
+  padding: 6px 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* Subgrid sizes Type and NAME columns to content so long S5 binding names NEVER truncate */
+.wd-bind-list {
+  display: grid;
+  grid-template-columns: max-content max-content auto minmax(0, 1fr);
+  row-gap: 1px;
+  column-gap: 5px;
+}
+
+.wd-bind-list[data-has-unk] {
+  grid-template-columns: max-content max-content auto minmax(0, 1fr) auto;
+}
+
+.wd-bind-list > li {
+  display: contents;
+}
+
+/* Clean Stratus borderless binding rows (NO chip-in-chip boxing) */
+.wd-bind-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  width: 100%;
+  min-height: 23px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  transition: background-color 120ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wd-bind-row:hover {
+    background: var(--hover);
+  }
+}
+
+.wd-b-type {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.wd-bind-list .wd-b-type {
+  margin-right: 9px;
+}
+
+.wd-b-name {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-color-kumo-strong);
+  white-space: nowrap;
+}
+
+.wd-b-arrow {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.wd-b-target {
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--text-color-kumo-default);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wd-b-unk {
+  flex: none;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--warn-ink);
+  white-space: nowrap;
+}
+
+.wd-b-unk-empty {
+  width: 0;
+}
+
+/* S5 overflow bar: wraps cleanly so ZERO type counts ever clip */
+.wd-bind-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin-top: 3px;
+  padding: 4px 5px 2px;
+  border-top: 1px solid var(--color-kumo-hairline);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+
+.wd-bind-more-text {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.wd-link-btn {
+  flex: none;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--rollout-ink);
+  white-space: nowrap;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wd-link-btn:hover {
+    background: var(--hover);
+  }
+}
+
+.wd-out-narrow {
+  display: none;
+}
+
+/* ── In-Place Inspectors (held at overview's measured height; internal scroll) ── */
+.wd-insp-panel {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 12px 10px var(--text);
+  overflow: hidden;
+}
+
+.wd-insp-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex: none;
+}
+
+.wd-insp-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wd-insp-title {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--text-color-kumo-strong);
+}
+
+.wd-insp-bar-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.wd-meta-inline {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wd-insp-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  flex: none;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--warn-bg);
+  box-shadow: inset 0 0 0 1px var(--warn-border);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-color-kumo-strong);
+}
+
+.wd-insp-warn svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--warn-ink);
+}
+
+.wd-insp-empty-box {
+  padding: 14px 12px;
+  border-radius: 8px;
+  background: var(--tray);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+}
+
+.wd-insp-empty {
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.wd-insp-empty-sub {
+  margin-top: 4px !important;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+
+/* Master/Detail split inside inspector (fills steady height cleanly) */
+.wd-split-insp {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 8px;
+  align-items: stretch;
+}
+
+.wd-master-wrap {
   position: relative;
-  align-self: center;
-  height: 24px;
-  width: 1px;
-  border-left: 1px solid var(--color-kumo-line);
+  min-height: 0;
+  height: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--tray);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
 }
-.subject-bindings-connector::after {
-  content: '';
+
+.wd-master-list {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 4px;
+  scroll-padding-block: 14px;
+}
+
+.wd-master-wrap[data-fade-bottom] .wd-master-list {
+  padding-bottom: 18px;
+}
+
+.wd-scroll-fade {
   position: absolute;
-  bottom: 0;
-  left: -4px;
-  width: 7px;
-  height: 7px;
-  border-right: 1px solid var(--color-kumo-line);
-  border-bottom: 1px solid var(--color-kumo-line);
-  transform: rotate(45deg);
+  left: 1px;
+  right: 1px;
+  height: 22px;
+  pointer-events: none;
+  z-index: 2;
 }
-.subject-bindings-connector + .bindings {
-  margin-top: 0;
+
+.wd-scroll-fade-top {
+  top: 1px;
+  border-radius: 7px 7px 0 0;
+  background: linear-gradient(to bottom, var(--tray), transparent);
+}
+
+.wd-scroll-fade-bottom {
+  bottom: 1px;
+  border-radius: 0 0 7px 7px;
+  background: linear-gradient(to top, var(--tray), transparent);
+}
+
+.wd-master-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wd-master-group + .wd-master-group {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--color-kumo-hairline);
+}
+
+.wd-master-sec {
+  padding: 1px 7px 2px;
+  font-size: 12px;
+  line-height: 15px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.wd-master-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  flex: none;
+  padding: 4px 7px;
+  border-radius: 6px;
+  transition: background-color 120ms ease;
+}
+
+.wd-master-row-compact {
+  padding: 5px 7px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wd-master-row:hover:not([data-selected]) {
+    background: var(--hover);
+  }
+}
+
+.wd-master-row[data-selected] {
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1.5px var(--color-kumo-brand);
+}
+
+.wd-master-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  min-width: 0;
+}
+
+.wd-master-primary {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--text-color-kumo-strong);
+}
+
+.wd-master-sub {
+  font-size: 12px;
+  line-height: 15px;
+  color: var(--muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wd-detail-pane {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  align-self: start;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+  min-width: 0;
+}
+
+.wd-detail-kicker {
+  font-size: 12px;
+  line-height: 15px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.wd-detail-name {
+  font-size: 14px;
+  line-height: 19px;
+  font-weight: 600;
+  color: var(--text-color-kumo-strong);
+}
+
+.wd-detail-dl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-kumo-hairline);
+}
+
+.wd-detail-kv {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.wd-detail-kv dt {
+  color: var(--muted);
+}
+
+.wd-detail-kv dd {
+  color: var(--text-color-kumo-default);
+}
+
+.wd-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.wd-tag {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1;
+  font-weight: 500;
+  background: var(--tray);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+}
+
+.wd-tag[data-state='unknown'] {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  box-shadow: inset 0 0 0 1px var(--warn-border);
+}
+
+/* Worker inspector */
+.wd-worker-insp-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 8px;
+}
+
+.wd-insp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--tray);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+}
+
+.wd-insp-card-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-color-kumo-strong);
+}
+
+.wd-ver-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.wd-ver-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+  font-size: 12px;
+  color: var(--text-color-kumo-default);
+}
+
+.wd-preview-urls {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 5px;
+  border-top: 1px solid var(--color-kumo-hairline);
+}
+
+.wd-preview-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+}
+
+/* Coverage inspector */
+.wd-cov-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 4px 8px;
+}
+
+.wd-cov-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: var(--tray);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-hairline);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.wd-cov-row[data-tone='warn'] {
+  background: var(--warn-bg);
+  box-shadow: inset 0 0 0 1px var(--warn-border);
+}
+
+.wd-cov-label {
+  font-weight: 500;
+  color: var(--text-color-kumo-strong);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wd-cov-val {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.wd-cov-row[data-tone='warn'] .wd-cov-val {
+  color: var(--warn-ink);
+  font-weight: 500;
+}
+
+/* Draft preview panel (I3 — steady height, well-balanced) */
+.wd-draft-panel {
+  padding-top: 8px;
+  padding-bottom: 12px;
+  gap: 10px;
+}
+
+.wd-draft-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: none;
+}
+
+.wd-draft-note {
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.wd-draft-box {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--tray);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-color-kumo-strong);
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+}
+
+.wd-draft-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+
+.wd-draft-foot {
+  margin-top: auto;
+  padding-top: 4px;
+  flex: none;
+}
+
+.wd-draft-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.wd-draft-err {
+  margin-right: auto;
+  font-size: 12px;
+}
+
+.wd-draft-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wd-draft-receipt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--ok-bg);
+  box-shadow: inset 0 0 0 1px var(--ok-border);
+}
+
+.wd-receipt-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ok-ink);
+}
+
+.wd-tool-err {
+  margin: 0 12px 8px var(--text) !important;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--tray);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+  font-size: 12px;
+  color: var(--text-color-kumo-danger);
+}
+
+/* ── Recessed Family Footer Band ── */
+.wd-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px var(--pad-r) 4px var(--text);
+  border-top: 1px solid var(--color-kumo-hairline);
+  background: var(--tray);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.wd-footer-note {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wd-narrow-only {
+  display: none;
+}
+
+.wd-footer-acts {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+/* ── Fullscreen Horizontal 3-Column Stratus Canvas (S9) with measured SVG bus ── */
+.wd-fs-canvas {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.24fr) minmax(0, 1.02fr) minmax(0, 1.14fr);
+  column-gap: 32px;
+  align-items: start;
+  padding: 10px 14px 14px;
+}
+
+.wd-fs-wires {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.wd-fs-wire-path,
+.wd-fs-wire-arrow {
+  fill: none;
+  stroke: var(--wire);
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.wd-fs-col {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wd-fs-col-mid {
+  align-self: center;
+}
+
+.wd-fs-shell {
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--tray);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+  min-width: 0;
+}
+
+.wd-fs-shell[data-incomplete] {
+  box-shadow: inset 0 0 0 1px var(--warn-border);
+}
+
+.wd-fs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 30px;
+  padding: 2px 4px 2px 8px;
+  border-radius: 7px;
+  background: var(--bg);
+  box-shadow:
+    inset 0 0 0 1px var(--color-kumo-line),
+    var(--face-shadow);
+}
+
+.wd-fs-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-color-kumo-strong);
+  min-width: 0;
+}
+
+.wd-mini-add {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  color: var(--muted);
+  flex: none;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    scale 160ms var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wd-mini-add:hover {
+    background: var(--hover);
+    color: var(--text-color-kumo-strong);
+  }
+}
+
+.wd-fs-body {
+  padding: 5px 4px 3px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wd-fs-empty,
+.wd-fs-note {
+  padding: 2px 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+
+.wd-fs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wd-fs-row-flat {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-height: 23px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--text-color-kumo-default);
+  transition: background-color 120ms ease;
+}
+
+.wd-fs-val {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.wd-fs-meta {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.wd-fs-brow {
+  display: grid;
+  grid-template-columns: max-content auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 5px;
+  width: 100%;
+  min-height: 23px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--text-color-kumo-default);
+  transition: background-color 120ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(.wd-fs-row-flat, .wd-fs-brow):hover {
+    background: var(--hover);
+  }
+}
+
+.wd-fs-bsec {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wd-fs-bsec + .wd-fs-bsec {
+  padding-top: 5px;
+  border-top: 1px solid var(--color-kumo-hairline);
+}
+
+.wd-fs-previews {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 5px;
+  border-top: 1px solid var(--color-kumo-hairline);
+  min-width: 0;
+}
+
+.wd-fs-preview-host {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-color-kumo-default);
+  overflow-wrap: break-word;
+}
+
+/* ── Pending (S8) & Error (S7) States ── */
+.wd-spin {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid var(--color-kumo-line);
+  border-top-color: var(--text-color-kumo-default);
+  animation: wd-spin 700ms linear infinite;
+}
+
+.wd-spin-sm {
+  width: 10px;
+  height: 10px;
+}
+
+@keyframes wd-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+.wd-skel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 12px 10px;
+}
+
+.wd-skel-in {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.wd-skel-node {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--tray);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+}
+
+.wd-skel-lbl {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.wd-skel-line,
+.wd-skel-card {
+  display: block;
+  border-radius: 5px;
+  background: var(--color-kumo-fill);
+  animation: wd-pulse 1.4s ease-in-out infinite;
+}
+
+.wd-skel-line {
+  height: 10px;
+  width: 72%;
+}
+
+.wd-skel-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: 8px;
+}
+
+.wd-skel-card {
+  height: 64px;
+  border-radius: 8px;
+}
+
+@keyframes wd-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+.wd-err-body {
+  padding: 2px 12px 14px var(--text);
+}
+
+.wd-err-msg {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-color-kumo-default);
+  overflow-wrap: anywhere;
+}
+
+/* ── Narrow container (< 440px — S3 at 352px, single title line, budget <= 560px) ── */
+@container wd (width < 440px) {
+  .wd-head {
+    grid-template-columns: var(--text) minmax(0, 1fr) auto;
+    grid-template-areas: 'glyph title meta';
+    padding: 4px var(--pad-r) 4px 0;
+  }
+
+  .wd:not(.wd-state) .wd-count {
+    display: none;
+  }
+
+  .wd-meta {
+    padding-left: 4px;
+  }
+
+  .wd-warn-strip {
+    margin: 0 10px 4px 10px;
+  }
+
+  .wd-canvas {
+    padding: 2px 10px 5px;
+  }
+
+  /* 2x2 compact Stratus input grid */
+  .wd-in-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .wd-in-shell {
+    padding: 2px;
+    border-radius: 9px;
+  }
+
+  .wd-in-face {
+    padding: 2px 6px;
+    gap: 1px;
+  }
+
+  .wd-bus-wrap {
+    height: 8px;
+    display: flex;
+    justify-content: center;
+  }
+
+  .wd-bus-svg {
+    display: none;
+  }
+
+  .wd-bus-wrap::after {
+    content: '';
+    width: 1px;
+    height: 8px;
+    background: var(--wire);
+  }
+
+  /* Stack ServiceCard above Bindings cleanly */
+  .wd-body-2col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wd-mid-wire {
+    padding-top: 0;
+    height: 8px;
+  }
+
+  .wd-h-arrow-svg {
+    transform: rotate(90deg);
+    width: 10px;
+    height: 10px;
+  }
+
+  .wd-service-shell {
+    padding: 2px;
+    border-radius: 9px;
+  }
+
+  .wd-service-head {
+    min-height: 24px;
+    padding: 2px 8px;
+  }
+
+  .wd-service-sec {
+    gap: 2px;
+    padding: 3px 8px;
+  }
+
+  /* Compact single-line Deployment strip on 352px (keeps S3 well under 560px while retaining bar & split) */
+  .wd-deploy-sec .wd-ver-row {
+    display: none;
+  }
+
+  .wd-out-desktop {
+    display: none;
+  }
+
+  /* Keep ALL 8 BINDING -> resource pairs readable on 352px */
+  .wd-bind-shell {
+    padding: 2px;
+    border-radius: 9px;
+  }
+
+  .wd-bind-head-face {
+    min-height: 24px;
+    padding: 1px 4px 1px 7px;
+  }
+
+  .wd-bind-body {
+    padding: 3px 2px 1px;
+  }
+
+  .wd-bind-list {
+    row-gap: 0;
+    column-gap: 4px;
+  }
+
+  .wd-bind-row {
+    min-height: 19px;
+    padding: 0 5px;
+  }
+
+  .wd-out-narrow {
+    display: grid;
+    grid-template-columns: 71px minmax(0, 1fr);
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    margin-top: 2px;
+    padding: 3px 5px 1px;
+    border-top: 1px solid var(--color-kumo-hairline);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-color-kumo-default);
+  }
+
+  .wd-insp-panel {
+    padding: 4px 10px 10px;
+  }
+
+  .wd-split-insp,
+  .wd-worker-insp-grid,
+  .wd-cov-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wd-master-wrap {
+    max-height: 160px;
+  }
+
+  .wd-footer {
+    min-height: 30px;
+    padding: 2px var(--pad-r) 2px 10px;
+  }
+
+  .wd-wide-only {
+    display: none;
+  }
+
+  .wd-narrow-only {
+    display: inline;
+  }
+
+  .wd-fs-canvas {
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 0;
+  }
+
+  .wd-fs-wires {
+    display: none;
+  }
+}
+
+/* ── Reduced motion ── */
+@media (prefers-reduced-motion: reduce) {
+  .wd :active {
+    scale: none !important;
+  }
+
+  .wd-caret {
+    transition: none;
+  }
+
+  .wd .wd-spin {
+    animation: wd-pulse 1.2s ease-in-out infinite;
+  }
+
+  .wd .wd-skel-line,
+  .wd .wd-skel-card {
+    animation: none;
+    opacity: 0.65;
+  }
 }
