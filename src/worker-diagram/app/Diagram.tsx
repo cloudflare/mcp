@@ -26,6 +26,7 @@ import type {
 } from './model'
 import type { WorkerDiagram } from '../contract'
 import { FullscreenWires } from './wires'
+import { InlineFlow } from './InlineFlow'
 
 export interface HostBridge {
   readonly openLink: (url: string) => Promise<void>
@@ -1695,7 +1696,7 @@ export function Diagram({
           onNavigateBack={onNavigateBack}
         />
       ) : (
-        <InlineReceipt key={`${model.requestId}:${model.workerName}`} model={model} host={host} />
+        <InlineFlow key={`${model.requestId}:${model.workerName}`} model={model} host={host} />
       )}
     </div>
   )
