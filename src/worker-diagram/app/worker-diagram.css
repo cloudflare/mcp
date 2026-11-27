@@ -1455,7 +1455,7 @@
 }
 
 /* Stack sidebar below map when fullscreen container is narrow (Claude side panel ~320px+) */
-@container wd (width < 680px) {
+@container wd (width < 904px) {
   .wd-fs-layout[data-sidebar-open] {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1662,12 +1662,12 @@
 .wd-fl {
   position: relative;
   display: grid;
-  grid-template-columns: 212px minmax(0, 1fr);
+  grid-template-columns: 232px minmax(0, 1fr);
   grid-template-areas:
     'in in'
     'mid out';
   column-gap: 26px;
-  row-gap: 30px;
+  row-gap: 26px;
   align-items: start;
   padding: 2px var(--pad-body-r) 12px;
 }
@@ -1695,7 +1695,7 @@
 .wd-fl-in {
   grid-area: in;
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
   gap: 12px;
   align-items: start;
 }
@@ -1841,4 +1841,149 @@
 
 .wd-fs-empty.wd-warn-inline {
   color: var(--warn-ink);
+}
+
+/* Tightened flow: list-like row rhythm inside dashboard shells. */
+.wd-fl .wd-fs-body {
+  padding: 3px 4px 2px;
+  gap: 4px;
+}
+
+.wd-fl .wd-fs-list {
+  gap: 0;
+}
+
+.wd-fl .wd-fl-row {
+  min-height: 20px;
+  padding: 1px 5px;
+}
+
+.wd-fl .wd-fl-brow {
+  min-height: 20px;
+  padding: 1px 5px;
+  grid-template-columns: 70px max-content auto minmax(0, 1fr);
+}
+
+.wd-fl .wd-fs-head {
+  min-height: 28px;
+}
+
+.wd-fl .wd-service-sec {
+  gap: 4px;
+  padding: 6px 8px;
+}
+
+.wd-fl .wd-service-head {
+  min-height: 30px;
+  padding: 4px 8px;
+}
+
+.wd-fl-wname {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wd-fl-host {
+  font-size: 12px;
+}
+
+.wd-fl-unk {
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--warn-ink);
+}
+
+.wd-fl-wire[data-empty] {
+  stroke-dasharray: 2 3;
+  opacity: 0.6;
+}
+
+/* Narrow receipt in dashboard node shells, joined by short down-arrows. */
+.wd-shelled .wd-receipt-body {
+  gap: 16px;
+}
+
+.wd-shelled :is(.wd-section, .wd-health-strip) {
+  position: relative;
+}
+
+.wd-shelled .wd-section {
+  padding: 3px 3px 5px;
+}
+
+.wd-shelled .wd-section > :not(.wd-sec-head) {
+  margin-inline: 6px;
+}
+
+.wd-shelled .wd-sec-head {
+  min-height: 28px;
+  padding: 2px 4px 2px 8px;
+  border-radius: 7px;
+  background: var(--bg);
+  box-shadow:
+    inset 0 0 0 1px var(--color-kumo-line),
+    var(--face-shadow);
+}
+
+.wd-shelled .wd-health-strip {
+  box-shadow:
+    inset 0 0 0 1px var(--color-kumo-line),
+    var(--face-shadow);
+}
+
+.wd-health-mark {
+  display: none;
+}
+
+.wd-shelled .wd-health-mark {
+  display: inline-flex;
+  color: var(--text-color-kumo-strong);
+}
+
+.wd-shelled .wd-receipt-body > :is(.wd-health-strip, [data-section='bindings'])::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -15px;
+  width: 1.35px;
+  height: 12px;
+  background: var(--wire);
+}
+
+.wd-shelled .wd-receipt-body > :is(.wd-health-strip, [data-section='bindings'])::after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 3px);
+  top: -8px;
+  width: 6px;
+  height: 6px;
+  border-right: 1.35px solid var(--wire);
+  border-bottom: 1.35px solid var(--wire);
+  rotate: 45deg;
+}
+
+.wd-shelled .wd-receipt-body {
+  gap: 13px;
+}
+
+.wd-shelled .wd-sec-head {
+  min-height: 24px;
+}
+
+.wd-shelled .wd-health-strip {
+  justify-content: flex-start;
+}
+
+.wd-shelled .wd-receipt-body > :is(.wd-health-strip, [data-section='bindings'])::before {
+  top: -12px;
+  height: 10px;
+}
+
+.wd-shelled .wd-receipt-body > :is(.wd-health-strip, [data-section='bindings'])::after {
+  top: -7px;
+}
+
+.wd-shelled .wd-section {
+  padding-bottom: 3px;
 }

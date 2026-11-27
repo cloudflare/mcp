@@ -67,11 +67,13 @@ function Disclosure({
   id,
   open,
   label,
+  ariaLabel,
   onToggle
 }: {
   id: string
   open: boolean
   label: string
+  ariaLabel?: string
   onToggle: () => void
 }) {
   return (
@@ -80,6 +82,7 @@ function Disclosure({
       className="wd-disc-btn wd-fl-disc"
       data-disclosure={id}
       aria-expanded={open}
+      aria-label={open ? undefined : ariaLabel}
       onClick={onToggle}
     >
       <span>{open ? 'Show less' : label}</span>
@@ -124,10 +127,29 @@ const TRIGGER_LABEL: Record<(typeof TRIGGER_KINDS)[number], string> = {
   tail: 'Tail from'
 }
 
+const SHORT_TYPES = new Map([
+  ['Svc', 'Service'],
+  ['WF', 'Workflow'],
+  ['Vec', 'Vectorize'],
+  ['AE', 'Analytics Engine'],
+  ['HD', 'Hyperdrive']
+])
+
+/** The overflow summary abbreviates types to fit a list row; the flow has room to name them. */
+function spellOut(summary: string): string {
+  return summary
+    .split(' · ')
+    .map((part) => {
+      const m = /^(\d+ )?(.+)$/.exec(part)
+      return m ? `${m[1] ?? ''}${SHORT_TYPES.get(m[2] ?? '') ?? m[2] ?? ''}` : part
+    })
+    .join(' · ')
+}
+
 // ── Connectors ───────────────────────────────────────────────────────────────
 
-type Edge = { from: string; to: string; side: 'down' | 'right' }
-type Wire = { id: string; d: string; arrow: string }
+type Edge = { from: string; to: string; side: 'down' | 'right'; empty?: boolean }
+type Wire = { id: string; d: string; arrow: string; empty: boolean }
 
 const R = 6
 const snap = (v: number) => Math.round(v * 2) / 2
@@ -206,6 +228,7 @@ function computeWires(root: HTMLElement, edges: ReadonlyArray<Edge>): Array<Wire
       const y2 = b.top - 2
       wires.push({
         id: `${e.from}-${e.to}`,
+        empty: Boolean(e.empty),
         d: elbowDown(x1, a.bottom, x2, y2, ((busY.get(e.to) ?? a.bottom) + b.top) / 2),
         arrow: `M${snap(x2 - 3.5)} ${snap(y2 - 6)}L${snap(x2)} ${snap(y2)}L${snap(x2 + 3.5)} ${snap(y2 - 6)}`
       })
@@ -213,6 +236,7 @@ function computeWires(root: HTMLElement, edges: ReadonlyArray<Edge>): Array<Wire
       const x2 = b.left - 2
       wires.push({
         id: `${e.from}-${e.to}`,
+        empty: Boolean(e.empty),
         d: elbowRight(a.right, a.my, x2, b.my),
         arrow: `M${snap(x2 - 6)} ${snap(b.my - 3.5)}L${snap(x2)} ${snap(b.my)}L${snap(x2 - 6)} ${snap(b.my + 3.5)}`
       })
@@ -264,10 +288,16 @@ function FlowWires({ edges, depKey }: { edges: ReadonlyArray<Edge>; depKey: stri
       aria-hidden="true"
     >
       {state.wires.map((w) => (
-        <g key={w.id}>
-          <path d={w.d} className="wd-fl-wire" />
-          <path d={w.arrow} className="wd-fl-wire" />
-        </g>
+        <path key={w.id} d={w.d} className="wd-fl-wire" data-empty={w.empty ? '' : undefined} />
+      ))}
+      {/* Converging edges share one arrowhead; it dims only when every edge into it is empty. */}
+      {Array.from(new Set(state.wires.map((w) => w.arrow))).map((arrow) => (
+        <path
+          key={arrow}
+          d={arrow}
+          className="wd-fl-wire"
+          data-empty={state.wires.every((o) => o.arrow !== arrow || o.empty) ? '' : undefined}
+        />
       ))}
     </svg>
   )
@@ -312,7 +342,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
   const previews = deployment?.previews ?? []
   const shownDomains = urlsOpen ? domainItems : domainItems.slice(0, 2)
   const shownRoutes = urlsOpen ? routeItems : routeItems.slice(0, 1)
-  const urlCount = devItems.length + domainItems.length + routeItems.length
+  const urlCount = devItems.length + domainItems.length + routeItems.length + previews.length
   const hiddenUrls =
     domainItems.length -
     shownDomains.length +
@@ -353,7 +383,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
       {[...devItems, ...shownDomains].map((item) => (
         <li key={item.id} className="wd-fs-row-flat wd-fl-row">
           <span
-            className="wd-fs-val wd-fl-host"
+            className="wd-fs-val wd-mono wd-fl-host"
             data-off={item.status === 'disabled' ? '' : undefined}
           >
             <Host text={item.primaryText} />
@@ -365,9 +395,6 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
         <li key={item.id} className="wd-fs-row-flat wd-fl-row">
           <span className="wd-fs-val wd-mono wd-fl-route">
             <Host text={item.primaryText} />
-            {!urlsOpen && routeItems.length > 1 ? (
-              <span className="wd-muted wd-tabnum"> +{routeItems.length - 1}</span>
-            ) : null}
           </span>
           <span className="wd-fl-tag">Route</span>
         </li>
@@ -407,9 +434,6 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
             <span className="wd-fl-tk">{TRIGGER_LABEL[kind]}</span>
             <span className={kind === 'schedule' ? 'wd-fs-val wd-mono' : 'wd-fs-val'}>
               {item.primaryText}
-              {!trigOpen && items.length > 1 ? (
-                <span className="wd-muted wd-tabnum"> +{items.length - 1}</span>
-              ) : null}
             </span>
           </li>
         ))
@@ -444,6 +468,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
             id="urls"
             open={urlsOpen}
             label={`+${hiddenUrls}`}
+            ariaLabel={`Show ${hiddenUrls} more domains and routes`}
             onToggle={() => setUrlsOpen((v) => !v)}
           />
         ) : null}
@@ -459,6 +484,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
                   id="triggers"
                   open={trigOpen}
                   label={`+${hiddenTriggers}`}
+                  ariaLabel={`Show ${hiddenTriggers} more triggers`}
                   onToggle={() => setTrigOpen((v) => !v)}
                 />
               ) : null}
@@ -489,6 +515,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
             id="triggers"
             open={trigOpen}
             label={`+${hiddenTriggers}`}
+            ariaLabel={`Show ${hiddenTriggers} more triggers`}
             onToggle={() => setTrigOpen((v) => !v)}
           />
         ) : null}
@@ -502,8 +529,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
       <div className="wd-service-card">
         <div className="wd-service-head wd-fl-whead" data-fl-anchor="">
           <CodeIcon size={14} weight="bold" className="wd-code-ico" aria-hidden="true" />
-          <span className="wd-service-name">{model.workerName}</span>
-          <span className="wd-live-dot" aria-hidden="true" />
+          <span className="wd-service-name wd-fl-wname">{model.workerName}</span>
         </div>
         <div className="wd-service-sec wd-fl-obs">
           <span className="wd-kv-row">
@@ -596,10 +622,12 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
                 <span className="wd-fl-btype">{item.typeShort}</span>
                 <span className="wd-mono wd-strong wd-fl-bname">{item.bindingName}</span>
                 <ArrowRightIcon size={11} weight="bold" className="wd-muted" aria-hidden="true" />
-                <span className={item.unresolvedName ? 'wd-fs-val wd-mono' : 'wd-fs-val'}>
-                  {item.primaryText}
+                <span className="wd-fs-val">
+                  <span className={item.unresolvedName ? 'wd-mono' : undefined}>
+                    {item.primaryText}
+                  </span>
                   {hasUnk && item.unresolvedName ? (
-                    <span className="wd-b-unk"> name unread</span>
+                    <span className="wd-fl-unk"> name unread</span>
                   ) : null}
                 </span>
               </li>
@@ -614,7 +642,9 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
               label={`Show ${bindings.overflowCount} more`}
               onToggle={() => setBindOpen((v) => !v)}
             />
-            {!bindOpen ? <span className="wd-fl-more-sum">{bindings.overflowSummary}</span> : null}
+            {!bindOpen ? (
+              <span className="wd-fl-more-sum">{spellOut(bindings.overflowSummary)}</span>
+            ) : null}
           </div>
         ) : null}
         {narrow && hasOutputs ? (
@@ -648,9 +678,19 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
         { from: 'worker', to: 'bindings', side: 'down' }
       ]
     : [
-        { from: 'urls', to: 'worker', side: 'down' },
-        { from: 'triggers', to: 'worker', side: 'down' },
-        { from: 'worker', to: 'bindings', side: 'right' },
+        { from: 'urls', to: 'worker', side: 'down', empty: urlCount === 0 && !urlsIncomplete },
+        {
+          from: 'triggers',
+          to: 'worker',
+          side: 'down',
+          empty: triggerItems.length === 0 && !trigIncomplete
+        },
+        {
+          from: 'worker',
+          to: 'bindings',
+          side: 'right',
+          empty: bindings.count === 0 && !bindings.incomplete
+        },
         ...(hasOutputs ? [{ from: 'worker', to: 'outputs', side: 'down' as const }] : [])
       ]
 

@@ -307,7 +307,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
 
   return (
     <section
-      className="wd"
+      className="wd wd-shelled"
       data-display="inline"
       data-incomplete={coverage.hasGaps ? '' : undefined}
       aria-label={`Worker architecture receipt: ${model.workerName}`}
@@ -495,6 +495,9 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
 
         {/* Logs, Traces and rollout */}
         <div className="wd-health-strip" data-section="health">
+          <span className="wd-health-mark" aria-hidden="true">
+            <CodeIcon size={13} weight="bold" />
+          </span>
           <div className="wd-health-obs">
             <span className="wd-health-item">
               <span className="wd-health-lbl">Logs</span>
@@ -716,9 +719,13 @@ function FullscreenWorkbench({
   // button leaves focus in the host, and the App mustn't take it.
   useEffect(() => {
     if (document.hasFocus() && document.activeElement === document.body) {
-      sidebarRef.current
-        ?.querySelector<HTMLElement>('[data-insp-heading]')
-        ?.focus({ preventScroll: true })
+      const sidebar = sidebarRef.current
+      // Docked below the map, the heading is off screen: start on the Worker node instead.
+      const below = sidebar ? sidebar.getBoundingClientRect().top >= window.innerHeight : false
+      const target = below
+        ? document.querySelector<HTMLElement>('[data-disclosure="inspect-worker"]')
+        : sidebar?.querySelector<HTMLElement>('[data-insp-heading]')
+      target?.focus({ preventScroll: true })
     }
   }, [])
 
@@ -728,6 +735,7 @@ function FullscreenWorkbench({
     }
     const heading = sidebarRef.current?.querySelector<HTMLElement>('[data-insp-heading]')
     heading?.focus({ preventScroll: true })
+    heading?.scrollIntoView({ block: 'nearest' })
   }, [focusTick])
 
   const runAction = useCallback(
@@ -1660,6 +1668,22 @@ export function Diagram({
 }) {
   const model = useMemo(() => buildCompactModel(diagram), [diagram])
   const [kbdMode, setKbdMode] = useState(false)
+  // Below the family breakpoint the flow can't hold its two-dimensional shape: show the receipt in node shells.
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const [narrow, setNarrow] = useState(false)
+  useEffect(() => {
+    const el = wrapRef.current
+    if (!el) {
+      return
+    }
+    const ro = new ResizeObserver(([entry]) => {
+      if (entry) {
+        setNarrow(entry.contentRect.width < 440)
+      }
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1685,7 +1709,7 @@ export function Diagram({
   }, [])
 
   return (
-    <div className="wd-root-wrap" data-kbd={kbdMode ? '' : undefined}>
+    <div ref={wrapRef} className="wd-root-wrap" data-kbd={kbdMode ? '' : undefined}>
       {displayMode === 'fullscreen' ? (
         <FullscreenWorkbench
           key={`${model.requestId}:${model.workerName}`}
@@ -1695,6 +1719,8 @@ export function Diagram({
           onNavigateDiagram={onNavigateDiagram}
           onNavigateBack={onNavigateBack}
         />
+      ) : narrow ? (
+        <InlineReceipt key={`${model.requestId}:${model.workerName}`} model={model} host={host} />
       ) : (
         <InlineFlow key={`${model.requestId}:${model.workerName}`} model={model} host={host} />
       )}
