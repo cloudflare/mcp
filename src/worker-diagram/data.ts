@@ -21,8 +21,9 @@ export const Deployment = z
       new Set(value.versions.map((version) => version.version_id)).size !== value.versions.length ||
       Math.abs(value.versions.reduce((sum, version) => sum + version.percentage, 0) - 100) >
         0.000001
-    )
+    ) {
       ctx.addIssue({ code: 'custom', message: 'Invalid deployment allocation' })
+    }
   })
 export const DeploymentPage = z.object({
   page: z.literal(1),
@@ -42,12 +43,14 @@ export const ACTIVE_VERSION_LIMIT = 2
 
 export function observabilityState(value: unknown, field: 'logs' | 'traces') {
   const parsed = z.object({ enabled: z.boolean().optional() }).safeParse(value)
-  if (!parsed.success) return 'unknown' as const
-  if (parsed.data.enabled === false) return 'disabled' as const
-  const detail = z
-    .object({ enabled: z.boolean() })
-    .safeParse((value as Record<string, unknown>)[field])
-  const enabled = detail.success ? detail.data.enabled : undefined
+  if (!parsed.success) {
+    return 'unknown' as const
+  }
+  if (parsed.data.enabled === false) {
+    return 'disabled' as const
+  }
+  const detail = z.object({ [field]: z.object({ enabled: z.boolean() }) }).safeParse(value)
+  const enabled = detail.success ? detail.data[field]?.enabled : undefined
   return enabled === undefined
     ? ('unknown' as const)
     : enabled

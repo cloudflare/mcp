@@ -6,9 +6,9 @@ import {
   DIAGRAM_TOOL_NAME,
   DIAGRAM_TOOL_TITLE,
   DiagramInputSchema,
-  WorkerDiagramSchema,
-  type WorkerDiagram
+  WorkerDiagramSchema
 } from './contract'
+import type { WorkerDiagram } from './contract'
 import { appHtml } from './app-html.generated'
 
 /** workers_diagram: one Worker's configured connections, triggers and bindings. */
@@ -34,6 +34,7 @@ export const workerDiagramApp = defineMcpApp({
       const text = result.content.find((block) => block.type === 'text')?.text
       return { ok: false, text: text ?? 'Worker diagram collection failed.', ...meta }
     }
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The collector builds structuredContent with WorkerDiagramSchema, and defineMcpApp parses it again.
     return { ok: true, value: result.structuredContent as WorkerDiagram, ...meta }
   }
 })

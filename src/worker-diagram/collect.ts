@@ -2,14 +2,18 @@ import { z } from 'zod'
 import { env } from 'cloudflare:workers'
 import type { CallToolResult } from '@modelcontextprotocol/server'
 import type { AuthProps } from '../auth/types'
-import { acceptedPermissions, type Connection } from '../api-permissions'
+import { acceptedPermissions } from '../api-permissions'
+import type { Connection } from '../api-permissions'
 import type { CallPlan } from '../forge-tools/plan'
 import { PERMISSIONS_EXTENSION } from '../forge-tools/policy'
 import { USER_AGENT } from '../constants'
 import { apiCallResult } from '../tools/api-call-result'
-import { WWW_AUTHENTICATE_META_KEY, type ScopeChallenge } from '../scope-challenge'
-import { WorkerDiagramSchema, type DiagramInput, type WorkerDiagram } from './contract'
-import { projectConfiguration, type DeployedVersion, type QueueProducer } from './project'
+import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
+import type { ScopeChallenge } from '../scope-challenge'
+import { WorkerDiagramSchema } from './contract'
+import type { DiagramInput, WorkerDiagram } from './contract'
+import { projectConfiguration } from './project'
+import type { DeployedVersion, QueueProducer } from './project'
 import {
   Label,
   Settings,
@@ -90,28 +94,40 @@ class ReadFailure extends Error {
     super('readFailure')
   }
 }
+
+// The collector stops, steps up and records failures through these private error classes.
+// oxlint-disable-next-line @nkzw/no-instanceof -- Thrown only by this module, never across a realm.
+const isStop = (error: unknown): error is Stop => error instanceof Stop
+// oxlint-disable-next-line @nkzw/no-instanceof -- Thrown only by this module, never across a realm.
+const isChallenge = (error: unknown): error is Challenge => error instanceof Challenge
+// oxlint-disable-next-line @nkzw/no-instanceof -- Thrown only by this module, never across a realm.
+const isReadFailure = (error: unknown): error is ReadFailure => error instanceof ReadFailure
 function failure(text: string): CallToolResult {
   return { isError: true, content: [{ type: 'text', text }] }
 }
 
 /** Runs `run` over `items`, at most `limit` at a time, and rethrows the first failure after all settle. */
-async function inParallel<T>(items: T[], limit: number, run: (item: T) => Promise<void>) {
+async function inParallel<T>(items: Array<T>, limit: number, run: (item: T) => Promise<void>) {
   let next = 0
   let failed = false
   let failure: unknown
   const lane = async () => {
     while (next < items.length && !failed) {
-      const item = items[next++]!
+      const item = items[next++]
       try {
         await run(item)
       } catch (error) {
-        if (!failed) failure = error
+        if (!failed) {
+          failure = error
+        }
         failed = true
       }
     }
   }
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane))
-  if (failed) throw failure
+  if (failed) {
+    throw failure
+  }
 }
 
 /**
@@ -124,12 +140,15 @@ async function findWorkerAccount(
   props: AuthProps,
   signal: AbortSignal
 ): Promise<string | CallToolResult> {
-  if (props.type === 'account_token') return props.account.id
+  if (props.type === 'account_token') {
+    return props.account.id
+  }
   const accounts = props.accounts.filter((account) => /^[a-fA-F0-9]{32}$/.test(account.id))
-  if (!accounts.length)
+  if (!accounts.length) {
     return failure(
       'This sign-in reaches too many accounts to search. Pass account_id for the account that has this Worker.'
     )
+  }
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
   const base = env.CLOUDFLARE_API_BASE.replace(/\/$/, '')
   const probes = await Promise.all(
@@ -151,16 +170,49 @@ async function findWorkerAccount(
       }
     })
   )
-  if (signal.aborted) return failure('Worker diagram collection cancelled.')
+  if (signal.aborted) {
+    return failure('Worker diagram collection cancelled.')
+  }
   const matches = probes.filter((account) => account !== undefined)
-  if (matches.length === 1) return matches[0]!.id
-  if (!matches.length)
+  if (matches.length === 1) {
+    return matches[0].id
+  }
+  if (!matches.length) {
     return failure(
       `No Worker with that name was found in the ${accounts.length} accounts this sign-in can read. Check the Worker name, or pass account_id.`
     )
+  }
   return failure(
     `More than one account has a Worker with that name: ${matches.map((account) => `${account.name} (${account.id})`).join(', ')}. Pass account_id for the one you mean.`
   )
+}
+
+/** The listener a cancellable wait starts with, before it has one to remove. */
+const ignore = (): void => undefined
+
+/** A URL's query parameters in a stable order, to compare two URLs' queries. */
+const sortedQuery = (value: URL) =>
+  [...value.searchParams]
+    .map((pair) => JSON.stringify(pair))
+    .sort()
+    .join(',')
+
+/** Mark a list read partial unless its `result_info` proves one complete page of `count` items. */
+function enumeration(info: unknown, partial: (reason: Reason) => void, count: number) {
+  const parsed = Page.safeParse(info)
+  if (!parsed.success) {
+    partial('unprovenEnumeration')
+    return
+  }
+  if (parsed.data.page !== 1 || parsed.data.total_pages > 1) {
+    partial('unsupportedPagination')
+  }
+  if (parsed.data.total_pages === 0 && count > 0) {
+    partial('readFailure')
+  }
+  if (parsed.data.total_count !== count) {
+    partial('unprovenEnumeration')
+  }
 }
 
 /** Request-local bounds only. An external admission gate must enforce any run-wide approval. */
@@ -180,10 +232,13 @@ export async function collectWorkerDiagram(
 ): Promise<CallToolResult> {
   const account =
     requested.account_id ?? (await findWorkerAccount(requested.script_name, props, signal))
-  if (typeof account !== 'string') return account
+  if (typeof account !== 'string') {
+    return account
+  }
   const input = { account_id: account, script_name: requested.script_name }
-  if (props.type === 'account_token' && props.account.id !== input.account_id)
+  if (props.type === 'account_token' && props.account.id !== input.account_id) {
     return failure('Worker diagram account does not match this account credential.')
+  }
 
   const controller = new AbortController()
   const deadlineAt = Date.now() + 45_000
@@ -192,13 +247,14 @@ export async function collectWorkerDiagram(
   const timer = setTimeout(abort, 45_000)
   let attempts = 0
   let rootEstablished = false
-  let worker: WorkerDiagram['worker'] = { name: input.script_name }
-  const relationships: Relationship[] = []
+  const worker: WorkerDiagram['worker'] = { name: input.script_name }
+  const relationships: Array<Relationship> = []
   const relationshipKeys = new Set<string>()
-  const queueProducers: QueueProducer[] = []
-  const deployedVersions: Array<{ id: string; percentage: number; urls: string[] }> = []
+  const queueProducers: Array<QueueProducer> = []
+  const deployedVersions: Array<{ id: string; percentage: number; urls: Array<string> }> = []
   let omittedRootVersions = 0
   let omittedReverseVersions = 0
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- One entry per key of the coverage schema, so it is the coverage object.
   const coverage = Object.fromEntries(
     Object.keys(WorkerDiagramSchema.shape.coverage.shape).map((key) => [
       key,
@@ -208,16 +264,24 @@ export async function collectWorkerDiagram(
   coverage.emailTriggers = { state: 'unsupported', reads: 0 }
   const verifiedZones = new Set<string>()
   const check = () => {
-    if (signal.aborted) throw new Stop('cancelled')
-    if (controller.signal.aborted || Date.now() >= deadlineAt) throw new Stop('deadline')
-    if (attempts >= 48) throw new Stop('budget')
+    if (signal.aborted) {
+      throw new Stop('cancelled')
+    }
+    if (controller.signal.aborted || Date.now() >= deadlineAt) {
+      throw new Stop('deadline')
+    }
+    if (attempts >= 48) {
+      throw new Stop('budget')
+    }
   }
   async function wait<T>(promise: Promise<T>): Promise<T> {
-    let onAbort: () => void = () => {}
+    let onAbort: () => void = ignore
     const cancelled = new Promise<never>((_resolve, reject) => {
       onAbort = () => reject(new Stop(signal.aborted ? 'cancelled' : 'deadline'))
       controller.signal.addEventListener('abort', onAbort, { once: true })
-      if (controller.signal.aborted || signal.aborted) onAbort()
+      if (controller.signal.aborted || signal.aborted) {
+        onAbort()
+      }
     })
     try {
       return await Promise.race([promise, cancelled])
@@ -226,12 +290,20 @@ export async function collectWorkerDiagram(
     }
   }
   const add = (edge: Relationship) => {
-    if (signal.aborted) throw new Stop('cancelled')
-    if (controller.signal.aborted || Date.now() >= deadlineAt) throw new Stop('deadline')
+    if (signal.aborted) {
+      throw new Stop('cancelled')
+    }
+    if (controller.signal.aborted || Date.now() >= deadlineAt) {
+      throw new Stop('deadline')
+    }
     const safe = WorkerDiagramSchema.shape.relationships.element.parse(edge)
     const key = JSON.stringify(safe)
-    if (relationshipKeys.has(key)) return
-    if (relationships.length >= 200) throw new Stop('budget')
+    if (relationshipKeys.has(key)) {
+      return
+    }
+    if (relationships.length >= 200) {
+      throw new Stop('budget')
+    }
     relationshipKeys.add(key)
     relationships.push(safe)
   }
@@ -250,21 +322,19 @@ export async function collectWorkerDiagram(
       })
     )
     check()
-    if (plan.kind !== 'request') throw new ReadFailure()
+    if (plan.kind !== 'request') {
+      throw new ReadFailure()
+    }
     const base = new URL(env.CLOUDFLARE_API_BASE)
     const url = new URL(plan.url)
-    const expectedPath = template.replace(/\{([^}]+)\}/g, (_match, key: string) =>
+    const expectedPath = template.replaceAll(/\{([^}]+)\}/g, (_match, key: string) =>
       encodeURIComponent(path[key] ?? '')
     )
     const expectedPathname = base.pathname.replace(/\/$/, '') + expectedPath
     const expected = new URL(base.origin + expectedPathname)
-    for (const [key, value] of Object.entries(query ?? {}))
+    for (const [key, value] of Object.entries(query ?? {})) {
       expected.searchParams.set(key, String(value))
-    const sortedQuery = (value: URL) =>
-      [...value.searchParams]
-        .sort()
-        .map((pair) => JSON.stringify(pair))
-        .join(',')
+    }
     if (
       plan.method !== 'GET' ||
       plan.body !== undefined ||
@@ -277,9 +347,10 @@ export async function collectWorkerDiagram(
       sortedQuery(url) !== sortedQuery(expected) ||
       (path.account_id !== undefined && path.account_id !== input.account_id) ||
       (op === 'zones' && query?.['account.id'] !== input.account_id) ||
-      (op === 'routes' && !verifiedZones.has(path.zone_id!))
-    )
+      (op === 'routes' && !verifiedZones.has(path.zone_id))
+    ) {
       throw new ReadFailure()
+    }
     check()
     attempts++
     let response: Response | undefined
@@ -302,18 +373,26 @@ export async function collectWorkerDiagram(
         void response.body?.cancel().catch(() => {})
         throw new ReadFailure()
       }
-      const reader = response.body?.getReader()
-      const chunks: Uint8Array[] = []
+      const reader: ReadableStreamDefaultReader<Uint8Array> | undefined = response.body?.getReader()
+      const chunks: Array<Uint8Array> = []
       let size = 0
       if (reader) {
         try {
           for (;;) {
-            if (signal.aborted) throw new Stop('cancelled')
-            if (controller.signal.aborted || Date.now() >= deadlineAt) throw new Stop('deadline')
+            if (signal.aborted) {
+              throw new Stop('cancelled')
+            }
+            if (controller.signal.aborted || Date.now() >= deadlineAt) {
+              throw new Stop('deadline')
+            }
             const chunk = await wait(reader.read())
-            if (chunk.done) break
+            if (chunk.done) {
+              break
+            }
             size += chunk.value.byteLength
-            if (size > 1_048_576) throw new ReadFailure()
+            if (size > 1_048_576) {
+              throw new ReadFailure()
+            }
             chunks.push(chunk.value)
           }
         } catch (error) {
@@ -331,16 +410,32 @@ export async function collectWorkerDiagram(
       }
       body = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes))
     } catch (error) {
-      if (signal.aborted) throw new Stop('cancelled')
-      if (controller.signal.aborted || Date.now() >= deadlineAt) throw new Stop('deadline')
-      if (error instanceof Stop) throw error
+      if (signal.aborted) {
+        throw new Stop('cancelled')
+      }
+      if (controller.signal.aborted || Date.now() >= deadlineAt) {
+        throw new Stop('deadline')
+      }
+      if (isStop(error)) {
+        throw error
+      }
       // A refused response still needs scope review when its body is unavailable or oversized.
-      if (response?.status === 401 || response?.status === 403) body = null
-      else throw new ReadFailure()
+      if (response?.status === 401 || response?.status === 403) {
+        // oxlint-disable-next-line quality/no-known-value-widening -- body is the unparsed JSON; null means none was read.
+        body = null
+      } else {
+        throw new ReadFailure()
+      }
     }
-    if (!response) throw new ReadFailure()
-    if (signal.aborted) throw new Stop('cancelled')
-    if (controller.signal.aborted || Date.now() >= deadlineAt) throw new Stop('deadline')
+    if (!response) {
+      throw new ReadFailure()
+    }
+    if (signal.aborted) {
+      throw new Stop('cancelled')
+    }
+    if (controller.signal.aborted || Date.now() >= deadlineAt) {
+      throw new Stop('deadline')
+    }
     const result = apiCallResult(
       {
         method: 'GET',
@@ -371,19 +466,22 @@ export async function collectWorkerDiagram(
       }
       throw new Challenge(safe)
     }
-    if (result.isError)
+    if (result.isError) {
       throw new ReadFailure(
         response.status === 401 || response.status === 403 || response.status === 200
       )
+    }
     const envelope = Envelope.parse(body)
-    if (envelope.success === false) throw new ReadFailure()
+    if (envelope.success === false) {
+      throw new ReadFailure()
+    }
     return envelope
   }
 
   const accountPath = { account_id: input.account_id }
   const scriptPath = { ...accountPath, script_name: input.script_name }
   async function category(
-    keys: CoverageKey[],
+    keys: Array<CoverageKey>,
     action: (partial: (reason: Reason) => void) => Promise<void>
   ) {
     const start = attempts
@@ -391,15 +489,17 @@ export async function collectWorkerDiagram(
     const reasons = new Set<Reason>()
     try {
       await action((reason) => reasons.add(reason))
-      for (const key of keys)
+      for (const key of keys) {
         coverage[key] = reasons.size
           ? { state: 'partial', reads: attempts - start, reasons: [...reasons] }
           : { state: 'complete', reads: attempts - start }
+      }
     } catch (error) {
-      if (error instanceof Challenge || (error instanceof Stop && error.reason === 'cancelled'))
+      if (isChallenge(error) || (isStop(error) && error.reason === 'cancelled')) {
         throw error
+      }
       for (const key of keys) {
-        if (error instanceof Stop)
+        if (isStop(error)) {
           coverage[key] =
             attempts === start && relationships.length === edgeStart
               ? {
@@ -412,7 +512,7 @@ export async function collectWorkerDiagram(
                   reads: attempts - start,
                   reasons: [error.reason === 'deadline' ? 'deadline' : 'budget']
                 }
-        else
+        } else {
           coverage[key] =
             relationships.length > edgeStart || attempts - start > 1
               ? {
@@ -421,11 +521,14 @@ export async function collectWorkerDiagram(
                   reasons: [...new Set<Reason>([...reasons, 'readFailure'])]
                 }
               : {
-                  state: error instanceof ReadFailure && error.denied ? 'denied' : 'failed',
+                  state: isReadFailure(error) && error.denied ? 'denied' : 'failed',
                   reads: attempts - start
                 }
+        }
       }
-      if (error instanceof Stop) throw error
+      if (isStop(error)) {
+        throw error
+      }
     }
   }
 
@@ -446,16 +549,6 @@ export async function collectWorkerDiagram(
         coverage.queues = { state: 'partial', reads: 0, reasons: ['unprovenEnumeration'] }
       }
     })
-  }
-  function enumeration(info: unknown, partial: (reason: Reason) => void, count: number) {
-    const parsed = Page.safeParse(info)
-    if (!parsed.success) {
-      partial('unprovenEnumeration')
-      return
-    }
-    if (parsed.data.page !== 1 || parsed.data.total_pages > 1) partial('unsupportedPagination')
-    if (parsed.data.total_pages === 0 && count > 0) partial('readFailure')
-    if (parsed.data.total_count !== count) partial('unprovenEnumeration')
   }
 
   async function activeDeployment(name: string) {
@@ -480,7 +573,9 @@ export async function collectWorkerDiagram(
     rootEstablished = true
     for (const field of ['logs', 'traces'] as const) {
       const state = observabilityState(root.observability, field)
-      if (state !== 'unknown') worker[field] = state
+      if (state !== 'unknown') {
+        worker[field] = state
+      }
       coverage[field] =
         state === 'unknown'
           ? { state: 'partial', reads: attempts - rootStart, reasons: ['unprovenEnumeration'] }
@@ -504,10 +599,13 @@ export async function collectWorkerDiagram(
       }
       omittedRootVersions = worker.deployment.omittedVersions
     })
-    if (worker.deployment) {
+    const { deployment } = worker
+    if (deployment) {
       await category(['deployedBindings', 'resourceBindings'], async (partial) => {
-        const active = worker.deployment!.versions.filter((version) => version.percentage > 0)
-        if (active.length > ACTIVE_VERSION_LIMIT) partial('versionLimit')
+        const active = deployment.versions.filter((version) => version.percentage > 0)
+        if (active.length > ACTIVE_VERSION_LIMIT) {
+          partial('versionLimit')
+        }
         for (const version of active.slice(0, ACTIVE_VERSION_LIMIT)) {
           try {
             const detail = Version.parse(
@@ -519,7 +617,9 @@ export async function collectWorkerDiagram(
                 })
               ).result
             )
-            if (detail.id !== version.id) throw new ReadFailure()
+            if (detail.id !== version.id) {
+              throw new ReadFailure()
+            }
             deployedVersions.push({ ...version, urls: detail.urls })
             project(
               { bindings: detail.bindings, tail_consumers: [] },
@@ -528,43 +628,61 @@ export async function collectWorkerDiagram(
               active.length > 1 ? version : undefined
             )
           } catch (error) {
-            if (error instanceof Stop || error instanceof Challenge) throw error
+            if (isStop(error) || isChallenge(error)) {
+              throw error
+            }
             partial('readFailure')
           }
         }
       })
     }
-    for (const [key, config] of Object.entries(nameLists) as [
-      keyof typeof nameLists,
-      (typeof nameLists)[keyof typeof nameLists]
-    ][]) {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- nameLists is a literal object, so its entries are its own keys and values.
+    for (const [key, config] of Object.entries(nameLists) as Array<
+      [keyof typeof nameLists, (typeof nameLists)[keyof typeof nameLists]]
+    >) {
       await category([key], async (partial) => {
         const edges = relationships.filter(
           (edge) => edge.kind === 'resourceBinding' && edge.endpoint.resourceType === config.type
         )
-        if (coverage.deployedBindings.state !== 'complete') partial('unprovenEnumeration')
-        if (!edges.length) return
+        if (coverage.deployedBindings.state !== 'complete') {
+          partial('unprovenEnumeration')
+        }
+        if (!edges.length) {
+          return
+        }
         const body = await read(config.operation, accountPath)
         const rows = config.rows.parse(body.result)
         const info = NamePage.safeParse(body.result_info)
-        if (!info.success) partial('unprovenEnumeration')
-        else {
-          if (info.data.total_pages !== undefined && info.data.total_pages > 1)
+        if (!info.success) {
+          partial('unprovenEnumeration')
+        } else {
+          if (info.data.total_pages !== undefined && info.data.total_pages > 1) {
             partial('unsupportedPagination')
-          if (info.data.total_count !== rows.length) partial('unprovenEnumeration')
-          if (info.data.count !== undefined && info.data.count !== rows.length)
+          }
+          if (info.data.total_count !== rows.length) {
+            partial('unprovenEnumeration')
+          }
+          if (info.data.count !== undefined && info.data.count !== rows.length) {
             partial('readFailure')
-          if (info.data.total_pages === 0 && rows.length > 0) partial('readFailure')
+          }
+          if (info.data.total_pages === 0 && rows.length > 0) {
+            partial('readFailure')
+          }
         }
         const names = new Map<string, string | null>()
         for (const row of rows) {
           names.set(row.id, names.has(row.id) ? null : row.name)
         }
         for (const edge of edges) {
-          if (edge.kind !== 'resourceBinding') continue
+          if (edge.kind !== 'resourceBinding') {
+            continue
+          }
           const name = edge.endpoint.id && names.get(edge.endpoint.id)
-          if (name) edge.endpoint.name = name
-          else partial('unprovenEnumeration')
+          if (name) {
+            edge.endpoint.name = name
+          } else {
+            partial('unprovenEnumeration')
+          }
         }
       })
     }
@@ -589,9 +707,12 @@ export async function collectWorkerDiagram(
     await category(['previews'], async (partial) => {
       worker.previews =
         previewState === undefined ? 'unknown' : previewState ? 'enabled' : 'disabled'
-      if (worker.previews === 'unknown' || coverage.deployedBindings.state !== 'complete')
+      if (worker.previews === 'unknown' || coverage.deployedBindings.state !== 'complete') {
         partial('unprovenEnumeration')
-      if (worker.deployment?.omittedVersions) partial('versionLimit')
+      }
+      if (worker.deployment?.omittedVersions) {
+        partial('versionLimit')
+      }
       for (const version of deployedVersions) {
         for (const url of version.urls) {
           const parsed = new URL(url)
@@ -621,21 +742,24 @@ export async function collectWorkerDiagram(
       const domains = z
         .array(z.object({ service: Label, hostname: Label, enabled: z.boolean() }))
         .parse(body.result)
-      for (const domain of domains)
-        if (domain.service === input.script_name)
+      for (const domain of domains) {
+        if (domain.service === input.script_name) {
           add({
             kind: 'customDomain',
             endpoint: { kind: 'customDomain', hostname: domain.hostname },
             enabled: domain.enabled
           })
+        }
+      }
       enumeration(body.result_info, partial, domains.length)
     })
     await category(['schedules'], async () => {
       const schedules = z
         .object({ schedules: z.array(z.object({ cron: Label })) })
         .parse((await read('schedules', scriptPath)).result)
-      for (const schedule of schedules.schedules)
+      for (const schedule of schedules.schedules) {
         add({ kind: 'schedule', endpoint: { kind: 'schedule', cron: schedule.cron } })
+      }
     })
     await category(['routes'], async (partial) => {
       let zoneCount = 0
@@ -651,13 +775,18 @@ export async function collectWorkerDiagram(
           info.success &&
           (info.data.page !== page ||
             (expectedPages !== undefined && info.data.total_pages !== expectedPages))
-        )
+        ) {
           throw new ReadFailure()
-        if (info.success) expectedPages = info.data.total_pages
-        const batch: string[] = []
+        }
+        if (info.success) {
+          expectedPages = info.data.total_pages
+        }
+        const batch: Array<string> = []
         let limited = false
         for (const zone of zones) {
-          if (seenZones.has(zone.id)) throw new ReadFailure()
+          if (seenZones.has(zone.id)) {
+            throw new ReadFailure()
+          }
           seenZones.add(zone.id)
           if (zone.account?.id !== input.account_id) {
             partial('unprovenEnumeration')
@@ -684,18 +813,24 @@ export async function collectWorkerDiagram(
               )
               .parse(routeBody.result)
             enumeration(routeBody.result_info, partial, routes.length)
-            for (const route of routes)
-              if (route.script === input.script_name)
+            for (const route of routes) {
+              if (route.script === input.script_name) {
                 add({
                   kind: 'route',
                   endpoint: { kind: 'route', zoneId, pattern: route.pattern }
                 })
+              }
+            }
           } catch (error) {
-            if (error instanceof Stop || error instanceof Challenge) throw error
+            if (isStop(error) || isChallenge(error)) {
+              throw error
+            }
             partial('readFailure')
           }
         })
-        if (limited) return
+        if (limited) {
+          return
+        }
         if (!info.success) {
           partial('unprovenEnumeration')
           return
@@ -703,20 +838,31 @@ export async function collectWorkerDiagram(
         if (
           info.data.total_pages < page &&
           !(page === 1 && zones.length === 0 && info.data.total_pages === 0)
-        )
+        ) {
           throw new ReadFailure()
+        }
         if (info.data.total_pages <= page) {
-          if (info.data.total_count !== seenZones.size) partial('unprovenEnumeration')
+          if (info.data.total_count !== seenZones.size) {
+            partial('unprovenEnumeration')
+          }
           return
         }
-        if (!zones.length) throw new ReadFailure()
-        if (page === 5) partial('pageLimit')
+        if (!zones.length) {
+          throw new ReadFailure()
+        }
+        if (page === 5) {
+          partial('pageLimit')
+        }
       }
     })
     let unknownDeadLetterConfiguration = false
     await category(['queues', 'deadLetters'], async (partial) => {
-      if (coverage.deployedBindings.state !== 'complete') partial('unprovenEnumeration')
-      if (omittedRootVersions) partial('versionLimit')
+      if (coverage.deployedBindings.state !== 'complete') {
+        partial('unprovenEnumeration')
+      }
+      if (omittedRootVersions) {
+        partial('versionLimit')
+      }
       const body = await read('queues', accountPath)
       const queues = z
         .array(
@@ -739,8 +885,9 @@ export async function collectWorkerDiagram(
       enumeration(body.result_info, partial, queues.length)
       const queueByName = new Map<string, (typeof queues)[number] | null>()
       for (const queue of queues) {
-        if (queue.queue_name)
+        if (queue.queue_name) {
           queueByName.set(queue.queue_name, queueByName.has(queue.queue_name) ? null : queue)
+        }
       }
       for (const producer of queueProducers) {
         const queue = queueByName.get(producer.queue_name)
@@ -757,20 +904,25 @@ export async function collectWorkerDiagram(
         })
       }
       for (const queue of queues) {
-        if (!queue.consumers || queue.consumers_total_count !== queue.consumers.length)
+        if (!queue.consumers || queue.consumers_total_count !== queue.consumers.length) {
           partial('unprovenEnumeration')
+        }
         for (const consumer of queue.consumers ?? []) {
           if (
             consumer.type !== 'http_pull' &&
             (consumer.type !== 'worker' || !consumer.script_name)
-          )
+          ) {
             partial('unprovenEnumeration')
+          }
           if (consumer.type === 'worker' && consumer.script_name === input.script_name) {
-            if (consumer.dead_letter_queue === undefined) unknownDeadLetterConfiguration = true
+            if (consumer.dead_letter_queue === undefined) {
+              unknownDeadLetterConfiguration = true
+            }
             if (consumer.dead_letter_queue) {
               const target = queueByName.get(consumer.dead_letter_queue)
-              if (!target) partial('unprovenEnumeration')
-              else
+              if (!target) {
+                partial('unprovenEnumeration')
+              } else {
                 add({
                   kind: 'deadLetter',
                   source: {
@@ -783,6 +935,7 @@ export async function collectWorkerDiagram(
                     ...(target.queue_name && { name: target.queue_name })
                   }
                 })
+              }
             }
             add({
               kind: 'queue',
@@ -797,34 +950,43 @@ export async function collectWorkerDiagram(
         }
       }
     })
-    if (unknownDeadLetterConfiguration && coverage.deadLetters.state === 'complete')
+    if (unknownDeadLetterConfiguration && coverage.deadLetters.state === 'complete') {
       coverage.deadLetters = {
         state: 'partial',
         reads: coverage.deadLetters.reads,
         reasons: ['unprovenEnumeration']
       }
+    }
     await category(['incomingServices', 'incomingTails'], async (partial) => {
       if (
         coverage.resourceBindings.state !== 'complete' ||
         coverage.outgoingTails.state !== 'complete'
-      )
+      ) {
         partial('readFailure')
-      if (omittedRootVersions) partial('versionLimit')
+      }
+      if (omittedRootVersions) {
+        partial('versionLimit')
+      }
       const body = await read('scripts', accountPath)
       const scripts = z.array(z.object({ id: Label })).parse(body.result)
       enumeration(body.result_info, partial, scripts.length)
-      if (new Set(scripts.map((script) => script.id)).size !== scripts.length)
+      if (new Set(scripts.map((script) => script.id)).size !== scripts.length) {
         partial('readFailure')
+      }
       const names = [...new Set(scripts.map((script) => script.id))]
         .sort()
         .filter((name) => name !== input.script_name)
-      if (names.length > 32) partial('rowLimit')
+      if (names.length > 32) {
+        partial('rowLimit')
+      }
       // Each Worker needs about three reads. Reads reserved by Workers already under way count
       // against the budget, so the same Workers are scanned as when this ran one at a time.
       const base = attempts
       let reserved = 0
       await inParallel(names.slice(0, 32), 8, async (name) => {
-        if (base + reserved >= 48) throw new Stop('budget')
+        if (base + reserved >= 48) {
+          throw new Stop('budget')
+        }
         let mine = 3
         let used = 0
         reserved += mine
@@ -859,7 +1021,9 @@ export async function collectWorkerDiagram(
                 })
               ).result
             )
-            if (detail.id !== version.version_id) throw new ReadFailure()
+            if (detail.id !== version.version_id) {
+              throw new ReadFailure()
+            }
             project(
               { bindings: detail.bindings, tail_consumers: [] },
               name,
@@ -870,7 +1034,9 @@ export async function collectWorkerDiagram(
             )
           }
         } catch (error) {
-          if (error instanceof Stop || error instanceof Challenge) throw error
+          if (isStop(error) || isChallenge(error)) {
+            throw error
+          }
           partial('readFailure')
         } finally {
           reserved -= mine - used
@@ -878,27 +1044,38 @@ export async function collectWorkerDiagram(
       })
     })
   } catch (error) {
-    if (error instanceof Challenge) return error.result
-    if (signal.aborted || (error instanceof Stop && error.reason === 'cancelled'))
+    if (isChallenge(error)) {
+      return error.result
+    }
+    if (signal.aborted || (isStop(error) && error.reason === 'cancelled')) {
       return failure('Worker diagram collection cancelled.')
-    if (!rootEstablished)
+    }
+    if (!rootEstablished) {
       return failure(
         'Worker diagram unavailable. Verify the account and Worker and their read permissions.'
       )
-    if (!(error instanceof Stop)) return failure('Worker diagram collection failed safely.')
-    for (const key of Object.keys(coverage) as CoverageKey[])
-      if (coverage[key].state === 'notAttempted')
+    }
+    if (!isStop(error)) {
+      return failure('Worker diagram collection failed safely.')
+    }
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- coverage holds exactly the schema's keys.
+    for (const key of Object.keys(coverage) as Array<CoverageKey>) {
+      if (coverage[key].state === 'notAttempted') {
         coverage[key] = {
           state: 'notAttempted',
           reads: 0,
           reason: error.reason === 'deadline' ? 'deadline' : 'budget'
         }
+      }
+    }
   } finally {
     clearTimeout(timer)
     signal.removeEventListener('abort', abort)
     controller.abort()
   }
-  if (signal.aborted) return failure('Worker diagram collection cancelled.')
+  if (signal.aborted) {
+    return failure('Worker diagram collection cancelled.')
+  }
   if (queueProducers.length) {
     const queues = coverage.queues
     if (queues.state === 'denied' || queues.state === 'failed') {
@@ -912,15 +1089,17 @@ export async function collectWorkerDiagram(
     }
   }
   for (const key of ['deployedBindings', 'resourceBindings', 'queues', 'previews'] as const) {
-    if (omittedRootVersions && coverage[key].state === 'partial')
+    if (omittedRootVersions && coverage[key].state === 'partial') {
       coverage[key] = { ...coverage[key], omittedVersions: omittedRootVersions }
+    }
   }
   for (const key of ['incomingServices', 'incomingTails'] as const) {
-    if (omittedRootVersions + omittedReverseVersions && coverage[key].state === 'partial')
+    if (omittedRootVersions + omittedReverseVersions && coverage[key].state === 'partial') {
       coverage[key] = {
         ...coverage[key],
         omittedVersions: omittedRootVersions + omittedReverseVersions
       }
+    }
   }
   const diagram = WorkerDiagramSchema.parse({
     version: 1,

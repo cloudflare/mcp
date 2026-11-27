@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { WorkerDiagram } from './contract'
-import { Label, Settings } from './data'
+import type { Settings } from './data'
+import { Label } from './data'
 
 type Relationship = WorkerDiagram['relationships'][number]
 type Reason = Extract<
@@ -11,6 +12,9 @@ export type DeployedVersion = { id: string; percentage: number }
 export type QueueProducer = { name: string; queue_name: string; deployedVersion?: DeployedVersion }
 
 /** Projects only allowlisted configuration fields; secret values and email addresses stay upstream. */
+// oxlint-disable-next-line @nkzw/no-instanceof -- zod reports a payload that doesn't parse through its error class.
+const isZodError = (error: unknown): error is z.ZodError => error instanceof z.ZodError
+
 export function projectConfiguration(
   settings: z.infer<typeof Settings>,
   {
@@ -42,7 +46,7 @@ export function projectConfiguration(
             entrypoint: Label.optional()
           })
           .parse(binding)
-        if (source === target || b.service === target)
+        if (source === target || b.service === target) {
           add({
             kind: 'serviceBinding',
             direction: source === target ? 'outgoing' : 'incoming',
@@ -52,6 +56,7 @@ export function projectConfiguration(
             ...(b.entrypoint && { entrypoint: b.entrypoint }),
             ...attribution
           })
+        }
       } else if (source === target && binding.type === 'queue') {
         const b = z.object({ name: Label, queue_name: Label }).parse(binding)
         producer({ ...b, ...attribution })
@@ -94,6 +99,7 @@ export function projectConfiguration(
         } as const
         const type = typeof binding.type === 'string' ? binding.type : ''
         if (Object.hasOwn(resourceTypes, type)) {
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Object.hasOwn just proved type is one of resourceTypes' keys.
           const [resourceType, field] = resourceTypes[type as keyof typeof resourceTypes]
           const name = Label.parse(binding.name)
           const id = field ? Label.parse(binding[field]) : undefined
@@ -119,23 +125,30 @@ export function projectConfiguration(
         }
       }
     } catch (error) {
-      if (!(error instanceof z.ZodError)) throw error
+      if (!isZodError(error)) {
+        throw error
+      }
       partial('readFailure')
     }
   }
-  if (!settings.tail_consumers) partial('unprovenEnumeration')
+  if (!settings.tail_consumers) {
+    partial('unprovenEnumeration')
+  }
   for (const item of settings.tail_consumers ?? []) {
     try {
       const tail = z.object({ service: Label, environment: Label.optional() }).parse(item)
-      if (source === target || tail.service === target)
+      if (source === target || tail.service === target) {
         add({
           kind: 'tail',
           direction: source === target ? 'outgoing' : 'incoming',
           endpoint: { kind: 'worker', name: source === target ? tail.service : source },
           ...(tail.environment && { environment: tail.environment })
         })
+      }
     } catch (error) {
-      if (!(error instanceof z.ZodError)) throw error
+      if (!isZodError(error)) {
+        throw error
+      }
       partial('readFailure')
     }
   }
