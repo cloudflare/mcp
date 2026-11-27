@@ -1,0 +1,1172 @@
+import { env, exports } from 'cloudflare:workers'
+import { http, HttpResponse } from 'msw'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { collectWorkerDiagram } from '../../src/worker-diagram/collect'
+import worker from '../../src/index'
+import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
+import { WorkerDiagramSchema } from '../../src/worker-diagram/contract'
+import { workerPresentation } from '../../src/worker-diagram/app/presentation'
+import { ScopeChallenge } from '../../src/scope-challenge'
+import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from '../helpers/cloudflare-api'
+import { clearKv } from '../helpers/kv'
+import {
+  MCP_URL,
+  mcpToolCallRequest,
+  mcpToolListRequest,
+  modernMcpRequest,
+  parseMcpResult
+} from '../helpers/mcp'
+import { connectWithOAuth } from '../helpers/oauth'
+import { clearSpec, seedSpec } from '../helpers/spec'
+import { server } from '../setup/msw'
+
+const ACCOUNT = '00000000000000000000000000000001'
+const OTHER = '00000000000000000000000000000002'
+const TOKEN = 'acct-token-diagram-collector'
+const TARGET = 'synthetic-worker'
+const DIRECT_URL = `${MCP_URL}?codemode=false`
+const input = { account_id: ACCOUNT, script_name: TARGET }
+const root = { bindings: [], tail_consumers: [] }
+const VERSION = '20000000-0000-4000-8000-000000000001'
+const SECOND_VERSION = '20000000-0000-4000-8000-000000000002'
+const DEPLOYMENT = '10000000-0000-4000-8000-000000000001'
+const CREATED = '2026-11-10T00:00:00.000Z'
+function deployment(versions = [{ version_id: VERSION, percentage: 100 }]) {
+  return {
+    deployments: [
+      { id: DEPLOYMENT, created_on: CREATED, source: 'api', strategy: 'percentage', versions }
+    ]
+  }
+}
+const page = { page: 1, total_pages: 1, total_count: 0 }
+type ObservedRequest = Pick<Request, 'url' | 'method' | 'redirect' | 'body' | 'headers'>
+let requests: ObservedRequest[] = []
+
+function json(result: unknown, info?: unknown) {
+  return HttpResponse.json({
+    ...cfSuccess(result),
+    ...(info !== undefined ? { result_info: info } : {})
+  })
+}
+
+function syntheticResponse(request: Pick<Request, 'url'>): Response {
+  const path = new URL(request.url).pathname
+  if (path.endsWith('/settings')) return json(root)
+  if (path.endsWith('/deployments'))
+    return json(deployment(), { page: 1, per_page: 1, count: 1, total_count: 1, total_pages: 1 })
+  if (path.includes('/versions/'))
+    return json({ id: VERSION, number: 1, created_on: CREATED, bindings: [], urls: [] })
+  if (path.endsWith('/workers/subdomain')) return json({ subdomain: 'synthetic-account' })
+  if (path.endsWith('/subdomain')) return json({ enabled: false, previews_enabled: false })
+  if (path.endsWith('/schedules')) return json({ schedules: [] })
+  if (path === '/client/v4/accounts/' + ACCOUNT) return json({ id: ACCOUNT })
+  return json([], page)
+}
+
+function configured(result: {
+  bindings: unknown[]
+  tail_consumers?: unknown[]
+  observability?: unknown
+}) {
+  server.use(
+    http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`, () =>
+      json(result)
+    ),
+    http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/workers/${TARGET}/versions/${VERSION}`, () =>
+      json({ id: VERSION, number: 1, created_on: CREATED, bindings: result.bindings, urls: [] })
+    )
+  )
+}
+
+async function call(token = TOKEN, args = input, suffix = '', url = DIRECT_URL) {
+  return parseMcpResult(
+    await exports.default.fetch(
+      new Request(url + suffix, mcpToolCallRequest(token, 'workers_diagram', args))
+    )
+  )
+}
+
+function boundary(signal = new AbortController().signal) {
+  return collectWorkerDiagram(input, {
+    props: {
+      type: 'account_token',
+      account: { id: ACCOUNT, name: 'Synthetic' },
+      accessToken: TOKEN
+    },
+    connection: { kind: 'direct' },
+    scopeChallenge: new ScopeChallenge(undefined),
+    signal
+  })
+}
+
+/** The Worker's own fields (Logs, Traces) in the view model the App renders. */
+function subjectFields(result: { structuredContent?: unknown }) {
+  return workerPresentation(WorkerDiagramSchema.parse(result.structuredContent)).subject.fields
+}
+
+/** The view model the App renders from this result, as searchable text. */
+function presented(result: { structuredContent?: unknown }): string {
+  return JSON.stringify(workerPresentation(WorkerDiagramSchema.parse(result.structuredContent)))
+}
+
+beforeEach(async () => {
+  requests = []
+  await seedSpec({})
+  mockIdentityProbe({ accounts: [{ id: ACCOUNT, name: 'Synthetic' }] })
+  await exports.default.fetch(new Request(DIRECT_URL, mcpToolListRequest(TOKEN)))
+  server.use(
+    http.all(`${API_BASE}/*`, ({ request }) => {
+      requests.push(request)
+      return syntheticResponse(request)
+    })
+  )
+})
+
+afterEach(async () => {
+  vi.restoreAllMocks()
+  await clearSpec()
+  await clearKv(env.OAUTH_KV)
+})
+
+describe('Worker diagram collector through the real Worker', () => {
+  it('uses only fixed GETs and returns the validated safe contract', async () => {
+    configured({
+      bindings: [
+        {
+          type: 'service',
+          name: 'SERVICE',
+          service: 'synthetic-destination',
+          password: 'never-export'
+        },
+        {
+          type: 'hyperdrive',
+          name: 'DATABASE',
+          id: 'synthetic-config',
+          origin: { password: 'never-export' }
+        },
+        { type: 'd1', name: 'D1', database_id: 'synthetic-d1' },
+        { type: 'secret_text', name: 'SECRET_NAME', text: 'never-export' },
+        { type: 'plain_text', name: 'TEXT_NAME', text: 'never-export' },
+        { type: 'unrecognized', name: 'UNKNOWN_NAME', value: 'never-export' }
+      ],
+      tail_consumers: [],
+      observability: { secret: 'never-export' }
+    })
+    const result = (await call()).result!
+    expect(result.isError).not.toBe(true)
+    const diagram = WorkerDiagramSchema.parse(result.structuredContent)
+    expect(diagram.relationships).toEqual(
+      expect.arrayContaining([
+        {
+          kind: 'serviceBinding',
+          direction: 'outgoing',
+          endpoint: { kind: 'worker', name: 'synthetic-destination' },
+          bindingName: 'SERVICE'
+        },
+        {
+          kind: 'resourceBinding',
+          endpoint: { kind: 'resource', resourceType: 'hyperdrive', id: 'synthetic-config' },
+          bindingName: 'DATABASE'
+        },
+        {
+          kind: 'resourceBinding',
+          endpoint: { kind: 'resource', resourceType: 'd1', id: 'synthetic-d1' },
+          bindingName: 'D1'
+        }
+      ])
+    )
+    expect(diagram.coverage.resourceBindings).toMatchObject({
+      state: 'partial',
+      reasons: ['unknownBindingType']
+    })
+    expect(diagram.coverage.emailTriggers).toEqual({ state: 'unsupported', reads: 0 })
+    expect(diagram.reads).toEqual({ operations: 11, attempts: 11 })
+    expect(JSON.stringify(result)).not.toMatch(
+      /never-export|SECRET_NAME|TEXT_NAME|UNKNOWN_NAME|observability|password/
+    )
+    expect(requests).toHaveLength(9)
+    for (const request of requests) {
+      expect(request.method).toBe('GET')
+      expect(request.redirect).toBe('manual')
+      expect(request.body).toBeNull()
+      expect(new URL(request.url).origin).toBe('https://api.cloudflare.com')
+      expect(request.headers.get('authorization')).toBe(`Bearer ${TOKEN}`)
+    }
+    expect(
+      requests.find((request) => new URL(request.url).pathname === '/client/v4/zones')?.url
+    ).toContain('account.id=' + ACCOUNT)
+  })
+
+  it('projects logs, traces and email sending in the App view model', async () => {
+    configured({
+      bindings: [
+        { type: 'send_email', name: 'EMAIL', destination_address: 'private@example.test' }
+      ],
+      tail_consumers: [],
+      observability: {
+        logs: { enabled: true },
+        traces: { enabled: false },
+        private: 'never-export'
+      }
+    })
+    const result = (await call()).result!
+    const diagram = WorkerDiagramSchema.parse(result.structuredContent)
+    expect(diagram.worker).toMatchObject({ name: TARGET, logs: 'enabled', traces: 'disabled' })
+    expect(diagram.relationships).toContainEqual({
+      kind: 'resourceBinding',
+      bindingName: 'EMAIL',
+      endpoint: { kind: 'resource', resourceType: 'email' }
+    })
+    expect(presented(result)).toContain('Resource binding: email · binding EMAIL')
+    expect(subjectFields(result)).toEqual([
+      { label: 'Workers Logs', value: 'Enabled', status: 'success' },
+      { label: 'Workers Traces', value: 'Disabled', status: 'neutral' }
+    ])
+    expect(diagram.coverage.emailTriggers).toEqual({ state: 'unsupported', reads: 0 })
+    expect(JSON.stringify(result)).not.toMatch(/private@example|never-export/)
+  })
+
+  it('does not invent logs or traces state when settings omit or corrupt it', async () => {
+    for (const observability of [undefined, { enabled: 'true' }]) {
+      server.use(
+        http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`, () =>
+          json({ ...root, observability })
+        )
+      )
+      const result = (await call()).result!
+      const diagram = WorkerDiagramSchema.parse(result.structuredContent)
+      expect(diagram.worker.logs).toBeUndefined()
+      expect(diagram.worker.traces).toBeUndefined()
+      expect(subjectFields(result).map((field) => field.value)).toEqual(['Unknown', 'Unknown'])
+    }
+  })
+
+  it('assembles literal one-hop incoming relationships without following their targets', async () => {
+    const settingsNames: string[] = []
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts`, () =>
+        json([{ id: TARGET }, { id: 'synthetic-caller' }], { ...page, total_count: 2 })
+      ),
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts/:script/settings`, ({ params }) => {
+        settingsNames.push(String(params.script))
+        return json(
+          params.script === TARGET
+            ? root
+            : {
+                bindings: [
+                  { type: 'service', name: 'FIRST', service: TARGET, entrypoint: 'Handler' },
+                  { type: 'service', name: 'SECOND', service: TARGET },
+                  { type: 'service', name: 'OTHER', service: 'not-a-target' }
+                ],
+                tail_consumers: [{ service: TARGET }]
+              }
+        )
+      }),
+      http.get(
+        `${API_BASE}/accounts/${ACCOUNT}/workers/workers/synthetic-caller/versions/${VERSION}`,
+        () =>
+          json({
+            id: VERSION,
+            number: 1,
+            created_on: CREATED,
+            urls: [],
+            bindings: [
+              { type: 'service', name: 'FIRST', service: TARGET, entrypoint: 'Handler' },
+              { type: 'service', name: 'SECOND', service: TARGET },
+              { type: 'service', name: 'OTHER', service: 'not-a-target' }
+            ]
+          })
+      ),
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/queues`, () =>
+        json(
+          [
+            {
+              queue_id: 'synthetic-queue',
+              consumers_total_count: 1,
+              consumers: [
+                { type: 'worker', script_name: TARGET, settings: { password: 'never-export' } }
+              ]
+            }
+          ],
+          { ...page, total_count: 1 }
+        )
+      ),
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/domains`, () =>
+        json([{ service: TARGET, hostname: 'synthetic.example', enabled: false }], {
+          ...page,
+          total_count: 1
+        })
+      )
+    )
+    const diagram = WorkerDiagramSchema.parse((await call()).result?.structuredContent)
+    expect(diagram.relationships).toEqual(
+      expect.arrayContaining([
+        {
+          kind: 'serviceBinding',
+          direction: 'incoming',
+          endpoint: { kind: 'worker', name: 'synthetic-caller' },
+          bindingName: 'FIRST',
+          entrypoint: 'Handler'
+        },
+        {
+          kind: 'serviceBinding',
+          direction: 'incoming',
+          endpoint: { kind: 'worker', name: 'synthetic-caller' },
+          bindingName: 'SECOND'
+        },
+        {
+          kind: 'tail',
+          direction: 'incoming',
+          endpoint: { kind: 'worker', name: 'synthetic-caller' }
+        },
+        {
+          kind: 'queue',
+          direction: 'incoming',
+          endpoint: { kind: 'queue', id: 'synthetic-queue' }
+        },
+        {
+          kind: 'customDomain',
+          endpoint: { kind: 'customDomain', hostname: 'synthetic.example' },
+          enabled: false
+        }
+      ])
+    )
+    expect(diagram.relationships).toHaveLength(6)
+    expect(settingsNames).toEqual([TARGET, 'synthetic-caller'])
+    expect(diagram.coverage.incomingServices).toEqual({ state: 'complete', reads: 4 })
+    expect(JSON.stringify(diagram)).not.toMatch(/never-export|not-a-target/)
+  })
+
+  it('projects namespace-only Durable Objects and isolates invalid items from later services and tails', async () => {
+    configured({
+      bindings: [
+        { type: 'durable_object_namespace', name: 'STATE', namespace_id: 'namespace-only' },
+        {
+          type: 'durable_object_namespace',
+          name: 'FIRST',
+          namespace_id: 'namespace-first',
+          class_name: 'SameClass'
+        },
+        {
+          type: 'durable_object_namespace',
+          name: 'SECOND',
+          namespace_id: 'namespace-second',
+          class_name: 'SameClass'
+        },
+        { type: 'durable_object_namespace', name: 'LOCAL' },
+        { type: 'durable_object_namespace', name: 'INVALID', namespace_id: 123 },
+        { type: 'service', name: 'BROKEN' },
+        null,
+        { type: 'service', name: 'API', service: 'synthetic-destination' }
+      ],
+      tail_consumers: [{ service: 123 }, { service: 'synthetic-tail' }]
+    })
+    const diagram = WorkerDiagramSchema.parse((await call()).result?.structuredContent)
+    expect(diagram.relationships).toEqual(
+      expect.arrayContaining([
+        {
+          kind: 'resourceBinding',
+          bindingName: 'STATE',
+          endpoint: { kind: 'resource', resourceType: 'durableObject', id: 'namespace-only' }
+        },
+        {
+          kind: 'resourceBinding',
+          bindingName: 'FIRST',
+          endpoint: {
+            kind: 'resource',
+            resourceType: 'durableObject',
+            id: 'namespace-first',
+            className: 'SameClass'
+          }
+        },
+        {
+          kind: 'resourceBinding',
+          bindingName: 'SECOND',
+          endpoint: {
+            kind: 'resource',
+            resourceType: 'durableObject',
+            id: 'namespace-second',
+            className: 'SameClass'
+          }
+        },
+        {
+          kind: 'resourceBinding',
+          bindingName: 'LOCAL',
+          endpoint: { kind: 'resource', resourceType: 'durableObject' }
+        },
+        {
+          kind: 'serviceBinding',
+          direction: 'outgoing',
+          bindingName: 'API',
+          endpoint: { kind: 'worker', name: 'synthetic-destination' }
+        },
+        {
+          kind: 'tail',
+          direction: 'outgoing',
+          endpoint: { kind: 'worker', name: 'synthetic-tail' }
+        }
+      ])
+    )
+    expect(diagram.coverage.resourceBindings).toEqual({
+      state: 'partial',
+      reads: 1,
+      reasons: ['readFailure']
+    })
+    expect(diagram.coverage.deployedBindings).toEqual({
+      state: 'partial',
+      reads: 1,
+      reasons: ['readFailure']
+    })
+    expect(JSON.stringify(diagram)).not.toMatch(/INVALID|BROKEN/)
+  })
+
+  it('does not mark outgoing service coverage complete after a malformed service binding', async () => {
+    configured({
+      bindings: [
+        { type: 'service', name: 'BROKEN' },
+        { type: 'service', name: 'API', service: 'synthetic-destination' }
+      ],
+      tail_consumers: []
+    })
+    const diagram = WorkerDiagramSchema.parse((await call()).result?.structuredContent)
+    expect(diagram.coverage.deployedBindings).toEqual({
+      state: 'partial',
+      reads: 1,
+      reasons: ['readFailure']
+    })
+    expect(diagram.relationships.filter((edge) => edge.kind === 'serviceBinding')).toEqual([
+      {
+        kind: 'serviceBinding',
+        direction: 'outgoing',
+        bindingName: 'API',
+        endpoint: { kind: 'worker', name: 'synthetic-destination' }
+      }
+    ])
+  })
+
+  it('uses one actual queue identity for producers and consumers', async () => {
+    configured({
+      bindings: [{ type: 'queue', name: 'JOBS', queue_name: 'jobs' }],
+      tail_consumers: []
+    })
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/queues`, () =>
+        json(
+          [
+            {
+              queue_id: 'queue-123',
+              queue_name: 'jobs',
+              consumers_total_count: 1,
+              consumers: [{ type: 'worker', script_name: TARGET }]
+            }
+          ],
+          { ...page, total_count: 1 }
+        )
+      )
+    )
+    const diagram = WorkerDiagramSchema.parse((await call()).result?.structuredContent)
+    expect(diagram.relationships.filter((edge) => edge.kind === 'queue')).toEqual([
+      {
+        kind: 'queue',
+        direction: 'incoming',
+        endpoint: { kind: 'queue', id: 'queue-123', name: 'jobs' }
+      },
+      {
+        kind: 'queue',
+        direction: 'outgoing',
+        bindingName: 'JOBS',
+        endpoint: { kind: 'queue', id: 'queue-123', name: 'jobs' }
+      }
+    ])
+    expect(diagram.coverage.queues).toEqual({ state: 'complete', reads: 1 })
+  })
+
+  it.each(['missing', 'ambiguous', 'denied'])(
+    'does not invent queue IDs when producer identity is %s',
+    async (kind) => {
+      configured({
+        bindings: [{ type: 'queue', name: 'JOBS', queue_name: 'jobs' }],
+        tail_consumers: []
+      })
+      server.use(
+        http.get(`${API_BASE}/accounts/${ACCOUNT}/queues`, () =>
+          kind === 'denied'
+            ? new HttpResponse('private-denial', { status: 403 })
+            : json(
+                kind === 'missing'
+                  ? []
+                  : [
+                      {
+                        queue_id: 'queue-first',
+                        queue_name: 'jobs',
+                        consumers_total_count: 0,
+                        consumers: []
+                      },
+                      {
+                        queue_id: 'queue-second',
+                        queue_name: 'jobs',
+                        consumers_total_count: 0,
+                        consumers: []
+                      }
+                    ],
+                { ...page, total_count: kind === 'missing' ? 0 : 2 }
+              )
+        )
+      )
+      const diagram = WorkerDiagramSchema.parse((await call()).result?.structuredContent)
+      expect(diagram.relationships.filter((edge) => edge.kind === 'queue')).toEqual([])
+      expect(diagram.coverage.queues).toMatchObject({
+        state: 'partial',
+        reasons: [kind === 'denied' ? 'readFailure' : 'unprovenEnumeration']
+      })
+      expect(JSON.stringify(diagram)).not.toContain('private-denial')
+    }
+  )
+
+  it.each(['..', '.'])(
+    'never lets script selection %s escape the fixed settings path',
+    async (script_name) => {
+      const result = (await call(TOKEN, { ...input, script_name })).result!
+      expect(result.isError).toBe(true)
+      expect(result.structuredContent).toBeUndefined()
+      expect(requests).toEqual([])
+    }
+  )
+
+  it.each([DIRECT_URL, MCP_URL])('rejects an account mismatch before reads at %s', async (url) => {
+    expect((await call(TOKEN, { ...input, account_id: OTHER }, '', url)).result).toMatchObject({
+      isError: true
+    })
+    expect(requests).toEqual([])
+  })
+
+  it.each([403, 404, 429, 500])(
+    'requires a readable root and does not retry HTTP %i',
+    async (status) => {
+      let roots = 0
+      server.use(
+        http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`, () => {
+          roots++
+          return HttpResponse.json(cfError([{ code: 10000, message: 'secret-error-body' }]), {
+            status
+          })
+        })
+      )
+      const result = (await call()).result!
+      expect(result.isError).toBe(true)
+      expect(result.structuredContent).toBeUndefined()
+      expect(JSON.stringify(result)).not.toContain('secret-error-body')
+      expect(roots).toBe(1)
+      expect(requests).toEqual([])
+    }
+  )
+
+  it.each([DIRECT_URL, MCP_URL])(
+    'rejects mismatched user account proof before settings at %s',
+    async (url) => {
+      const token = await connectWithOAuth(
+        ['user:read', 'account:read', 'workers-scripts.read', 'zone.read'],
+        {
+          id: ACCOUNT,
+          name: 'Synthetic'
+        }
+      )
+      server.use(http.get(`${API_BASE}/accounts/${ACCOUNT}`, () => json({ id: OTHER })))
+      const result = (await call(token, input, '', url)).result!
+      expect(result.isError).toBe(true)
+      expect(result.structuredContent).toBeUndefined()
+      expect(requests).toEqual([])
+    }
+  )
+
+  it('keeps direct-token optional denials as coverage without exposing the response', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/domains`, () =>
+        HttpResponse.json(cfError([{ code: 10000, message: 'secret-error-body' }]), { status: 403 })
+      )
+    )
+    const result = (await call()).result!
+    const diagram = WorkerDiagramSchema.parse(result.structuredContent)
+    expect(diagram.coverage.customDomains).toEqual({ state: 'denied', reads: 1 })
+    expect(diagram.coverage.incomingServices.state).toBe('complete')
+    expect(JSON.stringify(result)).not.toContain('secret-error-body')
+  })
+
+  it.each([401, 403])(
+    'keeps a bounded non-JSON direct-token HTTP %i denial safe',
+    async (status) => {
+      server.use(
+        http.get(
+          `${API_BASE}/accounts/${ACCOUNT}/workers/domains`,
+          () =>
+            new HttpResponse('private-denial', {
+              status,
+              headers: { 'content-type': 'text/plain' }
+            })
+        )
+      )
+      const result = (await call()).result!
+      const diagram = WorkerDiagramSchema.parse(result.structuredContent)
+      expect(diagram.coverage.customDomains).toEqual({ state: 'denied', reads: 1 })
+      expect(JSON.stringify(result)).not.toContain('private-denial')
+      expect(result._meta?.['mcp/www_authenticate']).toBeUndefined()
+    }
+  )
+
+  it('rejects a malformed successful optional response without inventing a challenge', async () => {
+    server.use(
+      http.get(
+        `${API_BASE}/accounts/${ACCOUNT}/workers/domains`,
+        () =>
+          new HttpResponse('private-malformed-success', {
+            headers: { 'content-type': 'application/json' }
+          })
+      )
+    )
+    const result = (await call()).result!
+    const diagram = WorkerDiagramSchema.parse(result.structuredContent)
+    expect(diagram.coverage.customDomains).toEqual({ state: 'failed', reads: 1 })
+    expect(diagram.coverage.incomingServices.state).toBe('complete')
+    expect(JSON.stringify(result)).not.toContain('private-malformed-success')
+    expect(result._meta?.['mcp/www_authenticate']).toBeUndefined()
+  })
+
+  it.each(
+    (
+      [
+        ['http', 'json', 403],
+        ['tool', 'json', 403],
+        ['http', 'plain', 403],
+        ['tool', 'plain', 403],
+        ['http', 'plain', 401],
+        ['tool', 'plain', 401],
+        ['http', 'overflow', 403],
+        ['tool', 'overflow', 403],
+        ['http', 'declared-overflow', 403],
+        ['tool', 'declared-overflow', 403]
+      ] as const
+    ).flatMap(([delivery, bodyKind, status]) =>
+      [DIRECT_URL, MCP_URL].map((url) => [delivery, bodyKind, status, url] as const)
+    )
+  )(
+    'discards earlier edges on a late actionable %s %s HTTP %i challenge at %s',
+    async (delivery, bodyKind, status, url) => {
+      const token = await connectWithOAuth(
+        ['user:read', 'account:read', 'workers-scripts.read', 'zone.read'],
+        {
+          id: ACCOUNT,
+          name: 'Synthetic'
+        }
+      )
+      server.use(
+        http.get(`${API_BASE}/zones`, () =>
+          json([{ id: 'synthetic-owned-zone', account: { id: ACCOUNT } }], {
+            ...page,
+            total_count: 1
+          })
+        ),
+        http.get(`${API_BASE}/zones/synthetic-owned-zone/workers/routes`, () => {
+          if (bodyKind === 'json')
+            return HttpResponse.json(cfError([{ code: 10000, message: 'secret-error-body' }]), {
+              status
+            })
+          if (bodyKind === 'overflow')
+            return new HttpResponse(
+              new ReadableStream({
+                start(controller) {
+                  controller.enqueue(new TextEncoder().encode('secret-error-body'))
+                  controller.enqueue(new Uint8Array(1_048_576).fill(65))
+                  controller.close()
+                }
+              }),
+              { status, headers: { 'content-type': 'text/plain' } }
+            )
+          return new HttpResponse('secret-error-body', {
+            status,
+            headers: {
+              'content-type': 'text/plain',
+              ...(bodyKind === 'declared-overflow' ? { 'content-length': '1048577' } : {})
+            }
+          })
+        })
+      )
+      const response = await exports.default.fetch(
+        new Request(
+          url + `${url.includes('?') ? '&' : '?'}scopeChallenge=${delivery}`,
+          mcpToolCallRequest(token, 'workers_diagram', input)
+        )
+      )
+      if (delivery === 'http') {
+        expect(response.status).toBe(403)
+        expect(response.headers.get('WWW-Authenticate')).toContain('insufficient_scope')
+        const text = await response.text()
+        expect(text).not.toContain('structuredContent')
+        expect(text).not.toContain('secret-error-body')
+      } else {
+        const result = (await parseMcpResult(response)).result!
+        expect(result.isError).toBe(true)
+        expect(result._meta?.['mcp/www_authenticate']).toEqual([
+          expect.stringContaining('insufficient_scope')
+        ])
+        expect(result.structuredContent).toBeUndefined()
+        expect(JSON.stringify(result)).not.toContain('secret-error-body')
+      }
+      expect(
+        requests.some((request) =>
+          /\/(queues|workers\/scripts)$/.test(new URL(request.url).pathname)
+        )
+      ).toBe(false)
+    }
+  )
+
+  it('never follows a redirect or forwards credentials to its target', async () => {
+    server.use(
+      http.get(
+        `${API_BASE}/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`,
+        () =>
+          new HttpResponse(null, {
+            status: 302,
+            headers: { location: 'https://example.com/secret' }
+          })
+      )
+    )
+    expect((await call()).result).toMatchObject({ isError: true })
+    expect(requests).toEqual([])
+  })
+
+  it('keeps an owned route-zone denial unknown while retaining readable zones and bindings', async () => {
+    configured({
+      bindings: [{ type: 'service', name: 'API', service: 'backend' }],
+      tail_consumers: []
+    })
+    const routeReads: string[] = []
+    server.use(
+      http.get(`${API_BASE}/zones`, () =>
+        json(
+          [
+            { id: 'zone-denied', account: { id: ACCOUNT } },
+            { id: 'zone-readable', account: { id: ACCOUNT } }
+          ],
+          { ...page, total_count: 2 }
+        )
+      ),
+      http.get(`${API_BASE}/zones/:zone/workers/routes`, ({ params }) => {
+        routeReads.push(String(params.zone))
+        return params.zone === 'zone-denied'
+          ? new HttpResponse('private-route-denial', { status: 403 })
+          : json([{ id: 'route-readable', pattern: 'readable.example.test/*', script: TARGET }], {
+              ...page,
+              total_count: 1
+            })
+      })
+    )
+    const result = (await call()).result!
+    const diagram = WorkerDiagramSchema.parse(result.structuredContent)
+    // Zone routes are read in parallel, so only the set of zones read is fixed.
+    expect([...routeReads].sort()).toEqual(['zone-denied', 'zone-readable'])
+    expect(diagram.relationships.filter((edge) => edge.kind === 'route')).toEqual([
+      {
+        kind: 'route',
+        endpoint: { kind: 'route', pattern: 'readable.example.test/*', zoneId: 'zone-readable' }
+      }
+    ])
+    expect(diagram.relationships).toContainEqual({
+      kind: 'serviceBinding',
+      direction: 'outgoing',
+      bindingName: 'API',
+      endpoint: { kind: 'worker', name: 'backend' }
+    })
+    expect(diagram.coverage.routes).toEqual({
+      state: 'partial',
+      reads: 3,
+      reasons: ['readFailure']
+    })
+    expect(JSON.stringify(result)).not.toContain('private-route-denial')
+  })
+
+  it('reports a second page of Workers as incomplete without inventing reverse relationships', async () => {
+    const pages: string[] = []
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts`, ({ request }) => {
+        pages.push(new URL(request.url).searchParams.get('page') ?? 'default')
+        return json([{ id: TARGET }], { page: 1, total_pages: 2, total_count: 2 })
+      })
+    )
+    const diagram = WorkerDiagramSchema.parse((await call()).result?.structuredContent)
+    expect(pages).toEqual(['default'])
+    expect(diagram.worker.name).toBe('synthetic-worker')
+    expect(diagram.coverage.incomingServices).toEqual({
+      state: 'partial',
+      reads: 1,
+      reasons: ['unsupportedPagination', 'unprovenEnumeration']
+    })
+    expect(diagram.coverage.incomingTails).toEqual({
+      state: 'partial',
+      reads: 1,
+      reasons: ['unsupportedPagination', 'unprovenEnumeration']
+    })
+    expect(
+      diagram.relationships.filter((edge) => 'direction' in edge && edge.direction === 'incoming')
+    ).toEqual([])
+  })
+
+  it('does not infer pagination completion or zone ownership', async () => {
+    server.use(
+      http.get(`${API_BASE}/zones`, () =>
+        json([
+          { id: 'synthetic-no-owner' },
+          { id: 'synthetic-wrong-owner', account: { id: OTHER } }
+        ])
+      ),
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts`, () => json([])),
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/queues`, () =>
+        json([{ queue_id: 'synthetic-queue' }])
+      )
+    )
+    const diagram = WorkerDiagramSchema.parse((await call()).result?.structuredContent)
+    for (const key of ['routes', 'incomingServices', 'incomingTails', 'queues'] as const)
+      expect(diagram.coverage[key]).toMatchObject({
+        state: 'partial',
+        reasons: ['unprovenEnumeration']
+      })
+    expect(requests.some((request) => request.url.includes('/workers/routes'))).toBe(false)
+  })
+
+  it.each(
+    ['legacy', 'modern'].flatMap((era) => [DIRECT_URL, MCP_URL].map((url) => [era, url] as const))
+  )(
+    'stops collection when the %s HTTP Worker handler request is cancelled at %s',
+    async (era, url) => {
+      const controller = new AbortController()
+      let interruptedReads = 0
+      let upstreamAborted = false
+      server.use(
+        http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/subdomain`, ({ request }) => {
+          interruptedReads++
+          request.signal.addEventListener(
+            'abort',
+            () => {
+              upstreamAborted = true
+            },
+            { once: true }
+          )
+          controller.abort()
+          return json({ subdomain: 'synthetic-account' })
+        })
+      )
+      const original =
+        era === 'legacy'
+          ? new Request(url, mcpToolCallRequest(TOKEN, 'workers_diagram', input))
+          : modernMcpRequest(
+              TOKEN,
+              'tools/call',
+              { name: 'workers_diagram', arguments: input },
+              { url }
+            )
+      const ctx = createExecutionContext()
+      // Exported Worker RPC fetch does not preserve this caller-owned Request signal.
+      const response = await worker.fetch!(
+        new Request(original, { signal: controller.signal }),
+        env,
+        ctx
+      )
+      await waitOnExecutionContext(ctx)
+      if (era === 'modern') {
+        expect(response.status).toBe(499)
+        expect(await response.text()).toBe('')
+      } else {
+        const result = await parseMcpResult(response)
+        expect(result.result?.structuredContent).toBeUndefined()
+        expect(result.result).toMatchObject({
+          isError: true,
+          content: [{ type: 'text', text: 'Worker diagram collection cancelled.' }]
+        })
+      }
+      expect(controller.signal.aborted).toBe(true)
+      expect(interruptedReads).toBe(1)
+      expect(upstreamAborted).toBe(true)
+      expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
+        `/client/v4/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`,
+        `/client/v4/accounts/${ACCOUNT}/workers/scripts/${TARGET}/deployments`,
+        `/client/v4/accounts/${ACCOUNT}/workers/workers/${TARGET}/versions/${VERSION}`
+      ])
+    }
+  )
+
+  it.each(['declared-size', 'invalid-json'])(
+    'rejects %s before any later collection reads',
+    async (kind) => {
+      server.use(
+        http.get(
+          `${API_BASE}/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`,
+          () =>
+            new HttpResponse('invalid-json', {
+              headers: {
+                'content-type': 'application/json',
+                ...(kind === 'declared-size' ? { 'content-length': '1048577' } : {})
+              }
+            })
+        )
+      )
+      const result = (await call()).result!
+      expect(result.isError).toBe(true)
+      expect(result.structuredContent).toBeUndefined()
+      expect(JSON.stringify(result)).not.toContain('invalid-json')
+      expect(requests).toEqual([])
+    }
+  )
+
+  it('rejects oversized streamed bodies even without Content-Length', async () => {
+    server.use(
+      http.get(
+        `${API_BASE}/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`,
+        () =>
+          new HttpResponse(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode('{"result":"'))
+                controller.enqueue(new Uint8Array(1_048_576).fill(65))
+                controller.close()
+              }
+            }),
+            { headers: { 'Content-Type': 'application/json' } }
+          )
+      )
+    )
+    const result = (await call()).result!
+    expect(result.isError).toBe(true)
+    expect(result.structuredContent).toBeUndefined()
+    expect(requests).toEqual([])
+  })
+
+  it('bounds reverse deployed scans by the shared attempt budget before the 32-Worker cap', async () => {
+    const names: string[] = []
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts`, () =>
+        json(
+          Array.from({ length: 40 }, (_, index) => ({ id: `synthetic-caller-${index}` })),
+          { ...page, total_count: 40 }
+        )
+      ),
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts/:script/settings`, ({ params }) => {
+        names.push(String(params.script))
+        return json(root)
+      })
+    )
+    const diagram = WorkerDiagramSchema.parse((await call()).result?.structuredContent)
+    expect(names).toHaveLength(14)
+    expect(names.filter((name) => name === TARGET)).toHaveLength(1)
+    expect(diagram.reads).toEqual({ operations: 48, attempts: 48 })
+    expect(diagram.coverage.incomingServices).toMatchObject({
+      state: 'partial',
+      reasons: ['budget']
+    })
+  })
+
+  it('reads routes for at most ten owned zones', async () => {
+    server.use(
+      http.get(`${API_BASE}/zones`, () =>
+        json(
+          Array.from({ length: 11 }, (_, index) => ({
+            id: `synthetic-zone-${index}`,
+            account: { id: ACCOUNT }
+          })),
+          { ...page, total_count: 11 }
+        )
+      )
+    )
+    const diagram = WorkerDiagramSchema.parse((await call()).result?.structuredContent)
+    expect(requests.filter((request) => request.url.includes('/workers/routes'))).toHaveLength(10)
+    expect(diagram.coverage.routes).toMatchObject({ state: 'partial', reasons: ['rowLimit'] })
+  })
+
+  it('reads at most five zone pages and reports pageLimit', async () => {
+    server.use(
+      http.get(`${API_BASE}/zones`, ({ request }) => {
+        const number = Number(new URL(request.url).searchParams.get('page'))
+        requests.push(request)
+        return json([{ id: `synthetic-zone-${number}`, account: { id: ACCOUNT } }], {
+          page: number,
+          total_pages: 6,
+          total_count: 6
+        })
+      })
+    )
+    const diagram = WorkerDiagramSchema.parse((await call()).result?.structuredContent)
+    expect(
+      requests.filter((request) => new URL(request.url).pathname === '/client/v4/zones')
+    ).toHaveLength(5)
+    expect(diagram.coverage.routes).toMatchObject({ state: 'partial', reasons: ['pageLimit'] })
+  })
+
+  it('rejects contradictory zone pagination rather than claiming complete routes', async () => {
+    server.use(http.get(`${API_BASE}/zones`, () => json([], { ...page, page: 2 })))
+    const diagram = WorkerDiagramSchema.parse((await call()).result?.structuredContent)
+    expect(diagram.coverage.routes).toEqual({ state: 'failed', reads: 1 })
+    expect(requests.some((request) => request.url.includes('/workers/routes'))).toBe(false)
+  })
+
+  it('bounds total fetch attempts and reverse settings while retaining honest coverage', async () => {
+    let settings = 0
+    const allRequests: string[] = []
+    server.use(
+      http.all(`${API_BASE}/*`, ({ request }) => {
+        allRequests.push(request.url)
+        const url = new URL(request.url)
+        if (url.pathname.endsWith('/settings')) settings++
+        if (url.pathname === `/client/v4/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`)
+          return json({ bindings: [], tail_consumers: [{ service: 'audit' }] })
+        if (url.pathname.includes('/versions/'))
+          return json({
+            id: VERSION,
+            number: 1,
+            created_on: CREATED,
+            bindings: [{ type: 'service', name: 'API', service: 'backend' }],
+            urls: []
+          })
+        if (url.pathname === '/client/v4/zones') {
+          const number = Number(url.searchParams.get('page'))
+          return json(
+            [1, 2].map((index) => ({
+              id: `synthetic-zone-${number}-${index}`,
+              account: { id: ACCOUNT }
+            })),
+            { page: number, total_pages: 5, total_count: 10 }
+          )
+        }
+        if (url.pathname.endsWith('/workers/scripts'))
+          return json(
+            Array.from({ length: 40 }, (_, index) => ({
+              id: `synthetic-caller-${String(index).padStart(2, '0')}`
+            })),
+            { ...page, total_count: 40 }
+          )
+        return syntheticResponse(request)
+      })
+    )
+    const diagram = WorkerDiagramSchema.parse((await call()).result?.structuredContent)
+    expect(diagram.reads).toEqual({ operations: 48, attempts: 48 })
+    expect(diagram.worker.name).toBe('synthetic-worker')
+    expect(diagram.relationships).toContainEqual({
+      kind: 'tail',
+      direction: 'outgoing',
+      endpoint: { kind: 'worker', name: 'audit' }
+    })
+    expect(diagram.relationships).toContainEqual({
+      kind: 'serviceBinding',
+      direction: 'outgoing',
+      bindingName: 'API',
+      endpoint: { kind: 'worker', name: 'backend' }
+    })
+    expect(allRequests).toHaveLength(48)
+    expect(settings).toBeLessThanOrEqual(33)
+    expect(diagram.coverage.incomingServices).toMatchObject({
+      state: 'partial',
+      reasons: ['budget']
+    })
+  })
+
+  it('never emits more than 200 relationships or starts later reads after the edge cap', async () => {
+    let versions = 0
+    server.use(
+      http.get(
+        `${API_BASE}/accounts/${ACCOUNT}/workers/workers/${TARGET}/versions/${VERSION}`,
+        () => {
+          versions++
+          return json({
+            id: VERSION,
+            created_on: CREATED,
+            number: 1,
+            urls: [],
+            bindings: Array.from({ length: 201 }, (_, index) => ({
+              type: 'service',
+              name: `SERVICE_${index}`,
+              service: `synthetic-${index}`
+            }))
+          })
+        }
+      )
+    )
+    const diagram = WorkerDiagramSchema.parse((await call()).result?.structuredContent)
+    expect(diagram.relationships).toHaveLength(200)
+    expect(diagram.coverage.resourceBindings).toMatchObject({
+      state: 'partial',
+      reasons: ['budget']
+    })
+    expect(versions).toBe(1)
+    expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
+      `/client/v4/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`,
+      `/client/v4/accounts/${ACCOUNT}/workers/scripts/${TARGET}/deployments`
+    ])
+  })
+})
+
+describe('diagram read boundary with the real Forge planner', () => {
+  it('honors client cancellation before planning and makes no requests', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    const result = await boundary(controller.signal)
+    expect(result.isError).toBe(true)
+    expect(result.structuredContent).toBeUndefined()
+    expect(requests).toEqual([])
+  })
+
+  it('returns cancellation, not a partial graph, when cancelled after the root', async () => {
+    const controller = new AbortController()
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`, () => {
+        controller.abort()
+        return json(root)
+      })
+    )
+    const result = await boundary(controller.signal)
+    expect(result).toMatchObject({
+      isError: true,
+      content: [{ type: 'text', text: 'Worker diagram collection cancelled.' }]
+    })
+    expect(result.structuredContent).toBeUndefined()
+    expect(requests).toEqual([])
+  })
+
+  it('returns explicit partial coverage when the deadline follows a valid root', async () => {
+    const now = Date.now()
+    let clock = now
+    vi.spyOn(Date, 'now').mockImplementation(() => clock)
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/subdomain`, () => {
+        clock = now + 45_001
+        return json({ subdomain: 'synthetic-account' })
+      })
+    )
+    const result = await boundary()
+    const diagram = WorkerDiagramSchema.parse(result.structuredContent)
+    expect(diagram.coverage.workersDev).toEqual({
+      state: 'partial',
+      reads: 1,
+      reasons: ['deadline']
+    })
+    expect(diagram.coverage.customDomains).toEqual({
+      state: 'notAttempted',
+      reads: 0,
+      reason: 'deadline'
+    })
+    expect(diagram.reads).toEqual({ operations: 4, attempts: 4 })
+    expect(requests).toHaveLength(3)
+  })
+
+  it('stops before the next fetch after the 45-second deadline', async () => {
+    const now = Date.now()
+    let clock = now
+    vi.spyOn(Date, 'now').mockImplementation(() => clock)
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`, () => {
+        clock = now + 45_001
+        return json(root)
+      })
+    )
+    const result = await boundary()
+    expect(result.isError).toBe(true)
+    expect(result.structuredContent).toBeUndefined()
+    expect(requests).toEqual([])
+  })
+})

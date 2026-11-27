@@ -1,0 +1,450 @@
+@import '../../mcp-apps/app-shell/base.css';
+@source './Diagram.tsx';
+
+html,
+body {
+  margin: 0;
+  background: transparent;
+  color: var(--text-color-kumo-default);
+}
+body {
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+main {
+  padding: 0;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+h1,
+h2 {
+  font-size: 16px;
+  font-weight: 500;
+}
+p {
+  margin: 4px 0;
+}
+code {
+  font-size: 0.9em;
+}
+/* Menus follow the dashboard's Worker architecture cards (Stratus ServiceArchitecture): a tinted
+   frame, a raised control, then divided sections with small subtle headings. */
+summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  font-weight: 500;
+  list-style: none;
+  border-radius: 8px;
+  background: var(--color-kumo-control);
+  box-shadow:
+    0 0 0 1px var(--color-kumo-line),
+    0 4px 6px -1px #00000012,
+    0 2px 4px -2px #00000012;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary:focus-visible {
+  outline: 2px solid var(--color-kumo-brand);
+  outline-offset: 2px;
+}
+.caret {
+  flex: none;
+  margin-left: auto;
+}
+details[open] > summary .caret {
+  transform: rotate(180deg);
+}
+.arrow {
+  flex: none;
+  margin-top: 4px;
+  color: var(--text-color-kumo-subtle);
+}
+.count {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  background: var(--color-kumo-fill);
+  color: var(--text-color-kumo-subtle);
+}
+.count-some {
+  background: var(--color-neutral-500, #737373);
+  color: #fff;
+}
+section,
+details,
+li,
+code,
+span {
+  min-width: 0;
+}
+.muted {
+  color: var(--text-color-kumo-subtle);
+}
+.diagram-header {
+  display: grid;
+  gap: 2px;
+}
+.diagram-header p {
+  margin: 0;
+  font-weight: 400;
+}
+.architecture {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 24px 20px 12px;
+}
+.inputs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+  position: relative;
+}
+/* Each column stretches to the common bus, while its card keeps its natural height.
+   The flexible stem starts at that card's own bottom, not the tallest sibling's. */
+.input-rail {
+  display: none;
+}
+.input-group {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  min-width: 0;
+}
+.input-stem {
+  align-self: center;
+  flex: 1;
+  min-height: 24px;
+  width: 1px;
+  border-left: 1px solid var(--color-kumo-line);
+}
+.input-bus {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: calc(100% + 17px);
+  height: 1px;
+  border-bottom: 1px solid var(--color-kumo-line);
+}
+.input-group:last-child > .input-bus {
+  width: 1px;
+}
+.input-subject-connector {
+  align-self: center;
+  height: 24px;
+  width: 1px;
+  border-left: 1px solid var(--color-kumo-line);
+}
+.input-subject-connector + .worker-card {
+  margin-top: 0;
+}
+.group-card,
+.worker-card {
+  padding: 4px;
+  border: 1px solid var(--color-kumo-line);
+  border-radius: 12px;
+  background: var(--color-kumo-elevated);
+}
+.group-card[open] {
+  padding-bottom: 0;
+}
+.group-body {
+  margin: 0 -4px;
+  padding-top: 2px;
+}
+.card-section {
+  padding: 10px 12px;
+}
+.card-section + .card-section {
+  border-top: 1px solid var(--color-kumo-line);
+}
+.card-section h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-color-kumo-subtle);
+}
+.card-section p {
+  margin: 0;
+}
+.card-section ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.card-section li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+}
+.card-section li small {
+  flex-basis: 100%;
+  font-size: 12px;
+}
+.row-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+}
+.worker-card {
+  width: 100%;
+  max-width: 292px;
+  align-self: center;
+}
+.worker-card-inner {
+  border-radius: 8px;
+  background: var(--color-kumo-base);
+  box-shadow:
+    0 0 0 1px var(--color-kumo-line),
+    0 10px 15px -3px #00000012,
+    0 4px 6px -4px #00000012;
+}
+.worker-card h2 {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 10px;
+  font-size: 14px;
+  font-weight: 500;
+  border-bottom: 1px solid var(--color-kumo-line);
+}
+.subject-icon {
+  flex: none;
+  width: 14px;
+  line-height: inherit;
+}
+.worker-card h2 .row-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  flex: 1;
+}
+.worker-dot {
+  flex: none;
+  margin-top: 3px;
+  margin-left: auto;
+  width: 14px;
+  height: 14px;
+  border: 3px solid color-mix(in oklab, var(--color-blue-500, #3b82f6) 20%, var(--color-kumo-base));
+  border-radius: 50%;
+  background: var(--color-blue-500, #3b82f6);
+}
+.observability p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+.leader {
+  flex: 1;
+  border-bottom: 1px solid var(--color-kumo-line);
+}
+.bindings {
+  width: 100%;
+  max-width: 350px;
+  align-self: center;
+}
+.binding-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr);
+  gap: 8px;
+  padding: 2px 0;
+  align-items: start;
+}
+.binding-row code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.binding-target {
+  display: grid;
+}
+.binding-qualifier {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.compact-value {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.full-value {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 400;
+  padding: 4px 10px;
+}
+.compact-value .full-value {
+  padding: 4px 0;
+}
+.full-value summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  height: auto;
+  min-height: 24px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+.full-value > bdi {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.outputs {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  max-width: 350px;
+  align-self: center;
+  margin-top: 16px;
+}
+.coverage {
+  margin-top: 20px;
+  border-top: 1px solid var(--color-kumo-line);
+  color: var(--text-color-kumo-subtle);
+}
+.coverage > summary {
+  height: auto;
+  padding: 8px 0 0;
+  font-weight: 400;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.coverage > p,
+.coverage dl {
+  padding: 0 0 8px;
+}
+.coverage dl > div {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--color-kumo-line);
+}
+.coverage dt {
+  font-weight: 500;
+  color: var(--text-color-kumo-default);
+}
+.coverage dd {
+  margin: 0;
+}
+@media (max-width: 460px) {
+  .inputs {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  /* Stacked inputs branch into a side rail rather than through sibling cards. */
+  .input-rail {
+    display: block;
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-left: 1px solid var(--color-kumo-line);
+  }
+  .input-group {
+    padding-left: 12px;
+  }
+  .inputs > .input-group > .input-bus {
+    left: 0;
+    width: calc(50% + 6.5px);
+  }
+  .input-subject-connector {
+    align-self: flex-start;
+    width: calc(50% + 0.5px);
+    border-bottom: 1px solid var(--color-kumo-line);
+  }
+  .architecture {
+    padding: 16px 12px 8px;
+  }
+}
+
+.worker-card,
+.bindings {
+  margin-top: 12px;
+}
+.relationship-detail {
+  flex-basis: 100%;
+  width: 100%;
+  margin: 4px 0 8px;
+}
+.relationship-detail > summary {
+  height: auto;
+  min-height: 28px;
+  padding: 4px 0;
+  background: none;
+  box-shadow: none;
+  font-weight: 400;
+  font-size: 14px;
+}
+.relationship-detail dl {
+  margin: 4px 0;
+}
+.relationship-detail dt {
+  font-weight: 500;
+}
+.relationship-detail dd {
+  margin: 0 0 6px;
+}
+.relationship-detail p,
+.relationship-detail dd,
+.coverage,
+.diagram-header {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+/* Received generic values retain leading, repeated and trailing spaces at every width. */
+.diagram-shell bdi,
+.diagram-shell .observability [data-kumo-component='Badge'] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+/* The read-only connection continues from the subject into the bindings card. */
+.subject-bindings-connector {
+  position: relative;
+  align-self: center;
+  height: 24px;
+  width: 1px;
+  border-left: 1px solid var(--color-kumo-line);
+}
+.subject-bindings-connector::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: -4px;
+  width: 7px;
+  height: 7px;
+  border-right: 1px solid var(--color-kumo-line);
+  border-bottom: 1px solid var(--color-kumo-line);
+  transform: rotate(45deg);
+}
+.subject-bindings-connector + .bindings {
+  margin-top: 0;
+}

@@ -4,8 +4,10 @@ import type { StaticResource } from '../skills/handlers'
 // App imports, one per line.
 import type { AppContext, AppToolArguments, McpApp } from './define'
 import { withoutAppView } from './capability'
+import { workerDiagramApp } from '../worker-diagram/tool'
 
 const apps: Array<McpApp> = []
+apps.push(workerDiagramApp)
 // Each App adds its import above and one push here; nothing else in the server
 // changes. One statement per App, on either side of this comment, so Apps in
 // flight at once merge in any order.

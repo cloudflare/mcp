@@ -1,0 +1,85 @@
+import { z } from 'zod'
+
+export const Label = z.string().min(1).max(256).regex(/\S/)
+export const Settings = z.object({
+  bindings: z.array(z.unknown()),
+  tail_consumers: z.array(z.unknown()).optional(),
+  observability: z.unknown().optional()
+})
+export const Deployment = z
+  .object({
+    id: z.uuid(),
+    created_on: z.iso.datetime(),
+    strategy: z.literal('percentage'),
+    versions: z
+      .array(z.object({ version_id: z.uuid(), percentage: z.number().min(0).max(100) }))
+      .min(1)
+      .max(100)
+  })
+  .superRefine((value, ctx) => {
+    if (
+      new Set(value.versions.map((version) => version.version_id)).size !== value.versions.length ||
+      Math.abs(value.versions.reduce((sum, version) => sum + version.percentage, 0) - 100) >
+        0.000001
+    )
+      ctx.addIssue({ code: 'custom', message: 'Invalid deployment allocation' })
+  })
+export const DeploymentPage = z.object({
+  page: z.literal(1),
+  per_page: z.number().optional(),
+  count: z.number().optional(),
+  total_count: z.number().optional(),
+  total_pages: z.number().optional()
+})
+export const Deployments = z.object({ deployments: z.array(z.unknown()) })
+export const Version = z.object({
+  id: z.uuid(),
+  created_on: z.iso.datetime(),
+  bindings: z.array(z.unknown()),
+  urls: z.array(z.string().url().max(2048)).max(100)
+})
+export const ACTIVE_VERSION_LIMIT = 2
+
+export function observabilityState(value: unknown, field: 'logs' | 'traces') {
+  const parsed = z.object({ enabled: z.boolean().optional() }).safeParse(value)
+  if (!parsed.success) return 'unknown' as const
+  if (parsed.data.enabled === false) return 'disabled' as const
+  const detail = z
+    .object({ enabled: z.boolean() })
+    .safeParse((value as Record<string, unknown>)[field])
+  const enabled = detail.success ? detail.data.enabled : undefined
+  return enabled === undefined
+    ? ('unknown' as const)
+    : enabled
+      ? ('enabled' as const)
+      : ('disabled' as const)
+}
+
+export const NamePage = z.object({
+  page: z.literal(1),
+  total_count: z.number().int().nonnegative(),
+  total_pages: z.number().int().nonnegative().optional(),
+  count: z.number().int().nonnegative().optional()
+})
+
+export const nameLists = {
+  d1Names: {
+    operation: 'd1',
+    type: 'd1',
+    rows: z.array(
+      z.object({ uuid: Label, name: Label }).transform((row) => ({ id: row.uuid, name: row.name }))
+    )
+  },
+  kvNames: {
+    operation: 'kv',
+    type: 'kv',
+    rows: z.array(
+      z.object({ id: Label, title: Label }).transform((row) => ({ id: row.id, name: row.title }))
+    )
+  },
+  durableObjectNames: {
+    operation: 'namespaces',
+    type: 'durableObject',
+    rows: z.array(z.object({ id: Label, name: Label }))
+  }
+} as const
