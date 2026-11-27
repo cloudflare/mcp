@@ -1,8 +1,5 @@
-import {
-  PresentationSchema,
-  PRESENTATION_VERSION,
-  type Presentation
-} from './presentation-contract'
+import { PresentationSchema, PRESENTATION_VERSION } from './presentation-contract'
+import type { Presentation } from './presentation-contract'
 import type { WorkerDiagram } from '../contract'
 
 type Relationship = WorkerDiagram['relationships'][number]
@@ -29,6 +26,10 @@ const coverageLabels: Record<CoverageKey, string> = {
   outgoingTails: 'Outgoing tails',
   resourceBindings: 'Resource bindings',
   emailTriggers: 'Email triggers'
+}
+
+function isCoverageKey(key: string): key is CoverageKey {
+  return key in coverageLabels
 }
 
 function coverageText(coverage: WorkerDiagram['coverage'][CoverageKey]): string {
@@ -101,7 +102,7 @@ export type DiagramRelationshipRow = Readonly<{
   summary: string
   textLine: string
   versionOwner: 'caller' | 'selected-worker' | 'unspecified' | 'not-supplied'
-  fields: readonly { label: string; value: string }[]
+  fields: ReadonlyArray<{ label: string; value: string }>
 }>
 
 /** Node references are local to one projection, never Cloudflare resource identifiers. */
@@ -111,7 +112,7 @@ export type DiagramResource = Readonly<{ ref: string; label: string; identity: s
 export type DiagramPresentationGroup = Readonly<{
   label: string
   placement: 'above-worker' | 'binding' | 'separate-output'
-  rows: readonly DiagramRelationshipRow[]
+  rows: ReadonlyArray<DiagramRelationshipRow>
 }>
 
 /** Disposable presentation over validated v1 data; the graph remains authoritative. */
@@ -120,16 +121,16 @@ export type WorkerDiagramPresentation = Readonly<{
   worker: WorkerDiagram['worker']
   workerRef: string
   deployment: string
-  relationships: readonly DiagramRelationshipRow[]
-  resources: readonly DiagramResource[]
-  groups: readonly DiagramPresentationGroup[]
-  coverage: readonly {
+  relationships: ReadonlyArray<DiagramRelationshipRow>
+  resources: ReadonlyArray<DiagramResource>
+  groups: ReadonlyArray<DiagramPresentationGroup>
+  coverage: ReadonlyArray<{
     key: CoverageKey
     label: string
     text: string
     detail: string
     source: WorkerDiagram['coverage'][CoverageKey]
-  }[]
+  }>
   counts: { relationships: number; bindings: number }
   reads: WorkerDiagram['reads']
 }>
@@ -255,26 +256,35 @@ function relationshipFields(
   edge: Relationship,
   versionOwner: DiagramRelationshipRow['versionOwner']
 ) {
-  const fields: { label: string; value: string }[] = []
-  for (const [key, value] of Object.entries(edge).sort(([left], [right]) =>
+  const fields: Array<{ label: string; value: string }> = []
+  const edgeEntries: Array<[string, unknown]> = Object.entries(edge)
+  for (const [key, value] of edgeEntries.sort(([left], [right]) =>
     left < right ? -1 : left > right ? 1 : 0
   )) {
-    if (value === undefined) continue
-    if (typeof value === 'object') {
+    if (value === undefined) {
+      continue
+    }
+    if (typeof value === 'object' && value !== null) {
       for (const [field, item] of Object.entries(value).sort(([left], [right]) =>
         left < right ? -1 : left > right ? 1 : 0
-      ))
+      )) {
         fields.push({ label: `${key}.${field}`, value: String(item) })
-    } else fields.push({ label: key, value: String(value) })
+      }
+    } else {
+      // Contract fields are JSON primitives here; JSON.stringify matches String() for numbers, booleans and null.
+      fields.push({ label: key, value: typeof value === 'string' ? value : JSON.stringify(value) })
+    }
   }
-  if ('environment' in edge && edge.environment)
+  if ('environment' in edge && edge.environment) {
     fields.push({
       label: edge.kind === 'tail' ? 'Consumer environment' : 'Target environment',
       value: edge.environment
     })
-  if ('entrypoint' in edge && edge.entrypoint)
+  }
+  if ('entrypoint' in edge && edge.entrypoint) {
     fields.push({ label: 'Target entrypoint', value: edge.entrypoint })
-  if ('deployedVersion' in edge && edge.deployedVersion)
+  }
+  if ('deployedVersion' in edge && edge.deployedVersion) {
     fields.push({
       label: 'Version owner',
       value:
@@ -284,17 +294,20 @@ function relationshipFields(
             ? 'Selected Worker deployed configuration'
             : 'Unspecified by v1; retained without inferred ownership'
     })
+  }
   return fields
 }
 
 /** Preserve input occurrence order and duplicates; no permutation-invariance promise. */
 export function presentWorkerDiagram(graph: WorkerDiagram): WorkerDiagramPresentation {
-  const resources: DiagramResource[] = []
+  const resources: Array<DiagramResource> = []
   const refs = new Map<string, string>()
-  const resource = (identity: readonly unknown[], label: string) => {
+  const resource = (identity: ReadonlyArray<unknown>, label: string) => {
     const key = JSON.stringify([graph.accountId, ...identity])
     const prior = refs.get(key)
-    if (prior) return prior
+    if (prior) {
+      return prior
+    }
     const ref = `n${resources.length}`
     refs.set(key, ref)
     resources.push({ ref, identity: key, label })
@@ -383,7 +396,7 @@ export function presentWorkerDiagram(graph: WorkerDiagram): WorkerDiagramPresent
       fields: relationshipFields(edge, versionOwner)
     }
   })
-  const definitions: { label: string; placement: DiagramPresentationGroup['placement'] }[] = [
+  const definitions: Array<{ label: string; placement: DiagramPresentationGroup['placement'] }> = [
     ...['Domains', 'Queues', 'Triggers'].map((label) => ({
       label,
       placement: 'above-worker' as const
@@ -415,14 +428,15 @@ export function presentWorkerDiagram(graph: WorkerDiagram): WorkerDiagramPresent
     relationships,
     resources,
     groups,
-    // SAFETY: coverageLabels is a closed Record over all v1 coverage keys; Object.entries loses that key type.
-    coverage: (Object.entries(coverageLabels) as [CoverageKey, string][]).map(([key, label]) => ({
-      key,
-      label,
-      source: graph.coverage[key],
-      text: coverageText(graph.coverage[key]),
-      detail: `${key}=${graph.coverage[key].state}${graph.coverage[key].state === 'partial' ? `(${graph.coverage[key].reasons.join(', ')}${graph.coverage[key].omittedVersions ? `; ${graph.coverage[key].omittedVersions} active versions omitted` : ''})` : ''}: ${coverageText(graph.coverage[key])}`
-    })),
+    coverage: Object.keys(coverageLabels)
+      .flatMap((key) => (isCoverageKey(key) ? [[key, coverageLabels[key]] as const] : []))
+      .map(([key, label]) => ({
+        key,
+        label,
+        source: graph.coverage[key],
+        text: coverageText(graph.coverage[key]),
+        detail: `${key}=${graph.coverage[key].state}${graph.coverage[key].state === 'partial' ? `(${graph.coverage[key].reasons.join(', ')}${graph.coverage[key].omittedVersions ? `; ${graph.coverage[key].omittedVersions} active versions omitted` : ''})` : ''}: ${coverageText(graph.coverage[key])}`
+      })),
     counts: {
       relationships: relationships.length,
       bindings: relationships.filter((row) => row.binding).length

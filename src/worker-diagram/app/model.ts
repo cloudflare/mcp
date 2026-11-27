@@ -39,8 +39,8 @@ export interface CompactItem {
   readonly status?: 'enabled' | 'disabled' | 'unknown'
   readonly unresolvedName?: boolean
   readonly unresolvedReason?: string
-  readonly qualifiers: readonly string[]
-  readonly actions: readonly GroundedAction[]
+  readonly qualifiers: ReadonlyArray<string>
+  readonly actions: ReadonlyArray<GroundedAction>
   readonly raw: Relationship
 }
 
@@ -55,9 +55,9 @@ export interface InputGroup {
   readonly previewLead: string
   readonly previewMore?: string
   readonly previewMono?: boolean
-  readonly items: readonly CompactItem[]
+  readonly items: ReadonlyArray<CompactItem>
   readonly dashboardAction: GroundedAction
-  readonly draftActions: readonly GroundedAction[]
+  readonly draftActions: ReadonlyArray<GroundedAction>
   readonly emptyNote?: string
 }
 
@@ -81,15 +81,38 @@ export interface PreviewUrlInfo {
 export interface DeploymentSummary {
   readonly id: string
   readonly createdOn: string
-  readonly versions: readonly {
+  readonly versions: ReadonlyArray<{
     readonly id: string
     readonly shortId: string
     readonly percentage: number
-  }[]
+  }>
   readonly omittedVersions: number
   readonly isGradual: boolean
   readonly splitLabel: string | null
-  readonly previews: readonly PreviewUrlInfo[]
+  readonly previews: ReadonlyArray<PreviewUrlInfo>
+}
+
+export interface TrafficReceipt {
+  readonly workersDev: {
+    readonly hostname: string
+    readonly enabled: boolean
+  } | null
+  readonly workersDevIncomplete: boolean
+  readonly customDomains: ReadonlyArray<CompactItem>
+  readonly customDomainsIncomplete: boolean
+  readonly routes: ReadonlyArray<CompactItem>
+  readonly routesIncomplete: boolean
+  readonly routesCoverageNote: string | null
+  readonly incomingWorkers: ReadonlyArray<CompactItem>
+  readonly incomingWorkersIncomplete: boolean
+  readonly incomingWorkersCoverageNote: string | null
+  readonly incomingQueues: ReadonlyArray<CompactItem>
+  readonly incomingQueuesIncomplete: boolean
+  readonly schedules: ReadonlyArray<CompactItem>
+  readonly schedulesIncomplete: boolean
+  readonly totalEntryPoints: number
+  readonly totalTriggers: number
+  readonly hasExpandableDetail: boolean
 }
 
 export interface CompactWorkerModel {
@@ -100,7 +123,6 @@ export interface CompactWorkerModel {
   readonly reads: WorkerDiagram['reads']
   readonly totalRelationships: number
   readonly headerCountLabel: string
-  readonly collapsedSummary: string
   readonly observability: {
     readonly logs: 'enabled' | 'disabled' | 'unknown'
     readonly traces: 'enabled' | 'disabled' | 'unknown'
@@ -109,10 +131,11 @@ export interface CompactWorkerModel {
     readonly tracesIncomplete: boolean
   }
   readonly deployment: DeploymentSummary | null
+  readonly traffic: TrafficReceipt
   readonly inputs: readonly [InputGroup, InputGroup, InputGroup, InputGroup]
   readonly bindings: {
-    readonly items: readonly CompactItem[]
-    readonly inlineItems: readonly CompactItem[]
+    readonly items: ReadonlyArray<CompactItem>
+    readonly inlineItems: ReadonlyArray<CompactItem>
     readonly overflowCount: number
     readonly overflowSummary: string
     readonly count: number
@@ -123,7 +146,7 @@ export interface CompactWorkerModel {
     readonly addAction: GroundedAction
   }
   readonly outputs: {
-    readonly items: readonly CompactItem[]
+    readonly items: ReadonlyArray<CompactItem>
     readonly count: number
     readonly badgeText: string
     readonly incomplete: boolean
@@ -132,9 +155,9 @@ export interface CompactWorkerModel {
     readonly dashboardAction: GroundedAction
   }
   readonly coverage: {
-    readonly items: readonly CoverageItem[]
-    readonly gaps: readonly CoverageItem[]
-    readonly unsupported: readonly CoverageItem[]
+    readonly items: ReadonlyArray<CoverageItem>
+    readonly gaps: ReadonlyArray<CoverageItem>
+    readonly unsupported: ReadonlyArray<CoverageItem>
     readonly hasGaps: boolean
     readonly bannerText: string | null
     readonly footerPrimary: string
@@ -149,8 +172,7 @@ export interface CompactWorkerModel {
     readonly deployments: string
     readonly settings: string
   }
-  readonly workerActions: readonly GroundedAction[]
-  readonly footerDraftAction: GroundedAction | null
+  readonly workerActions: ReadonlyArray<GroundedAction>
 }
 
 const DASH = 'https://dash.cloudflare.com'
@@ -169,7 +191,7 @@ const COVERAGE_LABELS: Record<CoverageKey, string> = {
   previews: 'Version previews',
   d1Names: 'D1 names',
   kvNames: 'KV names',
-  durableObjectNames: 'Durable Object names',
+  durableObjectNames: 'DO names',
   deadLetters: 'Dead-letter queues',
   workersDev: 'workers.dev',
   customDomains: 'Custom domains',
@@ -198,22 +220,22 @@ const RESOURCE_META: Record<ResourceType, { short: string; label: string }> = {
   email: { short: 'Email', label: 'Email Service' }
 }
 
-const SHORT_OVERFLOW_LABEL: Record<string, string> = {
-  Service: 'Svc',
-  Queue: 'Queue',
-  D1: 'D1',
-  KV: 'KV',
-  R2: 'R2',
-  DO: 'DO',
-  Workflow: 'WF',
-  Vectorize: 'Vec',
-  Analytics: 'AE',
-  Hyperdrive: 'HD',
-  Assets: 'Assets',
-  AI: 'AI',
-  Browser: 'Browser',
-  Email: 'Email'
-}
+const SHORT_OVERFLOW_LABEL = new Map<string, string>([
+  ['Service', 'Svc'],
+  ['Queue', 'Queue'],
+  ['D1', 'D1'],
+  ['KV', 'KV'],
+  ['R2', 'R2'],
+  ['DO', 'DO'],
+  ['Workflow', 'WF'],
+  ['Vectorize', 'Vec'],
+  ['Analytics', 'AE'],
+  ['Hyperdrive', 'HD'],
+  ['Assets', 'Assets'],
+  ['AI', 'AI'],
+  ['Browser', 'Browser'],
+  ['Email', 'Email']
+])
 
 function isCoverageGap(entry: CoverageEntry): boolean {
   return (
@@ -258,14 +280,19 @@ function shortState(state: CoverageEntry['state']): string {
   }
 }
 
-function groupCoverageCheck(
-  graph: WorkerDiagram,
-  keys: readonly CoverageKey[]
-): { incomplete: boolean; note: string | null } {
-  const gaps = keys
-    .map((key) => ({ key, entry: graph.coverage[key] }))
-    .filter(({ entry }) => isCoverageGap(entry))
-  if (gaps.length === 0) return { incomplete: false, note: null }
+interface CoverageCheck {
+  readonly incomplete: boolean
+  readonly note: string | null
+}
+
+function groupCoverageCheck(graph: WorkerDiagram, keys: ReadonlyArray<CoverageKey>): CoverageCheck {
+  const gaps = keys.flatMap((key) => {
+    const entry = graph.coverage[key]
+    return isCoverageGap(entry) ? [{ key, entry }] : []
+  })
+  if (gaps.length === 0) {
+    return { incomplete: false, note: null }
+  }
   const note = gaps
     .map(({ key, entry }) => `${COVERAGE_LABELS[key]} ${shortState(entry.state)}`)
     .join(', ')
@@ -273,7 +300,9 @@ function groupCoverageCheck(
 }
 
 function formatBadgeCount(count: number, incomplete: boolean): string {
-  if (!incomplete) return String(count)
+  if (!incomplete) {
+    return String(count)
+  }
   return count > 0 ? `${count}+` : '?'
 }
 
@@ -300,15 +329,16 @@ function makeDraft(id: string, title: string, label: string, body: string): Draf
   }
 }
 
-function makeReadDraft(id: string, title: string, label: string, message: string): DraftSpec {
-  return { id, title, label, message }
+interface DashboardLink {
+  readonly url: string
+  readonly label: string
 }
 
 function resourceDashboardUrl(
   accountId: string,
   workerName: string,
   endpoint: Extract<Relationship, { kind: 'resourceBinding' }>['endpoint']
-): { url: string; label: string } {
+): DashboardLink {
   const acct = enc(accountId)
   switch (endpoint.resourceType) {
     case 'd1':
@@ -379,13 +409,19 @@ function buildCompactItem(
   graph: WorkerDiagram,
   urls: ReturnType<typeof workerUrlsFor>
 ): CompactItem | null {
-  if (edge.kind === 'preview') return null
+  if (edge.kind === 'preview') {
+    return null
+  }
   const id = `r${String(index + 1).padStart(2, '0')}`
   const accountId = graph.accountId
   const workerName = graph.worker.name
-  const qualifiers: string[] = []
-  if ('environment' in edge && edge.environment) qualifiers.push(`env: ${edge.environment}`)
-  if ('entrypoint' in edge && edge.entrypoint) qualifiers.push(`entrypoint: ${edge.entrypoint}`)
+  const qualifiers: Array<string> = []
+  if ('environment' in edge && edge.environment) {
+    qualifiers.push(`env: ${edge.environment}`)
+  }
+  if ('entrypoint' in edge && edge.entrypoint) {
+    qualifiers.push(`entrypoint: ${edge.entrypoint}`)
+  }
   if ('deployedVersion' in edge && edge.deployedVersion) {
     qualifiers.push(
       `${edge.deployedVersion.percentage}% · version ${edge.deployedVersion.id.slice(0, 8)}`
@@ -488,7 +524,7 @@ function buildCompactItem(
       const target = edge.endpoint.name
       const targetEnv = edge.environment ?? 'production'
       const targetUrl = `${DASH}/${enc(accountId)}/workers/services/view/${enc(target)}/${enc(targetEnv)}`
-      const actions: GroundedAction[] = [
+      const actions: Array<GroundedAction> = [
         {
           id: `${id}-dash`,
           label: 'Open Worker',
@@ -539,7 +575,7 @@ function buildCompactItem(
       const qName = edge.endpoint.name ?? edge.endpoint.id
       // pages/queues-2/routes.ts: routes.queues.queue.root
       const qUrl = `${DASH}/${enc(accountId)}/workers/queues/${enc(edge.endpoint.id)}`
-      const actions: GroundedAction[] = [
+      const actions: Array<GroundedAction> = [
         {
           id: `${id}-dash`,
           label: 'Open Queue',
@@ -583,19 +619,13 @@ function buildCompactItem(
       const target = edge.endpoint.name
       const targetEnv = edge.environment ?? 'production'
       const targetUrl = `${DASH}/${enc(accountId)}/workers/services/view/${enc(target)}/${enc(targetEnv)}`
-      const actions: GroundedAction[] = [
+      const actions: Array<GroundedAction> = [
         {
           id: `${id}-dash`,
           label: 'Open Worker',
           kind: 'open-link',
           url: targetUrl,
           primary: true
-        },
-        {
-          id: `${id}-map`,
-          label: `Map ${safeText(target)}`,
-          kind: 'call-worker-diagram',
-          scriptName: target
         }
       ]
       return {
@@ -655,14 +685,18 @@ function buildCompactItem(
         !ep.name && !ep.className && Boolean(ep.id) && Boolean(nameCov && isCoverageGap(nameCov))
       const unresolvedReason = unresolvedName && nameCov ? describeCoverage(nameCov) : undefined
       const targetLabel = ep.name ?? ep.className ?? ep.id ?? meta.label
-      if (ep.id && (ep.name || ep.className)) qualifiers.unshift(`id ${ep.id}`)
+      if (ep.id && (ep.name || ep.className)) {
+        qualifiers.unshift(`id ${ep.id}`)
+      }
       if (ep.className && ep.name && ep.className !== ep.name) {
         qualifiers.unshift(`class ${ep.className}`)
       }
-      if (ep.scriptName) qualifiers.unshift(`script ${ep.scriptName}`)
+      if (ep.scriptName) {
+        qualifiers.unshift(`script ${ep.scriptName}`)
+      }
 
       const dashLink = resourceDashboardUrl(accountId, workerName, ep)
-      const actions: GroundedAction[] = [
+      const actions: Array<GroundedAction> = [
         {
           id: `${id}-dash`,
           label: dashLink.label,
@@ -671,20 +705,6 @@ function buildCompactItem(
           primary: true
         }
       ]
-
-      if (ep.resourceType === 'd1') {
-        actions.push({
-          id: `${id}-d1-query`,
-          label: 'Query in chat',
-          kind: 'draft',
-          draft: makeReadDraft(
-            `${id}-d1-query`,
-            `Query ${safeText(targetLabel)}`,
-            'Query in chat',
-            `Query D1 database "${targetLabel}" (binding ${edge.bindingName} on Worker "${workerName}") and list its tables.`
-          )
-        })
-      }
 
       return {
         id,
@@ -706,30 +726,36 @@ function buildCompactItem(
   }
 }
 
-/** Pick up to `limit` inline bindings: all when <= limit, else representative across distinct types first. */
-function selectInlineBindings(
-  items: readonly CompactItem[],
-  limit: number
-): { inlineItems: readonly CompactItem[]; overflowCount: number; overflowSummary: string } {
-  if (items.length <= limit) {
+/** Show all bindings when <= 8; otherwise pick 6 representative across distinct types + overflow summary. */
+interface InlineBindingSelection {
+  readonly inlineItems: ReadonlyArray<CompactItem>
+  readonly overflowCount: number
+  readonly overflowSummary: string
+}
+
+function selectInlineBindings(items: ReadonlyArray<CompactItem>): InlineBindingSelection {
+  if (items.length <= 8) {
     return { inlineItems: items, overflowCount: 0, overflowSummary: '' }
   }
-  const picked: CompactItem[] = []
+  const limit = 6
+  const picked: Array<CompactItem> = []
   const pickedIds = new Set<string>()
   const seenTypes = new Set<string>()
 
-  // Pass 1: one representative per distinct type
   for (const item of items) {
-    if (picked.length >= limit) break
+    if (picked.length >= limit) {
+      break
+    }
     if (!seenTypes.has(item.typeShort)) {
       seenTypes.add(item.typeShort)
       picked.push(item)
       pickedIds.add(item.id)
     }
   }
-  // Pass 2: fill remaining slots in original order
   for (const item of items) {
-    if (picked.length >= limit) break
+    if (picked.length >= limit) {
+      break
+    }
     if (!pickedIds.has(item.id)) {
       picked.push(item)
       pickedIds.add(item.id)
@@ -739,7 +765,7 @@ function selectInlineBindings(
   const remaining = items.filter((item) => !pickedIds.has(item.id))
   const counts = new Map<string, number>()
   for (const item of remaining) {
-    const label = SHORT_OVERFLOW_LABEL[item.typeShort] ?? item.typeShort
+    const label = SHORT_OVERFLOW_LABEL.get(item.typeShort) ?? item.typeShort
     counts.set(label, (counts.get(label) ?? 0) + 1)
   }
   const overflowSummary = Array.from(counts.entries())
@@ -751,6 +777,14 @@ function selectInlineBindings(
     overflowCount: remaining.length,
     overflowSummary
   }
+}
+
+function bindingSortOrder(item: CompactItem): number {
+  return item.kind === 'serviceBinding' ? 0 : item.kind === 'queue' ? 1 : 2
+}
+
+function isCoverageKey(key: string): key is CoverageKey {
+  return key in COVERAGE_LABELS
 }
 
 export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
@@ -768,15 +802,11 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
   const workerItems = allItems.filter((i) => i.group === 'workers')
   const queueItems = allItems.filter((i) => i.group === 'queues')
   const triggerItems = allItems.filter((i) => i.group === 'triggers')
-  const bindingOrder = (item: CompactItem) =>
-    item.kind === 'serviceBinding' ? 0 : item.kind === 'queue' ? 1 : 2
   const bindingItems = allItems
     .filter((i) => i.group === 'bindings')
-    .sort((a, b) => bindingOrder(a) - bindingOrder(b))
+    .sort((a, b) => bindingSortOrder(a) - bindingSortOrder(b))
   const outputItems = allItems.filter((i) => i.group === 'outputs')
 
-  // Manager ruling #1: Stratus DomainsGroup routeCount rule:
-  // workers.dev counts as 1 if production or any preview is enabled, plus custom domains + routes.
   const devItem = domainItems.find((i) => i.kind === 'workersDev')
   const hasEnabledPreview = previewRels.some((p) => p.enabled === 'enabled')
   const devCount = devItem?.status === 'enabled' || hasEnabledPreview ? 1 : 0
@@ -785,14 +815,13 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
   const domainCount = devCount + customDomainItems.length + routeItems.length
 
   const domainsCov = groupCoverageCheck(graph, ['workersDev', 'customDomains', 'routes'])
+  const routesCov = groupCoverageCheck(graph, ['routes'])
   const workersCov = groupCoverageCheck(graph, ['incomingServices', 'incomingTails'])
   const queuesCov = groupCoverageCheck(graph, ['queues'])
   const triggersCov = groupCoverageCheck(graph, ['schedules'])
-  // Exact binding count coverage: only deployedBindings & resourceBindings affect the count
   const bindingsCov = groupCoverageCheck(graph, ['deployedBindings', 'resourceBindings'])
   const outputsCov = groupCoverageCheck(graph, ['outgoingTails', 'deadLetters'])
 
-  // Domains preview MUST show workers.dev on/off without a click; keep +N as unclippable suffix
   const primaryCustom =
     customDomainItems.find((i) => i.status === 'enabled') ?? customDomainItems[0] ?? routeItems[0]
   const devFlag =
@@ -820,7 +849,7 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
       ? workersCov.incomplete
         ? 'Unknown'
         : 'None'
-      : workerItems[0]!.primaryText
+      : workerItems[0].primaryText
   const workersPreviewMore = workerItems.length > 1 ? `+${workerItems.length - 1}` : undefined
   const workersPreview = workersPreviewMore
     ? `${workersPreviewLead} ${workersPreviewMore}`
@@ -831,7 +860,7 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
       ? queuesCov.incomplete
         ? 'Unknown'
         : 'None'
-      : queueItems[0]!.primaryText
+      : queueItems[0].primaryText
   const queuesPreviewMore = queueItems.length > 1 ? `+${queueItems.length - 1}` : undefined
   const queuesPreview = queuesPreviewMore
     ? `${queuesPreviewLead} ${queuesPreviewMore}`
@@ -842,7 +871,7 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
       ? triggersCov.incomplete
         ? 'Unknown'
         : 'None'
-      : triggerItems[0]!.primaryText
+      : triggerItems[0].primaryText
   const triggersPreviewMore = triggerItems.length > 1 ? `+${triggerItems.length - 1}` : undefined
   const triggersPreview = triggersPreviewMore
     ? `${triggersPreviewLead} ${triggersPreviewMore}`
@@ -870,12 +899,12 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
       draftActions: [
         {
           id: 'add-domain-route',
-          label: 'Add domain or route',
+          label: 'Add custom domain or route',
           kind: 'draft',
           draft: makeDraft(
             'add-domain-route',
-            'Add domain or route',
-            'Add domain or route',
+            'Add custom domain or route',
+            'Add custom domain or route',
             `Help me add a custom domain or route to Worker "${graph.worker.name}". Ask me whether to attach a custom domain hostname or a route pattern (with its zone).`
           )
         }
@@ -919,19 +948,7 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
         url: `${DASH}/${enc(graph.accountId)}/workers/queues`,
         primary: true
       },
-      draftActions: [
-        {
-          id: 'add-queue-consumer',
-          label: 'Add consumer',
-          kind: 'draft',
-          draft: makeDraft(
-            'add-queue-consumer',
-            'Add queue consumer',
-            'Add consumer',
-            `Help me attach a Queue consumer to Worker "${graph.worker.name}". Ask me which queue to consume.`
-          )
-        }
-      ]
+      draftActions: []
     },
     {
       id: 'triggers',
@@ -956,25 +973,43 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
         url: urls.triggers,
         primary: true
       },
-      draftActions: [
-        {
-          id: 'add-cron',
-          label: 'Add cron',
-          kind: 'draft',
-          draft: makeDraft(
-            'add-cron',
-            'Add cron trigger',
-            'Add cron',
-            `Help me add a cron trigger to Worker "${graph.worker.name}". Ask me what schedule expression to use.`
-          )
-        }
-      ]
+      draftActions: []
     }
   ]
 
-  // Coverage summary
-  const coverageItems = (Object.entries(COVERAGE_LABELS) as [CoverageKey, string][]).map(
-    ([key, label]): CoverageItem => {
+  const totalEntryPoints = domainCount
+  const totalTriggers = workerItems.length + queueItems.length + triggerItems.length
+  const hasExpandableDetail =
+    customDomainItems.length + routeItems.length > 2 ||
+    workerItems.length > 1 ||
+    queueItems.length > 1 ||
+    triggerItems.length > 1
+
+  const traffic: TrafficReceipt = {
+    workersDev: devItem
+      ? { hostname: devItem.primaryText, enabled: devItem.status === 'enabled' }
+      : null,
+    workersDevIncomplete: isCoverageGap(graph.coverage.workersDev),
+    customDomains: customDomainItems,
+    customDomainsIncomplete: isCoverageGap(graph.coverage.customDomains),
+    routes: routeItems,
+    routesIncomplete: routesCov.incomplete,
+    routesCoverageNote: routesCov.note,
+    incomingWorkers: workerItems,
+    incomingWorkersIncomplete: workersCov.incomplete,
+    incomingWorkersCoverageNote: workersCov.note,
+    incomingQueues: queueItems,
+    incomingQueuesIncomplete: queuesCov.incomplete,
+    schedules: triggerItems,
+    schedulesIncomplete: triggersCov.incomplete,
+    totalEntryPoints,
+    totalTriggers,
+    hasExpandableDetail
+  }
+
+  const coverageItems = Object.keys(COVERAGE_LABELS)
+    .flatMap((key) => (isCoverageKey(key) ? [[key, COVERAGE_LABELS[key]] as const] : []))
+    .map(([key, label]): CoverageItem => {
       const entry = graph.coverage[key]
       return {
         key,
@@ -984,8 +1019,7 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
         isGap: isCoverageGap(entry),
         isUnsupported: entry.state === 'unsupported'
       }
-    }
-  )
+    })
   const gaps = coverageItems.filter((c) => c.isGap)
   const unsupported = coverageItems.filter((c) => c.isUnsupported)
 
@@ -1021,7 +1055,7 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
 
   const bannerText =
     gaps.length > 0
-      ? `Partial coverage · ${gaps.length} ${gaps.length === 1 ? 'check' : 'checks'} limited (${gapTags.join(', ')})`
+      ? `Partial · ${gaps.length} ${gaps.length === 1 ? 'check' : 'checks'} limited (${gapTags.join(', ')})`
       : null
 
   const totalRelationships = graph.relationships.length
@@ -1030,28 +1064,18 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
       ? `${totalRelationships} returned`
       : `${totalRelationships} ${totalRelationships === 1 ? 'connection' : 'connections'}`
 
-  // Say partial coverage ONCE (in the banner); keep Email triggers unsupported in the footer
+  // One phrase, same meaning at every width.
   const footerPrimary =
     gaps.length > 0
-      ? unsupported.length > 0
-        ? 'Email triggers unsupported'
-        : 'Missing items are not absence'
+      ? 'Unread ≠ none · email triggers not read'
       : unsupported.length > 0
-        ? 'Configuration, not traffic · Email triggers unsupported'
-        : 'Configuration, not traffic'
+        ? 'Config only · email triggers not read'
+        : 'Config only, not live traffic'
 
-  const footerNarrow =
-    gaps.length > 0
-      ? unsupported.length > 0
-        ? 'Email triggers unsupported'
-        : 'Missing items are not absence'
-      : unsupported.length > 0
-        ? 'Email triggers unsupported'
-        : 'Configuration, not traffic'
+  const footerNarrow = footerPrimary
 
-  // Deployment summary (including preview URLs per Manager ruling #1)
   const dep = graph.worker.deployment
-  const previewsList: PreviewUrlInfo[] = previewRels.map((p) => ({
+  const previewsList: Array<PreviewUrlInfo> = previewRels.map((p) => ({
     url: p.endpoint.url,
     hostPath: safeText(p.endpoint.url.replace(/^https?:\/\//, '')),
     enabled: p.enabled,
@@ -1085,13 +1109,13 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
     logs === 'disabled'
       ? {
           id: 'enable-logs',
-          label: 'Enable logs',
+          label: 'Turn on Workers Logs',
           kind: 'draft',
           draft: makeDraft(
             'enable-logs',
-            'Enable Workers Logs',
-            'Enable logs',
-            `Help me enable Workers Logs for Worker "${graph.worker.name}".`
+            'Turn on Workers Logs',
+            'Turn on Workers Logs',
+            `Help me turn on Workers Logs for Worker "${graph.worker.name}".`
           )
         }
       : null
@@ -1100,20 +1124,18 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
     traces === 'disabled'
       ? {
           id: 'enable-traces',
-          label: 'Enable traces',
+          label: 'Turn on Traces',
           kind: 'draft',
           draft: makeDraft(
             'enable-traces',
-            'Enable Workers Traces',
-            'Enable traces',
-            `Help me enable Workers Traces for Worker "${graph.worker.name}".`
+            'Turn on Workers Traces',
+            'Turn on Traces',
+            `Help me turn on Workers Traces for Worker "${graph.worker.name}".`
           )
         }
       : null
 
-  const workerActions: GroundedAction[] = [
-    ...(enableLogsAction ? [enableLogsAction] : []),
-    ...(enableTracesAction ? [enableTracesAction] : []),
+  const workerActions: Array<GroundedAction> = [
     {
       id: 'open-observability',
       label: 'Observability',
@@ -1126,14 +1148,13 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
       label: 'Deployments',
       kind: 'open-link',
       url: urls.deployments
-    }
+    },
+    ...(enableLogsAction ? [enableLogsAction] : []),
+    ...(enableTracesAction ? [enableTracesAction] : [])
   ]
 
-  const footerDraftAction = enableLogsAction ?? enableTracesAction
+  const bindingSelection = selectInlineBindings(bindingItems)
 
-  const bindingSelection = selectInlineBindings(bindingItems, 8)
-
-  // Outputs preview showing both tail and DLQ names at a glance
   const outputPreview =
     outputItems.length === 0
       ? outputsCov.incomplete
@@ -1141,21 +1162,9 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
         : 'None'
       : outputItems
           .map((item) =>
-            item.kind === 'deadLetter'
-              ? `DLQ ${item.secondaryText ?? item.primaryText}`
-              : item.primaryText
+            item.kind === 'deadLetter' ? `DLQ ${item.primaryText}` : `Tail ${item.primaryText}`
           )
           .join(' · ')
-
-  const collapsedParts: string[] = [
-    `${formatBadgeCount(domainCount, domainsCov.incomplete)} domains`,
-    `${formatBadgeCount(bindingItems.length, bindingsCov.incomplete)} bindings`
-  ]
-  if (logs === 'enabled') collapsedParts.push('Logs on')
-  else if (logs === 'disabled') collapsedParts.push('Logs off')
-  if (deployment?.splitLabel) collapsedParts.push(`Gradual ${deployment.splitLabel}`)
-  if (gaps.length > 0) collapsedParts.push(`${gaps.length} checks limited`)
-  const collapsedSummary = collapsedParts.join(' · ')
 
   return {
     accountId: graph.accountId,
@@ -1165,7 +1174,6 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
     reads: graph.reads,
     totalRelationships,
     headerCountLabel,
-    collapsedSummary,
     observability: {
       logs,
       traces,
@@ -1174,6 +1182,7 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
       tracesIncomplete: isCoverageGap(graph.coverage.traces)
     },
     deployment,
+    traffic,
     inputs,
     bindings: {
       items: bindingItems,
@@ -1228,7 +1237,6 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
       footerNarrow
     },
     workerUrls: urls,
-    workerActions,
-    footerDraftAction
+    workerActions
   }
 }

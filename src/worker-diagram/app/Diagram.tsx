@@ -1,9 +1,9 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ArrowSquareOutIcon,
-  CaretRightIcon,
+  CaretDownIcon,
   CheckCircleIcon,
   CodeIcon,
   CornersInIcon,
@@ -11,17 +11,18 @@ import {
   GitForkIcon,
   PaperPlaneRightIcon,
   PlusIcon,
-  WarningCircleIcon
+  SidebarSimpleIcon,
+  WarningCircleIcon,
+  XIcon
 } from '@phosphor-icons/react'
-import { CloudflareLogo } from '@cloudflare/kumo'
-import {
-  buildCompactModel,
-  safeText,
-  type CompactItem,
-  type CompactWorkerModel,
-  type DraftSpec,
-  type GroundedAction,
-  type InputGroup
+import { Badge, CloudflareLogo } from '@cloudflare/kumo'
+import { buildCompactModel, safeText } from './model'
+import type {
+  CompactItem,
+  CompactWorkerModel,
+  DraftSpec,
+  GroundedAction,
+  InputGroup
 } from './model'
 import type { WorkerDiagram } from '../contract'
 import { FullscreenWires } from './wires'
@@ -39,64 +40,31 @@ export interface HostBridge {
   readonly canCallTools: boolean
 }
 
-type InspectorView =
-  | { kind: 'overview' }
-  | { kind: 'group'; groupId: 'domains' | 'workers' | 'queues' | 'triggers'; selectedId?: string }
-  | { kind: 'bindings'; selectedId?: string }
-  | { kind: 'outputs'; selectedId?: string }
+type FullscreenSelection =
   | { kind: 'worker' }
+  | { kind: 'group'; groupId: 'domains' | 'workers' | 'queues' | 'triggers'; itemId?: string }
+  | { kind: 'bindings'; itemId?: string }
+  | { kind: 'outputs'; itemId?: string }
   | { kind: 'coverage' }
 
-type ViewState =
-  | InspectorView
-  | {
-      kind: 'draft'
-      draft: DraftSpec
-      returnView: InspectorView
-      status: 'preview' | 'sending' | 'sent' | 'error'
-      errorText?: string
-    }
-
-interface FocusRecord {
-  el: HTMLElement | null
-  selector?: string
-}
-
-function captureFocusRecord(el: HTMLElement | null): FocusRecord {
-  if (!el) return { el: null }
-  const attrChecks: readonly [string, boolean][] = [
-    ['data-action', true],
-    ['data-node', true],
-    ['data-binding', true],
-    ['data-footer-draft', true],
-    ['data-add-binding', false],
-    ['data-open-details', false],
-    ['data-show-all-bindings', false],
-    ['data-collapse', false]
-  ]
-  for (const [attr, hasVal] of attrChecks) {
-    const val = el.getAttribute(attr)
-    if (val !== null) {
-      return {
-        el,
-        selector: hasVal ? `[${attr}="${CSS.escape(val)}"]` : `[${attr}]`
-      }
-    }
-  }
-  return { el }
+type SidebarDraftState = {
+  draft: DraftSpec
+  status: 'preview' | 'sending' | 'sent' | 'error'
+  errorText?: string
 }
 
 function formatShortDate(iso: string): string {
   try {
     const d = new Date(iso)
-    if (Number.isNaN(d.getTime())) return iso
+    if (Number.isNaN(d.getTime())) {
+      return iso
+    }
     return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
   } catch {
     return iso
   }
 }
 
-/** Allow clean line breaks after dots/slashes in long fullscreen hostnames without mid-word breaks. */
 function BreakableHost({ text }: { text: string }) {
   const parts = text.split(/([./])/)
   return (
@@ -116,19 +84,39 @@ function BreakableHost({ text }: { text: string }) {
 }
 
 function groupItemsBySection(
-  items: readonly CompactItem[]
-): readonly [string, readonly CompactItem[]][] {
-  const map = new Map<string, CompactItem[]>()
+  items: ReadonlyArray<CompactItem>
+): ReadonlyArray<[string, ReadonlyArray<CompactItem>]> {
+  const map = new Map<string, Array<CompactItem>>()
   for (const item of items) {
     const list = map.get(item.subSection)
-    if (list) list.push(item)
-    else map.set(item.subSection, [item])
+    if (list) {
+      list.push(item)
+    } else {
+      map.set(item.subSection, [item])
+    }
   }
   return Array.from(map.entries())
 }
 
-/** Stratus CountBadge: neutral-500 white text when > 0, neutral-200/800 at 0, amber on incomplete. */
-function CountBadge({
+function KumoStatusBadge({
+  state,
+  onLabel = 'Enabled',
+  offLabel = 'Disabled'
+}: {
+  state: 'enabled' | 'disabled' | 'unknown'
+  onLabel?: string
+  offLabel?: string
+}) {
+  const variant = state === 'enabled' ? 'success' : state === 'unknown' ? 'warning' : 'neutral'
+  const label = state === 'enabled' ? onLabel : state === 'unknown' ? 'Unknown' : offLabel
+  return (
+    <Badge variant={variant} appearance="dot" className="wd-kumo-dot">
+      {label}
+    </Badge>
+  )
+}
+
+function KumoCountBadge({
   text,
   count,
   incomplete
@@ -137,63 +125,15 @@ function CountBadge({
   count: number
   incomplete: boolean
 }) {
+  const variant = incomplete ? 'warning' : count > 0 ? 'secondary' : 'outline'
   return (
-    <span
-      className="wd-count-badge"
-      data-tone={incomplete ? 'warn' : count > 0 ? 'some' : 'zero'}
-      aria-hidden="true"
-    >
+    <Badge variant={variant} className="wd-kumo-count" aria-hidden="true">
       {text}
-    </span>
+    </Badge>
   )
 }
 
-function ObsBadge({ state }: { state: 'enabled' | 'disabled' | 'unknown' }) {
-  const label = state === 'enabled' ? 'Enabled' : state === 'disabled' ? 'Disabled' : 'Unknown'
-  return (
-    <span className="wd-obs-badge" data-state={state}>
-      <span className="wd-obs-dot" aria-hidden="true" />
-      <span>{label}</span>
-    </span>
-  )
-}
-
-/** Rounded SVG bus connecting the 4 input nodes into the left-column Worker ServiceCard. */
-function IncomingBusSvg() {
-  return (
-    <svg className="wd-bus-svg" viewBox="0 0 536 18" preserveAspectRatio="none" aria-hidden="true">
-      {/* 4 input centers (~84, ~234, ~357, ~478) merge smoothly into Worker ServiceCard top center (~101) */}
-      <path d="M 84 0 V 5 Q 84 9 88 9 H 97 Q 101 9 101 13 V 17" vectorEffect="non-scaling-stroke" />
-      <path
-        d="M 234 0 V 5 Q 234 9 230 9 H 105 Q 101 9 101 13 V 17"
-        vectorEffect="non-scaling-stroke"
-      />
-      <path d="M 357 0 V 5 Q 357 9 353 9 H 230" vectorEffect="non-scaling-stroke" />
-      <path d="M 478 0 V 5 Q 478 9 474 9 H 353" vectorEffect="non-scaling-stroke" />
-      <path d="M 97 13 L 101 17 L 105 13" vectorEffect="non-scaling-stroke" />
-    </svg>
-  )
-}
-
-function HorizontalArrowSvg() {
-  return (
-    <svg className="wd-h-arrow-svg" viewBox="0 0 16 14" aria-hidden="true">
-      <path d="M 0 7 H 14" />
-      <path d="M 10 3 L 14 7 L 10 11" />
-    </svg>
-  )
-}
-
-function VerticalArrowSvg() {
-  return (
-    <svg className="wd-v-arrow-svg" viewBox="0 0 14 12" aria-hidden="true">
-      <path d="M 7 0 V 10" />
-      <path d="M 3 6 L 7 10 L 11 6" />
-    </svg>
-  )
-}
-
-function ActionButton({
+function FullscreenActionButton({
   action,
   busy,
   primaryOverride,
@@ -202,7 +142,7 @@ function ActionButton({
   action: GroundedAction
   busy?: boolean
   primaryOverride?: boolean
-  onRun: (action: GroundedAction, trigger: HTMLElement | null) => void
+  onRun: (action: GroundedAction) => void
 }) {
   const isPrimary = primaryOverride ?? Boolean(action.primary)
   const icon = busy ? (
@@ -214,13 +154,21 @@ function ActionButton({
   ) : (
     <PlusIcon size={12} weight="bold" aria-hidden="true" />
   )
+  const dataAction =
+    action.kind === 'open-link'
+      ? 'openLink'
+      : action.kind === 'call-worker-diagram'
+        ? 'callServerTool'
+        : undefined
   return (
     <button
       type="button"
       className={isPrimary ? 'wd-btn wd-btn-primary' : 'wd-btn wd-btn-ghost'}
-      data-action={action.id}
+      data-action={dataAction}
+      data-disclosure={dataAction ? undefined : `draft-${action.id}`}
+      data-fs-act={action.id}
       disabled={busy}
-      onClick={(e) => onRun(action, e.currentTarget)}
+      onClick={() => onRun(action)}
     >
       {icon}
       <span>{action.label}</span>
@@ -228,371 +176,7 @@ function ActionButton({
   )
 }
 
-/** Master/detail inspector for Domains, Workers, Queues, Triggers, Bindings, or Outputs. */
-function CollectionInspector({
-  title,
-  badgeText,
-  count,
-  incomplete,
-  coverageNote,
-  emptyText,
-  emptyNote,
-  items,
-  selectedId,
-  groupBySection,
-  steadyHeight,
-  onSelectId,
-  headerDashboardAction,
-  headerDraftActions,
-  workerName,
-  busyActionId,
-  onRunAction
-}: {
-  title: string
-  badgeText: string
-  count: number
-  incomplete: boolean
-  coverageNote: string | null
-  emptyText: string
-  emptyNote?: string
-  items: readonly CompactItem[]
-  selectedId?: string
-  groupBySection: boolean
-  steadyHeight?: number
-  onSelectId: (id: string) => void
-  headerDashboardAction: GroundedAction
-  headerDraftActions: readonly GroundedAction[]
-  workerName: string
-  busyActionId: string | null
-  onRunAction: (action: GroundedAction, trigger: HTMLElement | null) => void
-}) {
-  const activeItem = items.find((i) => i.id === selectedId) ?? items[0] ?? null
-  const listRef = useRef<HTMLDivElement>(null)
-  const [fadeTop, setFadeTop] = useState(false)
-  const [fadeBottom, setFadeBottom] = useState(false)
-
-  const syncScrollFades = useCallback(() => {
-    const el = listRef.current
-    if (!el) return
-    setFadeTop(el.scrollTop > 2)
-    setFadeBottom(
-      el.scrollHeight > el.clientHeight + 2 && el.scrollTop + el.clientHeight < el.scrollHeight - 2
-    )
-  }, [])
-
-  useLayoutEffect(() => {
-    const el = listRef.current
-    if (!el) return
-    syncScrollFades()
-    const ro = new ResizeObserver(syncScrollFades)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [items.length, steadyHeight, syncScrollFades])
-
-  const sections = useMemo(
-    () => (groupBySection ? groupItemsBySection(items) : null),
-    [groupBySection, items]
-  )
-
-  const renderMasterRow = (item: CompactItem, grouped: boolean) => {
-    const isSelected = activeItem?.id === item.id
-    const showSubLine = !grouped
-    return (
-      <button
-        key={item.id}
-        type="button"
-        role="option"
-        aria-selected={isSelected}
-        className={grouped ? 'wd-master-row wd-master-row-compact' : 'wd-master-row'}
-        data-selected={isSelected ? '' : undefined}
-        data-master-item={item.bindingName ?? item.id}
-        onClick={() => onSelectId(item.id)}
-      >
-        <span className="wd-master-top">
-          <span className="wd-master-primary">
-            {item.bindingName ? (
-              <>
-                <span className="wd-mono wd-strong">{item.bindingName}</span>
-                <span className="wd-muted"> → </span>
-                <span>{item.primaryText}</span>
-              </>
-            ) : (
-              <span className={item.kind === 'route' || item.kind === 'schedule' ? 'wd-mono' : ''}>
-                {item.primaryText}
-              </span>
-            )}
-          </span>
-          {item.status === 'disabled' ? (
-            <span className="wd-tag" data-state="disabled">
-              Off
-            </span>
-          ) : null}
-          {item.unresolvedName ? (
-            <span className="wd-tag" data-state="unknown">
-              Name unknown
-            </span>
-          ) : null}
-        </span>
-        {showSubLine ? (
-          <span className="wd-master-sub">
-            {item.subSection}
-            {item.secondaryText && !item.unresolvedName ? ` · ${item.secondaryText}` : ''}
-          </span>
-        ) : null}
-      </button>
-    )
-  }
-
-  return (
-    <div
-      className="wd-insp-panel"
-      data-inspector=""
-      style={steadyHeight ? { height: steadyHeight } : undefined}
-    >
-      <div className="wd-insp-bar">
-        <div className="wd-insp-heading">
-          <h2 className="wd-insp-title" tabIndex={-1} data-focus-heading="">
-            {title}
-          </h2>
-          <CountBadge text={badgeText} count={count} incomplete={incomplete} />
-        </div>
-        <div className="wd-insp-bar-acts">
-          {headerDraftActions.map((act) => (
-            <ActionButton key={act.id} action={act} primaryOverride={false} onRun={onRunAction} />
-          ))}
-          {items.length === 0 ? (
-            <ActionButton
-              action={headerDashboardAction}
-              primaryOverride={true}
-              onRun={onRunAction}
-            />
-          ) : null}
-        </div>
-      </div>
-
-      {incomplete && coverageNote ? (
-        <p className="wd-insp-warn" role="status">
-          <WarningCircleIcon size={13} weight="bold" aria-hidden="true" />
-          <span>Incomplete scan: {coverageNote}. Missing entries do not mean none.</span>
-        </p>
-      ) : null}
-
-      {items.length === 0 ? (
-        <div className="wd-insp-empty-box">
-          <p className="wd-insp-empty">{emptyText}</p>
-          {emptyNote ? <p className="wd-insp-empty-sub">{emptyNote}</p> : null}
-        </div>
-      ) : (
-        <div className="wd-split-insp">
-          <div
-            className="wd-master-wrap"
-            data-fade-top={fadeTop ? '' : undefined}
-            data-fade-bottom={fadeBottom ? '' : undefined}
-          >
-            <div
-              ref={listRef}
-              className="wd-master-list"
-              role="listbox"
-              aria-label={title}
-              onScroll={syncScrollFades}
-            >
-              {sections
-                ? sections.map(([secLabel, secItems]) => (
-                    <div className="wd-master-group" key={secLabel}>
-                      <div className="wd-master-sec">{secLabel}</div>
-                      {secItems.map((item) => renderMasterRow(item, true))}
-                    </div>
-                  ))
-                : items.map((item) => renderMasterRow(item, false))}
-            </div>
-            {fadeTop ? (
-              <span className="wd-scroll-fade wd-scroll-fade-top" aria-hidden="true" />
-            ) : null}
-            {fadeBottom ? (
-              <span className="wd-scroll-fade wd-scroll-fade-bottom" aria-hidden="true" />
-            ) : null}
-          </div>
-
-          {activeItem ? (
-            <div className="wd-detail-pane" data-detail-pane="">
-              <div className="wd-detail-kicker">{activeItem.typeLabel}</div>
-              <div className="wd-detail-name wd-break">{activeItem.primaryText}</div>
-              <dl className="wd-detail-dl">
-                {activeItem.bindingName ? (
-                  <div className="wd-detail-kv">
-                    <dt>Binding</dt>
-                    <dd className="wd-mono">{activeItem.bindingName}</dd>
-                  </div>
-                ) : null}
-                {activeItem.status ? (
-                  <div className="wd-detail-kv">
-                    <dt>Status</dt>
-                    <dd>
-                      <ObsBadge state={activeItem.status} />
-                    </dd>
-                  </div>
-                ) : null}
-                <div className="wd-detail-kv">
-                  <dt>Direction</dt>
-                  <dd className="wd-break">
-                    {activeItem.group === 'bindings' || activeItem.group === 'outputs'
-                      ? `${workerName} → ${activeItem.primaryText}`
-                      : `${activeItem.primaryText} → ${workerName}`}
-                  </dd>
-                </div>
-                {activeItem.qualifiers.map((q, idx) => (
-                  <div className="wd-detail-kv" key={idx}>
-                    <dt>Detail</dt>
-                    <dd className="wd-mono wd-break">{safeText(q)}</dd>
-                  </div>
-                ))}
-              </dl>
-
-              {activeItem.unresolvedName ? (
-                <p className="wd-insp-warn" role="status">
-                  <WarningCircleIcon size={13} weight="bold" aria-hidden="true" />
-                  <span>
-                    Friendly name unavailable ({activeItem.unresolvedReason}); showing resource ID.
-                  </span>
-                </p>
-              ) : null}
-
-              {emptyNote ? <p className="wd-insp-empty-sub">{emptyNote}</p> : null}
-
-              <div className="wd-detail-actions">
-                {activeItem.actions.map((act) => (
-                  <ActionButton
-                    key={act.id}
-                    action={act}
-                    busy={busyActionId === act.id}
-                    onRun={onRunAction}
-                  />
-                ))}
-              </div>
-            </div>
-          ) : null}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function WorkerInspectorView({
-  model,
-  steadyHeight,
-  onRunAction
-}: {
-  model: CompactWorkerModel
-  steadyHeight?: number
-  onRunAction: (action: GroundedAction, trigger: HTMLElement | null) => void
-}) {
-  const { observability, deployment } = model
-  return (
-    <div
-      className="wd-insp-panel"
-      data-inspector=""
-      style={steadyHeight ? { height: steadyHeight } : undefined}
-    >
-      <div className="wd-insp-bar">
-        <div className="wd-insp-heading">
-          <h2 className="wd-insp-title" tabIndex={-1} data-focus-heading="">
-            Observability &amp; deployment
-          </h2>
-        </div>
-        <div className="wd-insp-bar-acts">
-          {model.workerActions.map((act) => (
-            <ActionButton key={act.id} action={act} onRun={onRunAction} />
-          ))}
-        </div>
-      </div>
-
-      <div className="wd-worker-insp-grid">
-        <div className="wd-insp-card">
-          <div className="wd-insp-card-title">Observability</div>
-          <div className="wd-kv-row">
-            <span>Workers Logs</span>
-            <span className="wd-leader" aria-hidden="true" />
-            <ObsBadge state={observability.logs} />
-          </div>
-          <div className="wd-kv-row">
-            <span>Workers Traces</span>
-            <span className="wd-leader" aria-hidden="true" />
-            <ObsBadge state={observability.traces} />
-          </div>
-          <div className="wd-kv-row">
-            <span>Version Previews</span>
-            <span className="wd-leader" aria-hidden="true" />
-            <ObsBadge state={observability.previews} />
-          </div>
-        </div>
-
-        <div className="wd-insp-card">
-          <div className="wd-insp-card-title">
-            <span>
-              {deployment?.isGradual
-                ? `Gradual deployment (${deployment.splitLabel})`
-                : 'Active deployment'}
-            </span>
-            {deployment ? (
-              <span className="wd-muted">{formatShortDate(deployment.createdOn)}</span>
-            ) : null}
-          </div>
-          {deployment ? (
-            <>
-              <div className="wd-split-bar" aria-hidden="true">
-                {deployment.versions.map((v, idx) => (
-                  <span
-                    key={v.id}
-                    className={
-                      idx === 0 ? 'wd-split-seg wd-split-primary' : 'wd-split-seg wd-split-alt'
-                    }
-                    style={{ width: `${Math.max(v.percentage, 5)}%` }}
-                  />
-                ))}
-              </div>
-              <div className="wd-ver-list">
-                {deployment.versions.map((v, idx) => (
-                  <span key={v.id} className="wd-ver-chip">
-                    <span
-                      className={
-                        idx === 0 ? 'wd-ver-dot wd-ver-dot-primary' : 'wd-ver-dot wd-ver-dot-alt'
-                      }
-                    />
-                    <span className="wd-mono">{v.shortId}</span>
-                    <span>{v.percentage}%</span>
-                  </span>
-                ))}
-              </div>
-              {deployment.previews.length > 0 ? (
-                <div className="wd-preview-urls">
-                  <div className="wd-detail-kicker">Preview URLs</div>
-                  {deployment.previews.map((p, idx) => (
-                    <div key={idx} className="wd-preview-row">
-                      <span className="wd-mono wd-truncate">{p.hostPath}</span>
-                      <span className="wd-muted">
-                        {p.versionShort} ({p.percentage}%)
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </>
-          ) : (
-            <p className="wd-insp-empty">Deployment metadata unavailable.</p>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function CoverageInspectorView({
-  model,
-  steadyHeight
-}: {
-  model: CompactWorkerModel
-  steadyHeight?: number
-}) {
+function CoverageTable({ model }: { model: CompactWorkerModel }) {
   const sorted = useMemo(
     () =>
       [...model.coverage.items].sort((a, b) => {
@@ -601,331 +185,561 @@ function CoverageInspectorView({
       }),
     [model.coverage.items]
   )
-  const completeCount = model.coverage.items.filter((i) => !i.isGap && !i.isUnsupported).length
   return (
-    <div
-      className="wd-insp-panel"
-      data-inspector=""
-      style={steadyHeight ? { height: steadyHeight } : undefined}
-    >
-      <div className="wd-insp-bar">
-        <div className="wd-insp-heading">
-          <h2 className="wd-insp-title" tabIndex={-1} data-focus-heading="">
-            Coverage &amp; snapshot
-          </h2>
-          <CountBadge
-            text={`${completeCount}/${model.coverage.items.length}`}
-            count={completeCount}
-            incomplete={model.coverage.hasGaps}
-          />
+    <div className="wd-cov-list" data-coverage-list="">
+      {sorted.map((c) => (
+        <div
+          key={c.key}
+          className="wd-cov-row"
+          data-tone={c.isGap ? 'warn' : c.isUnsupported ? 'muted' : 'ok'}
+        >
+          <span className="wd-cov-label">{c.label}</span>
+          <span className="wd-cov-val">{c.summary}</span>
         </div>
-        <span className="wd-muted wd-meta-inline">
-          {model.reads.attempts} reads · {formatShortDate(model.fetchedAt)}
-        </span>
-      </div>
-      <p className="wd-insp-empty">
-        Configured one-hop connections, not observed traffic. Denied, partial, or failed checks
-        never mean absence.
-      </p>
-      <div className="wd-cov-grid">
-        {sorted.map((c) => (
-          <div
-            key={c.key}
-            className="wd-cov-row"
-            data-tone={c.isGap ? 'warn' : c.isUnsupported ? 'muted' : 'ok'}
-          >
-            <span className="wd-cov-label">{c.label}</span>
-            <span className="wd-cov-val">{c.summary}</span>
-          </div>
-        ))}
-      </div>
+      ))}
     </div>
   )
 }
 
-function DraftPreviewView({
-  draft,
-  workerName,
-  status,
-  errorText,
-  steadyHeight,
-  onCancel,
-  onSend
+function DisclosureButton({
+  id,
+  open,
+  label,
+  openLabel,
+  onToggle
 }: {
-  draft: DraftSpec
-  workerName?: string
-  status: 'preview' | 'sending' | 'sent' | 'error'
-  errorText?: string
-  steadyHeight?: number
-  onCancel: () => void
-  onSend: () => void
+  id: string
+  open: boolean
+  label: string
+  openLabel: string
+  onToggle: () => void
 }) {
-  const receiptRef = useRef<HTMLDivElement>(null)
+  return (
+    <button
+      type="button"
+      className="wd-disc-btn"
+      data-disclosure={id}
+      aria-expanded={open}
+      onClick={onToggle}
+    >
+      <span>{open ? openLabel : label}</span>
+      <CaretDownIcon
+        size={12}
+        weight="bold"
+        className="wd-disc-caret"
+        data-open={open ? '' : undefined}
+        aria-hidden="true"
+      />
+    </button>
+  )
+}
 
-  useLayoutEffect(() => {
-    if (status === 'sent') {
-      receiptRef.current?.focus({ preventScroll: true })
-    }
-  }, [status])
+const TRIGGER_KINDS = ['schedule', 'queue', 'serviceBinding'] as const
+
+function triggerLabel(kind: string): string {
+  switch (kind) {
+    case 'schedule':
+      return 'Cron'
+    case 'queue':
+      return 'Queue'
+    case 'serviceBinding':
+      return 'Worker'
+    default:
+      return 'Tail'
+  }
+}
+
+/** Inline receipt: one view, two bottom actions, in-place disclosures reach every item. */
+function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostBridge }) {
+  const [trafficOpen, setTrafficOpen] = useState(false)
+  const [bindingsOpen, setBindingsOpen] = useState(false)
+  const [coverageOpen, setCoverageOpen] = useState(false)
+
+  const { traffic, observability, deployment, bindings, outputs, coverage } = model
+
+  // Every hostname or pattern that reaches the Worker, each with its own state.
+  const devItems = model.inputs[0].items.filter((i) => i.kind === 'workersDev')
+  const domainItems = [
+    ...traffic.customDomains.filter((i) => i.status !== 'disabled'),
+    ...traffic.customDomains.filter((i) => i.status === 'disabled')
+  ]
+  const routeItems = traffic.routes
+  const previews = deployment?.previews ?? []
+  // Collapsed: workers.dev, up to two custom domains, and the first route (with "+N"), so S1 always names a route.
+  const shownDomains = trafficOpen ? domainItems : domainItems.slice(0, 2)
+  const shownRoutes = trafficOpen ? routeItems : routeItems.slice(0, 1)
+  const urlCount = devItems.length + domainItems.length + routeItems.length
+
+  const triggerItems = [...traffic.schedules, ...traffic.incomingQueues, ...traffic.incomingWorkers]
+  const triggerKinds = TRIGGER_KINDS.flatMap((kind) => {
+    const items = triggerItems.filter((i) => i.kind === kind)
+    return items.length > 0 ? [{ kind, items }] : []
+  })
+  // An incoming tail isn't a caller: it gets its own clause.
+  const tailItems = triggerItems.filter((i) => i.kind === 'tail')
+
+  const hiddenTraffic =
+    domainItems.length -
+    shownDomains.length +
+    (routeItems.length - shownRoutes.length) +
+    triggerKinds.reduce((n, k) => n + k.items.length - 1, 0) +
+    Math.max(0, tailItems.length - 1) +
+    previews.length
+  // The count is exactly what this card lists: URLs, previews, triggers and tail producers.
+  const trafficCount = urlCount + previews.length + triggerItems.length
+  const trafficIncomplete =
+    model.inputs[0].incomplete ||
+    traffic.incomingWorkersIncomplete ||
+    traffic.incomingQueuesIncomplete ||
+    traffic.schedulesIncomplete
+  const triggerGaps = [
+    traffic.incomingWorkersIncomplete
+      ? `Calling Workers: ${traffic.incomingWorkersCoverageNote ?? 'not fully read'}`
+      : null,
+    traffic.incomingQueuesIncomplete ? 'Queues: not fully read' : null,
+    traffic.schedulesIncomplete ? 'Crons: not fully read' : null
+  ].filter((x): x is string => Boolean(x))
+  const noTriggers = triggerKinds.length === 0 && tailItems.length === 0 && triggerGaps.length === 0
+
+  const visibleBindings = bindingsOpen ? bindings.items : bindings.inlineItems
+  const hasUnkBinding = visibleBindings.some((item) => item.unresolvedName)
 
   return (
-    <div
-      className="wd-insp-panel wd-draft-panel"
-      data-draft-preview=""
-      style={steadyHeight ? { height: steadyHeight } : undefined}
+    <section
+      className="wd"
+      data-display="inline"
+      data-incomplete={coverage.hasGaps ? '' : undefined}
+      aria-label={`Worker architecture receipt: ${model.workerName}`}
     >
-      <div className="wd-draft-head">
-        <h2 className="wd-insp-title" tabIndex={-1} data-focus-heading="">
-          Draft: {draft.title}
-        </h2>
-        <span className="wd-muted wd-draft-note">
-          Review before sending to chat. The app does not modify your Worker.
-        </span>
-      </div>
+      <header className="wd-head">
+        <h1 className="wd-title">
+          <CloudflareLogo variant="glyph" aria-hidden="true" className="wd-mark" />
+          <span className="wd-titletext">{model.workerName}</span>
+        </h1>
+      </header>
 
-      <div className="wd-draft-box" role="region" aria-label="Drafted chat message">
-        {draft.message}
-      </div>
-
-      {workerName ? (
-        <div className="wd-draft-meta">
-          <span>
-            Target Worker: <span className="wd-mono wd-strong">{workerName}</span>
-          </span>
-          <span>Confirmation required before any change</span>
-        </div>
-      ) : null}
-
-      <div className="wd-draft-foot">
-        {status === 'sent' ? (
-          <div
-            ref={receiptRef}
-            tabIndex={-1}
-            className="wd-draft-receipt"
-            role="status"
-            data-draft-sent=""
-          >
-            <span className="wd-receipt-ok">
-              <CheckCircleIcon size={15} weight="fill" aria-hidden="true" />
-              <span>Asked in chat · the app changed nothing</span>
-            </span>
-            <button type="button" className="wd-btn wd-btn-ghost" onClick={onCancel}>
-              Back to diagram
-            </button>
-          </div>
-        ) : (
-          <div className="wd-draft-acts">
-            {status === 'error' && errorText ? (
-              <span className="wd-danger-text wd-draft-err" role="alert">
-                {errorText}
+      <div className="wd-receipt-body">
+        {coverage.hasGaps ? (
+          <div className="wd-warn-block" data-coverage-banner="">
+            <div className="wd-warn-row">
+              <WarningCircleIcon
+                size={13}
+                weight="fill"
+                className="wd-warn-ico"
+                aria-hidden="true"
+              />
+              <span className="wd-warn-text" role="status">
+                {coverage.bannerText}
               </span>
+              <DisclosureButton
+                id="coverage"
+                open={coverageOpen}
+                label="Details"
+                openLabel="Hide"
+                onToggle={() => setCoverageOpen((v) => !v)}
+              />
+            </div>
+            {coverageOpen ? (
+              <div className="wd-cov-inline-wrap">
+                <CoverageTable model={model} />
+              </div>
             ) : null}
-            <div className="wd-draft-btns">
-              <button
-                type="button"
-                className="wd-btn wd-btn-ghost"
-                data-draft-cancel=""
-                disabled={status === 'sending'}
-                onClick={onCancel}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="wd-btn wd-btn-primary"
-                data-draft-send=""
-                disabled={status === 'sending'}
-                onClick={onSend}
-              >
-                {status === 'sending' ? (
-                  <span className="wd-spin wd-spin-sm" aria-hidden="true" />
+          </div>
+        ) : null}
+
+        {/* Traffic in: every hostname with its own state, then named triggers */}
+        <div
+          className="wd-section"
+          data-section="traffic"
+          data-incomplete={trafficIncomplete ? '' : undefined}
+        >
+          <div className="wd-sec-head">
+            <div className="wd-sec-title-group">
+              <span className="wd-sec-title">Traffic in</span>
+              <KumoCountBadge
+                text={trafficIncomplete ? `${trafficCount}+` : `${trafficCount}`}
+                count={trafficCount}
+                incomplete={trafficIncomplete}
+              />
+            </div>
+            {hiddenTraffic > 0 ? (
+              <DisclosureButton
+                id="traffic"
+                open={trafficOpen}
+                label={`Show ${hiddenTraffic} more`}
+                openLabel="Show less"
+                onToggle={() => setTrafficOpen((v) => !v)}
+              />
+            ) : null}
+          </div>
+          <ul className="wd-rx" aria-label="URLs that reach this Worker">
+            {[...devItems, ...shownDomains].map((item) => (
+              <li key={item.id} className="wd-rx-row">
+                <span className="wd-rx-k">
+                  <KumoStatusBadge state={item.status ?? 'unknown'} onLabel="On" offLabel="Off" />
+                </span>
+                <span
+                  className="wd-mono wd-rx-host"
+                  data-off={item.status === 'disabled' ? '' : undefined}
+                >
+                  <BreakableHost text={item.primaryText} />
+                </span>
+              </li>
+            ))}
+            {shownRoutes.map((item) => (
+              <li key={item.id} className="wd-rx-row">
+                <span className="wd-rx-k">Route</span>
+                <span className="wd-mono wd-rx-host">
+                  <BreakableHost text={item.primaryText} />
+                  {!trafficOpen && routeItems.length > 1 ? (
+                    <span className="wd-rx-more wd-tabnum"> +{routeItems.length - 1}</span>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+            {trafficOpen
+              ? previews.map((p) => (
+                  <li key={p.url} className="wd-rx-row">
+                    <span className="wd-rx-k">
+                      <KumoStatusBadge state={p.enabled} onLabel="On" offLabel="Off" />
+                    </span>
+                    <span className="wd-mono wd-rx-host">
+                      <BreakableHost text={p.hostPath} />
+                      <span className="wd-rx-more"> preview of {p.versionShort}</span>
+                    </span>
+                  </li>
+                ))
+              : null}
+            {urlCount === 0 && !traffic.workersDevIncomplete ? (
+              <li className="wd-rx-row">
+                <span className="wd-rx-k" />
+                <span className="wd-muted">No URL reaches this Worker</span>
+              </li>
+            ) : null}
+            {traffic.workersDevIncomplete ? (
+              <li className="wd-rx-row wd-warn-inline">
+                <span className="wd-rx-k">URL</span>
+                <span>workers.dev not read</span>
+              </li>
+            ) : null}
+            {traffic.customDomainsIncomplete ? (
+              <li className="wd-rx-row wd-warn-inline">
+                <span className="wd-rx-k">Domain</span>
+                <span>Custom domains not fully read</span>
+              </li>
+            ) : null}
+            {traffic.routesIncomplete ? (
+              <li className="wd-rx-row wd-warn-inline">
+                <span className="wd-rx-k">Route</span>
+                <span>{traffic.routesCoverageNote ?? 'Routes not fully read'}</span>
+              </li>
+            ) : null}
+          </ul>
+
+          <div className="wd-rx-trig">
+            {trafficOpen ? (
+              <ul className="wd-rx" aria-label="Triggers">
+                {[...triggerKinds.flatMap((k) => k.items), ...tailItems].map((item) => (
+                  <li key={item.id} className="wd-rx-row">
+                    <span className="wd-rx-k">{triggerLabel(item.kind)}</span>
+                    <span
+                      className={item.kind === 'schedule' ? 'wd-mono wd-cron-mono' : 'wd-rx-val'}
+                    >
+                      {item.primaryText}
+                      {item.secondaryText ? (
+                        <span className="wd-muted"> · {item.secondaryText}</span>
+                      ) : null}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <>
+                {noTriggers ? (
+                  <p className="wd-rx-line wd-muted">No crons, queues or calling Workers</p>
+                ) : null}
+                {triggerKinds.length > 0 ? (
+                  <p className="wd-rx-line">
+                    {triggerKinds.map(({ kind, items }, n) => (
+                      <span key={kind} className="wd-rx-tgroup">
+                        <span className="wd-rx-tk">{triggerLabel(kind)}</span>{' '}
+                        <span className={kind === 'schedule' ? 'wd-mono wd-cron-mono' : undefined}>
+                          {items[0]?.primaryText}
+                        </span>
+                        {items.length > 1 ? (
+                          <span className="wd-muted wd-tabnum"> +{items.length - 1}</span>
+                        ) : null}
+                        {n < triggerKinds.length - 1 ? <span className="wd-sep">·</span> : null}
+                      </span>
+                    ))}
+                  </p>
+                ) : null}
+                {tailItems.length > 0 ? (
+                  <p className="wd-rx-line">
+                    <span className="wd-rx-tk">Tail events from</span> {tailItems[0]?.primaryText}
+                    {tailItems.length > 1 ? (
+                      <span className="wd-muted wd-tabnum"> +{tailItems.length - 1}</span>
+                    ) : null}
+                  </p>
+                ) : null}
+              </>
+            )}
+            {triggerGaps.map((g) => (
+              <p key={g} className="wd-rx-line wd-warn-inline">
+                {g}
+              </p>
+            ))}
+          </div>
+        </div>
+
+        {/* Logs, Traces and rollout */}
+        <div className="wd-health-strip" data-section="health">
+          <div className="wd-health-obs">
+            <span className="wd-health-item">
+              <span className="wd-health-lbl">Logs</span>
+              <KumoStatusBadge state={observability.logs} onLabel="On" offLabel="Off" />
+            </span>
+            <span className="wd-health-item">
+              <span className="wd-health-lbl">Traces</span>
+              <KumoStatusBadge state={observability.traces} onLabel="On" offLabel="Off" />
+            </span>
+          </div>
+          {deployment ? (
+            <div className="wd-health-deploy">
+              <div className="wd-deploy-line">
+                {deployment.isGradual ? (
+                  <span className="wd-rollout-label" data-rollout="">
+                    Gradual {deployment.splitLabel}
+                  </span>
                 ) : (
-                  <PaperPlaneRightIcon size={12} weight="fill" aria-hidden="true" />
+                  <span className="wd-health-lbl">Deployed 100%</span>
                 )}
-                <span>{status === 'sending' ? 'Sending…' : 'Send to chat'}</span>
-              </button>
+                <span className="wd-mono wd-muted wd-deploy-vers">
+                  {deployment.versions.map((v) => v.shortId).join(' / ')}
+                </span>
+              </div>
+              <div className="wd-split-bar" aria-hidden="true">
+                {deployment.versions.map((v, idx) => (
+                  <span
+                    key={v.id}
+                    className={
+                      idx === 0 ? 'wd-split-seg wd-split-primary' : 'wd-split-seg wd-split-alt'
+                    }
+                    style={{ width: `${Math.max(v.percentage, 6)}%` }}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : (
+            <span className="wd-warn-inline">Deployment not read</span>
+          )}
+        </div>
+
+        {/* Bindings: type · NAME → resource, then outbound tails and DLQs */}
+        <div
+          className="wd-section"
+          data-section="bindings"
+          data-incomplete={bindings.incomplete ? '' : undefined}
+        >
+          <div className="wd-sec-head">
+            <div className="wd-sec-title-group">
+              <span className="wd-sec-title">Bindings</span>
+              <KumoCountBadge
+                text={bindings.badgeText}
+                count={bindings.count}
+                incomplete={bindings.incomplete}
+              />
             </div>
           </div>
-        )}
+          {bindings.items.length === 0 ? (
+            <p className="wd-empty-line">
+              {bindings.incomplete
+                ? `0 returned (${bindings.coverageNote}). Unread isn’t absence.`
+                : 'None: env has no bindings yet'}
+            </p>
+          ) : (
+            <ul
+              className="wd-bind-list"
+              data-has-unk={hasUnkBinding ? '' : undefined}
+              aria-label="Configured bindings"
+            >
+              {visibleBindings.map((item) => (
+                <li key={item.id} className="wd-bind-item">
+                  <span className="wd-b-type">{item.typeShort}</span>
+                  <span className="wd-b-name">{item.bindingName}</span>
+                  <span className="wd-b-arrow" aria-hidden="true">
+                    →
+                  </span>
+                  <span className={item.unresolvedName ? 'wd-b-target wd-mono' : 'wd-b-target'}>
+                    {item.primaryText}
+                  </span>
+                  {hasUnkBinding ? (
+                    item.unresolvedName ? (
+                      <span className="wd-b-unk">name unread</span>
+                    ) : (
+                      <span className="wd-b-unk-empty" aria-hidden="true" />
+                    )
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+          {bindings.overflowCount > 0 ? (
+            <div className="wd-bind-more">
+              <DisclosureButton
+                id="bindings"
+                open={bindingsOpen}
+                label={`Show ${bindings.overflowCount} more`}
+                openLabel="Show fewer"
+                onToggle={() => setBindingsOpen((v) => !v)}
+              />
+              {!bindingsOpen ? (
+                <span className="wd-bind-more-sum">{bindings.overflowSummary}</span>
+              ) : null}
+            </div>
+          ) : null}
+          {outputs.count > 0 || outputs.incomplete ? (
+            <p className="wd-bind-out" data-section="outbound">
+              <span className="wd-b-type">Outbound</span>
+              <span className="wd-outbound-text">{outputs.preview}</span>
+            </p>
+          ) : null}
+        </div>
       </div>
-    </div>
+
+      <footer className="wd-footer">
+        <span className="wd-footer-note">
+          <span className="wd-wide-only">{coverage.footerPrimary}</span>
+          <span className="wd-narrow-only">{coverage.footerNarrow}</span>
+        </span>
+        <div className="wd-footer-acts">
+          {host.canFullscreen ? (
+            <button
+              type="button"
+              className="wd-btn wd-btn-ghost wd-tap-target"
+              data-action="displayMode"
+              onClick={() => void host.requestDisplayMode('fullscreen').catch(() => undefined)}
+            >
+              <CornersOutIcon size={12} weight="bold" aria-hidden="true" />
+              Full map
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="wd-btn wd-btn-primary wd-tap-target"
+            data-action="openLink"
+            aria-label={`Open ${model.workerName} in the Cloudflare dashboard`}
+            onClick={() => void host.openLink(model.workerUrls.overview).catch(() => undefined)}
+          >
+            <ArrowSquareOutIcon size={12} weight="bold" aria-hidden="true" />
+            Open in dashboard
+          </button>
+        </div>
+      </footer>
+    </section>
   )
 }
 
-export function Diagram({
-  diagram,
+/** Fullscreen Workbench: full Stratus diagram + docked collapsible inspector sidebar (responsive by container width). */
+function FullscreenWorkbench({
+  model,
   host,
-  displayMode,
   backWorkerName,
   onNavigateDiagram,
   onNavigateBack
 }: {
-  diagram: WorkerDiagram
+  model: CompactWorkerModel
   host: HostBridge
-  displayMode: 'inline' | 'fullscreen'
   backWorkerName?: string | null
   onNavigateDiagram?: (next: WorkerDiagram) => void
   onNavigateBack?: () => void
 }) {
-  const model = useMemo(() => buildCompactModel(diagram), [diagram])
-  const [view, setView] = useState<ViewState>({ kind: 'overview' })
-  const [collapsed, setCollapsed] = useState(false)
+  // Open on entry with the Worker selected, so the inspector is never empty.
+  const [inspectorOpen, setInspectorOpen] = useState(true)
+  const [selection, setSelection] = useState<FullscreenSelection>({ kind: 'worker' })
+  const sidebarRef = useRef<HTMLElement>(null)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
+  const [focusTick, setFocusTick] = useState(0)
+  const [draftState, setDraftState] = useState<SidebarDraftState | null>(null)
   const [busyActionId, setBusyActionId] = useState<string | null>(null)
   const [toolError, setToolError] = useState<string | null>(null)
-  const [steadyHeight, setSteadyHeight] = useState<number | undefined>(undefined)
-  const [kbdMode, setKbdMode] = useState(false)
-
-  const cardRef = useRef<HTMLElement>(null)
-  const overviewRef = useRef<HTMLDivElement>(null)
-  const focusStackRef = useRef<FocusRecord[]>([])
-  const pendingFocusRef = useRef<'heading' | 'restore' | null>(null)
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.key === 'Tab' ||
-        e.key === 'ArrowUp' ||
-        e.key === 'ArrowDown' ||
-        e.key === 'ArrowLeft' ||
-        e.key === 'ArrowRight' ||
-        e.key === 'Enter' ||
-        e.key === ' '
-      ) {
-        setKbdMode(true)
-      }
-    }
-    const onPointerDown = () => setKbdMode(false)
-    window.addEventListener('keydown', onKeyDown, true)
-    window.addEventListener('pointerdown', onPointerDown, true)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown, true)
-      window.removeEventListener('pointerdown', onPointerDown, true)
-    }
-  }, [])
-
-  useEffect(() => {
-    setView({ kind: 'overview' })
-    setCollapsed(false)
-    setBusyActionId(null)
-    setToolError(null)
-    setSteadyHeight(undefined)
-    focusStackRef.current = []
-    pendingFocusRef.current = null
-  }, [diagram.requestId, diagram.worker.name])
-
-  useEffect(() => {
-    if (displayMode === 'fullscreen') {
-      setSteadyHeight(undefined)
-      setCollapsed(false)
-    }
-  }, [displayMode])
-
-  const viewFocusKey =
-    view.kind === 'group'
-      ? `group:${view.groupId}`
-      : view.kind === 'draft'
-        ? `draft:${view.draft.id}`
-        : view.kind
-
-  useLayoutEffect(() => {
-    const action = pendingFocusRef.current
-    if (!action) return
-    pendingFocusRef.current = null
-    if (action === 'heading') {
-      cardRef.current
-        ?.querySelector<HTMLElement>('[data-focus-heading]')
-        ?.focus({ preventScroll: true })
+    if (!inspectorOpen && !draftState) {
       return
     }
-    const record = focusStackRef.current.pop()
-    if (record?.el && record.el.isConnected) {
-      record.el.focus({ preventScroll: true })
-      return
-    }
-    if (record?.selector) {
-      const found = cardRef.current?.querySelector<HTMLElement>(record.selector)
-      if (found) {
-        found.focus({ preventScroll: true })
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') {
         return
       }
-    }
-    cardRef.current
-      ?.querySelector<HTMLElement>('[data-focus-heading], [data-collapse], [data-node="domains"]')
-      ?.focus({ preventScroll: true })
-  }, [viewFocusKey])
-
-  const measureOverviewHeight = useCallback(() => {
-    if (displayMode !== 'inline' || !overviewRef.current) return
-    const h = Math.round(overviewRef.current.getBoundingClientRect().height)
-    if (h > 0) setSteadyHeight(h)
-  }, [displayMode])
-
-  const closeToOverview = useCallback(() => {
-    setToolError(null)
-    pendingFocusRef.current = 'restore'
-    setView((curr) => {
-      if (curr.kind === 'draft' && curr.returnView.kind !== 'overview') {
-        return curr.returnView
-      }
-      return { kind: 'overview' }
-    })
-  }, [])
-
-  useEffect(() => {
-    if (view.kind === 'overview') return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      const inSidebar = Boolean(
+        sidebarRef.current &&
+        document.activeElement &&
+        sidebarRef.current.contains(document.activeElement)
+      )
+      if (draftState) {
         e.preventDefault()
-        closeToOverview()
+        setDraftState(null)
+        setFocusTick((n) => n + 1)
+      } else if (inSidebar && returnFocusRef.current?.isConnected) {
+        // Escape hands focus back to the node that opened this inspector.
+        e.preventDefault()
+        returnFocusRef.current.focus()
+      } else if (inspectorOpen) {
+        e.preventDefault()
+        setInspectorOpen(false)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [view.kind, closeToOverview])
+  }, [inspectorOpen, draftState])
 
-  const openInspector = useCallback(
-    (next: InspectorView, contextText: string, trigger?: HTMLElement | null) => {
-      if (view.kind === 'overview') {
-        measureOverviewHeight()
+  const selectAndInspect = useCallback(
+    (next: FullscreenSelection, contextText: string) => {
+      const active = document.querySelector<HTMLElement>(':focus')
+      if (active && !sidebarRef.current?.contains(active)) {
+        returnFocusRef.current = active
       }
-      focusStackRef.current.push(
-        captureFocusRecord(trigger ?? (document.activeElement as HTMLElement | null))
-      )
-      pendingFocusRef.current = 'heading'
-      setCollapsed(false)
+      setFocusTick((n) => n + 1)
+      setSelection(next)
+      setDraftState(null)
       setToolError(null)
-      setView(next)
+      setInspectorOpen(true)
       void host.updateModelContext(contextText).catch(() => undefined)
     },
-    [host, measureOverviewHeight, view.kind]
+    [host]
   )
 
-  const openDraft = useCallback(
-    (draft: DraftSpec, trigger?: HTMLElement | null) => {
-      const returnView: InspectorView = view.kind === 'draft' ? view.returnView : view
-      if (view.kind === 'overview') {
-        measureOverviewHeight()
-      }
-      focusStackRef.current.push(
-        captureFocusRecord(trigger ?? (document.activeElement as HTMLElement | null))
-      )
-      pendingFocusRef.current = 'heading'
-      setCollapsed(false)
-      setToolError(null)
-      setView({ kind: 'draft', draft, returnView, status: 'preview' })
-    },
-    [measureOverviewHeight, view]
-  )
+  // Entering fullscreen from the card's Full map button remounts the view and drops focus to the
+  // body. Hand it to the inspector heading, but only when this frame has focus: a host's own expand
+  // button leaves focus in the host, and the App mustn't take it.
+  useEffect(() => {
+    if (document.hasFocus() && document.activeElement === document.body) {
+      sidebarRef.current
+        ?.querySelector<HTMLElement>('[data-insp-heading]')
+        ?.focus({ preventScroll: true })
+    }
+  }, [])
+
+  useEffect(() => {
+    if (focusTick === 0) {
+      return
+    }
+    const heading = sidebarRef.current?.querySelector<HTMLElement>('[data-insp-heading]')
+    heading?.focus({ preventScroll: true })
+  }, [focusTick])
 
   const runAction = useCallback(
-    async (action: GroundedAction, trigger?: HTMLElement | null) => {
+    async (action: GroundedAction) => {
       setToolError(null)
       if (action.kind === 'open-link' && action.url) {
         await host.openLink(action.url).catch(() => undefined)
         return
       }
       if (action.kind === 'draft' && action.draft) {
-        openDraft(action.draft, trigger ?? (document.activeElement as HTMLElement | null))
+        setInspectorOpen(true)
+        setDraftState({ draft: action.draft, status: 'preview' })
+        setFocusTick((n) => n + 1)
         return
       }
       if (action.kind === 'call-worker-diagram' && action.scriptName) {
@@ -939,278 +753,499 @@ export function Diagram({
         }
       }
     },
-    [host, model.accountId, onNavigateDiagram, openDraft]
+    [host, model.accountId, onNavigateDiagram]
   )
 
-  const sendActiveDraft = useCallback(async () => {
-    if (view.kind !== 'draft') return
-    const draft = view.draft
-    setView((curr) =>
-      curr.kind === 'draft' ? { ...curr, status: 'sending', errorText: undefined } : curr
-    )
+  const sendDraft = useCallback(async () => {
+    if (!draftState) {
+      return
+    }
+    const msg = draftState.draft.message
+    setDraftState((curr) => (curr ? { ...curr, status: 'sending', errorText: undefined } : null))
     try {
-      await host.sendMessage(draft.message)
-      setView((curr) => (curr.kind === 'draft' ? { ...curr, status: 'sent' } : curr))
-    } catch (err) {
-      setView((curr) =>
-        curr.kind === 'draft'
+      await host.sendMessage(msg)
+      setDraftState((curr) => (curr ? { ...curr, status: 'sent' } : null))
+    } catch (error) {
+      setDraftState((curr) =>
+        curr
           ? {
               ...curr,
               status: 'error',
-              errorText: err instanceof Error ? err.message : 'Host declined the message.'
+              errorText: error instanceof Error ? error.message : 'Host declined the message.'
             }
-          : curr
+          : null
       )
     }
-  }, [host, view])
+  }, [draftState, host])
 
-  const activeGroup: InputGroup | null =
-    view.kind === 'group' ? (model.inputs.find((g) => g.id === view.groupId) ?? null) : null
-
-  const crumbLabel =
-    view.kind === 'group' && activeGroup
-      ? activeGroup.label
-      : view.kind === 'bindings'
-        ? 'Bindings'
-        : view.kind === 'outputs'
-          ? 'Tails & DLQ'
-          : view.kind === 'worker'
-            ? 'Worker'
-            : view.kind === 'coverage'
-              ? 'Coverage'
-              : view.kind === 'draft'
-                ? 'Draft'
-                : null
-
-  const groupedFullscreenBindings = useMemo(
+  const groupedBindings = useMemo(
     () => groupItemsBySection(model.bindings.items),
     [model.bindings.items]
   )
-  const groupedFullscreenOutputs = useMemo(
+  const groupedOutputs = useMemo(
     () => groupItemsBySection(model.outputs.items),
     [model.outputs.items]
   )
 
-  const isDrilled = view.kind !== 'overview'
-  const activeSteadyHeight = displayMode === 'inline' ? steadyHeight : undefined
+  const selectedItemId =
+    !draftState &&
+    (selection.kind === 'group' || selection.kind === 'bindings' || selection.kind === 'outputs')
+      ? selection.itemId
+      : undefined
+  const showCanvasSelect = inspectorOpen && !draftState
+
+  const renderSidebar = () => {
+    if (draftState) {
+      return (
+        <div className="wd-sb-content" data-draft-preview="">
+          <div className="wd-sb-head">
+            <h2 className="wd-sb-title" tabIndex={-1} data-insp-heading="">
+              Draft: {draftState.draft.title}
+            </h2>
+            <button
+              type="button"
+              className="wd-ib"
+              data-disclosure="close-draft"
+              aria-label="Close draft"
+              onClick={() => setDraftState(null)}
+            >
+              <XIcon size={14} weight="bold" aria-hidden="true" />
+            </button>
+          </div>
+          <p className="wd-sb-note">
+            Review before sending to chat. The app does not modify your Worker.
+          </p>
+          <div className="wd-draft-box" role="region" aria-label="Drafted chat message">
+            {draftState.draft.message}
+          </div>
+          <div className="wd-sb-meta-row">
+            <span>Target Worker</span>
+            <span className="wd-mono wd-strong">{model.workerName}</span>
+          </div>
+          {draftState.status === 'sent' ? (
+            <div className="wd-draft-receipt" role="status" data-draft-sent="">
+              <span className="wd-receipt-ok">
+                <CheckCircleIcon size={14} weight="fill" aria-hidden="true" />
+                <span>Asked in chat · nothing modified</span>
+              </span>
+              <button
+                type="button"
+                className="wd-btn wd-btn-ghost"
+                data-disclosure="draft-done"
+                onClick={() => setDraftState(null)}
+              >
+                Done
+              </button>
+            </div>
+          ) : (
+            <div className="wd-sb-actions">
+              {draftState.status === 'error' && draftState.errorText ? (
+                <p className="wd-danger-text wd-sb-note" role="alert">
+                  {draftState.errorText}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                className="wd-btn wd-btn-ghost"
+                data-disclosure="draft-cancel"
+                disabled={draftState.status === 'sending'}
+                onClick={() => setDraftState(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="wd-btn wd-btn-primary"
+                data-action="sendMessage"
+                data-draft-send=""
+                disabled={draftState.status === 'sending'}
+                onClick={() => void sendDraft()}
+              >
+                <PaperPlaneRightIcon size={12} weight="fill" aria-hidden="true" />
+                <span>{draftState.status === 'sending' ? 'Sending…' : 'Send to chat'}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )
+    }
+
+    if (selection.kind === 'coverage') {
+      const completeCount = model.coverage.items.filter((i) => !i.isGap && !i.isUnsupported).length
+      return (
+        <div className="wd-sb-content" data-inspector="coverage">
+          <div className="wd-sb-head">
+            <div className="wd-sb-title-row">
+              <h2 className="wd-sb-title" tabIndex={-1} data-insp-heading="">
+                Coverage
+              </h2>
+              <KumoCountBadge
+                text={`${completeCount}/${model.coverage.items.length}`}
+                count={completeCount}
+                incomplete={model.coverage.hasGaps}
+              />
+            </div>
+            <button
+              type="button"
+              className="wd-ib"
+              data-disclosure="close-inspector"
+              aria-label="Hide inspector"
+              onClick={() => setInspectorOpen(false)}
+            >
+              <XIcon size={14} weight="bold" aria-hidden="true" />
+            </button>
+          </div>
+          <p className="wd-sb-note">
+            {model.reads.attempts} reads · {formatShortDate(model.fetchedAt)}. Denied or partial
+            checks never mean absence.
+          </p>
+          <CoverageTable model={model} />
+        </div>
+      )
+    }
+
+    if (selection.kind === 'worker') {
+      return (
+        <div className="wd-sb-content" data-inspector="worker">
+          <div className="wd-sb-head">
+            <h2 className="wd-sb-title" tabIndex={-1} data-insp-heading="">
+              {model.workerName}
+            </h2>
+            <button
+              type="button"
+              className="wd-ib"
+              data-disclosure="close-inspector"
+              aria-label="Hide inspector"
+              onClick={() => setInspectorOpen(false)}
+            >
+              <XIcon size={14} weight="bold" aria-hidden="true" />
+            </button>
+          </div>
+          <div className="wd-sb-card">
+            <div className="wd-sec-label">Observability</div>
+            <div className="wd-kv-row">
+              <span>Workers Logs</span>
+              <span className="wd-leader" aria-hidden="true" />
+              <KumoStatusBadge state={model.observability.logs} />
+            </div>
+            <div className="wd-kv-row">
+              <span>Workers Traces</span>
+              <span className="wd-leader" aria-hidden="true" />
+              <KumoStatusBadge state={model.observability.traces} />
+            </div>
+            <div className="wd-kv-row">
+              <span>Version Previews</span>
+              <span className="wd-leader" aria-hidden="true" />
+              <KumoStatusBadge state={model.observability.previews} />
+            </div>
+          </div>
+
+          {model.deployment ? (
+            <div className="wd-sb-card">
+              <div className="wd-deploy-top">
+                <span className="wd-sec-label">
+                  {model.deployment.isGradual
+                    ? `Gradual (${model.deployment.splitLabel})`
+                    : 'Deployment'}
+                </span>
+                <span className="wd-muted">{formatShortDate(model.deployment.createdOn)}</span>
+              </div>
+              <div className="wd-split-bar" aria-hidden="true">
+                {model.deployment.versions.map((v, idx) => (
+                  <span
+                    key={v.id}
+                    className={
+                      idx === 0 ? 'wd-split-seg wd-split-primary' : 'wd-split-seg wd-split-alt'
+                    }
+                    style={{ width: `${Math.max(v.percentage, 6)}%` }}
+                  />
+                ))}
+              </div>
+              {model.deployment.versions.map((v) => (
+                <div key={v.id} className="wd-sb-meta-row">
+                  <span className="wd-mono">{v.shortId}</span>
+                  <span className="wd-tabnum">{v.percentage}%</span>
+                </div>
+              ))}
+              {model.deployment.previews.length > 0 ? (
+                <div className="wd-fs-previews">
+                  <span className="wd-sec-label">Preview URL</span>
+                  {model.deployment.previews.map((p, idx) => (
+                    <span key={idx} className="wd-mono wd-fs-preview-host">
+                      <BreakableHost text={p.hostPath} />
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="wd-sb-actions">
+            {model.workerActions.map((act) => (
+              <FullscreenActionButton
+                key={act.id}
+                action={act}
+                busy={busyActionId === act.id}
+                onRun={(a) => void runAction(a)}
+              />
+            ))}
+          </div>
+        </div>
+      )
+    }
+
+    let title = ''
+    let items: ReadonlyArray<CompactItem> = []
+    let incomplete = false
+    let coverageNote: string | null = null
+    let dashboardAction: GroundedAction = model.bindings.dashboardAction
+    let draftActions: ReadonlyArray<GroundedAction> = []
+
+    if (selection.kind === 'group') {
+      const grp: InputGroup | undefined = model.inputs.find((g) => g.id === selection.groupId)
+      if (grp) {
+        title = grp.label
+        items = grp.items
+        incomplete = grp.incomplete
+        coverageNote = grp.coverageNote
+        dashboardAction = grp.dashboardAction
+        draftActions = grp.draftActions
+      }
+    } else if (selection.kind === 'bindings') {
+      title = 'Bindings'
+      items = model.bindings.items
+      incomplete = model.bindings.incomplete
+      coverageNote = model.bindings.coverageNote
+      dashboardAction = model.bindings.dashboardAction
+      draftActions = [model.bindings.addAction]
+    } else {
+      title = 'Tails & DLQ'
+      items = model.outputs.items
+      incomplete = model.outputs.incomplete
+      coverageNote = model.outputs.coverageNote
+      dashboardAction = model.outputs.dashboardAction
+      draftActions = []
+    }
+
+    const activeItem = items.find((i) => i.id === selectedItemId) ?? items[0] ?? null
+
+    return (
+      <div className="wd-sb-content" data-inspector={selection.kind}>
+        <div className="wd-sb-head">
+          <div className="wd-sb-title-row">
+            <h2 className="wd-sb-title" tabIndex={-1} data-insp-heading="">
+              {activeItem ? activeItem.typeLabel : title}
+            </h2>
+            {!activeItem ? (
+              <KumoCountBadge
+                text={String(items.length)}
+                count={items.length}
+                incomplete={incomplete}
+              />
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className="wd-ib"
+            data-disclosure="close-inspector"
+            aria-label="Hide inspector"
+            onClick={() => setInspectorOpen(false)}
+          >
+            <XIcon size={14} weight="bold" aria-hidden="true" />
+          </button>
+        </div>
+
+        {incomplete && coverageNote ? (
+          <p className="wd-sb-warn" role="status">
+            <WarningCircleIcon size={13} weight="bold" aria-hidden="true" />
+            <span>Incomplete scan: {coverageNote}. Missing entries do not mean none.</span>
+          </p>
+        ) : null}
+
+        {activeItem ? (
+          <>
+            <div className="wd-sb-card">
+              <div className="wd-sb-name wd-break">{activeItem.primaryText}</div>
+              <dl className="wd-detail-dl">
+                {activeItem.bindingName ? (
+                  <div className="wd-detail-kv">
+                    <dt>Binding</dt>
+                    <dd className="wd-mono wd-strong">{activeItem.bindingName}</dd>
+                  </div>
+                ) : null}
+                {activeItem.status ? (
+                  <div className="wd-detail-kv">
+                    <dt>Status</dt>
+                    <dd>
+                      <KumoStatusBadge state={activeItem.status} />
+                    </dd>
+                  </div>
+                ) : null}
+                <div className="wd-detail-kv">
+                  <dt>Flow</dt>
+                  <dd className="wd-break">
+                    {activeItem.group === 'bindings' || activeItem.group === 'outputs'
+                      ? `${model.workerName} → ${activeItem.primaryText}`
+                      : `${activeItem.primaryText} → ${model.workerName}`}
+                  </dd>
+                </div>
+                {activeItem.qualifiers.map((q, idx) => (
+                  <div className="wd-detail-kv" key={idx}>
+                    <dt>Detail</dt>
+                    <dd className="wd-mono wd-break">{safeText(q)}</dd>
+                  </div>
+                ))}
+              </dl>
+              {activeItem.unresolvedName ? (
+                <p className="wd-sb-warn" role="status">
+                  <WarningCircleIcon size={13} weight="bold" aria-hidden="true" />
+                  <span>Friendly name unavailable ({activeItem.unresolvedReason}).</span>
+                </p>
+              ) : null}
+            </div>
+
+            <div className="wd-sb-actions">
+              {activeItem.actions.map((act) => (
+                <FullscreenActionButton
+                  key={act.id}
+                  action={act}
+                  busy={busyActionId === act.id}
+                  onRun={(a) => void runAction(a)}
+                />
+              ))}
+              {draftActions.map((act) => (
+                <FullscreenActionButton
+                  key={act.id}
+                  action={act}
+                  primaryOverride={false}
+                  onRun={(a) => void runAction(a)}
+                />
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="wd-sb-note">
+              {incomplete
+                ? `0 returned, but scan was incomplete (${coverageNote}).`
+                : `No ${title.toLowerCase()} configured on ${model.workerName}.`}
+            </p>
+            <div className="wd-sb-actions">
+              <FullscreenActionButton
+                action={dashboardAction}
+                primaryOverride={true}
+                onRun={(a) => void runAction(a)}
+              />
+              {draftActions.map((act) => (
+                <FullscreenActionButton
+                  key={act.id}
+                  action={act}
+                  primaryOverride={false}
+                  onRun={(a) => void runAction(a)}
+                />
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    )
+  }
 
   return (
     <section
-      ref={cardRef}
-      className="wd"
-      data-display={displayMode}
-      data-view={view.kind}
-      data-collapsed={collapsed && !isDrilled ? '' : undefined}
-      data-kbd={kbdMode ? '' : undefined}
+      className="wd wd-fs-root"
+      data-display="fullscreen"
       data-incomplete={model.coverage.hasGaps ? '' : undefined}
-      aria-label={`Worker architecture: ${model.workerName}`}
+      aria-label={`Worker architecture map: ${model.workerName}`}
     >
-      {/* ── Family Title Line (15/20 500, 0.75em baseline CF mark, 40px glyph/text edge) ── */}
       <header className="wd-head">
-        {isDrilled ? (
+        {backWorkerName && onNavigateBack ? (
           <button
             type="button"
             className="wd-glyph"
-            data-back=""
-            aria-label="Back to overview"
-            title="Back to overview (Esc)"
-            onClick={closeToOverview}
-          >
-            <ArrowLeftIcon size={14} weight="bold" aria-hidden="true" />
-          </button>
-        ) : backWorkerName && onNavigateBack ? (
-          <button
-            type="button"
-            className="wd-glyph"
-            data-back-worker=""
+            data-disclosure="back-worker"
             aria-label={`Back to ${backWorkerName}`}
             title={`Back to ${backWorkerName}`}
             onClick={onNavigateBack}
           >
             <ArrowLeftIcon size={14} weight="bold" aria-hidden="true" />
           </button>
-        ) : (
-          <button
-            type="button"
-            className="wd-glyph"
-            data-collapse=""
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? 'Expand architecture diagram' : 'Collapse architecture diagram'}
-            title={collapsed ? 'Expand diagram' : 'Collapse diagram'}
-            onClick={() => setCollapsed((c) => !c)}
-          >
-            <CaretRightIcon
-              size={12}
-              weight="bold"
-              className="wd-caret"
-              data-open={!collapsed || undefined}
-              aria-hidden="true"
-            />
-          </button>
-        )}
-
+        ) : null}
         <h1 className="wd-title">
           <CloudflareLogo variant="glyph" aria-hidden="true" className="wd-mark" />
           <span className="wd-titletext">{model.workerName}</span>
-          {crumbLabel ? <span className="wd-crumb">/ {crumbLabel}</span> : null}
         </h1>
-
         <div className="wd-meta">
-          <span className="wd-count">{model.headerCountLabel}</span>
-          <span className="wd-head-icons">
-            {host.canFullscreen ? (
-              <button
-                type="button"
-                className="wd-ib"
-                data-fs=""
-                aria-label={
-                  displayMode === 'fullscreen' ? 'Exit fullscreen' : 'Open fullscreen diagram'
-                }
-                title={displayMode === 'fullscreen' ? 'Exit fullscreen' : 'Fullscreen diagram'}
-                onClick={() =>
-                  void host
-                    .requestDisplayMode(displayMode === 'fullscreen' ? 'inline' : 'fullscreen')
-                    .catch(() => undefined)
-                }
-              >
-                {displayMode === 'fullscreen' ? (
-                  <CornersInIcon size={15} weight="regular" aria-hidden="true" />
-                ) : (
-                  <CornersOutIcon size={15} weight="regular" aria-hidden="true" />
-                )}
-              </button>
-            ) : null}
+          <button
+            type="button"
+            className="wd-ghost"
+            data-disclosure="toggle-inspector"
+            aria-expanded={inspectorOpen}
+            onClick={() => setInspectorOpen((v) => !v)}
+          >
+            <SidebarSimpleIcon size={13} weight="bold" aria-hidden="true" />
+            <span>Inspector</span>
+          </button>
+          <button
+            type="button"
+            className="wd-ghost"
+            data-disclosure="open-coverage"
+            onClick={() =>
+              selectAndInspect(
+                { kind: 'coverage' },
+                `Inspecting coverage for Worker ${model.workerName}`
+              )
+            }
+          >
+            <span>Coverage</span>
+          </button>
+          {host.canFullscreen ? (
             <button
               type="button"
               className="wd-ib"
-              data-open-dashboard=""
-              aria-label={`Open ${model.workerName} in Cloudflare dashboard`}
-              title="Open in Cloudflare dashboard"
-              onClick={() => void host.openLink(model.workerUrls.overview).catch(() => undefined)}
+              data-action="displayMode"
+              aria-label="Exit fullscreen"
+              title="Exit fullscreen"
+              onClick={() => void host.requestDisplayMode('inline').catch(() => undefined)}
             >
-              <ArrowSquareOutIcon size={15} weight="regular" aria-hidden="true" />
+              <CornersInIcon size={15} weight="regular" aria-hidden="true" />
             </button>
-          </span>
+          ) : null}
+          <button
+            type="button"
+            className="wd-ib"
+            data-action="openLink"
+            aria-label={`Open ${model.workerName} in Cloudflare dashboard`}
+            title="Open in Cloudflare dashboard"
+            onClick={() => void host.openLink(model.workerUrls.overview).catch(() => undefined)}
+          >
+            <ArrowSquareOutIcon size={15} weight="regular" aria-hidden="true" />
+          </button>
         </div>
       </header>
 
-      {/* ── Collapsed One-Line Summary (Item 9: real disclosure caret control) ── */}
-      {collapsed && !isDrilled ? (
-        <div className="wd-collapsed-bar" data-collapsed-summary="">
-          <span className="wd-collapsed-text">{model.collapsedSummary}</span>
-          <button type="button" className="wd-ghost" onClick={() => setCollapsed(false)}>
-            Expand
-          </button>
+      {model.coverage.hasGaps && model.coverage.bannerText ? (
+        <div className="wd-warn-strip" role="status" data-coverage-banner="">
+          <WarningCircleIcon size={13} weight="fill" className="wd-warn-ico" aria-hidden="true" />
+          <span className="wd-warn-text">{model.coverage.bannerText}</span>
         </div>
       ) : null}
 
-      {/* ── Drilled Views (steady height matches measured overview body height) ── */}
-      {view.kind === 'draft' ? (
-        <DraftPreviewView
-          draft={view.draft}
-          workerName={model.workerName}
-          status={view.status}
-          errorText={view.errorText}
-          steadyHeight={activeSteadyHeight}
-          onCancel={closeToOverview}
-          onSend={() => void sendActiveDraft()}
-        />
-      ) : view.kind === 'group' && activeGroup ? (
-        <CollectionInspector
-          title={activeGroup.label}
-          badgeText={activeGroup.badgeText}
-          count={activeGroup.count}
-          incomplete={activeGroup.incomplete}
-          coverageNote={activeGroup.coverageNote}
-          emptyText={
-            activeGroup.incomplete
-              ? `0 returned, but scan was incomplete (${activeGroup.coverageNote}).`
-              : `No ${activeGroup.label.toLowerCase()} configured on ${model.workerName}.`
-          }
-          emptyNote={activeGroup.emptyNote}
-          items={activeGroup.items}
-          selectedId={view.selectedId}
-          groupBySection={true}
-          steadyHeight={activeSteadyHeight}
-          onSelectId={(id) => setView({ kind: 'group', groupId: activeGroup.id, selectedId: id })}
-          headerDashboardAction={activeGroup.dashboardAction}
-          headerDraftActions={activeGroup.draftActions}
-          workerName={model.workerName}
-          busyActionId={busyActionId}
-          onRunAction={runAction}
-        />
-      ) : view.kind === 'bindings' ? (
-        <CollectionInspector
-          title="Bindings"
-          badgeText={model.bindings.badgeText}
-          count={model.bindings.count}
-          incomplete={model.bindings.incomplete}
-          coverageNote={model.bindings.coverageNote}
-          emptyText={
-            model.bindings.incomplete
-              ? `0 returned, but scan was incomplete (${model.bindings.coverageNote}).`
-              : `No bindings configured on ${model.workerName}.`
-          }
-          items={model.bindings.items}
-          selectedId={view.selectedId}
-          groupBySection={false}
-          steadyHeight={activeSteadyHeight}
-          onSelectId={(id) => setView({ kind: 'bindings', selectedId: id })}
-          headerDashboardAction={model.bindings.dashboardAction}
-          headerDraftActions={[model.bindings.addAction]}
-          workerName={model.workerName}
-          busyActionId={busyActionId}
-          onRunAction={runAction}
-        />
-      ) : view.kind === 'outputs' ? (
-        <CollectionInspector
-          title="Tails & dead-letter queues"
-          badgeText={model.outputs.badgeText}
-          count={model.outputs.count}
-          incomplete={model.outputs.incomplete}
-          coverageNote={model.outputs.coverageNote}
-          emptyText="No outgoing tails or dead-letter queues configured."
-          items={model.outputs.items}
-          selectedId={view.selectedId}
-          groupBySection={true}
-          steadyHeight={activeSteadyHeight}
-          onSelectId={(id) => setView({ kind: 'outputs', selectedId: id })}
-          headerDashboardAction={model.outputs.dashboardAction}
-          headerDraftActions={[]}
-          workerName={model.workerName}
-          busyActionId={busyActionId}
-          onRunAction={runAction}
-        />
-      ) : view.kind === 'worker' ? (
-        <WorkerInspectorView
-          model={model}
-          steadyHeight={activeSteadyHeight}
-          onRunAction={runAction}
-        />
-      ) : view.kind === 'coverage' ? (
-        <CoverageInspectorView model={model} steadyHeight={activeSteadyHeight} />
-      ) : null}
-
-      {/* ── Overview Body (kept mounted with `hidden` while drilled so opener focus restores cleanly) ── */}
-      <div ref={overviewRef} className="wd-overview-wrap" hidden={isDrilled || collapsed}>
-        {/* Incomplete coverage notice (S6 only; says count once; single Coverage button sits in footer) */}
-        {model.coverage.hasGaps && model.coverage.bannerText ? (
-          <div className="wd-warn-strip" role="status" data-coverage-banner="">
-            <WarningCircleIcon size={13} weight="fill" className="wd-warn-ico" aria-hidden="true" />
-            <span className="wd-warn-text">{model.coverage.bannerText}</span>
-          </div>
-        ) : null}
-
-        {displayMode === 'fullscreen' ? (
-          /* ── Fullscreen Horizontal 3-Column Stratus Canvas (S9) ── */
+      <div className="wd-fs-layout" data-sidebar-open={inspectorOpen ? '' : undefined}>
+        <div className="wd-fs-stage">
           <div className="wd-fs-canvas">
             <FullscreenWires
-              depKey={`${model.requestId}:${model.totalRelationships}:${displayMode}`}
+              depKey={`${model.requestId}:${model.totalRelationships}:${inspectorOpen ? 'open' : 'closed'}`}
             />
             <div className="wd-fs-col wd-fs-col-in">
               {model.inputs.map((group) => {
                 const grouped = groupItemsBySection(group.items)
                 const showSections = group.id === 'domains' || grouped.length > 1
+                const groupSelected =
+                  showCanvasSelect &&
+                  selection.kind === 'group' &&
+                  selection.groupId === group.id &&
+                  !selection.itemId
                 return (
                   <div
                     key={group.id}
@@ -1222,16 +1257,17 @@ export function Diagram({
                       <button
                         type="button"
                         className="wd-fs-title"
-                        onClick={(e) =>
-                          openInspector(
+                        data-disclosure={`inspect-group-${group.id}`}
+                        data-selected={groupSelected ? '' : undefined}
+                        onClick={() =>
+                          selectAndInspect(
                             { kind: 'group', groupId: group.id },
-                            `Inspecting ${group.label} for Worker ${model.workerName}`,
-                            e.currentTarget
+                            `Inspecting ${group.label} for Worker ${model.workerName}`
                           )
                         }
                       >
                         <span>{group.label}</span>
-                        <CountBadge
+                        <KumoCountBadge
                           text={group.badgeText}
                           count={group.count}
                           incomplete={group.incomplete}
@@ -1241,9 +1277,10 @@ export function Diagram({
                         <button
                           type="button"
                           className="wd-mini-add"
+                          data-disclosure={`draft-${group.draftActions[0].id}`}
                           aria-label={group.draftActions[0].label}
                           title={group.draftActions[0].label}
-                          onClick={(e) => void runAction(group.draftActions[0]!, e.currentTarget)}
+                          onClick={() => void runAction(group.draftActions[0])}
                         >
                           <PlusIcon size={12} weight="bold" aria-hidden="true" />
                         </button>
@@ -1266,11 +1303,15 @@ export function Diagram({
                                   <button
                                     type="button"
                                     className="wd-fs-row-flat"
-                                    onClick={(e) =>
-                                      openInspector(
-                                        { kind: 'group', groupId: group.id, selectedId: item.id },
-                                        `Inspecting ${item.typeLabel} ${item.primaryText} on ${model.workerName}`,
-                                        e.currentTarget
+                                    data-disclosure={`inspect-item-${item.id}`}
+                                    data-fs-item={item.bindingName ?? item.primaryText}
+                                    data-selected={
+                                      inspectorOpen && selectedItemId === item.id ? '' : undefined
+                                    }
+                                    onClick={() =>
+                                      selectAndInspect(
+                                        { kind: 'group', groupId: group.id, itemId: item.id },
+                                        `Inspecting ${item.typeLabel} ${item.primaryText} on ${model.workerName}`
                                       )
                                     }
                                   >
@@ -1283,10 +1324,12 @@ export function Diagram({
                                     >
                                       <BreakableHost text={item.primaryText} />
                                     </span>
-                                    {item.status === 'disabled' ? (
-                                      <span className="wd-tag" data-state="disabled">
-                                        Off
-                                      </span>
+                                    {group.id === 'domains' && item.kind !== 'route' ? (
+                                      <KumoStatusBadge
+                                        state={item.status ?? 'unknown'}
+                                        onLabel="On"
+                                        offLabel="Off"
+                                      />
                                     ) : null}
                                   </button>
                                 </li>
@@ -1301,11 +1344,15 @@ export function Diagram({
                               <button
                                 type="button"
                                 className="wd-fs-row-flat"
-                                onClick={(e) =>
-                                  openInspector(
-                                    { kind: 'group', groupId: group.id, selectedId: item.id },
-                                    `Inspecting ${item.typeLabel} ${item.primaryText} on ${model.workerName}`,
-                                    e.currentTarget
+                                data-disclosure={`inspect-item-${item.id}`}
+                                data-fs-item={item.bindingName ?? item.primaryText}
+                                data-selected={
+                                  inspectorOpen && selectedItemId === item.id ? '' : undefined
+                                }
+                                onClick={() =>
+                                  selectAndInspect(
+                                    { kind: 'group', groupId: group.id, itemId: item.id },
+                                    `Inspecting ${item.typeLabel} ${item.primaryText} on ${model.workerName}`
                                   )
                                 }
                               >
@@ -1340,12 +1387,12 @@ export function Diagram({
                     type="button"
                     className="wd-service-head"
                     data-fs-anchor=""
-                    data-node="worker"
-                    onClick={(e) =>
-                      openInspector(
+                    data-disclosure="inspect-worker"
+                    data-selected={showCanvasSelect && selection.kind === 'worker' ? '' : undefined}
+                    onClick={() =>
+                      selectAndInspect(
                         { kind: 'worker' },
-                        `Inspecting Worker ${model.workerName} observability and deployment`,
-                        e.currentTarget
+                        `Inspecting Worker ${model.workerName} observability and deployment`
                       )
                     }
                   >
@@ -1358,12 +1405,12 @@ export function Diagram({
                     <div className="wd-kv-row">
                       <span>Workers Logs</span>
                       <span className="wd-leader" aria-hidden="true" />
-                      <ObsBadge state={model.observability.logs} />
+                      <KumoStatusBadge state={model.observability.logs} />
                     </div>
                     <div className="wd-kv-row">
                       <span>Workers Traces</span>
                       <span className="wd-leader" aria-hidden="true" />
-                      <ObsBadge state={model.observability.traces} />
+                      <KumoStatusBadge state={model.observability.traces} />
                     </div>
                   </div>
                   {model.deployment ? (
@@ -1430,16 +1477,21 @@ export function Diagram({
                   <button
                     type="button"
                     className="wd-fs-title"
-                    onClick={(e) =>
-                      openInspector(
+                    data-disclosure="inspect-group-bindings"
+                    data-selected={
+                      showCanvasSelect && selection.kind === 'bindings' && !selection.itemId
+                        ? ''
+                        : undefined
+                    }
+                    onClick={() =>
+                      selectAndInspect(
                         { kind: 'bindings' },
-                        `Inspecting Bindings for Worker ${model.workerName}`,
-                        e.currentTarget
+                        `Inspecting Bindings for Worker ${model.workerName}`
                       )
                     }
                   >
                     <span>Bindings</span>
-                    <CountBadge
+                    <KumoCountBadge
                       text={model.bindings.badgeText}
                       count={model.bindings.count}
                       incomplete={model.bindings.incomplete}
@@ -1448,19 +1500,20 @@ export function Diagram({
                   <button
                     type="button"
                     className="wd-mini-add"
+                    data-disclosure="draft-add-binding"
                     aria-label="Add binding"
                     title="Add binding"
-                    onClick={(e) => void runAction(model.bindings.addAction, e.currentTarget)}
+                    onClick={() => void runAction(model.bindings.addAction)}
                   >
                     <PlusIcon size={12} weight="bold" aria-hidden="true" />
                   </button>
                 </div>
                 <div className="wd-fs-body">
-                  {groupedFullscreenBindings.length === 0 ? (
+                  {groupedBindings.length === 0 ? (
                     <p className="wd-fs-empty">No bindings configured</p>
                   ) : (
-                    groupedFullscreenBindings.map(([sec, items]) => (
-                      <div className="wd-fs-bsec" key={sec}>
+                    groupedBindings.map(([sec, items]) => (
+                      <div className="wd-fs-bsec wd-fs-bsec-bind" key={sec}>
                         <div className="wd-sec-label">{sec}</div>
                         <ul className="wd-fs-list">
                           {items.map((item) => (
@@ -1468,11 +1521,15 @@ export function Diagram({
                               <button
                                 type="button"
                                 className="wd-fs-brow"
-                                onClick={(e) =>
-                                  openInspector(
-                                    { kind: 'bindings', selectedId: item.id },
-                                    `Inspecting binding ${item.bindingName ?? item.primaryText} on ${model.workerName}`,
-                                    e.currentTarget
+                                data-disclosure={`inspect-binding-${item.bindingName ?? item.id}`}
+                                data-fs-binding={item.bindingName ?? item.id}
+                                data-selected={
+                                  inspectorOpen && selectedItemId === item.id ? '' : undefined
+                                }
+                                onClick={() =>
+                                  selectAndInspect(
+                                    { kind: 'bindings', itemId: item.id },
+                                    `Inspecting binding ${item.bindingName ?? item.primaryText} on ${model.workerName}`
                                   )
                                 }
                               >
@@ -1500,16 +1557,21 @@ export function Diagram({
                     <button
                       type="button"
                       className="wd-fs-title"
-                      onClick={(e) =>
-                        openInspector(
+                      data-disclosure="inspect-group-outputs"
+                      data-selected={
+                        showCanvasSelect && selection.kind === 'outputs' && !selection.itemId
+                          ? ''
+                          : undefined
+                      }
+                      onClick={() =>
+                        selectAndInspect(
                           { kind: 'outputs' },
-                          `Inspecting Tails and DLQs for Worker ${model.workerName}`,
-                          e.currentTarget
+                          `Inspecting Tails and DLQs for Worker ${model.workerName}`
                         )
                       }
                     >
                       <span>Tails &amp; DLQ</span>
-                      <CountBadge
+                      <KumoCountBadge
                         text={model.outputs.badgeText}
                         count={model.outputs.count}
                         incomplete={model.outputs.incomplete}
@@ -1517,7 +1579,7 @@ export function Diagram({
                     </button>
                   </div>
                   <div className="wd-fs-body">
-                    {groupedFullscreenOutputs.map(([sec, items]) => (
+                    {groupedOutputs.map(([sec, items]) => (
                       <div className="wd-fs-bsec" key={sec}>
                         <div className="wd-sec-label">{sec}</div>
                         <ul className="wd-fs-list">
@@ -1526,11 +1588,14 @@ export function Diagram({
                               <button
                                 type="button"
                                 className="wd-fs-row-flat"
-                                onClick={(e) =>
-                                  openInspector(
-                                    { kind: 'outputs', selectedId: item.id },
-                                    `Inspecting ${item.typeLabel} ${item.primaryText} on ${model.workerName}`,
-                                    e.currentTarget
+                                data-disclosure={`inspect-output-${item.id}`}
+                                data-selected={
+                                  inspectorOpen && selectedItemId === item.id ? '' : undefined
+                                }
+                                onClick={() =>
+                                  selectAndInspect(
+                                    { kind: 'outputs', itemId: item.id },
+                                    `Inspecting ${item.typeLabel} ${item.primaryText} on ${model.workerName}`
                                   )
                                 }
                               >
@@ -1546,334 +1611,19 @@ export function Diagram({
               ) : null}
             </div>
           </div>
-        ) : (
-          /* ── Inline Compact 2-Column Stratus Architecture (Target S1 ≤ 420px, S3 ≤ 560px, S5 ≤ 480px) ── */
-          <div className="wd-canvas">
-            {/* Row 1: 4 Stratus Expandable Input Nodes */}
-            <div className="wd-in-grid" role="group" aria-label="Incoming connections">
-              {model.inputs.map((group) => (
-                <div
-                  className="wd-in-shell"
-                  key={group.id}
-                  data-incomplete={group.incomplete ? '' : undefined}
-                >
-                  <button
-                    type="button"
-                    className="wd-in-face"
-                    data-node={group.id}
-                    aria-label={`${group.label}: ${group.incomplete ? `incomplete (${group.badgeText})` : group.badgeText}. ${group.preview}`}
-                    onClick={(e) =>
-                      openInspector(
-                        { kind: 'group', groupId: group.id },
-                        `Inspecting ${group.label} (${group.badgeText}) for Worker ${model.workerName}`,
-                        e.currentTarget
-                      )
-                    }
-                  >
-                    <span className="wd-in-head">
-                      <span className="wd-in-label">{group.label}</span>
-                      <CountBadge
-                        text={group.badgeText}
-                        count={group.count}
-                        incomplete={group.incomplete}
-                      />
-                    </span>
-                    <span className="wd-in-preview">
-                      <span className={group.previewMono ? 'wd-in-lead wd-mono' : 'wd-in-lead'}>
-                        {group.previewLead}
-                      </span>
-                      {group.previewMore ? (
-                        <span className="wd-in-more">{group.previewMore}</span>
-                      ) : null}
-                    </span>
-                  </button>
-                </div>
-              ))}
-            </div>
+        </div>
 
-            <div className="wd-bus-wrap" aria-hidden="true">
-              <IncomingBusSvg />
-            </div>
-
-            {/* Row 2: Left ServiceCard (+ Tails & DLQ) | Horizontal Arrow | Right Bindings */}
-            <div className="wd-body-2col">
-              <div className="wd-left-col">
-                <div className="wd-service-shell">
-                  <div className="wd-service-card">
-                    <button
-                      type="button"
-                      className="wd-service-head"
-                      data-node="worker"
-                      aria-label={`Inspect Worker ${model.workerName}: Logs ${model.observability.logs}, Traces ${model.observability.traces}${model.deployment?.splitLabel ? `, gradual rollout ${model.deployment.splitLabel}` : ''}`}
-                      onClick={(e) =>
-                        openInspector(
-                          { kind: 'worker' },
-                          `Inspecting Worker ${model.workerName} observability and deployment`,
-                          e.currentTarget
-                        )
-                      }
-                    >
-                      <CodeIcon
-                        size={14}
-                        weight="bold"
-                        className="wd-code-ico"
-                        aria-hidden="true"
-                      />
-                      <span className="wd-service-name">{model.workerName}</span>
-                      <span className="wd-live-dot" aria-hidden="true" />
-                    </button>
-
-                    <div className="wd-service-sec">
-                      <div className="wd-kv-row">
-                        <span>Workers Logs</span>
-                        <span className="wd-leader" aria-hidden="true" />
-                        <ObsBadge state={model.observability.logs} />
-                      </div>
-                      <div className="wd-kv-row">
-                        <span>Workers Traces</span>
-                        <span className="wd-leader" aria-hidden="true" />
-                        <ObsBadge state={model.observability.traces} />
-                      </div>
-                    </div>
-
-                    {model.deployment ? (
-                      <div className="wd-service-sec wd-deploy-sec">
-                        <div className="wd-deploy-top">
-                          <span className="wd-deploy-lbl">Deployment</span>
-                          <span
-                            className={
-                              model.deployment.isGradual ? 'wd-rollout-label' : 'wd-muted wd-tabnum'
-                            }
-                            data-rollout={model.deployment.isGradual ? '' : undefined}
-                          >
-                            {model.deployment.isGradual
-                              ? `Gradual ${model.deployment.splitLabel}`
-                              : '100%'}
-                          </span>
-                        </div>
-                        <div className="wd-split-bar" aria-hidden="true">
-                          {model.deployment.versions.map((v, idx) => (
-                            <span
-                              key={v.id}
-                              className={
-                                idx === 0
-                                  ? 'wd-split-seg wd-split-primary'
-                                  : 'wd-split-seg wd-split-alt'
-                              }
-                              style={{ width: `${Math.max(v.percentage, 6)}%` }}
-                            />
-                          ))}
-                        </div>
-                        <div className="wd-ver-row">
-                          {model.deployment.versions.map((v, idx) => (
-                            <span key={v.id} className="wd-ver-inline">
-                              <span
-                                className={
-                                  idx === 0
-                                    ? 'wd-ver-dot wd-ver-dot-primary'
-                                    : 'wd-ver-dot wd-ver-dot-alt'
-                                }
-                              />
-                              <span className="wd-mono">{v.shortId}</span>
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-
-                {/* Desktop (560px): Tails & DLQ card directly under ServiceCard, matching Bindings bottom baseline */}
-                {model.outputs.count > 0 || model.outputs.incomplete ? (
-                  <div className="wd-out-desktop">
-                    <div className="wd-out-arrow" aria-hidden="true">
-                      <VerticalArrowSvg />
-                    </div>
-                    <div
-                      className="wd-in-shell"
-                      data-incomplete={model.outputs.incomplete ? '' : undefined}
-                    >
-                      <button
-                        type="button"
-                        className="wd-in-face"
-                        data-node="outputs"
-                        onClick={(e) =>
-                          openInspector(
-                            { kind: 'outputs' },
-                            `Inspecting Tails and dead-letter queues for Worker ${model.workerName}`,
-                            e.currentTarget
-                          )
-                        }
-                      >
-                        <span className="wd-in-head">
-                          <span className="wd-in-label">
-                            {model.outputs.items.some((i) => i.kind === 'deadLetter')
-                              ? 'Tails & DLQ'
-                              : 'Tail consumers'}
-                          </span>
-                          <CountBadge
-                            text={model.outputs.badgeText}
-                            count={model.outputs.count}
-                            incomplete={model.outputs.incomplete}
-                          />
-                        </span>
-                        <span className="wd-in-preview">
-                          <span className="wd-in-lead">{model.outputs.preview}</span>
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-
-              <div className="wd-mid-wire" aria-hidden="true">
-                <HorizontalArrowSvg />
-              </div>
-
-              {/* Right column: Stratus Bindings Expandable Card */}
-              <div
-                className="wd-bind-shell"
-                data-incomplete={model.bindings.incomplete ? '' : undefined}
-              >
-                <div className="wd-bind-head-face">
-                  <button
-                    type="button"
-                    className="wd-bind-title-btn"
-                    data-node="bindings"
-                    onClick={(e) =>
-                      openInspector(
-                        { kind: 'bindings' },
-                        `Inspecting Bindings for Worker ${model.workerName}`,
-                        e.currentTarget
-                      )
-                    }
-                  >
-                    <span>Bindings</span>
-                    <CountBadge
-                      text={model.bindings.badgeText}
-                      count={model.bindings.count}
-                      incomplete={model.bindings.incomplete}
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    className="wd-head-add"
-                    data-add-binding=""
-                    onClick={(e) => openDraft(model.bindings.addAction.draft!, e.currentTarget)}
-                  >
-                    <PlusIcon size={12} weight="bold" aria-hidden="true" />
-                    <span>Add binding</span>
-                  </button>
-                </div>
-
-                <div className="wd-bind-body">
-                  {model.bindings.items.length === 0 ? (
-                    <div className="wd-bind-empty">
-                      <span>
-                        {model.bindings.incomplete
-                          ? `0 returned (${model.bindings.coverageNote})`
-                          : 'No bindings configured'}
-                      </span>
-                    </div>
-                  ) : (
-                    <>
-                      {(() => {
-                        const hasUnk = model.bindings.inlineItems.some(
-                          (item) => item.unresolvedName
-                        )
-                        return (
-                          <ul
-                            className="wd-bind-list"
-                            data-has-unk={hasUnk ? '' : undefined}
-                            aria-label="Configured bindings"
-                          >
-                            {model.bindings.inlineItems.map((item) => (
-                              <li key={item.id}>
-                                <button
-                                  type="button"
-                                  className="wd-bind-row"
-                                  data-binding={item.bindingName ?? item.id}
-                                  title={`${item.typeLabel}: ${item.bindingName ?? ''} → ${item.primaryText}`}
-                                  onClick={(e) =>
-                                    openInspector(
-                                      { kind: 'bindings', selectedId: item.id },
-                                      `Inspecting binding ${item.bindingName ?? item.primaryText} (${item.typeLabel}) on ${model.workerName}`,
-                                      e.currentTarget
-                                    )
-                                  }
-                                >
-                                  <span className="wd-b-type">{item.typeShort}</span>
-                                  <span className="wd-b-name">{item.bindingName}</span>
-                                  <span className="wd-b-arrow" aria-hidden="true">
-                                    →
-                                  </span>
-                                  <span
-                                    className={
-                                      item.unresolvedName ? 'wd-b-target wd-mono' : 'wd-b-target'
-                                    }
-                                  >
-                                    {item.primaryText}
-                                  </span>
-                                  {hasUnk ? (
-                                    item.unresolvedName ? (
-                                      <span className="wd-b-unk">name unknown</span>
-                                    ) : (
-                                      <span className="wd-b-unk-empty" aria-hidden="true" />
-                                    )
-                                  ) : null}
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        )
-                      })()}
-
-                      {model.bindings.overflowCount > 0 ? (
-                        <div className="wd-bind-more">
-                          <span className="wd-bind-more-text">
-                            +{model.bindings.overflowCount} more ({model.bindings.overflowSummary})
-                          </span>
-                          <button
-                            type="button"
-                            className="wd-link-btn"
-                            data-show-all-bindings=""
-                            onClick={(e) =>
-                              openInspector(
-                                { kind: 'bindings' },
-                                `Inspecting all ${model.bindings.count} bindings for Worker ${model.workerName}`,
-                                e.currentTarget
-                              )
-                            }
-                          >
-                            Show all {model.bindings.count}
-                          </button>
-                        </div>
-                      ) : null}
-                    </>
-                  )}
-
-                  {/* Narrow (< 440px) docked Tails & DLQ strip to keep S3 ≤ 560px */}
-                  {model.outputs.count > 0 || model.outputs.incomplete ? (
-                    <button
-                      type="button"
-                      className="wd-out-narrow"
-                      onClick={(e) =>
-                        openInspector(
-                          { kind: 'outputs' },
-                          `Inspecting Tails and dead-letter queues for Worker ${model.workerName}`,
-                          e.currentTarget
-                        )
-                      }
-                    >
-                      <span className="wd-b-type">Out</span>
-                      <span className="wd-truncate">{model.outputs.preview}</span>
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
+        {/* Docked collapsible inspector sidebar (never floating) */}
+        {inspectorOpen ? (
+          <aside
+            ref={sidebarRef}
+            className="wd-fs-sidebar"
+            aria-label="Inspector"
+            data-fs-sidebar=""
+          >
+            {renderSidebar()}
+          </aside>
+        ) : null}
       </div>
 
       {toolError ? (
@@ -1882,50 +1632,72 @@ export function Diagram({
         </p>
       ) : null}
 
-      {/* ── Recessed Family Footer Band (say each count once; truthful coverage note) ── */}
-      {!collapsed || isDrilled ? (
-        <footer className="wd-footer">
-          <span className="wd-footer-note">
-            <span className="wd-wide-only">{model.coverage.footerPrimary}</span>
-            <span className="wd-narrow-only">{model.coverage.footerNarrow}</span>
-          </span>
-          <div className="wd-footer-acts">
-            {view.kind === 'overview' && model.footerDraftAction ? (
-              <button
-                type="button"
-                className="wd-ghost"
-                data-footer-draft={model.footerDraftAction.id}
-                onClick={(e) => openDraft(model.footerDraftAction!.draft!, e.currentTarget)}
-              >
-                <span>{model.footerDraftAction.label}</span>
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="wd-ghost"
-              data-open-details=""
-              onClick={(e) =>
-                view.kind === 'coverage'
-                  ? closeToOverview()
-                  : openInspector(
-                      { kind: 'coverage' },
-                      `Inspecting coverage for Worker ${model.workerName}`,
-                      e.currentTarget
-                    )
-              }
-            >
-              <span>
-                {view.kind === 'coverage'
-                  ? 'Overview'
-                  : model.coverage.hasGaps
-                    ? 'Coverage'
-                    : 'Details'}
-              </span>
-            </button>
-          </div>
-        </footer>
-      ) : null}
+      <footer className="wd-footer">
+        <span className="wd-footer-note">{model.coverage.footerPrimary}</span>
+        <span className="wd-muted wd-tabnum wd-meta-inline">
+          Click any node to inspect · {model.reads.attempts} reads
+        </span>
+      </footer>
     </section>
+  )
+}
+
+export function Diagram({
+  diagram,
+  host,
+  displayMode,
+  backWorkerName,
+  onNavigateDiagram,
+  onNavigateBack
+}: {
+  diagram: WorkerDiagram
+  host: HostBridge
+  displayMode: 'inline' | 'fullscreen'
+  backWorkerName?: string | null
+  onNavigateDiagram?: (next: WorkerDiagram) => void
+  onNavigateBack?: () => void
+}) {
+  const model = useMemo(() => buildCompactModel(diagram), [diagram])
+  const [kbdMode, setKbdMode] = useState(false)
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === 'Tab' ||
+        e.key === 'ArrowUp' ||
+        e.key === 'ArrowDown' ||
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowRight' ||
+        e.key === 'Enter' ||
+        e.key === ' '
+      ) {
+        setKbdMode(true)
+      }
+    }
+    const onPointerDown = () => setKbdMode(false)
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('pointerdown', onPointerDown, true)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('pointerdown', onPointerDown, true)
+    }
+  }, [])
+
+  return (
+    <div className="wd-root-wrap" data-kbd={kbdMode ? '' : undefined}>
+      {displayMode === 'fullscreen' ? (
+        <FullscreenWorkbench
+          key={`${model.requestId}:${model.workerName}`}
+          model={model}
+          host={host}
+          backWorkerName={backWorkerName}
+          onNavigateDiagram={onNavigateDiagram}
+          onNavigateBack={onNavigateBack}
+        />
+      ) : (
+        <InlineReceipt key={`${model.requestId}:${model.workerName}`} model={model} host={host} />
+      )}
+    </div>
   )
 }
 
@@ -1947,17 +1719,19 @@ export function PendingCard({ scriptName }: { scriptName?: string }) {
         </div>
       </header>
       <div className="wd-skel-body" aria-hidden="true">
-        <div className="wd-skel-in">
-          {(['Domains', 'Workers', 'Queues', 'Triggers'] as const).map((lbl) => (
-            <div key={lbl} className="wd-skel-node">
-              <span className="wd-skel-lbl">{lbl}</span>
-              <span className="wd-skel-line" />
-            </div>
-          ))}
+        <div className="wd-skel-box">
+          <span className="wd-skel-line wd-skel-w40" />
+          <span className="wd-skel-line wd-skel-w80" />
         </div>
-        <div className="wd-skel-cols">
-          <span className="wd-skel-card" />
-          <span className="wd-skel-card" />
+        <div className="wd-skel-row">
+          <span className="wd-skel-pill" />
+          <span className="wd-skel-pill" />
+          <span className="wd-skel-pill wd-skel-wide" />
+        </div>
+        <div className="wd-skel-box">
+          <span className="wd-skel-line wd-skel-w30" />
+          <span className="wd-skel-line wd-skel-w70" />
+          <span className="wd-skel-line wd-skel-w60" />
         </div>
       </div>
       <footer className="wd-footer">
@@ -1980,71 +1754,29 @@ export function ErrorCard({
   onRetry?: () => void
   onSendList?: (draftMessage: string) => Promise<void>
 }) {
-  const [draftOpen, setDraftOpen] = useState(false)
-  const [draftStatus, setDraftStatus] = useState<'preview' | 'sending' | 'sent' | 'error'>(
-    'preview'
-  )
-  const [draftErr, setDraftErr] = useState<string | undefined>(undefined)
+  const [listState, setListState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle')
   const cardRef = useRef<HTMLElement>(null)
-  const listBtnRef = useRef<HTMLButtonElement>(null)
-  const prevOpenRef = useRef(false)
 
-  useLayoutEffect(() => {
-    if (draftOpen && !prevOpenRef.current) {
-      cardRef.current
-        ?.querySelector<HTMLElement>('[data-focus-heading]')
-        ?.focus({ preventScroll: true })
-    } else if (!draftOpen && prevOpenRef.current) {
-      listBtnRef.current?.focus({ preventScroll: true })
+  const listMessage = scriptName
+    ? `List the Workers in my Cloudflare account so I can find the right Worker name instead of "${scriptName}".`
+    : 'List the Workers in my Cloudflare account so I can choose which Worker to inspect.'
+
+  const handleList = () => {
+    if (!onSendList || listState === 'sending') {
+      return
     }
-    prevOpenRef.current = draftOpen
-  }, [draftOpen])
-
-  useEffect(() => {
-    if (!draftOpen) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        setDraftOpen(false)
-        setDraftStatus('preview')
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [draftOpen])
-
-  const listDraft: DraftSpec = useMemo(
-    () => ({
-      id: 'list-workers',
-      title: 'List my Workers',
-      label: 'List my Workers',
-      message: scriptName
-        ? `List the Workers in my Cloudflare account so I can find the right Worker name instead of "${scriptName}".`
-        : 'List the Workers in my Cloudflare account so I can choose which Worker to inspect.'
-    }),
-    [scriptName]
-  )
+    setListState('sending')
+    void onSendList(listMessage)
+      .then(() => setListState('sent'))
+      .catch(() => setListState('error'))
+  }
 
   return (
     <section ref={cardRef} className="wd wd-state" aria-label="Worker architecture error">
       <header className="wd-head">
-        {draftOpen ? (
-          <button
-            type="button"
-            className="wd-glyph"
-            aria-label="Back to error"
-            onClick={() => {
-              setDraftOpen(false)
-              setDraftStatus('preview')
-            }}
-          >
-            <ArrowLeftIcon size={14} weight="bold" aria-hidden="true" />
-          </button>
-        ) : (
-          <span className="wd-glyph wd-glyph-danger" aria-hidden="true">
-            <WarningCircleIcon size={16} weight="fill" />
-          </span>
-        )}
+        <span className="wd-glyph wd-glyph-danger" aria-hidden="true">
+          <WarningCircleIcon size={16} weight="fill" />
+        </span>
         <h1 className="wd-title">
           <CloudflareLogo variant="glyph" aria-hidden="true" className="wd-mark" />
           <span className="wd-titletext">
@@ -2055,55 +1787,48 @@ export function ErrorCard({
           <span className="wd-count wd-danger-text">Failed</span>
         </div>
       </header>
-      {draftOpen ? (
-        <DraftPreviewView
-          draft={listDraft}
-          status={draftStatus}
-          errorText={draftErr}
-          onCancel={() => {
-            setDraftOpen(false)
-            setDraftStatus('preview')
-          }}
-          onSend={() => {
-            if (!onSendList) return
-            setDraftStatus('sending')
-            setDraftErr(undefined)
-            void onSendList(listDraft.message)
-              .then(() => setDraftStatus('sent'))
-              .catch((err) => {
-                setDraftStatus('error')
-                setDraftErr(err instanceof Error ? err.message : 'Host declined the message.')
-              })
-          }}
-        />
-      ) : (
-        <>
-          <div className="wd-err-body" role="alert">
-            <p className="wd-err-msg">{safeText(message)}</p>
-          </div>
-          <footer className="wd-footer">
-            <span className="wd-footer-note">Check the Worker name or token permissions.</span>
-            <div className="wd-footer-acts">
-              {onRetry ? (
-                <button type="button" className="wd-ghost" onClick={onRetry}>
-                  Try again
-                </button>
-              ) : null}
-              {onSendList ? (
-                <button
-                  ref={listBtnRef}
-                  type="button"
-                  className="wd-btn wd-btn-primary"
-                  onClick={() => setDraftOpen(true)}
-                >
-                  <PaperPlaneRightIcon size={12} weight="fill" aria-hidden="true" />
-                  <span>List my Workers</span>
-                </button>
-              ) : null}
-            </div>
-          </footer>
-        </>
-      )}
+      <div className="wd-err-body" role="alert">
+        <p className="wd-err-msg">{safeText(message)}</p>
+      </div>
+      <footer className="wd-footer">
+        <span className="wd-footer-note" role="status">
+          {listState === 'sent'
+            ? 'Asked in chat to list your Workers.'
+            : listState === 'error'
+              ? 'Could not send message to chat.'
+              : 'Check the Worker name or token permissions.'}
+        </span>
+        <div className="wd-footer-acts">
+          {onRetry ? (
+            <button
+              type="button"
+              className="wd-btn wd-btn-ghost wd-tap-target"
+              data-action="callServerTool"
+              onClick={onRetry}
+            >
+              Try again
+            </button>
+          ) : null}
+          {onSendList ? (
+            <button
+              type="button"
+              className="wd-btn wd-btn-primary wd-tap-target"
+              data-action="sendMessage"
+              disabled={listState === 'sending' || listState === 'sent'}
+              onClick={handleList}
+            >
+              <PaperPlaneRightIcon size={12} weight="fill" aria-hidden="true" />
+              <span>
+                {listState === 'sending'
+                  ? 'Asking…'
+                  : listState === 'sent'
+                    ? 'Asked in chat'
+                    : 'List my Workers'}
+              </span>
+            </button>
+          ) : null}
+        </div>
+      </footer>
     </section>
   )
 }

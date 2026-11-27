@@ -1,17 +1,24 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from '@modelcontextprotocol/ext-apps'
-import { DIAGRAM_TOOL_NAME, WorkerDiagramSchema, type WorkerDiagram } from '../contract'
-import { Diagram, ErrorCard, PendingCard, type HostBridge } from './Diagram'
+import { DIAGRAM_TOOL_NAME, WorkerDiagramSchema } from '../contract'
+import type { WorkerDiagram } from '../contract'
+import { Diagram, ErrorCard, PendingCard } from './Diagram'
+import type { HostBridge } from './Diagram'
 import './worker-diagram.css'
+
+/** Tool arguments as the host bridge types them. */
+type ToolArguments = Parameters<App['callServerTool']>[0]['arguments']
 
 type ViewState =
   | { kind: 'pending'; scriptName?: string }
-  | { kind: 'ready'; stack: readonly WorkerDiagram[] }
+  | { kind: 'ready'; stack: ReadonlyArray<WorkerDiagram> }
   | { kind: 'error'; scriptName?: string; message: string }
 
 function applyTheme(mode: string | undefined) {
-  if (!mode) return
+  if (!mode) {
+    return
+  }
   document.documentElement.dataset.mode = mode
   document.documentElement.style.colorScheme = mode
 }
@@ -22,8 +29,10 @@ function applyDisplay(mode: string | undefined): 'inline' | 'fullscreen' {
   return next
 }
 
-function extractText(content: readonly { type: string; text?: string }[] | undefined): string {
-  if (!content) return ''
+function extractText(content: ReadonlyArray<{ type: string; text?: string }> | undefined): string {
+  if (!content) {
+    return ''
+  }
   return content
     .flatMap((block) => (block.type === 'text' && block.text ? [block.text] : []))
     .join('\n')
@@ -36,7 +45,7 @@ function WorkerDiagramApp() {
   const [displayMode, setDisplayMode] = useState<'inline' | 'fullscreen'>('inline')
   const [canFullscreen, setCanFullscreen] = useState(false)
   const [canCallTools, setCanCallTools] = useState(false)
-  const [lastArgs, setLastArgs] = useState<Record<string, unknown> | undefined>(undefined)
+  const [lastArgs, setLastArgs] = useState<ToolArguments>(undefined)
 
   useEffect(() => {
     let settled = false
@@ -53,7 +62,7 @@ function WorkerDiagramApp() {
     const handleResult = (result: {
       isError?: boolean
       structuredContent?: unknown
-      content?: { type: string; text?: string }[]
+      content?: Array<{ type: string; text?: string }>
     }) => {
       settled = true
       syncHost()
@@ -76,17 +85,21 @@ function WorkerDiagramApp() {
 
     app.onhostcontextchanged = (ctx) => {
       applyTheme(ctx.theme)
-      if (ctx.displayMode) setDisplayMode(applyDisplay(ctx.displayMode))
+      if (ctx.displayMode) {
+        setDisplayMode(applyDisplay(ctx.displayMode))
+      }
       if (ctx.availableDisplayModes) {
         setCanFullscreen(ctx.availableDisplayModes.includes('fullscreen'))
       }
     }
 
     app.ontoolinput = (params) => {
-      const args = params.arguments as Record<string, unknown> | undefined
+      const args = params.arguments
       setLastArgs(args)
       const name = typeof args?.script_name === 'string' ? args.script_name : undefined
-      if (name) currentScript = name
+      if (name) {
+        currentScript = name
+      }
       if (!settled) {
         setState({ kind: 'pending', scriptName: currentScript })
       }
@@ -97,7 +110,9 @@ function WorkerDiagramApp() {
     }
 
     app.ontoolcancelled = () => {
-      if (settled) return
+      if (settled) {
+        return
+      }
       settled = true
       setState({ kind: 'error', scriptName: currentScript, message: 'Request cancelled.' })
     }
@@ -130,7 +145,9 @@ function WorkerDiagramApp() {
           role: 'user',
           content: [{ type: 'text', text }]
         })
-        if (res.isError) throw new Error('Host declined message draft.')
+        if (res.isError) {
+          throw new Error('Host declined message draft.')
+        }
       },
       async callWorkerDiagram(accountId, scriptName) {
         try {
@@ -149,15 +166,17 @@ function WorkerDiagramApp() {
             return { ok: true, text: `Loaded ${parsed.data.worker.name}.`, diagram: parsed.data }
           }
           return { ok: false, text: `Unexpected diagram response for "${scriptName}".` }
-        } catch (err) {
+        } catch (error) {
           return {
             ok: false,
-            text: err instanceof Error ? err.message : `Could not map Worker "${scriptName}".`
+            text: error instanceof Error ? error.message : `Could not map Worker "${scriptName}".`
           }
         }
       },
       async updateModelContext(text) {
-        if (!app.getHostCapabilities()?.updateModelContext) return
+        if (!app.getHostCapabilities()?.updateModelContext) {
+          return
+        }
         await app.updateModelContext({ content: [{ type: 'text', text }] })
       },
       async requestDisplayMode(mode) {
@@ -198,11 +217,11 @@ function WorkerDiagramApp() {
                       message: extractText(res.content) || 'Could not load Worker architecture.'
                     })
                   })
-                  .catch((err) => {
+                  .catch((error: unknown) => {
                     setState({
                       kind: 'error',
                       scriptName: state.scriptName,
-                      message: err instanceof Error ? err.message : 'Retry failed.'
+                      message: error instanceof Error ? error.message : 'Retry failed.'
                     })
                   })
               }
@@ -213,8 +232,12 @@ function WorkerDiagramApp() {
     )
   }
 
-  const current = state.stack[state.stack.length - 1]!
-  const prev = state.stack.length > 1 ? state.stack[state.stack.length - 2]! : null
+  const current = state.stack.at(-1)
+  // A ready state always holds at least one diagram.
+  if (!current) {
+    return null
+  }
+  const prev = state.stack.at(-2) ?? null
 
   return (
     <Diagram
@@ -238,4 +261,7 @@ function WorkerDiagramApp() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<WorkerDiagramApp />)
+const rootElement = document.getElementById('root')
+if (rootElement) {
+  createRoot(rootElement).render(<WorkerDiagramApp />)
+}

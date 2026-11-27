@@ -14,9 +14,14 @@
   padding: 0;
 }
 
+.wd-root-wrap {
+  width: 100%;
+}
+
 .wd {
   --text: 40px;
   --pad-r: 8px;
+  --pad-body-r: 12px;
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
 
   /* Family surfaces from mcp-apps-design.md */
@@ -33,7 +38,7 @@
     color-mix(in oklch, var(--color-kumo-base) 30%, var(--color-kumo-tint))
   );
 
-  /* AA-verified inks (>= 5.5:1 on both --bg and --tray in light and dark) */
+  /* AA-verified semantic inks (>= 5.5:1 on both --bg and --tray in light and dark) */
   --muted: light-dark(
     color-mix(in oklch, var(--text-color-kumo-default) 56%, var(--text-color-kumo-subtle)),
     color-mix(in oklch, var(--text-color-kumo-default) 58%, var(--text-color-kumo-subtle))
@@ -44,7 +49,7 @@
   );
   --ok-ink: light-dark(
     color-mix(in srgb, var(--text-color-kumo-success) 75%, var(--text-color-kumo-strong)),
-    color-mix(in srgb, var(--text-color-kumo-success) 90%, #fff)
+    color-mix(in srgb, var(--text-color-kumo-success) 90%, var(--color-white))
   );
   --ok-bg: light-dark(
     color-mix(in srgb, var(--text-color-kumo-success) 8%, var(--bg)),
@@ -56,7 +61,7 @@
   );
   --warn-ink: light-dark(
     color-mix(in srgb, var(--text-color-kumo-warning) 68%, var(--text-color-kumo-strong)),
-    color-mix(in srgb, var(--text-color-kumo-warning) 88%, #fff)
+    color-mix(in srgb, var(--text-color-kumo-warning) 88%, var(--color-white))
   );
   --warn-bg: light-dark(
     color-mix(in srgb, var(--text-color-kumo-warning) 7%, var(--bg)),
@@ -74,8 +79,6 @@
     color-mix(in oklch, var(--color-kumo-line) 82%, var(--text-color-kumo-subtle)),
     color-mix(in oklch, var(--color-kumo-line) 76%, var(--text-color-kumo-subtle))
   );
-  --badge-some-bg: light-dark(var(--color-neutral-500), var(--color-neutral-500));
-  --badge-zero-bg: light-dark(var(--color-neutral-200), var(--color-neutral-800));
   --face-shadow: 0 1px 2px light-dark(oklch(0% 0 0 / 0.05), oklch(0% 0 0 / 0.25));
   --font-mono:
     'Paper Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
@@ -130,20 +133,9 @@
 }
 
 .wd :focus-visible,
-.wd[data-kbd] :focus {
+.wd-root-wrap[data-kbd] .wd :focus {
   outline: 2px solid var(--color-kumo-focus, var(--color-kumo-brand));
   outline-offset: -2px;
-}
-
-.wd [data-focus-heading]:focus {
-  outline: none;
-}
-
-.wd [data-focus-heading]:focus-visible,
-.wd[data-kbd] [data-focus-heading]:focus {
-  outline: 2px solid var(--color-kumo-focus, var(--color-kumo-brand));
-  outline-offset: 2px;
-  border-radius: 4px;
 }
 
 .wd-mono {
@@ -169,26 +161,45 @@
   font-variant-numeric: tabular-nums;
 }
 
-.wd-truncate {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 .wd-break {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-/* ── Family Title Line: 40px glyph | 15/20 500 title with 0.75em baseline mark | meta + 26px controls ── */
+.wd-warn-inline {
+  color: var(--warn-ink);
+  font-weight: 500;
+}
+
+.wd-sep {
+  color: var(--muted);
+  margin: 0 3px;
+}
+
+/* Kumo Badge compact alignment overrides */
+.wd-kumo-dot {
+  font-size: 12px;
+  line-height: 16px;
+  padding-block: 0;
+  padding-inline: 7px;
+}
+
+.wd-kumo-count {
+  font-size: 12px;
+  line-height: 16px;
+  padding-block: 1px;
+  padding-inline: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Family Title Line (40px glyph | 15/20 500 title with 0.75em baseline mark | tabular meta) ── */
 .wd-head {
   display: grid;
   grid-template-columns: var(--text) minmax(0, 1fr) auto;
   grid-template-areas: 'glyph title meta';
   align-items: center;
   min-height: 28px;
-  padding: 6px var(--pad-r) 6px 0;
+  padding: 6px var(--pad-r) 8px 0;
 }
 
 .wd-glyph {
@@ -206,14 +217,6 @@
     scale 160ms var(--ease);
 }
 
-.wd-caret {
-  transition: rotate 160ms var(--ease);
-}
-
-.wd-caret[data-open] {
-  rotate: 90deg;
-}
-
 .wd-glyph-danger {
   color: var(--text-color-kumo-danger);
 }
@@ -228,8 +231,8 @@
 .wd-title {
   grid-area: title;
   display: flex;
-  align-items: baseline;
-  gap: 0.35em;
+  align-items: last baseline;
+  gap: 8px;
   min-width: 0;
   font-size: 15px;
   line-height: 20px;
@@ -239,8 +242,8 @@
 
 .wd-mark {
   flex: none;
-  width: calc(0.75em * 49 / 22);
-  height: 0.75em;
+  width: calc(16px * 49 / 22);
+  height: 16px;
 }
 
 .wd-titletext {
@@ -248,12 +251,6 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.wd-crumb {
-  flex: none;
-  font-weight: 400;
-  color: var(--muted);
 }
 
 .wd-meta {
@@ -274,13 +271,7 @@
   white-space: nowrap;
 }
 
-.wd-head-icons {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex: none;
-}
-
+/* ── Shared Family Controls (26px tall, 6px radius, 12.5/20 500 label) ── */
 .wd-ib {
   display: grid;
   place-items: center;
@@ -329,6 +320,7 @@
 .wd-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   flex: none;
   height: 26px;
@@ -347,7 +339,7 @@
 .wd-btn-primary {
   padding: 0 10px;
   background: var(--color-kumo-brand);
-  color: #fff;
+  color: var(--color-white);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -373,43 +365,66 @@
   cursor: default;
 }
 
-:is(button.wd-glyph, .wd-ib, .wd-ghost, .wd-btn, .wd-head-add, .wd-mini-add):active:not(:disabled) {
+.wd-disc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--rollout-ink);
+  white-space: nowrap;
+  transition:
+    background-color 120ms ease,
+    scale 160ms var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wd-disc-btn:hover {
+    background: var(--hover);
+  }
+}
+
+.wd-disc-caret {
+  transition: rotate 160ms var(--ease);
+}
+
+.wd-disc-caret[data-open] {
+  rotate: 180deg;
+}
+
+:is(button.wd-glyph, .wd-ib, .wd-ghost, .wd-btn, .wd-disc-btn, .wd-mini-add):active:not(:disabled) {
   scale: 0.96;
 }
 
-/* ── Collapsed summary strip (when user folds the card via the disclosure caret) ── */
-.wd-collapsed-bar {
+/* ── Inline Receipt Body (aligned to 40px family text edge on wide, 12px on narrow) ── */
+.wd-receipt-body {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 34px;
-  padding: 3px var(--pad-r) 3px var(--text);
-  border-top: 1px solid var(--color-kumo-hairline);
-  background: var(--tray);
-  font-size: 12.5px;
-  line-height: 18px;
-  color: var(--muted);
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 var(--pad-body-r) 6px var(--text);
 }
 
-.wd-collapsed-text {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-variant-numeric: tabular-nums;
+/* Partial coverage notice (S6) */
+.wd-warn-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--warn-bg);
+  box-shadow: inset 0 0 0 1px var(--warn-border);
 }
 
-/* ── Incomplete coverage notice (S6 only; count said once; single Coverage button in footer) ── */
-.wd-warn-strip {
+.wd-warn-row {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 0 12px 6px var(--text);
-  padding: 4px 9px;
-  border-radius: 6px;
-  background: var(--warn-bg);
-  box-shadow: inset 0 0 0 1px var(--warn-border);
+  min-width: 0;
   font-size: 12px;
   line-height: 16px;
   color: var(--text-color-kumo-strong);
@@ -428,349 +443,234 @@
   text-overflow: ellipsis;
 }
 
-/* ── Stratus CountBadge (neutral-500 white when > 0, neutral-200/800 at 0, amber on incomplete) ── */
-.wd-count-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 4px;
-  font-size: 12px;
-  line-height: 1;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
+.wd-cov-inline-wrap {
+  padding-top: 5px;
+  border-top: 1px solid var(--warn-border);
 }
 
-.wd-count-badge[data-tone='some'] {
-  background: var(--badge-some-bg);
-  color: #fff;
-}
-
-.wd-count-badge[data-tone='zero'] {
-  background: var(--badge-zero-bg);
-  color: var(--muted);
-}
-
-.wd-count-badge[data-tone='warn'] {
-  background: var(--warn-bg);
-  color: var(--warn-ink);
-  box-shadow: inset 0 0 0 1px var(--warn-border);
-}
-
-/* ── Observability status badge (Stratus dot pill) ── */
-.wd-obs-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex: none;
-  height: 19px;
-  padding: 0 7px;
-  border-radius: 999px;
-  font-size: 12px;
-  line-height: 1;
-  font-weight: 500;
-  background: var(--bg);
-  color: var(--muted);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
-  white-space: nowrap;
-}
-
-.wd-obs-badge[data-state='enabled'] {
-  background: var(--ok-bg);
-  color: var(--ok-ink);
-  box-shadow: inset 0 0 0 1px var(--ok-border);
-}
-
-.wd-obs-badge[data-state='unknown'] {
-  background: var(--warn-bg);
-  color: var(--warn-ink);
-  box-shadow: inset 0 0 0 1px var(--warn-border);
-}
-
-.wd-obs-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex: none;
-  background: var(--muted);
-}
-
-.wd-obs-badge[data-state='enabled'] .wd-obs-dot {
-  background: var(--ok-ink);
-}
-
-.wd-obs-badge[data-state='unknown'] .wd-obs-dot {
-  background: var(--warn-ink);
-}
-
-/* ── Inline Compact 2-Column Stratus Canvas ── */
-.wd-canvas {
+.wd-warn-strip {
   display: flex;
-  flex-direction: column;
-  padding: 2px 12px 8px;
-}
-
-/* Row 1: 4 Stratus Expandable input shells (balanced so Domains +3/+9, Workers +5, Queues +1, Triggers +1/+2 fit whole) */
-.wd-in-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.46fr) minmax(0, 1.04fr) minmax(0, 1fr) minmax(0, 1fr);
-  gap: 5px;
-}
-
-.wd-in-shell {
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--tray);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
-  min-width: 0;
-}
-
-.wd-in-shell[data-incomplete] {
+  align-items: center;
+  gap: 6px;
+  margin: 0 12px 6px var(--text);
+  padding: 5px 9px;
+  border-radius: 6px;
   background: var(--warn-bg);
   box-shadow: inset 0 0 0 1px var(--warn-border);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-color-kumo-strong);
 }
 
-.wd-in-face {
+/* Receipt Sections */
+.wd-section {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  width: 100%;
-  padding: 4px 5px;
-  border-radius: 7px;
-  background: var(--bg);
-  box-shadow:
-    inset 0 0 0 1px var(--color-kumo-line),
-    var(--face-shadow);
-  transition:
-    background-color 120ms ease,
-    box-shadow 120ms ease;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .wd-in-face:hover {
-    background: var(--hover);
-  }
-}
-
-.wd-in-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  min-width: 0;
-}
-
-.wd-in-label {
-  font-size: 12.5px;
-  line-height: 18px;
-  font-weight: 500;
-  color: var(--text-color-kumo-strong);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.wd-in-preview {
-  display: flex;
-  align-items: baseline;
-  gap: 3px;
-  min-width: 0;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--muted);
-}
-
-.wd-in-lead {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.wd-in-lead.wd-mono {
-  word-spacing: -0.25em;
-}
-
-.wd-in-more {
-  flex: none;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-}
-
-.wd-in-lead.wd-mono + .wd-in-more {
-  margin-left: 5px;
-}
-
-.wd-in-shell[data-incomplete] .wd-in-preview,
-.wd-in-shell[data-incomplete] .wd-in-more {
-  color: var(--warn-ink);
-}
-
-/* Rounded SVG connectors */
-.wd-bus-wrap {
-  height: 18px;
-  width: 100%;
-}
-
-.wd-bus-svg {
-  display: block;
-  width: 100%;
-  height: 18px;
-}
-
-.wd-bus-svg path,
-.wd-h-arrow-svg path,
-.wd-v-arrow-svg path {
-  fill: none;
-  stroke: var(--wire);
-  stroke-width: 1.25;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.wd-h-arrow-svg {
-  display: block;
-  width: 16px;
-  height: 14px;
-}
-
-.wd-v-arrow-svg {
-  display: block;
-  width: 14px;
-  height: 12px;
-}
-
-/* Row 2: 2-column body (ServiceCard left | arrow | Bindings right) */
-.wd-body-2col {
-  display: grid;
-  grid-template-columns: minmax(0, 202px) 14px minmax(0, 1fr);
-  align-items: start;
-}
-
-.wd-left-col {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.wd-mid-wire {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding-top: 14px;
-}
-
-/* Stratus ServiceCard */
-.wd-service-shell {
-  padding: 3px;
-  border-radius: 10px;
+  padding: 4px 9px;
+  border-radius: 8px;
   background: var(--tray);
   box-shadow: inset 0 0 0 1px var(--color-kumo-line);
 }
 
-.wd-service-card {
-  border-radius: 7px;
-  background: var(--bg);
-  box-shadow:
-    inset 0 0 0 1px var(--color-kumo-line),
-    var(--face-shadow);
-  overflow: hidden;
+.wd-section[data-incomplete] {
+  box-shadow: inset 0 0 0 1px var(--warn-border);
 }
 
-.wd-service-head {
+.wd-sec-head {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.wd-sec-title-group {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  width: 100%;
-  min-height: 32px;
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--color-kumo-hairline);
-  transition: background-color 120ms ease;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .wd-service-head:hover {
-    background: var(--hover);
-  }
-}
-
-.wd-code-ico {
-  flex: none;
-  color: var(--text-color-kumo-strong);
-}
-
-/* Wraps cleanly at hyphens for long Worker names like platform-gateway-production */
-.wd-service-name {
-  flex: 1 1 auto;
   min-width: 0;
-  overflow-wrap: break-word;
-  font-size: 13px;
-  line-height: 16px;
-  font-weight: 500;
-  color: var(--text-color-kumo-strong);
 }
 
-.wd-live-dot {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--color-kumo-brand);
-  box-shadow: 0 0 0 2.5px var(--brand-soft);
-}
-
-.wd-service-sec {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 6px 8px;
-}
-
-.wd-service-sec + .wd-service-sec {
-  border-top: 1px solid var(--color-kumo-hairline);
-}
-
-.wd-sec-label {
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
-  color: var(--muted);
-}
-
-.wd-kv-row {
-  display: flex;
-  align-items: center;
-  gap: 5px;
+.wd-sec-title {
   font-size: 12.5px;
   line-height: 18px;
-  color: var(--text-color-kumo-default);
-}
-
-.wd-kv-row > :first-child {
+  font-weight: 500;
+  color: var(--text-color-kumo-strong);
   white-space: nowrap;
 }
 
-.wd-leader {
-  flex: 1 1 auto;
-  min-width: 4px;
-  border-bottom: 1px dotted var(--color-kumo-line);
+.wd-cron-mono {
+  word-spacing: -0.22em;
 }
 
-.wd-deploy-top {
+/* Receipt rows: state (or kind) column | exact value. One row per hostname, so each On/Off is its own. */
+.wd-rx {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.wd-rx-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 6px;
+  min-height: 17px;
+  font-size: 12.5px;
+  line-height: 17px;
+}
+
+.wd-rx-k {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.wd-rx-host {
+  min-width: 0;
+  color: var(--text-color-kumo-strong);
+  overflow-wrap: anywhere;
+}
+
+.wd-rx-host[data-off] {
+  color: var(--muted);
+}
+
+.wd-rx-more {
+  font-family: var(--font-sans, inherit);
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.wd-rx-val {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wd-rx-trig {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 1px;
+  padding-top: 2px;
+  border-top: 1px solid var(--color-kumo-hairline);
+}
+
+.wd-rx-line {
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--text-color-kumo-default);
+  overflow-wrap: anywhere;
+}
+
+.wd-rx-line.wd-warn-inline {
+  color: var(--warn-ink);
+  font-weight: 500;
+}
+
+.wd-rx-tgroup {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.wd-rx-tk {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Bindings overflow (in-place disclosure) and outbound line */
+.wd-bind-more {
   display: flex;
   align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 1px;
+}
+
+.wd-bind-more .wd-disc-btn {
+  flex: none;
+  margin-left: -6px;
+}
+
+.wd-bind-more-sum {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+
+.wd-bind-out {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: baseline;
+  margin-top: 1px;
+  padding-top: 2px;
+  border-top: 1px solid var(--color-kumo-hairline);
+  font-size: 12.5px;
+  line-height: 17px;
+}
+
+/* Health strip: Logs + Traces + Deployment rollout */
+.wd-health-strip {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+}
+
+.wd-health-obs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.wd-health-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.wd-health-lbl {
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.wd-health-deploy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 160px;
+  flex: 1 1 170px;
+}
+
+.wd-deploy-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
   gap: 6px;
   font-size: 12px;
   line-height: 16px;
 }
 
-.wd-deploy-lbl {
-  color: var(--muted);
-  font-weight: 500;
+.wd-deploy-vers {
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .wd-rollout-label {
@@ -783,7 +683,7 @@
 .wd-split-bar {
   display: flex;
   gap: 2px;
-  height: 5px;
+  height: 4px;
   border-radius: 3px;
   overflow: hidden;
   background: var(--tray);
@@ -805,186 +705,46 @@
   );
 }
 
-.wd-ver-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--muted);
-}
-
-.wd-ver-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.wd-ver-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex: none;
-}
-
-.wd-ver-dot-primary {
-  background: var(--color-kumo-brand);
-}
-
-.wd-ver-dot-alt {
-  background: light-dark(
-    color-mix(in srgb, var(--color-kumo-brand) 42%, var(--bg)),
-    color-mix(in srgb, var(--text-color-kumo-link) 52%, var(--bg))
-  );
-}
-
-.wd-out-desktop {
-  display: flex;
-  flex-direction: column;
-}
-
-.wd-out-arrow {
-  display: flex;
-  justify-content: center;
-  height: 12px;
-}
-
-/* Right column: Stratus Bindings Expandable Card */
-.wd-bind-shell {
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--tray);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
-  min-width: 0;
-}
-
-.wd-bind-shell[data-incomplete] {
-  box-shadow: inset 0 0 0 1px var(--warn-border);
-}
-
-.wd-bind-head-face {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  min-height: 30px;
-  padding: 2px 4px 2px 8px;
-  border-radius: 7px;
-  background: var(--bg);
-  box-shadow:
-    inset 0 0 0 1px var(--color-kumo-line),
-    var(--face-shadow);
-}
-
-.wd-bind-title-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  line-height: 18px;
-  font-weight: 500;
-  color: var(--text-color-kumo-strong);
-  border-radius: 4px;
-  padding: 2px 3px;
-  margin-left: -3px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .wd-bind-title-btn:hover {
-    background: var(--hover);
-  }
-}
-
-.wd-head-add {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 22px;
-  padding: 0 6px;
-  border-radius: 5px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--muted);
-  transition:
-    background-color 120ms ease,
-    color 120ms ease,
-    scale 160ms var(--ease);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .wd-head-add:hover {
-    background: var(--hover);
-    color: var(--text-color-kumo-strong);
-  }
-}
-
-.wd-bind-body {
-  padding: 4px 2px 2px;
-}
-
-.wd-bind-empty {
-  padding: 6px 6px;
-  font-size: 12.5px;
-  color: var(--muted);
-}
-
-/* Subgrid sizes Type and NAME columns to content so long S5 binding names NEVER truncate */
+/* Bindings subgrid table (Type | NAME → target) */
 .wd-bind-list {
   display: grid;
   grid-template-columns: max-content max-content auto minmax(0, 1fr);
   row-gap: 1px;
-  column-gap: 5px;
+  column-gap: 6px;
 }
 
 .wd-bind-list[data-has-unk] {
   grid-template-columns: max-content max-content auto minmax(0, 1fr) auto;
 }
 
-.wd-bind-list > li {
-  display: contents;
-}
-
-/* Clean Stratus borderless binding rows (NO chip-in-chip boxing) */
-.wd-bind-row {
+.wd-bind-item {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: subgrid;
-  align-items: center;
-  width: 100%;
-  min-height: 23px;
-  padding: 1px 5px;
-  border-radius: 5px;
-  transition: background-color 120ms ease;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .wd-bind-row:hover {
-    background: var(--hover);
-  }
+  align-items: baseline;
+  height: 17px;
 }
 
 .wd-b-type {
   font-size: 12px;
-  line-height: 16px;
+  line-height: 17px;
   color: var(--muted);
   white-space: nowrap;
-}
-
-.wd-bind-list .wd-b-type {
-  margin-right: 9px;
+  padding-right: 6px;
 }
 
 .wd-b-name {
   font-family: var(--font-mono);
   font-size: 12px;
-  line-height: 16px;
+  line-height: 17px;
+  font-weight: 500;
   color: var(--text-color-kumo-strong);
   white-space: nowrap;
 }
 
 .wd-b-arrow {
   font-size: 12px;
+  line-height: 17px;
   color: var(--muted);
 }
 
@@ -1001,7 +761,7 @@
 .wd-b-unk {
   flex: none;
   font-size: 12px;
-  line-height: 16px;
+  line-height: 17px;
   font-weight: 500;
   color: var(--warn-ink);
   white-space: nowrap;
@@ -1011,418 +771,24 @@
   width: 0;
 }
 
-/* S5 overflow bar: wraps cleanly so ZERO type counts ever clip */
-.wd-bind-more {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 8px;
-  margin-top: 3px;
-  padding: 4px 5px 2px;
-  border-top: 1px solid var(--color-kumo-hairline);
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--muted);
-}
-
-.wd-bind-more-text {
-  flex: 1 1 160px;
-  min-width: 0;
-}
-
-.wd-link-btn {
-  flex: none;
-  height: 20px;
-  padding: 0 4px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--rollout-ink);
-  white-space: nowrap;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .wd-link-btn:hover {
-    background: var(--hover);
-  }
-}
-
-.wd-out-narrow {
-  display: none;
-}
-
-/* ── In-Place Inspectors (held at overview's measured height; internal scroll) ── */
-.wd-insp-panel {
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 4px 12px 10px var(--text);
-  overflow: hidden;
-}
-
-.wd-insp-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  flex: none;
-}
-
-.wd-insp-heading {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.wd-insp-title {
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 600;
-  color: var(--text-color-kumo-strong);
-}
-
-.wd-insp-bar-acts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-}
-
-.wd-meta-inline {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.wd-insp-warn {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  flex: none;
-  padding: 5px 8px;
-  border-radius: 6px;
-  background: var(--warn-bg);
-  box-shadow: inset 0 0 0 1px var(--warn-border);
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--text-color-kumo-strong);
-}
-
-.wd-insp-warn svg {
-  flex: none;
-  margin-top: 1px;
-  color: var(--warn-ink);
-}
-
-.wd-insp-empty-box {
-  padding: 14px 12px;
-  border-radius: 8px;
-  background: var(--tray);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
-}
-
-.wd-insp-empty {
+.wd-empty-line {
   font-size: 12.5px;
   line-height: 18px;
   color: var(--muted);
 }
 
-.wd-insp-empty-sub {
-  margin-top: 4px !important;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--muted);
-}
-
-/* Master/Detail split inside inspector (fills steady height cleanly) */
-.wd-split-insp {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  gap: 8px;
-  align-items: stretch;
-}
-
-.wd-master-wrap {
-  position: relative;
-  min-height: 0;
-  height: 100%;
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--tray);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
-}
-
-.wd-master-list {
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  height: 100%;
-  max-height: 100%;
-  overflow-y: auto;
-  padding: 4px;
-  scroll-padding-block: 14px;
-}
-
-.wd-master-wrap[data-fade-bottom] .wd-master-list {
-  padding-bottom: 18px;
-}
-
-.wd-scroll-fade {
-  position: absolute;
-  left: 1px;
-  right: 1px;
-  height: 22px;
-  pointer-events: none;
-  z-index: 2;
-}
-
-.wd-scroll-fade-top {
-  top: 1px;
-  border-radius: 7px 7px 0 0;
-  background: linear-gradient(to bottom, var(--tray), transparent);
-}
-
-.wd-scroll-fade-bottom {
-  bottom: 1px;
-  border-radius: 0 0 7px 7px;
-  background: linear-gradient(to top, var(--tray), transparent);
-}
-
-.wd-master-group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.wd-master-group + .wd-master-group {
-  margin-top: 4px;
-  padding-top: 4px;
-  border-top: 1px solid var(--color-kumo-hairline);
-}
-
-.wd-master-sec {
-  padding: 1px 7px 2px;
-  font-size: 12px;
-  line-height: 15px;
-  font-weight: 500;
-  color: var(--muted);
-}
-
-.wd-master-row {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  width: 100%;
-  flex: none;
-  padding: 4px 7px;
-  border-radius: 6px;
-  transition: background-color 120ms ease;
-}
-
-.wd-master-row-compact {
-  padding: 5px 7px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .wd-master-row:hover:not([data-selected]) {
-    background: var(--hover);
-  }
-}
-
-.wd-master-row[data-selected] {
-  background: var(--bg);
-  box-shadow: inset 0 0 0 1.5px var(--color-kumo-brand);
-}
-
-.wd-master-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 5px;
+/* Outbound (a line inside Bindings) */
+.wd-outbound-text {
   min-width: 0;
-}
-
-.wd-master-primary {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 12.5px;
-  line-height: 17px;
-  color: var(--text-color-kumo-strong);
-}
-
-.wd-master-sub {
-  font-size: 12px;
-  line-height: 15px;
-  color: var(--muted);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.wd-detail-pane {
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  align-self: start;
-  max-height: 100%;
-  overflow-y: auto;
-  padding: 9px 10px;
-  border-radius: 8px;
-  background: var(--bg);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
-  min-width: 0;
-}
-
-.wd-detail-kicker {
-  font-size: 12px;
-  line-height: 15px;
-  font-weight: 500;
-  color: var(--muted);
-}
-
-.wd-detail-name {
-  font-size: 14px;
-  line-height: 19px;
-  font-weight: 600;
-  color: var(--text-color-kumo-strong);
-}
-
-.wd-detail-dl {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-top: 6px;
-  border-top: 1px solid var(--color-kumo-hairline);
-}
-
-.wd-detail-kv {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 6px;
-  font-size: 12px;
-  line-height: 17px;
-}
-
-.wd-detail-kv dt {
-  color: var(--muted);
-}
-
-.wd-detail-kv dd {
   color: var(--text-color-kumo-default);
+  overflow-wrap: anywhere;
 }
 
-.wd-detail-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding-top: 4px;
-}
-
-.wd-tag {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  height: 17px;
-  padding: 0 5px;
-  border-radius: 4px;
-  font-size: 12px;
-  line-height: 1;
-  font-weight: 500;
-  background: var(--tray);
-  color: var(--muted);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
-}
-
-.wd-tag[data-state='unknown'] {
-  background: var(--warn-bg);
-  color: var(--warn-ink);
-  box-shadow: inset 0 0 0 1px var(--warn-border);
-}
-
-/* Worker inspector */
-.wd-worker-insp-grid {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
+/* Coverage list (inline disclosure + fullscreen sidebar) */
+.wd-cov-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-content: start;
-  gap: 8px;
-}
-
-.wd-insp-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 9px 10px;
-  border-radius: 8px;
-  background: var(--tray);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
-}
-
-.wd-insp-card-title {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--text-color-kumo-strong);
-}
-
-.wd-ver-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.wd-ver-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--bg);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
-  font-size: 12px;
-  color: var(--text-color-kumo-default);
-}
-
-.wd-preview-urls {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding-top: 5px;
-  border-top: 1px solid var(--color-kumo-hairline);
-}
-
-.wd-preview-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 12px;
-}
-
-/* Coverage inspector */
-.wd-cov-grid {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-content: start;
-  gap: 4px 8px;
+  gap: 4px 6px;
 }
 
 .wd-cov-row {
@@ -1432,7 +798,7 @@
   gap: 6px;
   padding: 3px 7px;
   border-radius: 5px;
-  background: var(--tray);
+  background: var(--bg);
   box-shadow: inset 0 0 0 1px var(--color-kumo-hairline);
   font-size: 12px;
   line-height: 16px;
@@ -1462,112 +828,14 @@
   font-weight: 500;
 }
 
-/* Draft preview panel (I3 — steady height, well-balanced) */
-.wd-draft-panel {
-  padding-top: 8px;
-  padding-bottom: 12px;
-  gap: 10px;
-}
-
-.wd-draft-head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: none;
-}
-
-.wd-draft-note {
-  font-size: 12.5px;
-  line-height: 18px;
-}
-
-.wd-draft-box {
-  padding: 12px 14px;
-  border-radius: 8px;
-  background: var(--tray);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--text-color-kumo-strong);
-  overflow-wrap: anywhere;
-  overflow-y: auto;
-}
-
-.wd-draft-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 12px;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--muted);
-}
-
-.wd-draft-foot {
-  margin-top: auto;
-  padding-top: 4px;
-  flex: none;
-}
-
-.wd-draft-acts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.wd-draft-err {
-  margin-right: auto;
-  font-size: 12px;
-}
-
-.wd-draft-btns {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.wd-draft-receipt {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--ok-bg);
-  box-shadow: inset 0 0 0 1px var(--ok-border);
-}
-
-.wd-receipt-ok {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--ok-ink);
-}
-
-.wd-tool-err {
-  margin: 0 12px 8px var(--text) !important;
-  padding: 5px 8px;
-  border-radius: 6px;
-  background: var(--tray);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
-  font-size: 12px;
-  color: var(--text-color-kumo-danger);
-}
-
-/* ── Recessed Family Footer Band ── */
+/* ── Recessed Family Footer Band (holds <= 2 inline actions on the right) ── */
 .wd-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 36px;
-  padding: 4px var(--pad-r) 4px var(--text);
+  min-height: 40px;
+  padding: 0 var(--pad-r) 0 var(--text);
   border-top: 1px solid var(--color-kumo-hairline);
   background: var(--tray);
   font-size: 12px;
@@ -1590,18 +858,41 @@
 .wd-footer-acts {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 6px;
   flex: none;
 }
 
-/* ── Fullscreen Horizontal 3-Column Stratus Canvas (S9) with measured SVG bus ── */
+/* ── Fullscreen Workbench (Full Stratus Diagram + Docked Collapsible Inspector Sidebar) ── */
+.wd-fs-root {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.wd-fs-layout {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  border-top: 1px solid var(--color-kumo-hairline);
+}
+
+.wd-fs-layout[data-sidebar-open] {
+  grid-template-columns: minmax(0, 1fr) 264px;
+}
+
+.wd-fs-stage {
+  container: fsstage / inline-size;
+  min-width: 0;
+}
+
 .wd-fs-canvas {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1.24fr) minmax(0, 1.02fr) minmax(0, 1.14fr);
-  column-gap: 32px;
+  column-gap: 30px;
   align-items: start;
-  padding: 10px 14px 14px;
+  padding: 12px 14px 14px;
 }
 
 .wd-fs-wires {
@@ -1633,7 +924,8 @@
   align-self: center;
 }
 
-.wd-fs-shell {
+.wd-fs-shell,
+.wd-service-shell {
   padding: 3px;
   border-radius: 10px;
   background: var(--tray);
@@ -1666,6 +958,9 @@
   font-size: 12.5px;
   font-weight: 500;
   color: var(--text-color-kumo-strong);
+  padding: 2px 4px;
+  margin-left: -4px;
+  border-radius: 5px;
   min-width: 0;
 }
 
@@ -1684,7 +979,8 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .wd-mini-add:hover {
+  .wd-mini-add:hover,
+  .wd-fs-title:hover {
     background: var(--hover);
     color: var(--text-color-kumo-strong);
   }
@@ -1759,6 +1055,11 @@
   }
 }
 
+:is(.wd-fs-row-flat, .wd-fs-brow, .wd-fs-title, .wd-service-head)[data-selected] {
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1.5px var(--color-kumo-brand);
+}
+
 .wd-fs-bsec {
   display: flex;
   flex-direction: column;
@@ -1768,6 +1069,137 @@
 .wd-fs-bsec + .wd-fs-bsec {
   padding-top: 5px;
   border-top: 1px solid var(--color-kumo-hairline);
+}
+
+/* Fullscreen Worker ServiceCard */
+.wd-service-card {
+  border-radius: 7px;
+  background: var(--bg);
+  box-shadow:
+    inset 0 0 0 1px var(--color-kumo-line),
+    var(--face-shadow);
+  overflow: hidden;
+}
+
+.wd-service-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--color-kumo-hairline);
+  transition: background-color 120ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wd-service-head:hover {
+    background: var(--hover);
+  }
+}
+
+.wd-code-ico {
+  flex: none;
+  color: var(--text-color-kumo-strong);
+}
+
+.wd-service-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: break-word;
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--text-color-kumo-strong);
+}
+
+.wd-live-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--color-kumo-brand);
+  box-shadow: 0 0 0 2.5px var(--brand-soft);
+}
+
+.wd-service-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 8px;
+}
+
+.wd-service-sec + .wd-service-sec {
+  border-top: 1px solid var(--color-kumo-hairline);
+}
+
+.wd-sec-label {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.wd-kv-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--text-color-kumo-default);
+}
+
+.wd-kv-row > :first-child {
+  white-space: nowrap;
+}
+
+.wd-leader {
+  flex: 1 1 auto;
+  min-width: 4px;
+  border-bottom: 1px dotted var(--color-kumo-line);
+}
+
+.wd-deploy-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.wd-ver-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+
+.wd-ver-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wd-ver-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.wd-ver-dot-primary {
+  background: var(--color-kumo-brand);
+}
+
+.wd-ver-dot-alt {
+  background: light-dark(
+    color-mix(in srgb, var(--color-kumo-brand) 42%, var(--bg)),
+    color-mix(in srgb, var(--text-color-kumo-link) 52%, var(--bg))
+  );
 }
 
 .wd-fs-previews {
@@ -1784,6 +1216,253 @@
   line-height: 16px;
   color: var(--text-color-kumo-default);
   overflow-wrap: break-word;
+}
+
+/* Fullscreen Docked Inspector Sidebar (never floating) */
+.wd-fs-sidebar {
+  border-left: 1px solid var(--color-kumo-hairline);
+  background: var(--tray);
+  min-width: 0;
+  height: 100%;
+}
+
+.wd-sb-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.wd-sb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wd-sb-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wd-sb-title {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--text-color-kumo-strong);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wd-sb-note {
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.wd-sb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+}
+
+.wd-sb-name {
+  font-size: 14px;
+  line-height: 19px;
+  font-weight: 600;
+  color: var(--text-color-kumo-strong);
+}
+
+.wd-sb-meta-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+
+.wd-sb-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--warn-bg);
+  box-shadow: inset 0 0 0 1px var(--warn-border);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-color-kumo-strong);
+}
+
+.wd-sb-warn svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--warn-ink);
+}
+
+.wd-detail-dl {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-kumo-hairline);
+}
+
+.wd-detail-kv {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.wd-detail-kv dt {
+  color: var(--muted);
+}
+
+.wd-detail-kv dd {
+  color: var(--text-color-kumo-default);
+}
+
+.wd-sb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wd-sb-content .wd-cov-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.wd-draft-box {
+  padding: 10px 11px;
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--text-color-kumo-strong);
+  overflow-wrap: anywhere;
+}
+
+.wd-draft-receipt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--ok-bg);
+  box-shadow: inset 0 0 0 1px var(--ok-border);
+}
+
+.wd-receipt-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ok-ink);
+}
+
+.wd-meta-inline {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.wd-tool-err {
+  margin: 0 12px 8px var(--text) !important;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--tray);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+  font-size: 12px;
+  color: var(--text-color-kumo-danger);
+}
+
+/* Fullscreen stage responsive reflow (when sidebar opens at 820px, or in Claude's ~320px side panel) */
+@container fsstage (width < 640px) {
+  .wd-fs-canvas {
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.25fr);
+    gap: 8px;
+    padding: 8px 10px 10px;
+  }
+
+  .wd-fs-col {
+    gap: 8px;
+  }
+
+  .wd-fs-col-in {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .wd-fs-col-mid {
+    align-self: start;
+  }
+
+  .wd-fs-row-flat,
+  .wd-fs-brow {
+    min-height: 20px;
+    padding: 1px 5px;
+  }
+
+  /* Inspector open: each per-type header sits left of its rows, so a binding stays one line. */
+  .wd-fs-bsec-bind {
+    display: grid;
+    grid-template-columns: 90px minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: 4px;
+  }
+
+  .wd-fs-bsec-bind > .wd-sec-label {
+    padding-top: 2px;
+  }
+
+  .wd-fs-bsec-bind + .wd-fs-bsec-bind {
+    padding-top: 2px;
+  }
+
+  /* Nodes size to their content instead of stretching to the tallest neighbour. */
+  .wd-fs-col-in {
+    align-items: start;
+  }
+}
+
+@container fsstage (width < 420px) {
+  .wd-fs-canvas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wd-fs-col-in {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Stack sidebar below map when fullscreen container is narrow (Claude side panel ~320px+) */
+@container wd (width < 680px) {
+  .wd-fs-layout[data-sidebar-open] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wd-fs-sidebar {
+    border-left: 0;
+    border-top: 1px solid var(--color-kumo-hairline);
+  }
 }
 
 /* ── Pending (S8) & Error (S7) States ── */
@@ -1810,34 +1489,28 @@
 .wd-skel-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 2px 12px 10px;
+  gap: 7px;
+  padding: 2px var(--pad-body-r) 10px var(--text);
 }
 
-.wd-skel-in {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.wd-skel-node {
+.wd-skel-box {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 8px;
+  gap: 6px;
+  padding: 8px 10px;
   border-radius: 8px;
   background: var(--tray);
   box-shadow: inset 0 0 0 1px var(--color-kumo-line);
 }
 
-.wd-skel-lbl {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--muted);
+.wd-skel-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .wd-skel-line,
-.wd-skel-card {
+.wd-skel-pill {
   display: block;
   border-radius: 5px;
   background: var(--color-kumo-fill);
@@ -1846,18 +1519,37 @@
 
 .wd-skel-line {
   height: 10px;
-  width: 72%;
 }
 
-.wd-skel-cols {
-  display: grid;
-  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
-  gap: 8px;
+.wd-skel-w30 {
+  width: 30%;
 }
 
-.wd-skel-card {
-  height: 64px;
-  border-radius: 8px;
+.wd-skel-w40 {
+  width: 40%;
+}
+
+.wd-skel-w60 {
+  width: 60%;
+}
+
+.wd-skel-w70 {
+  width: 70%;
+}
+
+.wd-skel-w80 {
+  width: 80%;
+}
+
+.wd-skel-pill {
+  height: 20px;
+  width: 72px;
+  border-radius: 999px;
+}
+
+.wd-skel-wide {
+  flex: 1 1 auto;
+  border-radius: 6px;
 }
 
 @keyframes wd-pulse {
@@ -1871,7 +1563,7 @@
 }
 
 .wd-err-body {
-  padding: 2px 12px 14px var(--text);
+  padding: 2px var(--pad-body-r) 12px var(--text);
 }
 
 .wd-err-msg {
@@ -1881,159 +1573,52 @@
   overflow-wrap: anywhere;
 }
 
-/* ── Narrow container (< 440px — S3 at 352px, single title line, budget <= 560px) ── */
+/* ── Narrow container (< 440px — S3 at 352px, >= 44pt real tap targets, zero overflow) ── */
 @container wd (width < 440px) {
-  .wd-head {
-    grid-template-columns: var(--text) minmax(0, 1fr) auto;
-    grid-template-areas: 'glyph title meta';
-    padding: 4px var(--pad-r) 4px 0;
-  }
-
   .wd:not(.wd-state) .wd-count {
     display: none;
   }
 
-  .wd-meta {
-    padding-left: 4px;
+  .wd-receipt-body {
+    padding: 2px 10px 8px 10px;
+    gap: 6px;
   }
 
-  .wd-warn-strip {
-    margin: 0 10px 4px 10px;
+  .wd-health-deploy {
+    min-width: 0;
+    flex-basis: 100%;
   }
 
-  .wd-canvas {
-    padding: 2px 10px 5px;
+  .wd-deploy-line {
+    justify-content: flex-start;
   }
 
-  /* 2x2 compact Stratus input grid */
-  .wd-in-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px;
-  }
-
-  .wd-in-shell {
-    padding: 2px;
-    border-radius: 9px;
-  }
-
-  .wd-in-face {
-    padding: 2px 6px;
-    gap: 1px;
-  }
-
-  .wd-bus-wrap {
-    height: 8px;
-    display: flex;
-    justify-content: center;
-  }
-
-  .wd-bus-svg {
-    display: none;
-  }
-
-  .wd-bus-wrap::after {
-    content: '';
-    width: 1px;
-    height: 8px;
-    background: var(--wire);
-  }
-
-  /* Stack ServiceCard above Bindings cleanly */
-  .wd-body-2col {
+  .wd-cov-list {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .wd-mid-wire {
-    padding-top: 0;
-    height: 8px;
-  }
-
-  .wd-h-arrow-svg {
-    transform: rotate(90deg);
-    width: 10px;
-    height: 10px;
-  }
-
-  .wd-service-shell {
-    padding: 2px;
-    border-radius: 9px;
-  }
-
-  .wd-service-head {
-    min-height: 24px;
-    padding: 2px 8px;
-  }
-
-  .wd-service-sec {
-    gap: 2px;
-    padding: 3px 8px;
-  }
-
-  /* Compact single-line Deployment strip on 352px (keeps S3 well under 560px while retaining bar & split) */
-  .wd-deploy-sec .wd-ver-row {
-    display: none;
-  }
-
-  .wd-out-desktop {
-    display: none;
-  }
-
-  /* Keep ALL 8 BINDING -> resource pairs readable on 352px */
-  .wd-bind-shell {
-    padding: 2px;
-    border-radius: 9px;
-  }
-
-  .wd-bind-head-face {
-    min-height: 24px;
-    padding: 1px 4px 1px 7px;
-  }
-
-  .wd-bind-body {
-    padding: 3px 2px 1px;
-  }
-
-  .wd-bind-list {
-    row-gap: 0;
-    column-gap: 4px;
-  }
-
-  .wd-bind-row {
-    min-height: 19px;
-    padding: 0 5px;
-  }
-
-  .wd-out-narrow {
-    display: grid;
-    grid-template-columns: 71px minmax(0, 1fr);
-    align-items: center;
-    gap: 4px;
-    width: 100%;
-    margin-top: 2px;
-    padding: 3px 5px 1px;
-    border-top: 1px solid var(--color-kumo-hairline);
-    font-size: 12px;
-    line-height: 16px;
-    color: var(--text-color-kumo-default);
-  }
-
-  .wd-insp-panel {
-    padding: 4px 10px 10px;
-  }
-
-  .wd-split-insp,
-  .wd-worker-insp-grid,
-  .wd-cov-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .wd-master-wrap {
-    max-height: 160px;
+  /* Real >= 44px touch targets on mobile (measured directly on button bounding rect) */
+  .wd-disc-btn {
+    min-height: 44px;
+    min-width: 44px;
+    margin-block: -12px;
+    padding-inline: 8px;
   }
 
   .wd-footer {
-    min-height: 30px;
-    padding: 2px var(--pad-r) 2px 10px;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    min-height: 56px;
+    padding: 6px 8px 6px 10px;
+  }
+
+  .wd-footer-note {
+    flex-basis: 100%;
+    white-space: normal;
+  }
+
+  .wd-footer-acts {
+    margin-left: auto;
   }
 
   .wd-wide-only {
@@ -2044,33 +1629,30 @@
     display: inline;
   }
 
-  .wd-fs-canvas {
-    grid-template-columns: minmax(0, 1fr);
-    column-gap: 0;
+  .wd-footer-acts {
+    gap: 6px;
   }
 
-  .wd-fs-wires {
-    display: none;
+  .wd-tap-target {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 10px;
+    border-radius: 8px;
+  }
+
+  .wd-skel-body,
+  .wd-err-body {
+    padding-left: 12px;
+    padding-right: 12px;
   }
 }
 
-/* ── Reduced motion ── */
 @media (prefers-reduced-motion: reduce) {
-  .wd :active {
-    scale: none !important;
-  }
-
-  .wd-caret {
-    transition: none;
-  }
-
-  .wd .wd-spin {
-    animation: wd-pulse 1.2s ease-in-out infinite;
-  }
-
-  .wd .wd-skel-line,
-  .wd .wd-skel-card {
-    animation: none;
-    opacity: 0.65;
+  .wd *,
+  .wd *::before,
+  .wd *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

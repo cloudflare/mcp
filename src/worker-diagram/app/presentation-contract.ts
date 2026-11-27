@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 export const PRESENTATION_VERSION = 'diagram-presentation/1'
-const text = z.string().max(65536)
+const text = z.string().max(65_536)
 const field = z.strictObject({ label: text, value: text })
 const subjectField = field.extend({ status: z.enum(['success', 'neutral']).optional() })
 const detail = field.extend({ display: z.enum(['lead', 'note', 'summary', 'metadata']) })
@@ -49,8 +49,9 @@ export const PresentationSchema = z
       !refs.has(view.subject.ref) ||
       new Set(rows.map((item) => item.ref)).size !== rows.length ||
       rows.some((item) => !refs.has(item.from) || !refs.has(item.to))
-    )
+    ) {
       ctx.addIssue({ code: 'custom', message: 'Invalid presentation references' })
+    }
   })
 export type Presentation = z.infer<typeof PresentationSchema>
 export type PresentationRow = Presentation['groups'][number]['rows'][number]
@@ -71,7 +72,7 @@ export function presentationRowFields(item: PresentationRow) {
 
 /** Reversible data display; apply before layout so data newlines cannot become layout. */
 export function presentationValue(value: string): string {
-  return escapeControls(value.replaceAll('\\', '\\\\'))
+  return escapeControls(value.replaceAll('\\', String.raw`\\`))
 }
 
 function escapeControls(value: string): string {
@@ -79,11 +80,11 @@ function escapeControls(value: string): string {
     const code = character.charCodeAt(0)
     return code < 32 ||
       (code >= 127 && code <= 159) ||
-      code === 0x061c ||
-      code === 0x200e ||
-      code === 0x200f ||
-      (code >= 0x2028 && code <= 0x202e) ||
-      (code >= 0x2066 && code <= 0x2069)
+      code === 0x06_1c ||
+      code === 0x20_0e ||
+      code === 0x20_0f ||
+      (code >= 0x20_28 && code <= 0x20_2e) ||
+      (code >= 0x20_66 && code <= 0x20_69)
       ? `\\u${code.toString(16).padStart(4, '0')}`
       : character
   }).join('')

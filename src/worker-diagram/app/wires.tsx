@@ -39,14 +39,20 @@ function arrowRight(x: number, y: number): string {
   return `M${snap(x - 6)} ${snap(y - 3.5)}L${snap(x)} ${snap(y)}L${snap(x - 6)} ${snap(y + 3.5)}`
 }
 
-function computeFullscreenWires(root: HTMLElement): { wires: WirePath[]; w: number; h: number } {
+interface WireLayout {
+  readonly wires: ReadonlyArray<WirePath>
+  readonly w: number
+  readonly h: number
+}
+
+function computeFullscreenWires(root: HTMLElement): WireLayout {
   const origin = root.getBoundingClientRect()
   const workerEl = root.querySelector('[data-fs-worker]')
   if (!workerEl || origin.width < 1 || origin.height < 1) {
     return { wires: [], w: 0, h: 0 }
   }
   const W = measureBox(workerEl, origin)
-  const wires: WirePath[] = []
+  const wires: Array<WirePath> = []
 
   const inputs = Array.from(root.querySelectorAll('[data-fs-in]')).map((el) => ({
     id: `in-${el.getAttribute('data-fs-in') ?? ''}`,
@@ -87,7 +93,7 @@ function computeFullscreenWires(root: HTMLElement): { wires: WirePath[]; w: numb
 /** Measured SVG bus for the fullscreen 3-column Stratus canvas. */
 export function FullscreenWires({ depKey }: { depKey: string }) {
   const svgRef = useRef<SVGSVGElement>(null)
-  const [layout, setLayout] = useState<{ wires: WirePath[]; w: number; h: number }>({
+  const [layout, setLayout] = useState<WireLayout>({
     wires: [],
     w: 0,
     h: 0
@@ -95,7 +101,9 @@ export function FullscreenWires({ depKey }: { depKey: string }) {
 
   useLayoutEffect(() => {
     const root = svgRef.current?.parentElement
-    if (!root) return
+    if (!root) {
+      return
+    }
     let raf = 0
     const measure = () => {
       cancelAnimationFrame(raf)
