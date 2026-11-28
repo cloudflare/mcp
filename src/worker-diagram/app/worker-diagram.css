@@ -4,6 +4,23 @@
  * none. Brand blue is kept only for the rollout bar (a chart) and the Worker node's dot; the
  * Cloudflare glyph appears only in the Open in Cloudflare button.
  */
+/*
+ * The build lowers light-dark() to variables that only a color-scheme declaration in the CSS sets,
+ * so declare it here; the host's theme (data-mode) picks one. Without these, every fallback colour
+ * below resolves to nothing in a host that sends no style variables.
+ */
+:root {
+  color-scheme: light dark;
+}
+
+:root[data-mode='light'] {
+  color-scheme: light;
+}
+
+:root[data-mode='dark'] {
+  color-scheme: dark;
+}
+
 :root {
   --wd-bg: var(--color-background-primary, light-dark(#ffffff, #212121));
   --wd-bg2: var(--color-background-secondary, light-dark(#f9f9f9, #181818));
@@ -39,6 +56,21 @@
   --wd-accent: light-dark(#0b5cff, #3d8bff);
   --wd-accent-hover: light-dark(#0a4fdb, #5c9dff);
   --wd-accent2: color-mix(in srgb, var(--wd-accent) 38%, var(--wd-bg));
+  /*
+   * Diagram nodes, as the dashboard's (Stratus ServiceArchitecture): a tinted shell holding a
+   * raised white face, each with its own border, so every node reads as a double border. The face
+   * takes Tailwind's shadow-md at 7% (the Worker card shadow-lg), as Kumo's Flow nodes do.
+   */
+  --wd-node-line: var(
+    --color-border-secondary,
+    light-dark(rgb(0 0 0 / 0.15), rgb(255 255 255 / 0.14))
+  );
+  --wd-node-shadow:
+    0 4px 6px -1px light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.3)),
+    0 2px 4px -2px light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.3));
+  --wd-card-shadow:
+    0 10px 15px -3px light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.3)),
+    0 4px 6px -4px light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.3));
   /* Below the host's composer and home indicator (safeAreaInsets). */
   --wd-safe-bottom: 0px;
 }
@@ -943,10 +975,10 @@ body {
 
 .wd-fs-shell,
 .wd-service-shell {
-  padding: 3px;
-  border-radius: var(--wd-r-lg);
+  padding: 4px;
+  border-radius: calc(var(--wd-r-md) + 4px);
   background: var(--tray);
-  box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-line2);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-node-line);
   min-width: 0;
 }
 
@@ -959,13 +991,14 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  min-height: 30px;
-  padding: 2px 4px 2px 8px;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 4px 6px 4px 10px;
   border-radius: var(--wd-r-md);
   background: var(--bg);
   box-shadow:
-    inset 0 0 0 var(--wd-bw) var(--wd-line2),
-    var(--face-shadow);
+    inset 0 0 0 var(--wd-bw) var(--wd-node-line),
+    var(--wd-node-shadow);
 }
 
 .wd-fs-title {
@@ -1074,7 +1107,7 @@ body {
   }
 }
 
-:is(.wd-fs-row-flat, .wd-fs-brow, .wd-fs-title, .wd-service-head)[data-selected] {
+:is(.wd-fs-row-flat, .wd-fs-brow, .wd-fs-title)[data-selected] {
   background: var(--bg);
   box-shadow: inset 0 0 0 1.5px var(--wd-ring);
 }
@@ -1095,8 +1128,8 @@ body {
   border-radius: var(--wd-r-md);
   background: var(--bg);
   box-shadow:
-    inset 0 0 0 var(--wd-bw) var(--wd-line2),
-    var(--face-shadow);
+    inset 0 0 0 var(--wd-bw) var(--wd-node-line),
+    var(--wd-card-shadow);
   overflow: hidden;
 }
 
@@ -1106,16 +1139,24 @@ body {
   align-items: center;
   gap: 6px;
   width: 100%;
-  min-height: 32px;
-  padding: 5px 8px;
+  min-height: 40px;
+  padding: 6px 10px;
   border-bottom: var(--wd-bw) solid var(--wd-line);
   transition: background-color 120ms ease;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .wd-service-head:hover {
-    background: var(--hover);
-  }
+/* The Worker's title row opens its inspector but isn't a selectable row or a collapsible header:
+   no selected fill or hover, and keyboard focus rings the whole card, since an inset ring on the
+   row alone is clipped by the card's rounded corners. */
+.wd-service-card:has(.wd-service-head:focus-visible),
+.wd-root-wrap[data-kbd] .wd-service-card:has(.wd-service-head:focus) {
+  outline: 2px solid var(--wd-ring);
+  outline-offset: 1px;
+}
+
+.wd .wd-service-head:focus-visible,
+.wd-root-wrap[data-kbd] .wd .wd-service-head:focus {
+  outline: none;
 }
 
 .wd-code-ico {
@@ -1959,7 +2000,7 @@ body {
 }
 
 .wd-fl .wd-fs-head {
-  min-height: 28px;
+  min-height: 36px;
 }
 
 .wd-fl .wd-service-sec {
@@ -1968,8 +2009,8 @@ body {
 }
 
 .wd-fl .wd-service-head {
-  min-height: 30px;
-  padding: 4px 8px;
+  min-height: 36px;
+  padding: 6px 10px;
 }
 
 .wd-fl-wname {

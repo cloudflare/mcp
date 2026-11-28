@@ -1333,7 +1333,6 @@ function FullscreenWorkbench({
                     className="wd-service-head"
                     data-fs-anchor=""
                     data-disclosure="inspect-worker"
-                    data-selected={showCanvasSelect && selection.kind === 'worker' ? '' : undefined}
                     onClick={() =>
                       selectAndInspect(
                         { kind: 'worker' },
