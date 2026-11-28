@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Tool } from '@modelcontextprotocol/server'
 import type { D1StudioResult } from '../src/d1-studio/contract'
+import { d1StudioApp } from '../src/d1-studio/tool'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, modernMcpRequest, parseMcpResult } from './helpers/mcp'
@@ -214,6 +215,10 @@ describe('d1_studio', () => {
     expect(body).toContain('text/html;profile=mcp-app')
     expect(body).not.toContain(ACCOUNT)
     expect(body).not.toContain(TOKEN)
+  })
+
+  it('asks the host to draw the frame', () => {
+    expect(d1StudioApp.resource.content._meta).toMatchObject({ ui: { prefersBorder: true } })
   })
 })
 
