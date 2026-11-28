@@ -699,27 +699,13 @@ export async function collectWorkerDiagram(
         }
         const body = await read(config.operation, accountPath, config.query)
         const rows = config.rows.parse(body.result)
-        const info = NamePage.safeParse(body.result_info)
-        if (!info.success) {
-          partial('unprovenEnumeration')
-        } else {
-          if (info.data.total_pages !== undefined && info.data.total_pages > 1) {
-            partial('unsupportedPagination')
-          }
-          if (info.data.total_count !== rows.length) {
-            partial('unprovenEnumeration')
-          }
-          if (info.data.count !== undefined && info.data.count !== rows.length) {
-            partial('readFailure')
-          }
-          if (info.data.total_pages === 0 && rows.length > 0) {
-            partial('readFailure')
-          }
-        }
         const names = new Map<string, string | null>()
         for (const row of rows) {
           names.set(row.id, names.has(row.id) ? null : row.name)
         }
+        // The list is read only to name the bound IDs, so naming every one of them is complete
+        // whatever the list's size; only an ID left unnamed needs the list proven whole.
+        let unnamed = false
         for (const edge of edges) {
           if (edge.kind !== 'resourceBinding') {
             continue
@@ -728,7 +714,23 @@ export async function collectWorkerDiagram(
           if (name) {
             edge.endpoint.name = name
           } else {
-            partial('unprovenEnumeration')
+            unnamed = true
+          }
+        }
+        if (!unnamed) {
+          return
+        }
+        partial('unprovenEnumeration')
+        const info = NamePage.safeParse(body.result_info)
+        if (info.success) {
+          if (info.data.total_pages !== undefined && info.data.total_pages > 1) {
+            partial('unsupportedPagination')
+          }
+          if (
+            (info.data.count !== undefined && info.data.count !== rows.length) ||
+            (info.data.total_pages === 0 && rows.length > 0)
+          ) {
+            partial('readFailure')
           }
         }
       })
@@ -922,6 +924,8 @@ export async function collectWorkerDiagram(
                 z.object({
                   type: z.string().optional(),
                   script_name: Label.optional(),
+                  // The list sends a consumer's Worker as `script`; `script_name` is the older name.
+                  script: Label.optional(),
                   dead_letter_queue: z.union([Label, z.literal('')]).optional()
                 })
               )
@@ -955,13 +959,11 @@ export async function collectWorkerDiagram(
           partial('unprovenEnumeration')
         }
         for (const consumer of queue.consumers ?? []) {
-          if (
-            consumer.type !== 'http_pull' &&
-            (consumer.type !== 'worker' || !consumer.script_name)
-          ) {
+          const script = consumer.script_name ?? consumer.script
+          if (consumer.type !== 'http_pull' && (consumer.type !== 'worker' || !script)) {
             partial('unprovenEnumeration')
           }
-          if (consumer.type === 'worker' && consumer.script_name === input.script_name) {
+          if (consumer.type === 'worker' && script === input.script_name) {
             if (consumer.dead_letter_queue === undefined) {
               unknownDeadLetterConfiguration = true
             }

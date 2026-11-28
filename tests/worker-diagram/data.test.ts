@@ -591,17 +591,13 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
         },
         bindingName: 'DB'
       })
+      // A paginated list that still names every bound ID is complete: the names are all it's for.
       expect(diagram.coverage.d1Names).toEqual(
         state === 'denied'
           ? { state: 'denied', reads: 1 }
-          : {
-              state: 'partial',
-              reads: 1,
-              reasons:
-                state === 'paginated'
-                  ? ['unsupportedPagination', 'unprovenEnumeration']
-                  : ['unprovenEnumeration']
-            }
+          : state === 'paginated'
+            ? { state: 'complete', reads: 1 }
+            : { state: 'partial', reads: 1, reasons: ['unprovenEnumeration'] }
       )
     }
   )
@@ -1031,7 +1027,7 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
     })
   })
 
-  it('asks for 100 KV namespaces per page so one page names them', async () => {
+  it('asks for 1,000 KV namespaces per page so one page names them', async () => {
     fixtures.set(
       versionPath(FIRST),
       version(FIRST, [{ type: 'kv_namespace', name: 'CACHE', namespace_id: 'kv-38' }])
@@ -1046,16 +1042,64 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
         query = new URL(request.url).search
         return HttpResponse.json({
           ...cfSuccess(namespaces),
-          result_info: { page: 1, count: 38, per_page: 100, total_count: 38 }
+          result_info: { page: 1, count: 38, per_page: 1000, total_count: 38 }
         })
       })
     )
     const { diagram } = await collect()
-    expect(query).toBe('?per_page=100')
+    expect(query).toBe('?per_page=1000')
     expect(diagram.coverage.kvNames).toEqual({ state: 'complete', reads: 1 })
     expect(
       diagram.relationships.find((edge) => edge.kind === 'resourceBinding')?.endpoint
     ).toMatchObject({ id: 'kv-38', name: 'ns 38' })
+  })
+
+  it('keeps a paginated name list complete when every bound ID is named', async () => {
+    fixtures.set(
+      versionPath(FIRST),
+      version(FIRST, [
+        { type: 'durable_object_namespace', name: 'AGENT', namespace_id: 'do-7', class_name: 'A' }
+      ])
+    )
+    server.use(
+      http.get(`${API_BASE}${account}/workers/durable_objects/namespaces`, () =>
+        HttpResponse.json({
+          ...cfSuccess([{ id: 'do-7', name: 'agent_A' }]),
+          result_info: { page: 1, per_page: 1, count: 1, total_count: 154 }
+        })
+      )
+    )
+    const { diagram } = await collect()
+    expect(diagram.coverage.durableObjectNames).toEqual({ state: 'complete', reads: 1 })
+  })
+
+  it('reads a queue consumer named by `script`, as the queues list sends it', async () => {
+    fixtures.set(`${account}/queues`, [
+      {
+        queue_id: 'q-1',
+        queue_name: 'jobs',
+        consumers_total_count: 1,
+        consumers: [{ type: 'worker', script: WORKER, dead_letter_queue: 'jobs-dlq' }]
+      },
+      { queue_id: 'q-2', queue_name: 'jobs-dlq', consumers_total_count: 0, consumers: [] }
+    ])
+    const { diagram } = await collect()
+    expect(diagram.coverage.queues).toEqual({ state: 'complete', reads: 1 })
+    expect(diagram.coverage.deadLetters).toEqual({ state: 'complete', reads: 1 })
+    expect(diagram.relationships).toEqual(
+      expect.arrayContaining([
+        {
+          kind: 'queue',
+          direction: 'incoming',
+          endpoint: { kind: 'queue', id: 'q-1', name: 'jobs' }
+        },
+        {
+          kind: 'deadLetter',
+          source: { id: 'q-1', name: 'jobs' },
+          endpoint: { kind: 'queue', id: 'q-2', name: 'jobs-dlq' }
+        }
+      ])
+    )
   })
 
   it('accepts custom domains whose result_info has counts but no total_pages', async () => {

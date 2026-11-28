@@ -84,8 +84,8 @@ export const nameLists = {
   kvNames: {
     operation: 'kv',
     type: 'kv',
-    // The default page is 20; most accounts have fewer than 100 namespaces.
-    query: { per_page: 100 },
+    // The default page is 20. Both lists take 1,000 a page, as D1's default does.
+    query: { per_page: 1000 },
     rows: z.array(
       z.object({ id: Label, title: Label }).transform((row) => ({ id: row.id, name: row.title }))
     )
@@ -93,7 +93,7 @@ export const nameLists = {
   durableObjectNames: {
     operation: 'namespaces',
     type: 'durableObject',
-    query: { per_page: 100 },
+    query: { per_page: 1000 },
     rows: z.array(z.object({ id: Label, name: Label }))
   }
 } as const
