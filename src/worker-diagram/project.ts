@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { WorkerDiagram } from './contract'
 import type { Settings } from './data'
 import { Label } from './data'
+import { otherBindingIdField, VALUE_BINDING_TYPES } from './binding-types'
 
 type Relationship = WorkerDiagram['relationships'][number]
 type Reason = Extract<
@@ -109,19 +110,20 @@ export function projectConfiguration(
             bindingName: name,
             ...attribution
           })
-        } else if (
-          ![
-            'plain_text',
-            'secret_text',
-            'secret_key',
-            'json',
-            'secrets_store_secret',
-            'text_blob',
-            'data_blob',
-            'wasm_module'
-          ].includes(type)
-        ) {
-          partial('unknownBindingType')
+        } else if (!VALUE_BINDING_TYPES.includes(type)) {
+          // A type the diagram has no category for is still a binding with a name: show it as
+          // `other` with its raw type, so the list stays complete. Only an unparseable binding
+          // (no type or name) makes it partial, through the catch below.
+          const bindingType = Label.parse(binding.type)
+          const name = Label.parse(binding.name)
+          const field = otherBindingIdField(bindingType)
+          const id = field ? Label.safeParse(binding[field]).data : undefined
+          add({
+            kind: 'resourceBinding',
+            endpoint: { kind: 'resource', resourceType: 'other', bindingType, ...(id && { id }) },
+            bindingName: name,
+            ...attribution
+          })
         }
       }
     } catch (error) {

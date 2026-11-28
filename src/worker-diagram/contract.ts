@@ -110,8 +110,12 @@ const Relationship = z.discriminatedUnion('kind', [
         'assets',
         'ai',
         'browser',
-        'email'
+        'email',
+        'other'
       ]),
+      bindingType: Label.optional().describe(
+        "The binding's raw `type` from its settings, for `other` resources (such as worker_loader or ratelimit)."
+      ),
       id: Label.optional(),
       name: Label.optional(),
       className: Label.optional(),

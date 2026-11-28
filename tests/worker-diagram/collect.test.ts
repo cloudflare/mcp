@@ -172,17 +172,19 @@ describe('Worker diagram collector through the real Worker', () => {
           kind: 'resourceBinding',
           endpoint: { kind: 'resource', resourceType: 'd1', id: 'synthetic-d1' },
           bindingName: 'D1'
+        },
+        {
+          kind: 'resourceBinding',
+          endpoint: { kind: 'resource', resourceType: 'other', bindingType: 'unrecognized' },
+          bindingName: 'UNKNOWN_NAME'
         }
       ])
     )
-    expect(diagram.coverage.resourceBindings).toMatchObject({
-      state: 'partial',
-      reasons: ['unknownBindingType']
-    })
+    expect(diagram.coverage.resourceBindings).toEqual({ state: 'complete', reads: 1 })
     expect(diagram.coverage.emailTriggers).toEqual({ state: 'unsupported', reads: 0 })
     expect(diagram.reads).toEqual({ operations: 11, attempts: 11 })
     expect(JSON.stringify(result)).not.toMatch(
-      /never-export|SECRET_NAME|TEXT_NAME|UNKNOWN_NAME|observability|password/
+      /never-export|SECRET_NAME|TEXT_NAME|observability|password/
     )
     expect(requests).toHaveLength(9)
     for (const request of requests) {

@@ -200,21 +200,54 @@ const sortedQuery = (value: URL) =>
     .sort()
     .join(',')
 
-/** Mark a list read partial unless its `result_info` proves one complete page of `count` items. */
+/** `result_info` of a list read, which some endpoints send without `total_pages`. */
+const ListPage = z.object({
+  page: z.number().int().positive(),
+  total_pages: z.number().int().nonnegative().optional(),
+  total_count: z.number().int().nonnegative().optional(),
+  count: z.number().int().nonnegative().optional()
+})
+
+/**
+ * Mark a list read partial unless its `result_info` proves one complete page of `count` items:
+ * page 1 of at most one page holding `total_count` items. An endpoint that sends no `total_pages`
+ * (`/workers/domains`) proves it with `count` and `total_count` both equal to the rows it sent.
+ */
 function enumeration(info: unknown, partial: (reason: Reason) => void, count: number) {
-  const parsed = Page.safeParse(info)
+  const parsed = ListPage.safeParse(info)
   if (!parsed.success) {
     partial('unprovenEnumeration')
     return
   }
-  if (parsed.data.page !== 1 || parsed.data.total_pages > 1) {
-    partial('unsupportedPagination')
+  const page = parsed.data
+  if (page.total_pages === undefined) {
+    if (page.page !== 1 || page.count === undefined) {
+      partial('unprovenEnumeration')
+    } else if (page.count !== count) {
+      partial('readFailure')
+    }
+  } else {
+    if (page.page !== 1 || page.total_pages > 1) {
+      partial('unsupportedPagination')
+    }
+    if (page.total_pages === 0 && count > 0) {
+      partial('readFailure')
+    }
   }
-  if (parsed.data.total_pages === 0 && count > 0) {
-    partial('readFailure')
-  }
-  if (parsed.data.total_count !== count) {
+  if (page.total_count !== count) {
     partial('unprovenEnumeration')
+  }
+}
+
+/**
+ * Mark a read of an unpaginated list partial only if it claims more than one page. Such an
+ * endpoint (`/zones/{zone_id}/workers/routes`) takes no page parameters and sends no
+ * `result_info`, so a successful answer is the whole list.
+ */
+function unpaginated(info: unknown, partial: (reason: Reason) => void) {
+  const parsed = ListPage.safeParse(info)
+  if (parsed.success && (parsed.data.page !== 1 || (parsed.data.total_pages ?? 1) > 1)) {
+    partial('unsupportedPagination')
   }
 }
 
@@ -664,7 +697,7 @@ export async function collectWorkerDiagram(
         if (!edges.length) {
           return
         }
-        const body = await read(config.operation, accountPath)
+        const body = await read(config.operation, accountPath, config.query)
         const rows = config.rows.parse(body.result)
         const info = NamePage.safeParse(body.result_info)
         if (!info.success) {
@@ -826,7 +859,7 @@ export async function collectWorkerDiagram(
                 })
               )
               .parse(routeBody.result)
-            enumeration(routeBody.result_info, partial, routes.length)
+            unpaginated(routeBody.result_info, partial)
             for (const route of routes) {
               if (route.script === input.script_name) {
                 add({

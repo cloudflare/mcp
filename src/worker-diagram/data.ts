@@ -76,6 +76,7 @@ export const nameLists = {
   d1Names: {
     operation: 'd1',
     type: 'd1',
+    query: undefined,
     rows: z.array(
       z.object({ uuid: Label, name: Label }).transform((row) => ({ id: row.uuid, name: row.name }))
     )
@@ -83,6 +84,8 @@ export const nameLists = {
   kvNames: {
     operation: 'kv',
     type: 'kv',
+    // The default page is 20; most accounts have fewer than 100 namespaces.
+    query: { per_page: 100 },
     rows: z.array(
       z.object({ id: Label, title: Label }).transform((row) => ({ id: row.id, name: row.title }))
     )
@@ -90,6 +93,7 @@ export const nameLists = {
   durableObjectNames: {
     operation: 'namespaces',
     type: 'durableObject',
+    query: { per_page: 100 },
     rows: z.array(z.object({ id: Label, name: Label }))
   }
 } as const

@@ -6,6 +6,8 @@
 
 Given an exact Worker name (and optionally its account), the collector makes a bounded scan (at most 48 fixed GET reads, 45 seconds) of the Worker's configured one-hop relationships: incoming and outgoing service bindings, resource bindings (D1, KV, Durable Objects and others, joined to friendly names), queues and dead letters, custom domains, routes, workers.dev, cron schedules, tails and version preview URLs. Each category carries its own coverage (`complete`, `partial` with reasons, `denied`, `unsupported`, `failed`, `notAttempted`).
 
+A binding type with no category of its own (Worker Loader, rate limiting, version metadata, dispatch namespaces and any type added later) is shown as an `other` resource with its raw `bindingType`, named from `src/worker-diagram/binding-types.ts` when known, so a new type never hides a binding or makes the list partial; only a binding without a type or name does. A list read is complete when its `result_info` proves it: page 1 of one page, or, for endpoints that send no `total_pages` (`/workers/domains`), `count` and `total_count` equal to the rows sent. Zone route lists are unpaginated, so a successful answer is the whole list. KV and Durable Object names are read 100 per page.
+
 **Configuration is not observed traffic.** Incomplete or unknown coverage is not absence. Email input triggers are unsupported; email sending bindings are shown as bindings.
 
 ## The view

@@ -1,5 +1,6 @@
 import type { WorkerDiagram } from '../contract'
 import { presentationValue } from './presentation-contract'
+import { otherBindingLabel } from '../binding-types'
 
 export type Relationship = WorkerDiagram['relationships'][number]
 export type CoverageKey = keyof WorkerDiagram['coverage']
@@ -217,7 +218,8 @@ const RESOURCE_META: Record<ResourceType, { short: string; label: string }> = {
   assets: { short: 'Assets', label: 'Static assets' },
   ai: { short: 'AI', label: 'Workers AI' },
   browser: { short: 'Browser', label: 'Browser' },
-  email: { short: 'Email', label: 'Email Service' }
+  email: { short: 'Email', label: 'Email Service' },
+  other: { short: 'Other', label: 'Other bindings' }
 }
 
 const SHORT_OVERFLOW_LABEL = new Map<string, string>([
@@ -234,7 +236,8 @@ const SHORT_OVERFLOW_LABEL = new Map<string, string>([
   ['Assets', 'Assets'],
   ['AI', 'AI'],
   ['Browser', 'Browser'],
-  ['Email', 'Email']
+  ['Email', 'Email'],
+  ['Other', 'Other']
 ])
 
 function isCoverageGap(entry: CoverageEntry): boolean {
@@ -395,6 +398,7 @@ function resourceDashboardUrl(
     case 'assets':
     case 'browser':
     case 'email':
+    case 'other':
       // routes/zoneless-workers/index.ts: routes.serviceDetailsBindings
       return {
         url: `${DASH}/${acct}/workers/services/view/${enc(workerName)}/production/bindings`,
@@ -672,7 +676,8 @@ function buildCompactItem(
 
     case 'resourceBinding': {
       const ep = edge.endpoint
-      const meta = RESOURCE_META[ep.resourceType]
+      const other = ep.resourceType === 'other' ? otherBindingLabel(ep.bindingType) : undefined
+      const meta = other ?? RESOURCE_META[ep.resourceType]
       const nameCov =
         ep.resourceType === 'd1'
           ? graph.coverage.d1Names
@@ -684,9 +689,13 @@ function buildCompactItem(
       const unresolvedName =
         !ep.name && !ep.className && Boolean(ep.id) && Boolean(nameCov && isCoverageGap(nameCov))
       const unresolvedReason = unresolvedName && nameCov ? describeCoverage(nameCov) : undefined
-      const targetLabel = ep.name ?? ep.className ?? ep.id ?? meta.label
-      if (ep.id && (ep.name || ep.className)) {
+      // An `other` binding is named by its type; its target id, when it has one, is a qualifier.
+      const targetLabel = other ? other.label : (ep.name ?? ep.className ?? ep.id ?? meta.label)
+      if (ep.id && (other || ep.name || ep.className)) {
         qualifiers.unshift(`id ${ep.id}`)
+      }
+      if (other && ep.bindingType && other.label !== ep.bindingType) {
+        qualifiers.unshift(`type ${ep.bindingType}`)
       }
       if (ep.className && ep.name && ep.className !== ep.name) {
         qualifiers.unshift(`class ${ep.className}`)
@@ -710,7 +719,7 @@ function buildCompactItem(
         id,
         kind: edge.kind,
         group: 'bindings',
-        subSection: meta.label,
+        subSection: other ? RESOURCE_META.other.label : meta.label,
         typeShort: meta.short,
         typeLabel: meta.label,
         bindingName: safeText(edge.bindingName),

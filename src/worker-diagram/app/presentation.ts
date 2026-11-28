@@ -1,6 +1,7 @@
 import { PresentationSchema, PRESENTATION_VERSION } from './presentation-contract'
 import type { Presentation } from './presentation-contract'
 import type { WorkerDiagram } from '../contract'
+import { otherBindingLabel } from '../binding-types'
 
 type Relationship = WorkerDiagram['relationships'][number]
 
@@ -70,7 +71,7 @@ function relationshipText(r: Relationship): string {
     case 'tail':
       return `Tail: ${r.endpoint.name}${r.environment ? ` · environment ${r.environment}` : ''}`
     case 'resourceBinding':
-      return `Resource binding: ${r.endpoint.resourceType} · binding ${r.bindingName}${r.endpoint.name ? ` · ${r.endpoint.name}` : ''}${r.endpoint.id ? ` · id ${r.endpoint.id}` : ''}${r.endpoint.className ? ` · class ${r.endpoint.className}` : ''}${r.endpoint.scriptName ? ` · script ${r.endpoint.scriptName}` : ''}${r.endpoint.environment ? ` · environment ${r.endpoint.environment}` : ''}${version}`
+      return `Resource binding: ${r.endpoint.resourceType}${r.endpoint.bindingType ? ` (${r.endpoint.bindingType})` : ''} · binding ${r.bindingName}${r.endpoint.name ? ` · ${r.endpoint.name}` : ''}${r.endpoint.id ? ` · id ${r.endpoint.id}` : ''}${r.endpoint.className ? ` · class ${r.endpoint.className}` : ''}${r.endpoint.scriptName ? ` · script ${r.endpoint.scriptName}` : ''}${r.endpoint.environment ? ` · environment ${r.endpoint.environment}` : ''}${version}`
     case 'preview':
       return `Version preview URL: ${r.endpoint.url} · ${r.enabled}${version}`
     case 'deadLetter':
@@ -147,7 +148,8 @@ const resourceLabels = {
   assets: 'Assets',
   ai: 'Workers AI',
   browser: 'Browser',
-  email: 'Email Service'
+  email: 'Email Service',
+  other: 'Other bindings'
 } satisfies Record<
   Extract<Relationship, { kind: 'resourceBinding' }>['endpoint']['resourceType'],
   string
@@ -241,10 +243,12 @@ function relationshipLayout(edge: Relationship) {
         group: resourceLabels[edge.endpoint.resourceType],
         section: '',
         label:
-          edge.endpoint.name ??
-          edge.endpoint.className ??
-          edge.endpoint.id ??
-          `${resourceLabels[edge.endpoint.resourceType]} capability`,
+          edge.endpoint.resourceType === 'other'
+            ? (edge.endpoint.id ?? otherBindingLabel(edge.endpoint.bindingType).label)
+            : (edge.endpoint.name ??
+              edge.endpoint.className ??
+              edge.endpoint.id ??
+              `${resourceLabels[edge.endpoint.resourceType]} capability`),
         action: 'resource binding',
         note: '',
         binding: true
@@ -343,7 +347,9 @@ export function presentWorkerDiagram(graph: WorkerDiagram): WorkerDiagramPresent
         const target = edge.endpoint
         endpoint = resource(
           target.id ? ['resource', target.resourceType, target.id] : ['relationship', ref],
-          `${resourceLabels[target.resourceType]} ${layout.label}`
+          target.resourceType === 'other'
+            ? `${otherBindingLabel(target.bindingType).label} ${layout.label}`
+            : `${resourceLabels[target.resourceType]} ${layout.label}`
         )
         break
       }

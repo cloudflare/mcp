@@ -970,6 +970,138 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
     expect(diagram.coverage.kvNames).toEqual({ state: 'complete', reads: 1 })
   })
 
+  it('shows binding types without a category as other resources and keeps the list complete', async () => {
+    fixtures.set(
+      versionPath(FIRST),
+      version(FIRST, [
+        { type: 'worker_loader', name: 'LOADER' },
+        { type: 'ratelimit', name: 'LIMITER', namespace_id: '1001', simple: { limit: 10 } },
+        { type: 'artifacts', name: 'ARTIFACTS', token: 'never-export' }
+      ])
+    )
+    const { result, diagram } = await collect()
+    const bindings = diagram.relationships.filter((edge) => edge.kind === 'resourceBinding')
+    expect(bindings).toHaveLength(3)
+    expect(bindings).toEqual(
+      expect.arrayContaining([
+        {
+          kind: 'resourceBinding',
+          bindingName: 'LOADER',
+          endpoint: { kind: 'resource', resourceType: 'other', bindingType: 'worker_loader' }
+        },
+        {
+          kind: 'resourceBinding',
+          bindingName: 'LIMITER',
+          endpoint: {
+            kind: 'resource',
+            resourceType: 'other',
+            bindingType: 'ratelimit',
+            id: '1001'
+          }
+        },
+        {
+          kind: 'resourceBinding',
+          bindingName: 'ARTIFACTS',
+          endpoint: { kind: 'resource', resourceType: 'other', bindingType: 'artifacts' }
+        }
+      ])
+    )
+    for (const key of [
+      'deployedBindings',
+      'resourceBindings',
+      'd1Names',
+      'kvNames',
+      'durableObjectNames'
+    ] as const) {
+      expect(diagram.coverage[key].state).toBe('complete')
+    }
+    expect(JSON.stringify(result)).not.toContain('never-export')
+    const view = presented(result)
+    expect(view).toContain('Worker Loader')
+    expect(view).toContain('Rate limiting')
+    expect(view).toContain('artifacts')
+  })
+
+  it('marks the bindings partial only for a binding it cannot parse', async () => {
+    fixtures.set(versionPath(FIRST), version(FIRST, [{ type: 'worker_loader' }]))
+    const { diagram } = await collect()
+    expect(diagram.coverage.resourceBindings).toMatchObject({
+      state: 'partial',
+      reasons: ['readFailure']
+    })
+  })
+
+  it('asks for 100 KV namespaces per page so one page names them', async () => {
+    fixtures.set(
+      versionPath(FIRST),
+      version(FIRST, [{ type: 'kv_namespace', name: 'CACHE', namespace_id: 'kv-38' }])
+    )
+    const namespaces = Array.from({ length: 38 }, (_, i) => ({
+      id: `kv-${i + 1}`,
+      title: `ns ${i + 1}`
+    }))
+    let query = ''
+    server.use(
+      http.get(`${API_BASE}${account}/storage/kv/namespaces`, ({ request }) => {
+        query = new URL(request.url).search
+        return HttpResponse.json({
+          ...cfSuccess(namespaces),
+          result_info: { page: 1, count: 38, per_page: 100, total_count: 38 }
+        })
+      })
+    )
+    const { diagram } = await collect()
+    expect(query).toBe('?per_page=100')
+    expect(diagram.coverage.kvNames).toEqual({ state: 'complete', reads: 1 })
+    expect(
+      diagram.relationships.find((edge) => edge.kind === 'resourceBinding')?.endpoint
+    ).toMatchObject({ id: 'kv-38', name: 'ns 38' })
+  })
+
+  it('accepts custom domains whose result_info has counts but no total_pages', async () => {
+    server.use(
+      http.get(`${API_BASE}${account}/workers/domains`, () =>
+        HttpResponse.json({
+          ...cfSuccess([{ service: WORKER, hostname: 'app.example', enabled: true }]),
+          result_info: { page: 1, per_page: 1, count: 1, total_count: 1 }
+        })
+      )
+    )
+    const { diagram } = await collect()
+    expect(diagram.coverage.customDomains).toEqual({ state: 'complete', reads: 1 })
+  })
+
+  it('keeps custom domains partial when the counts without total_pages miss rows', async () => {
+    server.use(
+      http.get(`${API_BASE}${account}/workers/domains`, () =>
+        HttpResponse.json({
+          ...cfSuccess([{ service: WORKER, hostname: 'app.example', enabled: true }]),
+          result_info: { page: 1, per_page: 1, count: 1, total_count: 2 }
+        })
+      )
+    )
+    const { diagram } = await collect()
+    expect(diagram.coverage.customDomains).toMatchObject({
+      state: 'partial',
+      reasons: ['unprovenEnumeration']
+    })
+  })
+
+  it('takes a zone route list without result_info as the whole list', async () => {
+    fixtures.set('/zones', [{ id: 'zone-1', account: { id: ACCOUNT } }])
+    server.use(
+      http.get(`${API_BASE}/zones/zone-1/workers/routes`, () =>
+        HttpResponse.json(cfSuccess([{ id: 'r1', pattern: 'app.example/*', script: WORKER }]))
+      )
+    )
+    const { diagram } = await collect()
+    expect(diagram.coverage.routes).toEqual({ state: 'complete', reads: 2 })
+    expect(diagram.relationships).toContainEqual({
+      kind: 'route',
+      endpoint: { kind: 'route', zoneId: 'zone-1', pattern: 'app.example/*' }
+    })
+  })
+
   it('keeps deployment denial distinct from no deployment and never reads an uploaded-version fallback', async () => {
     fixtures.set(`${script}/deployments`, new HttpResponse('private-denial', { status: 403 }))
     const { result, diagram } = await collect()
