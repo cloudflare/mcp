@@ -226,6 +226,41 @@ describe('Worker diagram collector through the real Worker', () => {
     expect(JSON.stringify(result)).not.toMatch(/private@example|never-export/)
   })
 
+  it('reads logs and traces from their own flags when the top-level shorthand is off', async () => {
+    // What Wrangler writes for `observability: { logs: { enabled: true }, traces: { enabled: true } }`.
+    configured({
+      bindings: [],
+      observability: { enabled: false, logs: { enabled: true }, traces: { enabled: true } }
+    })
+    const result = (await call()).result!
+    expect(WorkerDiagramSchema.parse(result.structuredContent).worker).toMatchObject({
+      logs: 'enabled',
+      traces: 'enabled'
+    })
+    expect(subjectFields(result).map((field) => field.value)).toEqual(['Enabled', 'Enabled'])
+  })
+
+  it('names a Worker that is not in the account instead of a generic failure', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`, () =>
+        HttpResponse.json(cfError([{ code: 10007, message: 'This Worker does not exist' }]), {
+          status: 404
+        })
+      )
+    )
+    const result = (await call()).result!
+    expect(result).toMatchObject({
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: `No Worker named "${TARGET}" in account ${ACCOUNT}. A binding to it may name a deleted Worker, or one in another account.`
+        }
+      ]
+    })
+    expect(result).not.toHaveProperty('structuredContent')
+  })
+
   it('does not invent logs or traces state when settings omit or corrupt it', async () => {
     for (const observability of [undefined, { enabled: 'true' }]) {
       server.use(

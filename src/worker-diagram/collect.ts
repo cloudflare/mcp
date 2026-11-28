@@ -90,7 +90,10 @@ class Challenge extends Error {
   }
 }
 class ReadFailure extends Error {
-  constructor(readonly denied = false) {
+  constructor(
+    readonly denied = false,
+    readonly status?: number
+  ) {
     super('readFailure')
   }
 }
@@ -247,6 +250,7 @@ export async function collectWorkerDiagram(
   const timer = setTimeout(abort, 45_000)
   let attempts = 0
   let rootEstablished = false
+  let rootMissing = false
   const worker: WorkerDiagram['worker'] = { name: input.script_name }
   const relationships: Array<Relationship> = []
   const relationshipKeys = new Set<string>()
@@ -468,7 +472,8 @@ export async function collectWorkerDiagram(
     }
     if (result.isError) {
       throw new ReadFailure(
-        response.status === 401 || response.status === 403 || response.status === 200
+        response.status === 401 || response.status === 403 || response.status === 200,
+        response.status
       )
     }
     const envelope = Envelope.parse(body)
@@ -569,7 +574,16 @@ export async function collectWorkerDiagram(
       )
     }
     const rootStart = attempts
-    const root = Settings.parse((await read('settings', scriptPath)).result)
+    const root = Settings.parse(
+      (
+        await read('settings', scriptPath).catch((error: unknown) => {
+          if (isReadFailure(error) && error.status === 404) {
+            rootMissing = true
+          }
+          throw error
+        })
+      ).result
+    )
     rootEstablished = true
     for (const field of ['logs', 'traces'] as const) {
       const state = observabilityState(root.observability, field)
@@ -1049,6 +1063,11 @@ export async function collectWorkerDiagram(
     }
     if (signal.aborted || (isStop(error) && error.reason === 'cancelled')) {
       return failure('Worker diagram collection cancelled.')
+    }
+    if (rootMissing) {
+      return failure(
+        `No Worker named "${input.script_name}" in account ${input.account_id}. A binding to it may name a deleted Worker, or one in another account.`
+      )
     }
     if (!rootEstablished) {
       return failure(

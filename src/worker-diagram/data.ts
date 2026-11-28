@@ -41,16 +41,23 @@ export const Version = z.object({
 })
 export const ACTIVE_VERSION_LIMIT = 2
 
+/**
+ * Whether Workers Logs or Traces are on, from a script's `observability` settings.
+ *
+ * `logs.enabled` and `traces.enabled` decide when present. The top-level `enabled` is shorthand
+ * for `logs.enabled` only, so it decides logs when `logs.enabled` is absent and never decides
+ * traces: Wrangler writes `{ enabled: false, logs: { enabled: true } }` for a config that turns
+ * on only `logs`, and those Workers do log.
+ */
 export function observabilityState(value: unknown, field: 'logs' | 'traces') {
   const parsed = z.object({ enabled: z.boolean().optional() }).safeParse(value)
   if (!parsed.success) {
     return 'unknown' as const
   }
-  if (parsed.data.enabled === false) {
-    return 'disabled' as const
-  }
   const detail = z.object({ [field]: z.object({ enabled: z.boolean() }) }).safeParse(value)
-  const enabled = detail.success ? detail.data[field]?.enabled : undefined
+  const enabled =
+    (detail.success ? detail.data[field]?.enabled : undefined) ??
+    (field === 'logs' ? parsed.data.enabled : undefined)
   return enabled === undefined
     ? ('unknown' as const)
     : enabled
