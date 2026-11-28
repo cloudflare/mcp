@@ -5,6 +5,7 @@ import {
   DIAGRAM_TOOL_DESCRIPTION,
   DIAGRAM_TOOL_NAME,
   DIAGRAM_TOOL_TITLE,
+  DIAGRAM_WHEN_SHOWN,
   DiagramInputSchema,
   WorkerDiagramSchema
 } from './contract'
@@ -26,6 +27,7 @@ export const workerDiagramApp = defineMcpApp({
     openWorldHint: true
   },
   icons: CLOUDFLARE_ICONS,
+  whenShown: DIAGRAM_WHEN_SHOWN,
   input: DiagramInputSchema,
   output: WorkerDiagramSchema,
   resource: {

@@ -16,6 +16,8 @@ The host draws the App's name, the Cloudflare icon (declared as the tool's and t
 
 Fullscreen is the canvas with a docked inspector, opened with the Worker selected. Its toolbar has Inspector, Coverage and Open in dashboard (and Back after **Map <worker>**); its last row stays above `safeAreaInsets.bottom`. Selecting a node moves focus to the inspector's heading and calls `updateModelContext`; Escape returns focus to the node. The inspector holds per-item dashboard links and the only drafts: Add binding, Add custom domain or route, and Turn on Logs or Traces when they're off. A draft is sent to chat with `sendMessage` for the agent to carry out. For a service binding or calling Worker, **Map <worker>** calls `workers_diagram` again for that Worker; the App never writes and calls no other server tool.
 
+Its `whenShown` note (`DIAGRAM_WHEN_SHOWN`) tells the model not to draw the diagram again and to answer in one to three sentences with the facts that matter most, leaving the rest to the card.
+
 ## Implementation
 
 Built on the shared MCP Apps foundation (`docs/mcp-apps.md`).

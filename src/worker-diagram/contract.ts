@@ -184,5 +184,8 @@ export type WorkerDiagram = z.infer<typeof WorkerDiagramSchema>
 
 export const DIAGRAM_TOOL_NAME = 'workers_diagram'
 export const DIAGRAM_TOOL_TITLE = 'Worker architecture diagram'
+/** What the model does once the card is on screen, so it doesn't draw the diagram a second time. */
+export const DIAGRAM_WHEN_SHOWN =
+  "Don't draw it again: no Mermaid, ASCII art, image, or table or list of its bindings, triggers or coverage. Reply in one to three sentences that answer the user's question with the few facts that matter most, such as the Workers and storage it connects to, and leave the rest to the card. The JSON is for answering follow-up questions."
 export const DIAGRAM_TOOL_DESCRIPTION =
   'Inspect what one Worker is connected to, what triggers it, and which bindings it uses. In MCP Apps-capable chat, show the linked interactive architecture view, not a model redraw. The diagram is the primary answer: do not repeat its bindings, entry points, statuses or coverage in another table, list or prose summary. Returns a one-hop architecture diagram with named incoming/outgoing service bindings, resource bindings, queues, dead-letter relationships, domains/routes, workers.dev, cron schedules, tails, deployed-version preview URLs, and per-category discovery coverage. Use for configured relationships, not request counts, CPU/latency metrics, log or trace contents, source code, listing all Workers, or mutations such as deploy, delete, or changing bindings/schedules. Call it directly with the Worker name; account_id is optional. Read-only bounded scan; coverage can be incomplete, including reverse discovery. Email input triggers are unsupported; email sending bindings are distinct. Configuration is not observed traffic or exclusive reachability.'
