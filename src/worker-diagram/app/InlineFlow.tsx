@@ -1,13 +1,11 @@
 import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowRightIcon,
-  ArrowSquareOutIcon,
   CaretDownIcon,
-  CodeIcon,
   CornersOutIcon,
   WarningCircleIcon
 } from '@phosphor-icons/react'
-import { Badge, CloudflareLogo } from '@cloudflare/kumo'
+import { CountBadge, OpenInCloudflare, StatusPill, WorkerDot, WorkerIcon } from './badges'
 import type { CompactItem, CompactWorkerModel } from './model'
 import type { HostBridge } from './Diagram'
 
@@ -16,35 +14,6 @@ import type { HostBridge } from './Diagram'
  * traffic in → the Worker → bindings, with the dashboard's node shells and connectors.
  * Nodes are pictures, not controls: only the disclosures and the two footer actions are interactive.
  */
-
-type State = 'enabled' | 'disabled' | 'unknown'
-
-function StatusBadge({ state }: { state: State }) {
-  const variant = state === 'enabled' ? 'success' : state === 'unknown' ? 'warning' : 'neutral'
-  const label = state === 'enabled' ? 'On' : state === 'unknown' ? 'Unknown' : 'Off'
-  return (
-    <Badge variant={variant} appearance="dot" className="wd-kumo-dot">
-      {label}
-    </Badge>
-  )
-}
-
-function CountBadge({
-  text,
-  count,
-  incomplete
-}: {
-  text: string
-  count: number
-  incomplete: boolean
-}) {
-  const variant = incomplete ? 'warning' : count > 0 ? 'secondary' : 'outline'
-  return (
-    <Badge variant={variant} className="wd-kumo-count" aria-hidden="true">
-      {text}
-    </Badge>
-  )
-}
 
 function Host({ text }: { text: string }) {
   return (
@@ -388,7 +357,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
           >
             <Host text={item.primaryText} />
           </span>
-          <StatusBadge state={item.status ?? 'unknown'} />
+          <StatusPill state={item.status ?? 'unknown'} onLabel="On" offLabel="Off" />
         </li>
       ))}
       {shownRoutes.map((item) => (
@@ -432,7 +401,10 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
         (trigOpen ? items : items.slice(0, 1)).map((item) => (
           <li key={item.id} className="wd-fs-row-flat wd-fl-row wd-fl-trow">
             <span className="wd-fl-tk">{TRIGGER_LABEL[kind]}</span>
-            <span className={kind === 'schedule' ? 'wd-fs-val wd-mono' : 'wd-fs-val'}>
+            <span
+              className={kind === 'schedule' ? 'wd-fs-val wd-mono' : 'wd-fs-val'}
+              title={item.primaryText}
+            >
               {item.primaryText}
             </span>
           </li>
@@ -528,17 +500,18 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
     <div className="wd-service-shell wd-fl-node" data-fl="worker">
       <div className="wd-service-card">
         <div className="wd-service-head wd-fl-whead" data-fl-anchor="">
-          <CodeIcon size={14} weight="bold" className="wd-code-ico" aria-hidden="true" />
+          <WorkerIcon className="wd-code-ico" />
           <span className="wd-service-name wd-fl-wname">{model.workerName}</span>
+          <WorkerDot />
         </div>
         <div className="wd-service-sec wd-fl-obs">
           <span className="wd-kv-row">
             <span>Logs</span>
-            <StatusBadge state={observability.logs} />
+            <StatusPill state={observability.logs} onLabel="On" offLabel="Off" />
           </span>
           <span className="wd-kv-row">
             <span>Traces</span>
-            <StatusBadge state={observability.traces} />
+            <StatusPill state={observability.traces} onLabel="On" offLabel="Off" />
           </span>
         </div>
         <div className="wd-service-sec">
@@ -587,7 +560,9 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
       {outputs.items.map((item) => (
         <li key={item.id} className="wd-fs-row-flat wd-fl-row wd-fl-trow">
           <span className="wd-fl-tk">{item.typeShort}</span>
-          <span className="wd-fs-val">{item.primaryText}</span>
+          <span className="wd-fs-val" title={item.primaryText}>
+            {item.primaryText}
+          </span>
         </li>
       ))}
       {outputs.incomplete ? (
@@ -620,9 +595,18 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
             {visibleBindings.map((item) => (
               <li key={item.id} className="wd-fl-brow">
                 <span className="wd-fl-btype">{item.typeShort}</span>
-                <span className="wd-mono wd-strong wd-fl-bname">{item.bindingName}</span>
-                <ArrowRightIcon size={11} weight="bold" className="wd-muted" aria-hidden="true" />
-                <span className="wd-fs-val">
+                <span className="wd-mono wd-strong wd-fl-bname" title={item.bindingName}>
+                  {item.bindingName}
+                </span>
+                <ArrowRightIcon size={12} className="wd-muted" aria-hidden="true" />
+                <span
+                  className="wd-fs-val wd-fl-btarget"
+                  title={
+                    hasUnk && item.unresolvedName
+                      ? `${item.primaryText} (name unread)`
+                      : item.primaryText
+                  }
+                >
                   <span className={item.unresolvedName ? 'wd-mono' : undefined}>
                     {item.primaryText}
                   </span>
@@ -702,60 +686,61 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
       data-incomplete={coverage.hasGaps ? '' : undefined}
       aria-label={`Worker architecture: ${model.workerName}`}
     >
-      <header className="wd-head">
-        <h1 className="wd-title">
-          <CloudflareLogo variant="glyph" aria-hidden="true" className="wd-mark" />
-          <span className="wd-titletext">{model.workerName}</span>
-        </h1>
-      </header>
-
-      {coverage.hasGaps ? (
-        <div className="wd-warn-block wd-fl-warn" data-coverage-banner="">
-          <div className="wd-warn-row">
-            <WarningCircleIcon size={13} weight="fill" className="wd-warn-ico" aria-hidden="true" />
-            <span className="wd-warn-text" role="status">
-              {coverage.bannerText}
-            </span>
-            <Disclosure
-              id="coverage"
-              open={covOpen}
-              label="Details"
-              onToggle={() => setCovOpen((v) => !v)}
-            />
-          </div>
-          {covOpen ? (
-            <div className="wd-cov-inline-wrap">
-              <div className="wd-cov-list">
-                {coverage.items.map((c) => (
-                  <div
-                    key={c.key}
-                    className="wd-cov-row"
-                    data-tone={c.isGap ? 'warn' : c.isUnsupported ? 'muted' : 'ok'}
-                  >
-                    <span className="wd-cov-label">{c.label}</span>
-                    <span className="wd-cov-val">{c.summary}</span>
-                  </div>
-                ))}
-              </div>
+      {/* Kumo LayerCard: the diagram is the Primary layer, the footer the Secondary one below it. */}
+      <div className="wd-layer">
+        {coverage.hasGaps ? (
+          <div className="wd-warn-block wd-fl-warn" data-coverage-banner="">
+            <div className="wd-warn-row">
+              <WarningCircleIcon
+                size={13}
+                weight="fill"
+                className="wd-warn-ico"
+                aria-hidden="true"
+              />
+              <span className="wd-warn-text" role="status">
+                {coverage.bannerText}
+              </span>
+              <Disclosure
+                id="coverage"
+                open={covOpen}
+                label="Details"
+                onToggle={() => setCovOpen((v) => !v)}
+              />
             </div>
-          ) : null}
-        </div>
-      ) : null}
+            {covOpen ? (
+              <div className="wd-cov-inline-wrap">
+                <div className="wd-cov-list">
+                  {coverage.items.map((c) => (
+                    <div
+                      key={c.key}
+                      className="wd-cov-row"
+                      data-tone={c.isGap ? 'warn' : c.isUnsupported ? 'muted' : 'ok'}
+                    >
+                      <span className="wd-cov-label">{c.label}</span>
+                      <span className="wd-cov-val">{c.summary}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
-      <div className="wd-fl" data-narrow={narrow ? '' : undefined}>
-        <FlowWires
-          edges={edges}
-          depKey={`${model.requestId}:${urlsOpen}:${trigOpen}:${bindOpen}:${covOpen}`}
-        />
-        <div className="wd-fl-in">
-          {urlsNode}
-          {triggersNode}
+        <div className="wd-fl" data-narrow={narrow ? '' : undefined}>
+          <FlowWires
+            edges={edges}
+            depKey={`${model.requestId}:${urlsOpen}:${trigOpen}:${bindOpen}:${covOpen}`}
+          />
+          <div className="wd-fl-in">
+            {urlsNode}
+            {triggersNode}
+          </div>
+          <div className="wd-fl-mid">
+            {workerNode}
+            {outputsNode}
+          </div>
+          <div className="wd-fl-out">{bindingsNode}</div>
         </div>
-        <div className="wd-fl-mid">
-          {workerNode}
-          {outputsNode}
-        </div>
-        <div className="wd-fl-out">{bindingsNode}</div>
       </div>
 
       <footer className="wd-footer">
@@ -775,16 +760,10 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
               Full map
             </button>
           ) : null}
-          <button
-            type="button"
-            className="wd-btn wd-btn-primary wd-tap-target"
-            data-action="openLink"
-            aria-label={`Open ${model.workerName} in the Cloudflare dashboard`}
-            onClick={() => void host.openLink(model.workerUrls.overview).catch(() => undefined)}
-          >
-            <ArrowSquareOutIcon size={12} weight="bold" aria-hidden="true" />
-            Open in dashboard
-          </button>
+          <OpenInCloudflare
+            workerName={model.workerName}
+            onOpen={() => void host.openLink(model.workerUrls.overview).catch(() => undefined)}
+          />
         </div>
       </footer>
     </section>

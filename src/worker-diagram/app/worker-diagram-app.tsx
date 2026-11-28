@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { App } from '@modelcontextprotocol/ext-apps'
+import { App, applyHostFonts, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps'
+import type { McpUiHostContext } from '@modelcontextprotocol/ext-apps'
 import { DIAGRAM_TOOL_NAME, WorkerDiagramSchema } from '../contract'
 import type { WorkerDiagram } from '../contract'
 import { Diagram, ErrorCard, PendingCard } from './Diagram'
@@ -21,6 +22,28 @@ function applyTheme(mode: string | undefined) {
   }
   document.documentElement.dataset.mode = mode
   document.documentElement.style.colorScheme = mode
+}
+
+/**
+ * Take the host's colours, fonts, sizes and radii (Claude sends them; ChatGPT sends none, and the
+ * CSS falls back to apps-sdk-ui's values), and keep the last row above its safe area.
+ */
+function applyHostStyles(ctx: McpUiHostContext | undefined) {
+  if (!ctx) {
+    return
+  }
+  if (ctx.styles?.variables) {
+    applyHostStyleVariables(ctx.styles.variables)
+  }
+  if (ctx.styles?.css?.fonts) {
+    applyHostFonts(ctx.styles.css.fonts)
+  }
+  if (ctx.safeAreaInsets) {
+    document.documentElement.style.setProperty(
+      '--wd-safe-bottom',
+      `${Math.max(0, ctx.safeAreaInsets.bottom)}px`
+    )
+  }
 }
 
 function applyDisplay(mode: string | undefined): 'inline' | 'fullscreen' {
@@ -54,6 +77,7 @@ function WorkerDiagramApp() {
     const syncHost = () => {
       const ctx = app.getHostContext()
       applyTheme(ctx?.theme)
+      applyHostStyles(ctx)
       setDisplayMode(applyDisplay(ctx?.displayMode))
       setCanFullscreen(Boolean(ctx?.availableDisplayModes?.includes('fullscreen')))
       setCanCallTools(Boolean(app.getHostCapabilities()?.serverTools))
@@ -85,6 +109,7 @@ function WorkerDiagramApp() {
 
     app.onhostcontextchanged = (ctx) => {
       applyTheme(ctx.theme)
+      applyHostStyles(ctx)
       if (ctx.displayMode) {
         setDisplayMode(applyDisplay(ctx.displayMode))
       }

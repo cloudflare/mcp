@@ -10,6 +10,7 @@ import {
 } from './contract'
 import type { WorkerDiagram } from './contract'
 import { appHtml } from './app-html.generated'
+import { CLOUDFLARE_ICONS } from '../icons'
 
 /** workers_diagram: one Worker's configured connections, triggers and bindings. */
 export const workerDiagramApp = defineMcpApp({
@@ -24,9 +25,16 @@ export const workerDiagramApp = defineMcpApp({
     idempotentHint: true,
     openWorldHint: true
   },
+  icons: CLOUDFLARE_ICONS,
   input: DiagramInputSchema,
   output: WorkerDiagramSchema,
-  resource: { uri: DIAGRAM_RESOURCE_URI, name: 'Worker architecture diagram', html: appHtml },
+  resource: {
+    uri: DIAGRAM_RESOURCE_URI,
+    name: 'Worker architecture diagram',
+    html: appHtml,
+    // The host draws the card's frame, radius and border (Claude's prefersBorder, ChatGPT's card).
+    prefersBorder: true
+  },
   async run(input, { props, connection, scopeChallenge }, signal) {
     const result = await collectWorkerDiagram(input, { props, connection, scopeChallenge, signal })
     const meta = result._meta ? { meta: result._meta } : {}

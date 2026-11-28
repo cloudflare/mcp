@@ -5,8 +5,6 @@ import {
   ArrowSquareOutIcon,
   CaretDownIcon,
   CheckCircleIcon,
-  CodeIcon,
-  CornersInIcon,
   CornersOutIcon,
   GitForkIcon,
   PaperPlaneRightIcon,
@@ -15,7 +13,7 @@ import {
   WarningCircleIcon,
   XIcon
 } from '@phosphor-icons/react'
-import { Badge, CloudflareLogo } from '@cloudflare/kumo'
+import { CountBadge, OpenInCloudflare, StatusPill, WorkerDot, WorkerIcon } from './badges'
 import { buildCompactModel, safeText } from './model'
 import type {
   CompactItem,
@@ -97,41 +95,6 @@ function groupItemsBySection(
     }
   }
   return Array.from(map.entries())
-}
-
-function KumoStatusBadge({
-  state,
-  onLabel = 'Enabled',
-  offLabel = 'Disabled'
-}: {
-  state: 'enabled' | 'disabled' | 'unknown'
-  onLabel?: string
-  offLabel?: string
-}) {
-  const variant = state === 'enabled' ? 'success' : state === 'unknown' ? 'warning' : 'neutral'
-  const label = state === 'enabled' ? onLabel : state === 'unknown' ? 'Unknown' : offLabel
-  return (
-    <Badge variant={variant} appearance="dot" className="wd-kumo-dot">
-      {label}
-    </Badge>
-  )
-}
-
-function KumoCountBadge({
-  text,
-  count,
-  incomplete
-}: {
-  text: string
-  count: number
-  incomplete: boolean
-}) {
-  const variant = incomplete ? 'warning' : count > 0 ? 'secondary' : 'outline'
-  return (
-    <Badge variant={variant} className="wd-kumo-count" aria-hidden="true">
-      {text}
-    </Badge>
-  )
 }
 
 function FullscreenActionButton({
@@ -312,13 +275,6 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
       data-incomplete={coverage.hasGaps ? '' : undefined}
       aria-label={`Worker architecture receipt: ${model.workerName}`}
     >
-      <header className="wd-head">
-        <h1 className="wd-title">
-          <CloudflareLogo variant="glyph" aria-hidden="true" className="wd-mark" />
-          <span className="wd-titletext">{model.workerName}</span>
-        </h1>
-      </header>
-
       <div className="wd-receipt-body">
         {coverage.hasGaps ? (
           <div className="wd-warn-block" data-coverage-banner="">
@@ -357,7 +313,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
           <div className="wd-sec-head">
             <div className="wd-sec-title-group">
               <span className="wd-sec-title">Traffic in</span>
-              <KumoCountBadge
+              <CountBadge
                 text={trafficIncomplete ? `${trafficCount}+` : `${trafficCount}`}
                 count={trafficCount}
                 incomplete={trafficIncomplete}
@@ -377,7 +333,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
             {[...devItems, ...shownDomains].map((item) => (
               <li key={item.id} className="wd-rx-row">
                 <span className="wd-rx-k">
-                  <KumoStatusBadge state={item.status ?? 'unknown'} onLabel="On" offLabel="Off" />
+                  <StatusPill state={item.status ?? 'unknown'} onLabel="On" offLabel="Off" />
                 </span>
                 <span
                   className="wd-mono wd-rx-host"
@@ -402,7 +358,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
               ? previews.map((p) => (
                   <li key={p.url} className="wd-rx-row">
                     <span className="wd-rx-k">
-                      <KumoStatusBadge state={p.enabled} onLabel="On" offLabel="Off" />
+                      <StatusPill state={p.enabled} onLabel="On" offLabel="Off" />
                     </span>
                     <span className="wd-mono wd-rx-host">
                       <BreakableHost text={p.hostPath} />
@@ -495,17 +451,19 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
 
         {/* Logs, Traces and rollout */}
         <div className="wd-health-strip" data-section="health">
-          <span className="wd-health-mark" aria-hidden="true">
-            <CodeIcon size={13} weight="bold" />
+          <span className="wd-health-mark">
+            <WorkerIcon />
+            <span className="wd-health-name">{model.workerName}</span>
+            <WorkerDot />
           </span>
           <div className="wd-health-obs">
             <span className="wd-health-item">
               <span className="wd-health-lbl">Logs</span>
-              <KumoStatusBadge state={observability.logs} onLabel="On" offLabel="Off" />
+              <StatusPill state={observability.logs} onLabel="On" offLabel="Off" />
             </span>
             <span className="wd-health-item">
               <span className="wd-health-lbl">Traces</span>
-              <KumoStatusBadge state={observability.traces} onLabel="On" offLabel="Off" />
+              <StatusPill state={observability.traces} onLabel="On" offLabel="Off" />
             </span>
           </div>
           {deployment ? (
@@ -548,7 +506,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
           <div className="wd-sec-head">
             <div className="wd-sec-title-group">
               <span className="wd-sec-title">Bindings</span>
-              <KumoCountBadge
+              <CountBadge
                 text={bindings.badgeText}
                 count={bindings.count}
                 incomplete={bindings.incomplete}
@@ -628,16 +586,10 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
               Full map
             </button>
           ) : null}
-          <button
-            type="button"
-            className="wd-btn wd-btn-primary wd-tap-target"
-            data-action="openLink"
-            aria-label={`Open ${model.workerName} in the Cloudflare dashboard`}
-            onClick={() => void host.openLink(model.workerUrls.overview).catch(() => undefined)}
-          >
-            <ArrowSquareOutIcon size={12} weight="bold" aria-hidden="true" />
-            Open in dashboard
-          </button>
+          <OpenInCloudflare
+            workerName={model.workerName}
+            onOpen={() => void host.openLink(model.workerUrls.overview).catch(() => undefined)}
+          />
         </div>
       </footer>
     </section>
@@ -888,7 +840,7 @@ function FullscreenWorkbench({
               <h2 className="wd-sb-title" tabIndex={-1} data-insp-heading="">
                 Coverage
               </h2>
-              <KumoCountBadge
+              <CountBadge
                 text={`${completeCount}/${model.coverage.items.length}`}
                 count={completeCount}
                 incomplete={model.coverage.hasGaps}
@@ -935,17 +887,17 @@ function FullscreenWorkbench({
             <div className="wd-kv-row">
               <span>Workers Logs</span>
               <span className="wd-leader" aria-hidden="true" />
-              <KumoStatusBadge state={model.observability.logs} />
+              <StatusPill state={model.observability.logs} />
             </div>
             <div className="wd-kv-row">
               <span>Workers Traces</span>
               <span className="wd-leader" aria-hidden="true" />
-              <KumoStatusBadge state={model.observability.traces} />
+              <StatusPill state={model.observability.traces} />
             </div>
             <div className="wd-kv-row">
               <span>Version Previews</span>
               <span className="wd-leader" aria-hidden="true" />
-              <KumoStatusBadge state={model.observability.previews} />
+              <StatusPill state={model.observability.previews} />
             </div>
           </div>
 
@@ -1046,7 +998,7 @@ function FullscreenWorkbench({
               {activeItem ? activeItem.typeLabel : title}
             </h2>
             {!activeItem ? (
-              <KumoCountBadge
+              <CountBadge
                 text={String(items.length)}
                 count={items.length}
                 incomplete={incomplete}
@@ -1086,7 +1038,7 @@ function FullscreenWorkbench({
                   <div className="wd-detail-kv">
                     <dt>Status</dt>
                     <dd>
-                      <KumoStatusBadge state={activeItem.status} />
+                      <StatusPill state={activeItem.status} />
                     </dd>
                   </div>
                 ) : null}
@@ -1180,10 +1132,6 @@ function FullscreenWorkbench({
             <ArrowLeftIcon size={14} weight="bold" aria-hidden="true" />
           </button>
         ) : null}
-        <h1 className="wd-title">
-          <CloudflareLogo variant="glyph" aria-hidden="true" className="wd-mark" />
-          <span className="wd-titletext">{model.workerName}</span>
-        </h1>
         <div className="wd-meta">
           <button
             type="button"
@@ -1208,18 +1156,6 @@ function FullscreenWorkbench({
           >
             <span>Coverage</span>
           </button>
-          {host.canFullscreen ? (
-            <button
-              type="button"
-              className="wd-ib"
-              data-action="displayMode"
-              aria-label="Exit fullscreen"
-              title="Exit fullscreen"
-              onClick={() => void host.requestDisplayMode('inline').catch(() => undefined)}
-            >
-              <CornersInIcon size={15} weight="regular" aria-hidden="true" />
-            </button>
-          ) : null}
           <button
             type="button"
             className="wd-ib"
@@ -1276,7 +1212,7 @@ function FullscreenWorkbench({
                         }
                       >
                         <span>{group.label}</span>
-                        <KumoCountBadge
+                        <CountBadge
                           text={group.badgeText}
                           count={group.count}
                           incomplete={group.incomplete}
@@ -1334,7 +1270,7 @@ function FullscreenWorkbench({
                                       <BreakableHost text={item.primaryText} />
                                     </span>
                                     {group.id === 'domains' && item.kind !== 'route' ? (
-                                      <KumoStatusBadge
+                                      <StatusPill
                                         state={item.status ?? 'unknown'}
                                         onLabel="On"
                                         offLabel="Off"
@@ -1405,21 +1341,21 @@ function FullscreenWorkbench({
                       )
                     }
                   >
-                    <CodeIcon size={14} weight="bold" className="wd-code-ico" aria-hidden="true" />
+                    <WorkerIcon className="wd-code-ico" />
                     <span className="wd-service-name">{model.workerName}</span>
-                    <span className="wd-live-dot" aria-hidden="true" />
+                    <WorkerDot />
                   </button>
                   <div className="wd-service-sec">
                     <div className="wd-sec-label">Observability</div>
                     <div className="wd-kv-row">
                       <span>Workers Logs</span>
                       <span className="wd-leader" aria-hidden="true" />
-                      <KumoStatusBadge state={model.observability.logs} />
+                      <StatusPill state={model.observability.logs} />
                     </div>
                     <div className="wd-kv-row">
                       <span>Workers Traces</span>
                       <span className="wd-leader" aria-hidden="true" />
-                      <KumoStatusBadge state={model.observability.traces} />
+                      <StatusPill state={model.observability.traces} />
                     </div>
                   </div>
                   {model.deployment ? (
@@ -1500,7 +1436,7 @@ function FullscreenWorkbench({
                     }
                   >
                     <span>Bindings</span>
-                    <KumoCountBadge
+                    <CountBadge
                       text={model.bindings.badgeText}
                       count={model.bindings.count}
                       incomplete={model.bindings.incomplete}
@@ -1542,14 +1478,11 @@ function FullscreenWorkbench({
                                   )
                                 }
                               >
-                                <span className="wd-mono wd-strong">{item.bindingName}</span>
-                                <ArrowRightIcon
-                                  size={11}
-                                  weight="bold"
-                                  className="wd-muted"
-                                  aria-hidden="true"
-                                />
-                                <span className="wd-fs-val">{item.primaryText}</span>
+                                <span className="wd-mono wd-strong wd-fs-bname">
+                                  {item.bindingName}
+                                </span>
+                                <ArrowRightIcon size={12} className="wd-muted" aria-hidden="true" />
+                                <span className="wd-fs-val wd-fs-btarget">{item.primaryText}</span>
                               </button>
                             </li>
                           ))}
@@ -1580,7 +1513,7 @@ function FullscreenWorkbench({
                       }
                     >
                       <span>Tails &amp; DLQ</span>
-                      <KumoCountBadge
+                      <CountBadge
                         text={model.outputs.badgeText}
                         count={model.outputs.count}
                         incomplete={model.outputs.incomplete}
@@ -1731,20 +1664,6 @@ export function Diagram({
 export function PendingCard({ scriptName }: { scriptName?: string }) {
   return (
     <section className="wd wd-state" aria-label="Loading Worker architecture" aria-busy="true">
-      <header className="wd-head">
-        <span className="wd-glyph" aria-hidden="true">
-          <span className="wd-spin" />
-        </span>
-        <h1 className="wd-title">
-          <CloudflareLogo variant="glyph" aria-hidden="true" className="wd-mark" />
-          <span className="wd-titletext">
-            {scriptName ? safeText(scriptName) : 'Worker architecture'}
-          </span>
-        </h1>
-        <div className="wd-meta">
-          <span className="wd-count">Reading…</span>
-        </div>
-      </header>
       <div className="wd-skel-body" aria-hidden="true">
         <div className="wd-skel-box">
           <span className="wd-skel-line wd-skel-w40" />
@@ -1763,7 +1682,9 @@ export function PendingCard({ scriptName }: { scriptName?: string }) {
       </div>
       <footer className="wd-footer">
         <span className="wd-footer-note" role="status">
-          Reading domains, triggers, observability, and bindings…
+          {scriptName
+            ? `Reading ${safeText(scriptName)}: domains, triggers, observability and bindings…`
+            : 'Reading domains, triggers, observability and bindings…'}
         </span>
       </footer>
     </section>
@@ -1800,21 +1721,13 @@ export function ErrorCard({
 
   return (
     <section ref={cardRef} className="wd wd-state" aria-label="Worker architecture error">
-      <header className="wd-head">
-        <span className="wd-glyph wd-glyph-danger" aria-hidden="true">
-          <WarningCircleIcon size={16} weight="fill" />
-        </span>
-        <h1 className="wd-title">
-          <CloudflareLogo variant="glyph" aria-hidden="true" className="wd-mark" />
-          <span className="wd-titletext">
-            {scriptName ? safeText(scriptName) : 'Worker architecture'}
-          </span>
-        </h1>
-        <div className="wd-meta">
-          <span className="wd-count wd-danger-text">Failed</span>
-        </div>
-      </header>
       <div className="wd-err-body" role="alert">
+        <WarningCircleIcon
+          size={16}
+          weight="fill"
+          className="wd-glyph-danger wd-err-ico"
+          aria-hidden="true"
+        />
         <p className="wd-err-msg">{safeText(message)}</p>
       </div>
       <footer className="wd-footer">

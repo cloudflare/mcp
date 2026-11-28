@@ -1,14 +1,58 @@
-@import '../../mcp-apps/app-shell/base.css';
-@source './Diagram.tsx';
-@source './InlineFlow.tsx';
+/*
+ * Every colour, font, size, radius and border comes from the host's style variables
+ * (applyHostStyleVariables), with @openai/apps-sdk-ui's values as fallbacks for hosts that send
+ * none. Brand blue is kept only for the rollout bar (a chart) and the Worker node's dot; the
+ * Cloudflare glyph appears only in the Open in Cloudflare button.
+ */
+:root {
+  --wd-bg: var(--color-background-primary, light-dark(#ffffff, #212121));
+  --wd-bg2: var(--color-background-secondary, light-dark(#f9f9f9, #181818));
+  --wd-bg3: var(--color-background-tertiary, light-dark(#f3f3f3, #131313));
+  --wd-fg: var(--color-text-primary, light-dark(#0d0d0d, #ffffff));
+  --wd-fg2: var(--color-text-secondary, light-dark(#5d5d5d, #afafaf));
+  --wd-fg3: var(--color-text-tertiary, light-dark(#8f8f8f, #8f8f8f));
+  --wd-line: var(
+    --color-border-tertiary,
+    light-dark(rgb(13 13 13 / 0.06), rgb(255 255 255 / 0.08))
+  );
+  --wd-line2: var(
+    --color-border-secondary,
+    light-dark(rgb(13 13 13 / 0.12), rgb(255 255 255 / 0.14))
+  );
+  --wd-ring: var(--color-ring-primary, light-dark(#0169cc, #0285ff));
+  --wd-ok: var(--color-text-success, light-dark(#008635, #40c977));
+  --wd-warn: var(--color-text-warning, light-dark(#b25000, #ff9e6c));
+  --wd-danger: var(--color-text-danger, light-dark(#e02e2a, #ff8583));
+  --wd-sans: var(--font-sans, ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif);
+  --wd-mono: var(--font-mono, ui-monospace, 'SF Mono', Menlo, Consolas, monospace);
+  --wd-t-body: var(--font-text-sm-size, 0.875rem);
+  --wd-t-cap: var(--font-text-xs-size, 0.75rem);
+  --wd-lh-body: var(--font-text-sm-line-height, 20px);
+  --wd-lh-cap: var(--font-text-xs-line-height, 16px);
+  /* Emphasis is Kumo's: Text bold, buttons and node titles are medium (500), not semibold. */
+  --wd-w-em: var(--font-weight-medium, 500);
+  --wd-r-sm: var(--border-radius-sm, 6px);
+  --wd-r-md: var(--border-radius-md, 8px);
+  --wd-r-lg: var(--border-radius-lg, 10px);
+  --wd-bw: max(var(--border-width-regular, 1px), 0.5px);
+  /* Cloudflare's accent: the rollout bar and the Worker node's dot. */
+  --wd-accent: light-dark(#0b5cff, #3d8bff);
+  --wd-accent-hover: light-dark(#0a4fdb, #5c9dff);
+  --wd-accent2: color-mix(in srgb, var(--wd-accent) 38%, var(--wd-bg));
+  /* Below the host's composer and home indicator (safeAreaInsets). */
+  --wd-safe-bottom: 0px;
+}
 
-/* Paper Mono (D1 Studio's mono, SIL OFL 1.1: ./fonts/PaperMono-LICENSE.txt). */
-@font-face {
-  font-family: 'Paper Mono';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('./fonts/PaperMono-Regular.subset.woff2') format('woff2');
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--wd-fg);
+  font-family: var(--wd-sans);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  -webkit-font-smoothing: antialiased;
 }
 
 #root {
@@ -25,85 +69,27 @@
   --pad-body-r: 12px;
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
 
-  /* Family surfaces from mcp-apps-design.md */
-  --bg: light-dark(
-    var(--color-kumo-base),
-    color-mix(in oklch, var(--color-kumo-base) 55%, var(--color-kumo-tint))
-  );
-  --tray: light-dark(
-    var(--color-kumo-elevated),
-    color-mix(in oklch, var(--color-kumo-base) 85%, var(--color-kumo-tint))
-  );
-  --hover: light-dark(
-    var(--color-kumo-tint),
-    color-mix(in oklch, var(--color-kumo-base) 30%, var(--color-kumo-tint))
-  );
-
-  /* AA-verified semantic inks (>= 5.5:1 on both --bg and --tray in light and dark) */
-  --muted: light-dark(
-    color-mix(in oklch, var(--text-color-kumo-default) 56%, var(--text-color-kumo-subtle)),
-    color-mix(in oklch, var(--text-color-kumo-default) 58%, var(--text-color-kumo-subtle))
-  );
-  --rollout-ink: light-dark(
-    color-mix(in oklch, var(--color-kumo-brand) 68%, var(--text-color-kumo-strong)),
-    color-mix(in oklch, var(--text-color-kumo-link) 82%, var(--text-color-kumo-strong))
-  );
-  --ok-ink: light-dark(
-    color-mix(in srgb, var(--text-color-kumo-success) 75%, var(--text-color-kumo-strong)),
-    color-mix(in srgb, var(--text-color-kumo-success) 90%, var(--color-white))
-  );
-  --ok-bg: light-dark(
-    color-mix(in srgb, var(--text-color-kumo-success) 8%, var(--bg)),
-    color-mix(in srgb, var(--text-color-kumo-success) 13%, var(--bg))
-  );
-  --ok-border: light-dark(
-    color-mix(in srgb, var(--text-color-kumo-success) 32%, var(--color-kumo-line)),
-    color-mix(in srgb, var(--text-color-kumo-success) 40%, var(--color-kumo-line))
-  );
-  --warn-ink: light-dark(
-    color-mix(in srgb, var(--text-color-kumo-warning) 68%, var(--text-color-kumo-strong)),
-    color-mix(in srgb, var(--text-color-kumo-warning) 88%, var(--color-white))
-  );
-  --warn-bg: light-dark(
-    color-mix(in srgb, var(--text-color-kumo-warning) 7%, var(--bg)),
-    color-mix(in srgb, var(--text-color-kumo-warning) 13%, var(--bg))
-  );
-  --warn-border: light-dark(
-    color-mix(in srgb, var(--text-color-kumo-warning) 36%, var(--color-kumo-line)),
-    color-mix(in srgb, var(--text-color-kumo-warning) 44%, var(--color-kumo-line))
-  );
-  --brand-soft: light-dark(
-    color-mix(in srgb, var(--color-kumo-brand) 14%, var(--bg)),
-    color-mix(in srgb, var(--text-color-kumo-link) 20%, var(--bg))
-  );
-  --wire: light-dark(
-    color-mix(in oklch, var(--color-kumo-line) 82%, var(--text-color-kumo-subtle)),
-    color-mix(in oklch, var(--color-kumo-line) 76%, var(--text-color-kumo-subtle))
-  );
-  --face-shadow: 0 1px 2px light-dark(oklch(0% 0 0 / 0.05), oklch(0% 0 0 / 0.25));
-  --font-mono:
-    'Paper Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
-    'Courier New', monospace;
+  --bg: var(--wd-bg);
+  --tray: var(--wd-bg2);
+  --hover: var(--wd-bg3);
+  --muted: var(--wd-fg2);
+  --warn-ink: var(--wd-warn);
+  --warn-bg: color-mix(in srgb, var(--wd-warn) 8%, var(--wd-bg));
+  --warn-border: color-mix(in srgb, var(--wd-warn) 36%, var(--wd-line2));
+  --ok-ink: var(--wd-ok);
+  --ok-bg: color-mix(in srgb, var(--wd-ok) 8%, var(--wd-bg));
+  --ok-border: color-mix(in srgb, var(--wd-ok) 32%, var(--wd-line2));
+  --wire: var(--wd-line2);
+  --face-shadow: var(--shadow-hairline, 0 0 #0000);
 
   container: wd / inline-size;
   position: relative;
   overflow: hidden;
-  border-radius: 12px;
   background: var(--bg);
-  color: var(--text-color-kumo-default);
-  font-size: 14px;
-  line-height: 20px;
-}
-
-/* Inside 1px ring so no host clips it; no outer shadow. */
-.wd::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  border: 1px solid var(--color-kumo-line);
-  border-radius: inherit;
-  pointer-events: none;
+  color: var(--wd-fg);
+  font-family: var(--wd-sans);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
 }
 
 .wd p,
@@ -135,19 +121,18 @@
 
 .wd :focus-visible,
 .wd-root-wrap[data-kbd] .wd :focus {
-  outline: 2px solid var(--color-kumo-focus, var(--color-kumo-brand));
+  outline: 2px solid var(--wd-ring);
   outline-offset: -2px;
 }
 
 .wd-mono {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 16px;
+  font-family: var(--wd-mono);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
 }
 
 .wd-strong {
-  color: var(--text-color-kumo-strong);
-  font-weight: 500;
+  color: var(--wd-fg);
 }
 
 .wd-muted {
@@ -155,7 +140,7 @@
 }
 
 .wd-danger-text {
-  color: var(--text-color-kumo-danger);
+  color: var(--wd-danger);
 }
 
 .wd-tabnum {
@@ -169,7 +154,7 @@
 
 .wd-warn-inline {
   color: var(--warn-ink);
-  font-weight: 500;
+  font-weight: var(--wd-w-em);
 }
 
 .wd-sep {
@@ -177,40 +162,90 @@
   margin: 0 3px;
 }
 
-/* Kumo Badge compact alignment overrides */
-.wd-kumo-dot {
-  font-size: 12px;
-  line-height: 16px;
-  padding-block: 0;
-  padding-inline: 7px;
-}
-
-.wd-kumo-count {
-  font-size: 12px;
-  line-height: 16px;
-  padding-block: 1px;
-  padding-inline: 6px;
+/*
+ * Count badge: the dashboard's square one (Stratus CountBadge, 18 px, 4 px radius), filled in the
+ * secondary text colour when there is something to count. On/Off pill: status dots in the host's
+ * success colour.
+ */
+.wd-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--wd-fg2);
+  color: var(--wd-bg);
+  font-size: var(--wd-t-cap);
+  line-height: var(--wd-lh-cap);
+  font-weight: normal;
   font-variant-numeric: tabular-nums;
 }
 
-/* ── Family Title Line (40px glyph | 15/20 500 title with 0.75em baseline mark | tabular meta) ── */
-.wd-head {
-  display: grid;
-  grid-template-columns: var(--text) minmax(0, 1fr) auto;
-  grid-template-areas: 'glyph title meta';
+.wd-badge[data-tone='warn'] {
+  background: color-mix(in srgb, var(--wd-warn) 14%, var(--wd-bg));
+  color: var(--wd-warn);
+}
+
+.wd-badge[data-tone='empty'] {
+  background: var(--wd-bg3);
+  color: var(--wd-fg2);
+}
+
+.wd-pill {
+  display: inline-flex;
   align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--wd-bg);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-line2);
+  color: var(--wd-fg);
+  font-size: var(--wd-t-cap);
+  line-height: var(--wd-lh-cap);
+  font-weight: normal;
+  white-space: nowrap;
+}
+
+.wd-pill::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--wd-fg3);
+}
+
+.wd-pill[data-state='enabled']::before {
+  background: var(--wd-ok);
+}
+
+.wd-pill[data-state='unknown'] {
+  color: var(--wd-warn);
+}
+
+.wd-pill[data-state='unknown']::before {
+  background: var(--wd-warn);
+}
+
+/* ── Fullscreen toolbar: no logo, no title, no close (the host draws its own title bar and close) ── */
+.wd-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   min-height: 28px;
-  padding: 6px var(--pad-r) 8px 0;
+  padding: 6px var(--pad-r) 6px 8px;
 }
 
 .wd-glyph {
-  grid-area: glyph;
   display: grid;
   place-items: center;
+  flex: none;
   width: 28px;
   height: 28px;
-  margin-left: 8px;
-  border-radius: 6px;
+  border-radius: var(--wd-r-sm);
   color: var(--muted);
   transition:
     background-color 120ms ease,
@@ -219,54 +254,28 @@
 }
 
 .wd-glyph-danger {
-  color: var(--text-color-kumo-danger);
+  color: var(--wd-danger);
 }
 
 @media (hover: hover) and (pointer: fine) {
   button.wd-glyph:hover {
     background: var(--hover);
-    color: var(--text-color-kumo-strong);
+    color: var(--wd-fg);
   }
 }
 
-.wd-title {
-  grid-area: title;
-  display: flex;
-  align-items: last baseline;
-  gap: 8px;
-  min-width: 0;
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 500;
-  color: var(--text-color-kumo-strong);
-}
-
-.wd-mark {
-  flex: none;
-  width: calc(16px * 49 / 22);
-  height: 16px;
-}
-
-.wd-titletext {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 .wd-meta {
-  grid-area: meta;
   display: flex;
   align-items: center;
   gap: 4px;
-  padding-left: 8px;
+  margin-left: auto;
 }
 
 .wd-count {
   flex: none;
   padding-right: 4px;
-  font-size: 12.5px;
-  line-height: 20px;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   white-space: nowrap;
@@ -279,7 +288,7 @@
   flex: none;
   width: 26px;
   height: 26px;
-  border-radius: 6px;
+  border-radius: var(--wd-r-sm);
   color: var(--muted);
   transition:
     background-color 120ms ease,
@@ -290,7 +299,7 @@
 @media (hover: hover) and (pointer: fine) {
   .wd-ib:hover {
     background: var(--hover);
-    color: var(--text-color-kumo-strong);
+    color: var(--wd-fg);
   }
 }
 
@@ -301,11 +310,11 @@
   flex: none;
   height: 26px;
   padding: 0 8px;
-  border-radius: 6px;
-  font-size: 12.5px;
-  line-height: 20px;
-  font-weight: 500;
-  color: var(--text-color-kumo-default);
+  border-radius: var(--wd-r-sm);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  font-weight: var(--wd-w-em);
+  color: var(--wd-fg);
   white-space: nowrap;
   transition:
     background-color 120ms ease,
@@ -326,10 +335,10 @@
   flex: none;
   height: 26px;
   padding: 0 9px;
-  border-radius: 6px;
-  font-size: 12.5px;
-  line-height: 20px;
-  font-weight: 500;
+  border-radius: var(--wd-r-sm);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  font-weight: var(--wd-w-em);
   white-space: nowrap;
   transition:
     background-color 120ms ease,
@@ -337,22 +346,33 @@
     scale 160ms var(--ease);
 }
 
+.wd-btn-cf {
+  gap: 6px;
+}
+
+/* Kumo's glyph is 49 × 22; orange on an outline button, never on the blue. */
+.wd-btn-cf-mark {
+  flex: none;
+  width: calc(14px * 49 / 22);
+  height: 14px;
+}
+
 .wd-btn-primary {
   padding: 0 10px;
-  background: var(--color-kumo-brand);
-  color: var(--color-white);
+  background: var(--wd-accent);
+  color: #fff;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .wd-btn-primary:hover {
-    background: var(--color-kumo-brand-hover);
+    background: var(--wd-accent-hover);
   }
 }
 
 .wd-btn-ghost {
   background: var(--bg);
-  color: var(--text-color-kumo-default);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+  color: var(--wd-fg);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-line2);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -373,11 +393,11 @@
   flex: none;
   height: 20px;
   padding: 0 6px;
-  border-radius: 5px;
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
-  color: var(--rollout-ink);
+  border-radius: var(--wd-r-sm);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  font-weight: var(--wd-w-em);
+  color: var(--wd-fg2);
   white-space: nowrap;
   transition:
     background-color 120ms ease,
@@ -416,9 +436,9 @@
   flex-direction: column;
   gap: 6px;
   padding: 5px 8px;
-  border-radius: 8px;
+  border-radius: var(--wd-r-md);
   background: var(--warn-bg);
-  box-shadow: inset 0 0 0 1px var(--warn-border);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--warn-border);
 }
 
 .wd-warn-row {
@@ -426,9 +446,9 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--text-color-kumo-strong);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  color: var(--wd-fg);
 }
 
 .wd-warn-ico {
@@ -446,7 +466,7 @@
 
 .wd-cov-inline-wrap {
   padding-top: 5px;
-  border-top: 1px solid var(--warn-border);
+  border-top: var(--wd-bw) solid var(--warn-border);
 }
 
 .wd-warn-strip {
@@ -455,12 +475,12 @@
   gap: 6px;
   margin: 0 12px 6px var(--text);
   padding: 5px 9px;
-  border-radius: 6px;
+  border-radius: var(--wd-r-sm);
   background: var(--warn-bg);
-  box-shadow: inset 0 0 0 1px var(--warn-border);
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--text-color-kumo-strong);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--warn-border);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  color: var(--wd-fg);
 }
 
 /* Receipt Sections */
@@ -469,13 +489,13 @@
   flex-direction: column;
   gap: 2px;
   padding: 4px 9px;
-  border-radius: 8px;
+  border-radius: var(--wd-r-md);
   background: var(--tray);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-line2);
 }
 
 .wd-section[data-incomplete] {
-  box-shadow: inset 0 0 0 1px var(--warn-border);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--warn-border);
 }
 
 .wd-sec-head {
@@ -494,10 +514,9 @@
 }
 
 .wd-sec-title {
-  font-size: 12.5px;
-  line-height: 18px;
-  font-weight: 500;
-  color: var(--text-color-kumo-strong);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  color: var(--wd-fg);
   white-space: nowrap;
 }
 
@@ -518,22 +537,22 @@
   align-items: baseline;
   column-gap: 6px;
   min-height: 17px;
-  font-size: 12.5px;
-  line-height: 17px;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
 }
 
 .wd-rx-k {
   display: inline-flex;
   align-items: center;
-  font-size: 12px;
-  line-height: 17px;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
   color: var(--muted);
   white-space: nowrap;
 }
 
 .wd-rx-host {
   min-width: 0;
-  color: var(--text-color-kumo-strong);
+  color: var(--wd-fg);
   overflow-wrap: anywhere;
 }
 
@@ -542,8 +561,8 @@
 }
 
 .wd-rx-more {
-  font-family: var(--font-sans, inherit);
-  font-size: 12px;
+  font-family: var(--wd-sans);
+  font-size: var(--wd-t-body);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -559,19 +578,19 @@
   gap: 1px;
   margin-top: 1px;
   padding-top: 2px;
-  border-top: 1px solid var(--color-kumo-hairline);
+  border-top: var(--wd-bw) solid var(--wd-line);
 }
 
 .wd-rx-line {
-  font-size: 12.5px;
-  line-height: 17px;
-  color: var(--text-color-kumo-default);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  color: var(--wd-fg);
   overflow-wrap: anywhere;
 }
 
 .wd-rx-line.wd-warn-inline {
   color: var(--warn-ink);
-  font-weight: 500;
+  font-weight: var(--wd-w-em);
 }
 
 .wd-rx-tgroup {
@@ -581,7 +600,7 @@
 }
 
 .wd-rx-tk {
-  font-size: 12px;
+  font-size: var(--wd-t-body);
   color: var(--muted);
 }
 
@@ -602,8 +621,8 @@
 .wd-bind-more-sum {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
   color: var(--muted);
 }
 
@@ -614,9 +633,9 @@
   align-items: baseline;
   margin-top: 1px;
   padding-top: 2px;
-  border-top: 1px solid var(--color-kumo-hairline);
-  font-size: 12.5px;
-  line-height: 17px;
+  border-top: var(--wd-bw) solid var(--wd-line);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
 }
 
 /* Health strip: Logs + Traces + Deployment rollout */
@@ -627,9 +646,9 @@
   flex-wrap: wrap;
   gap: 4px 10px;
   padding: 4px 9px;
-  border-radius: 8px;
+  border-radius: var(--wd-r-md);
   background: var(--bg);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-line2);
 }
 
 .wd-health-obs {
@@ -646,8 +665,8 @@
 }
 
 .wd-health-lbl {
-  font-size: 12px;
-  line-height: 17px;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -665,18 +684,18 @@
   align-items: baseline;
   justify-content: flex-end;
   gap: 6px;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
 }
 
 .wd-deploy-vers {
-  font-size: 12px;
+  font-size: var(--wd-t-body);
   white-space: nowrap;
 }
 
 .wd-rollout-label {
-  color: var(--rollout-ink);
-  font-weight: 500;
+  color: var(--wd-fg);
+  font-weight: var(--wd-w-em);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -696,14 +715,11 @@
 }
 
 .wd-split-primary {
-  background: var(--color-kumo-brand);
+  background: var(--wd-accent);
 }
 
 .wd-split-alt {
-  background: light-dark(
-    color-mix(in srgb, var(--color-kumo-brand) 42%, var(--bg)),
-    color-mix(in srgb, var(--text-color-kumo-link) 52%, var(--bg))
-  );
+  background: var(--wd-accent2);
 }
 
 /* Bindings subgrid table (Type | NAME → target) */
@@ -727,33 +743,33 @@
 }
 
 .wd-b-type {
-  font-size: 12px;
-  line-height: 17px;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
   color: var(--muted);
   white-space: nowrap;
   padding-right: 6px;
 }
 
 .wd-b-name {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 17px;
-  font-weight: 500;
-  color: var(--text-color-kumo-strong);
+  font-family: var(--wd-mono);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  font-weight: var(--wd-w-em);
+  color: var(--wd-fg);
   white-space: nowrap;
 }
 
 .wd-b-arrow {
-  font-size: 12px;
-  line-height: 17px;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
   color: var(--muted);
 }
 
 .wd-b-target {
   min-width: 0;
-  font-size: 12.5px;
-  line-height: 17px;
-  color: var(--text-color-kumo-default);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  color: var(--wd-fg);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -761,9 +777,9 @@
 
 .wd-b-unk {
   flex: none;
-  font-size: 12px;
-  line-height: 17px;
-  font-weight: 500;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  font-weight: var(--wd-w-em);
   color: var(--warn-ink);
   white-space: nowrap;
 }
@@ -773,15 +789,15 @@
 }
 
 .wd-empty-line {
-  font-size: 12.5px;
-  line-height: 18px;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
   color: var(--muted);
 }
 
 /* Outbound (a line inside Bindings) */
 .wd-outbound-text {
   min-width: 0;
-  color: var(--text-color-kumo-default);
+  color: var(--wd-fg);
   overflow-wrap: anywhere;
 }
 
@@ -798,21 +814,21 @@
   justify-content: space-between;
   gap: 6px;
   padding: 3px 7px;
-  border-radius: 5px;
+  border-radius: var(--wd-r-sm);
   background: var(--bg);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-hairline);
-  font-size: 12px;
-  line-height: 16px;
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-line);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
 }
 
 .wd-cov-row[data-tone='warn'] {
   background: var(--warn-bg);
-  box-shadow: inset 0 0 0 1px var(--warn-border);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--warn-border);
 }
 
 .wd-cov-label {
-  font-weight: 500;
-  color: var(--text-color-kumo-strong);
+  font-weight: var(--wd-w-em);
+  color: var(--wd-fg);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -826,7 +842,7 @@
 
 .wd-cov-row[data-tone='warn'] .wd-cov-val {
   color: var(--warn-ink);
-  font-weight: 500;
+  font-weight: var(--wd-w-em);
 }
 
 /* ── Recessed Family Footer Band (holds <= 2 inline actions on the right) ── */
@@ -836,11 +852,11 @@
   justify-content: space-between;
   gap: 8px;
   min-height: 40px;
-  padding: 0 var(--pad-r) 0 var(--text);
-  border-top: 1px solid var(--color-kumo-hairline);
+  padding: 0 var(--pad-r) 0 16px;
+  border-top: var(--wd-bw) solid var(--wd-line);
   background: var(--tray);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
   color: var(--muted);
 }
 
@@ -875,7 +891,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: stretch;
-  border-top: 1px solid var(--color-kumo-hairline);
+  border-top: var(--wd-bw) solid var(--wd-line);
 }
 
 .wd-fs-layout[data-sidebar-open] {
@@ -928,14 +944,14 @@
 .wd-fs-shell,
 .wd-service-shell {
   padding: 3px;
-  border-radius: 10px;
+  border-radius: var(--wd-r-lg);
   background: var(--tray);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-line2);
   min-width: 0;
 }
 
 .wd-fs-shell[data-incomplete] {
-  box-shadow: inset 0 0 0 1px var(--warn-border);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--warn-border);
 }
 
 .wd-fs-head {
@@ -945,10 +961,10 @@
   gap: 6px;
   min-height: 30px;
   padding: 2px 4px 2px 8px;
-  border-radius: 7px;
+  border-radius: var(--wd-r-md);
   background: var(--bg);
   box-shadow:
-    inset 0 0 0 1px var(--color-kumo-line),
+    inset 0 0 0 var(--wd-bw) var(--wd-line2),
     var(--face-shadow);
 }
 
@@ -956,12 +972,12 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--text-color-kumo-strong);
+  font-size: var(--wd-t-body);
+  font-weight: var(--wd-w-em);
+  color: var(--wd-fg);
   padding: 2px 4px;
   margin-left: -4px;
-  border-radius: 5px;
+  border-radius: var(--wd-r-sm);
   min-width: 0;
 }
 
@@ -970,7 +986,7 @@
   place-items: center;
   width: 22px;
   height: 22px;
-  border-radius: 5px;
+  border-radius: var(--wd-r-sm);
   color: var(--muted);
   flex: none;
   transition:
@@ -983,7 +999,7 @@
   .wd-mini-add:hover,
   .wd-fs-title:hover {
     background: var(--hover);
-    color: var(--text-color-kumo-strong);
+    color: var(--wd-fg);
   }
 }
 
@@ -998,8 +1014,8 @@
 .wd-fs-empty,
 .wd-fs-note {
   padding: 2px 4px;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
   color: var(--muted);
 }
 
@@ -1017,10 +1033,10 @@
   width: 100%;
   min-height: 23px;
   padding: 2px 5px;
-  border-radius: 5px;
-  font-size: 12.5px;
-  line-height: 17px;
-  color: var(--text-color-kumo-default);
+  border-radius: var(--wd-r-sm);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  color: var(--wd-fg);
   transition: background-color 120ms ease;
 }
 
@@ -1031,22 +1047,24 @@
 
 .wd-fs-meta {
   flex: none;
-  font-size: 12px;
+  font-size: var(--wd-t-body);
   color: var(--muted);
 }
 
 .wd-fs-brow {
+  box-sizing: border-box;
   display: grid;
-  grid-template-columns: max-content auto minmax(0, 1fr);
+  /* Stratus BindingsGroup: the same 2fr / arrow / 3fr on every row, so the arrows line up. */
+  grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr);
   align-items: baseline;
   gap: 5px;
   width: 100%;
   min-height: 23px;
   padding: 2px 5px;
-  border-radius: 5px;
-  font-size: 12.5px;
-  line-height: 17px;
-  color: var(--text-color-kumo-default);
+  border-radius: var(--wd-r-sm);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  color: var(--wd-fg);
   transition: background-color 120ms ease;
 }
 
@@ -1058,7 +1076,7 @@
 
 :is(.wd-fs-row-flat, .wd-fs-brow, .wd-fs-title, .wd-service-head)[data-selected] {
   background: var(--bg);
-  box-shadow: inset 0 0 0 1.5px var(--color-kumo-brand);
+  box-shadow: inset 0 0 0 1.5px var(--wd-ring);
 }
 
 .wd-fs-bsec {
@@ -1069,27 +1087,28 @@
 
 .wd-fs-bsec + .wd-fs-bsec {
   padding-top: 5px;
-  border-top: 1px solid var(--color-kumo-hairline);
+  border-top: var(--wd-bw) solid var(--wd-line);
 }
 
 /* Fullscreen Worker ServiceCard */
 .wd-service-card {
-  border-radius: 7px;
+  border-radius: var(--wd-r-md);
   background: var(--bg);
   box-shadow:
-    inset 0 0 0 1px var(--color-kumo-line),
+    inset 0 0 0 var(--wd-bw) var(--wd-line2),
     var(--face-shadow);
   overflow: hidden;
 }
 
 .wd-service-head {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 6px;
   width: 100%;
   min-height: 32px;
   padding: 5px 8px;
-  border-bottom: 1px solid var(--color-kumo-hairline);
+  border-bottom: var(--wd-bw) solid var(--wd-line);
   transition: background-color 120ms ease;
 }
 
@@ -1101,26 +1120,29 @@
 
 .wd-code-ico {
   flex: none;
-  color: var(--text-color-kumo-strong);
+  color: var(--wd-fg);
 }
 
 .wd-service-name {
   flex: 1 1 auto;
   min-width: 0;
   overflow-wrap: break-word;
-  font-size: 13px;
-  line-height: 16px;
-  font-weight: 500;
-  color: var(--text-color-kumo-strong);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  font-weight: var(--wd-w-em);
+  color: var(--wd-fg);
 }
 
+/* Stratus ServiceCard: a 14 px blue dot in a 3 px light-blue ring, at the end of the header. */
 .wd-live-dot {
   flex: none;
-  width: 10px;
-  height: 10px;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  margin: 0 2px 0 auto;
   border-radius: 50%;
-  background: var(--color-kumo-brand);
-  box-shadow: 0 0 0 2.5px var(--brand-soft);
+  border: 3px solid color-mix(in srgb, var(--wd-accent) 18%, var(--wd-bg));
+  background: var(--wd-accent);
 }
 
 .wd-service-sec {
@@ -1131,13 +1153,13 @@
 }
 
 .wd-service-sec + .wd-service-sec {
-  border-top: 1px solid var(--color-kumo-hairline);
+  border-top: var(--wd-bw) solid var(--wd-line);
 }
 
 .wd-sec-label {
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  font-weight: normal;
   color: var(--muted);
 }
 
@@ -1145,9 +1167,9 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 12.5px;
-  line-height: 18px;
-  color: var(--text-color-kumo-default);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  color: var(--wd-fg);
 }
 
 .wd-kv-row > :first-child {
@@ -1157,7 +1179,7 @@
 .wd-leader {
   flex: 1 1 auto;
   min-width: 4px;
-  border-bottom: 1px dotted var(--color-kumo-line);
+  border-bottom: 1px dotted var(--wd-line2);
 }
 
 .wd-deploy-top {
@@ -1165,8 +1187,8 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 6px;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
 }
 
 .wd-ver-row {
@@ -1174,8 +1196,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
   color: var(--muted);
 }
 
@@ -1193,14 +1215,11 @@
 }
 
 .wd-ver-dot-primary {
-  background: var(--color-kumo-brand);
+  background: var(--wd-accent);
 }
 
 .wd-ver-dot-alt {
-  background: light-dark(
-    color-mix(in srgb, var(--color-kumo-brand) 42%, var(--bg)),
-    color-mix(in srgb, var(--text-color-kumo-link) 52%, var(--bg))
-  );
+  background: var(--wd-accent2);
 }
 
 .wd-fs-previews {
@@ -1208,20 +1227,20 @@
   flex-direction: column;
   gap: 2px;
   padding-top: 5px;
-  border-top: 1px solid var(--color-kumo-hairline);
+  border-top: var(--wd-bw) solid var(--wd-line);
   min-width: 0;
 }
 
 .wd-fs-preview-host {
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--text-color-kumo-default);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  color: var(--wd-fg);
   overflow-wrap: break-word;
 }
 
 /* Fullscreen Docked Inspector Sidebar (never floating) */
 .wd-fs-sidebar {
-  border-left: 1px solid var(--color-kumo-hairline);
+  border-left: var(--wd-bw) solid var(--wd-line);
   background: var(--tray);
   min-width: 0;
   height: 100%;
@@ -1249,18 +1268,18 @@
 }
 
 .wd-sb-title {
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 600;
-  color: var(--text-color-kumo-strong);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  font-weight: var(--wd-w-em);
+  color: var(--wd-fg);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .wd-sb-note {
-  font-size: 12.5px;
-  line-height: 18px;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
   color: var(--muted);
 }
 
@@ -1269,16 +1288,16 @@
   flex-direction: column;
   gap: 6px;
   padding: 9px 10px;
-  border-radius: 8px;
+  border-radius: var(--wd-r-md);
   background: var(--bg);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-line2);
 }
 
 .wd-sb-name {
-  font-size: 14px;
-  line-height: 19px;
-  font-weight: 600;
-  color: var(--text-color-kumo-strong);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  font-weight: var(--wd-w-em);
+  color: var(--wd-fg);
 }
 
 .wd-sb-meta-row {
@@ -1286,8 +1305,8 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
   color: var(--muted);
 }
 
@@ -1296,12 +1315,12 @@
   align-items: flex-start;
   gap: 6px;
   padding: 6px 8px;
-  border-radius: 6px;
+  border-radius: var(--wd-r-sm);
   background: var(--warn-bg);
-  box-shadow: inset 0 0 0 1px var(--warn-border);
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--text-color-kumo-strong);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--warn-border);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  color: var(--wd-fg);
 }
 
 .wd-sb-warn svg {
@@ -1315,7 +1334,7 @@
   flex-direction: column;
   gap: 5px;
   padding-top: 6px;
-  border-top: 1px solid var(--color-kumo-hairline);
+  border-top: var(--wd-bw) solid var(--wd-line);
 }
 
 .wd-detail-kv {
@@ -1323,8 +1342,8 @@
   grid-template-columns: 56px minmax(0, 1fr);
   align-items: baseline;
   gap: 6px;
-  font-size: 12px;
-  line-height: 17px;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
 }
 
 .wd-detail-kv dt {
@@ -1332,7 +1351,7 @@
 }
 
 .wd-detail-kv dd {
-  color: var(--text-color-kumo-default);
+  color: var(--wd-fg);
 }
 
 .wd-sb-actions {
@@ -1348,12 +1367,12 @@
 
 .wd-draft-box {
   padding: 10px 11px;
-  border-radius: 8px;
+  border-radius: var(--wd-r-md);
   background: var(--bg);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
-  font-size: 12.5px;
-  line-height: 18px;
-  color: var(--text-color-kumo-strong);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-line2);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  color: var(--wd-fg);
   overflow-wrap: anywhere;
 }
 
@@ -1364,33 +1383,33 @@
   justify-content: space-between;
   gap: 8px;
   padding: 7px 9px;
-  border-radius: 8px;
+  border-radius: var(--wd-r-md);
   background: var(--ok-bg);
-  box-shadow: inset 0 0 0 1px var(--ok-border);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--ok-border);
 }
 
 .wd-receipt-ok {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--wd-t-body);
+  font-weight: var(--wd-w-em);
   color: var(--ok-ink);
 }
 
 .wd-meta-inline {
-  font-size: 12px;
+  font-size: var(--wd-t-body);
   white-space: nowrap;
 }
 
 .wd-tool-err {
   margin: 0 12px 8px var(--text) !important;
   padding: 5px 8px;
-  border-radius: 6px;
+  border-radius: var(--wd-r-sm);
   background: var(--tray);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
-  font-size: 12px;
-  color: var(--text-color-kumo-danger);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-line2);
+  font-size: var(--wd-t-body);
+  color: var(--wd-danger);
 }
 
 /* Fullscreen stage responsive reflow (when sidebar opens at 820px, or in Claude's ~320px side panel) */
@@ -1462,7 +1481,7 @@
 
   .wd-fs-sidebar {
     border-left: 0;
-    border-top: 1px solid var(--color-kumo-hairline);
+    border-top: var(--wd-bw) solid var(--wd-line);
   }
 }
 
@@ -1471,8 +1490,8 @@
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  border: 1.5px solid var(--color-kumo-line);
-  border-top-color: var(--text-color-kumo-default);
+  border: 1.5px solid var(--wd-line2);
+  border-top-color: var(--wd-fg);
   animation: wd-spin 700ms linear infinite;
 }
 
@@ -1491,7 +1510,7 @@
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding: 2px var(--pad-body-r) 10px var(--text);
+  padding: 16px;
 }
 
 .wd-skel-box {
@@ -1499,9 +1518,9 @@
   flex-direction: column;
   gap: 6px;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--wd-r-md);
   background: var(--tray);
-  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-line2);
 }
 
 .wd-skel-row {
@@ -1513,8 +1532,8 @@
 .wd-skel-line,
 .wd-skel-pill {
   display: block;
-  border-radius: 5px;
-  background: var(--color-kumo-fill);
+  border-radius: var(--wd-r-sm);
+  background: var(--wd-bg3);
   animation: wd-pulse 1.4s ease-in-out infinite;
 }
 
@@ -1550,7 +1569,7 @@
 
 .wd-skel-wide {
   flex: 1 1 auto;
-  border-radius: 6px;
+  border-radius: var(--wd-r-sm);
 }
 
 @keyframes wd-pulse {
@@ -1564,13 +1583,21 @@
 }
 
 .wd-err-body {
-  padding: 2px var(--pad-body-r) 12px var(--text);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px;
+}
+
+.wd-err-ico {
+  flex: none;
+  margin-top: 2px;
 }
 
 .wd-err-msg {
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--text-color-kumo-default);
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  color: var(--wd-fg);
   overflow-wrap: anywhere;
 }
 
@@ -1581,7 +1608,7 @@
   }
 
   .wd-receipt-body {
-    padding: 2px 10px 8px 10px;
+    padding: 10px 10px 8px 10px;
     gap: 6px;
   }
 
@@ -1638,14 +1665,46 @@
     min-height: 44px;
     min-width: 44px;
     padding: 0 10px;
-    border-radius: 8px;
+    border-radius: var(--wd-r-md);
   }
 
   .wd-skel-body,
   .wd-err-body {
-    padding-left: 12px;
-    padding-right: 12px;
+    padding: 12px;
   }
+}
+
+/* Narrow: both actions share one row, each half of it. */
+@container wd (width < 440px) {
+  .wd-footer-acts {
+    flex-basis: 100%;
+  }
+
+  .wd-footer-acts > .wd-tap-target {
+    flex: 1 1 0;
+  }
+}
+
+/* Any touch screen gets 44 px taps, tablets at desktop widths included. */
+@media (pointer: coarse) {
+  .wd-disc-btn {
+    min-height: 44px;
+    min-width: 44px;
+    margin-block: -12px;
+    padding-inline: 8px;
+  }
+
+  .wd-tap-target {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 12px;
+    border-radius: var(--wd-r-md);
+  }
+}
+
+/* Fullscreen: the last row stays above the host's composer and home indicator. */
+.wd-fs-root > .wd-footer {
+  padding-bottom: var(--wd-safe-bottom);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1669,11 +1728,12 @@
   column-gap: 26px;
   row-gap: 26px;
   align-items: start;
-  padding: 2px var(--pad-body-r) 12px;
+  padding: 12px var(--pad-body-r) 12px;
 }
 
+/* No title row above: the first thing in the card gets the top padding. */
 .wd-fl-warn {
-  margin: 0 var(--pad-body-r) 8px;
+  margin: 12px var(--pad-body-r) 0;
 }
 
 .wd-fl-wires {
@@ -1737,7 +1797,7 @@
 
 .wd-fl-tag {
   flex: none;
-  font-size: 12px;
+  font-size: var(--wd-t-body);
   color: var(--muted);
 }
 
@@ -1749,7 +1809,7 @@
 .wd-fl-tk {
   flex: none;
   min-width: 46px;
-  font-size: 12px;
+  font-size: var(--wd-t-body);
   color: var(--muted);
 }
 
@@ -1768,7 +1828,7 @@
 }
 
 .wd-fl-vers {
-  font-size: 11.5px;
+  font-size: var(--wd-t-body);
   white-space: nowrap;
 }
 
@@ -1779,12 +1839,12 @@
   column-gap: 6px;
   min-height: 23px;
   padding: 3px 5px;
-  font-size: 12.5px;
-  line-height: 17px;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
 }
 
 .wd-fl-btype {
-  font-size: 12px;
+  font-size: var(--wd-t-body);
   color: var(--muted);
 }
 
@@ -1797,8 +1857,8 @@
 }
 
 .wd-fl-more-sum {
-  font-size: 12px;
-  line-height: 16px;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
   color: var(--muted);
 }
 
@@ -1807,7 +1867,7 @@
   flex-direction: column;
   gap: 2px;
   padding-top: 5px;
-  border-top: 1px solid var(--color-kumo-hairline);
+  border-top: var(--wd-bw) solid var(--wd-line);
 }
 
 .wd-fl-subhead {
@@ -1835,10 +1895,6 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-.wd-fl[data-narrow] .wd-fl-brow {
-  grid-template-columns: 64px max-content auto minmax(0, 1fr);
-}
-
 .wd-fs-empty.wd-warn-inline {
   color: var(--warn-ink);
 }
@@ -1861,7 +1917,45 @@
 .wd-fl .wd-fl-brow {
   min-height: 20px;
   padding: 1px 5px;
-  grid-template-columns: 70px max-content auto minmax(0, 1fr);
+}
+
+/*
+ * One grid for the whole list, rows on its subgrid: the name column is as wide as the longest
+ * name (up to 40%), so every arrow sits in one column, as in the dashboard's Bindings node.
+ */
+.wd-fl-binds {
+  display: grid;
+  grid-template-columns: 70px fit-content(40%) auto minmax(0, 1fr);
+}
+
+.wd-fl[data-narrow] .wd-fl-binds {
+  grid-template-columns: 64px fit-content(40%) auto minmax(0, 1fr);
+}
+
+.wd-fl .wd-fl-binds > .wd-fl-brow {
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+/* Triggers and Tails & DLQ rows stay one line too. */
+.wd-fl-trow > .wd-fs-val {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* One line per binding, both sides truncated as in the dashboard, so the arrows stay in a column. */
+:is(.wd-fl-bname, .wd-fl-btarget, .wd-fs-bname, .wd-fs-btarget) {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wd-fl-brow > svg,
+.wd-fs-brow > svg {
+  align-self: center;
 }
 
 .wd-fl .wd-fs-head {
@@ -1885,12 +1979,12 @@
 }
 
 .wd-fl-host {
-  font-size: 12px;
+  font-size: var(--wd-t-body);
 }
 
 .wd-fl-unk {
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--wd-t-body);
   color: var(--warn-ink);
 }
 
@@ -1919,16 +2013,16 @@
 .wd-shelled .wd-sec-head {
   min-height: 28px;
   padding: 2px 4px 2px 8px;
-  border-radius: 7px;
+  border-radius: var(--wd-r-md);
   background: var(--bg);
   box-shadow:
-    inset 0 0 0 1px var(--color-kumo-line),
+    inset 0 0 0 var(--wd-bw) var(--wd-line2),
     var(--face-shadow);
 }
 
 .wd-shelled .wd-health-strip {
   box-shadow:
-    inset 0 0 0 1px var(--color-kumo-line),
+    inset 0 0 0 var(--wd-bw) var(--wd-line2),
     var(--face-shadow);
 }
 
@@ -1938,7 +2032,19 @@
 
 .wd-shelled .wd-health-mark {
   display: inline-flex;
-  color: var(--text-color-kumo-strong);
+  align-items: center;
+  gap: 8px;
+  flex-basis: 100%;
+  min-width: 0;
+  color: var(--wd-fg);
+}
+
+.wd-health-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: var(--wd-w-em);
 }
 
 .wd-shelled .wd-receipt-body > :is(.wd-health-strip, [data-section='bindings'])::before {
@@ -1986,4 +2092,26 @@
 
 .wd-shelled .wd-section {
   padding-bottom: 3px;
+}
+
+/*
+ * Inline cards are Kumo's layered LayerCard: the card is the elevated surface, the content is the
+ * Primary layer (base background, 8 px radius, its own ring) and the footer is the Secondary layer
+ * on the elevated surface below it. The host draws the outer frame (prefersBorder), so the Primary
+ * sits flush with it and only its bottom corners show, above the footer.
+ */
+.wd:not(.wd-fs-root) {
+  background: var(--tray);
+}
+
+.wd:not(.wd-fs-root) > :is(.wd-layer, .wd-receipt-body, .wd-skel-body, .wd-err-body) {
+  position: relative;
+  background: var(--bg);
+  border-radius: var(--wd-r-md);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-line2);
+}
+
+.wd:not(.wd-fs-root) > .wd-footer {
+  border-top: 0;
+  background: transparent;
 }

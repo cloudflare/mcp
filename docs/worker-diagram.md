@@ -10,16 +10,11 @@ Given an exact Worker name (and optionally its account), the collector makes a b
 
 ## The view
 
-Inline, the App is one card that follows the Claude and ChatGPT inline-card rules: no drill-ins, no menus, no nested scroll, and exactly two actions at the bottom, **Full map** (fullscreen) and **Open in dashboard**. The card answers "which URL reaches this Worker" first:
+Inline, the App is one card drawn as the dashboard's Worker flow diagram: Domains & routes and Triggers on top, converging on the Worker node (Logs, Traces and the deployment split), which points at Bindings and at Tails & DLQ. It follows the Claude and ChatGPT inline-card rules: no drill-ins, menus or nested scroll, and exactly two actions at the bottom, **Full map** (fullscreen) and **Open in Cloudflare**, an outline button with the Cloudflare glyph (as Vercel's "Open in Vercel"); it is the only place the logo appears in the card. Only the "+N" disclosures and those two actions are interactive; they reach every item, so hosts without fullscreen lose nothing. Below 440 px the card becomes a list in the same node shells joined by down-arrows, with the Worker node carrying the name.
 
-- **Traffic in**: each workers.dev URL, custom domain and route with its own On/Off badge, then crons, queues and calling Workers on one line.
-- **Observability and rollout**: Logs and Traces On/Off, and the deployment split (`Gradual 90/10` and its versions).
-- **Bindings**: `type · NAME → resource`. All are shown up to 8; above that, 6 plus a disclosure that names every hidden type. Outgoing tails and dead-letter queues follow.
-- **Footer**: what was not read (`Config only · email triggers not read`, or the partial coverage).
+The host draws the App's name, the Cloudflare icon (declared as the tool's and the server's `icons`), the frame (`prefersBorder: true`) and the close button, so the card has no logo, title row, ring or exit button. Colours, fonts, sizes, radii and border width come from the host's style variables, with `@openai/apps-sdk-ui`'s values as fallbacks; Cloudflare blue is kept for the rollout bar and the Worker node's dot. Text uses two sizes (`--font-text-sm-size`, and `--font-text-xs-size` for badges and pills) and two weights, regular and Kumo's medium (`--font-weight-medium`). Details follow the dashboard's diagram (Stratus `ServiceArchitecture`): square count badges, the Worker glyph and blue dot on the Worker node, and one-line binding rows whose arrows share a column. Disclosures and both actions are 44 px on narrow cards and on any coarse pointer. Loading shows a skeleton and says what it is reading, with no spinner.
 
-In-place disclosures ("Show 4 more", the preview URL, coverage details) reach every item, so hosts without fullscreen lose nothing. Taps are at least 44px at narrow widths.
-
-Fullscreen is the canvas with a docked inspector, opened with the Worker selected. Selecting a node moves focus to the inspector's heading and calls `updateModelContext`; Escape returns focus to the node. The inspector holds per-item dashboard links and the only drafts: Add binding, Add custom domain or route, and Turn on Logs or Traces when they're off. A draft is sent to chat with `sendMessage` for the agent to carry out. For a service binding or calling Worker, **Map <worker>** calls `workers_diagram` again for that Worker; the App never writes and calls no other server tool.
+Fullscreen is the canvas with a docked inspector, opened with the Worker selected. Its toolbar has Inspector, Coverage and Open in dashboard (and Back after **Map <worker>**); its last row stays above `safeAreaInsets.bottom`. Selecting a node moves focus to the inspector's heading and calls `updateModelContext`; Escape returns focus to the node. The inspector holds per-item dashboard links and the only drafts: Add binding, Add custom domain or route, and Turn on Logs or Traces when they're off. A draft is sent to chat with `sendMessage` for the agent to carry out. For a service binding or calling Worker, **Map <worker>** calls `workers_diagram` again for that Worker; the App never writes and calls no other server tool.
 
 ## Implementation
 
@@ -28,7 +23,7 @@ Built on the shared MCP Apps foundation (`docs/mcp-apps.md`).
 - `src/worker-diagram/contract.ts`: input and output schemas and tool metadata.
 - `src/worker-diagram/collect.ts`, `data.ts`, `project.ts`: the collector. It reads with the generated tools' plans and `apiCallResult`, so refusals and scope step-up match the direct tools.
 - `src/worker-diagram/tool.ts`: `workerDiagramApp`, a `defineMcpApp` around the collector.
-- `src/worker-diagram/app/`: the React/Kumo view, mounted with the shared `mountMcpApp`. `presentation.ts` turns the validated `structuredContent` into the view model `Diagram.tsx` renders; `worker-diagram.css` styles it.
+- `src/worker-diagram/app/`: the React view (`InlineFlow.tsx`, `Diagram.tsx`), styled with the host's variables and no Kumo components. `model.ts` turns the validated `structuredContent` into the view model they render; `worker-diagram.css` styles it.
 - `npm run app:build -- worker-diagram` regenerates `app-html.generated.ts`.
 
 Tests are in `tests/worker-diagram/`.
