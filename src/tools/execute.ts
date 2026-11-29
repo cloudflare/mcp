@@ -687,8 +687,19 @@ When the session has access to multiple accounts, pass account_id. ${ACCOUNT_DIS
 To turn on a product for an account, such as R2, create an account subscription: POST /accounts/{account_id}/subscriptions with body { rate_plan: { id } }. Rate plan IDs include r2_paid (R2 Storage) and teams_free (Zero Trust). Only plans with no base charge can be created. The server asks the user to confirm first.
 
 Your code must be an async arrow function that returns data, not a Response or ReadableStream.
-cloudflare.request() returns a successful HTTP Response. Use await response.json(), response.text(), or response.arrayBuffer() for small bodies. Most Cloudflare JSON APIs wrap their payload in { success, errors, messages, result }; check the endpoint's schema and handle application-level errors in HTTP 2xx bodies. For large responses, read response.body in chunks, cancel the reader when you have enough, and return a small summary. Bytes your code returns appear as { base64, byteLength }.
-A failed request throws an Error naming the method, path, HTTP status and Cloudflare's errors. For HTTP 401/403 it also says which permission the endpoint needs and whether reconnecting will help. Requests slow down by themselves near a rate limit. For HTTP 429 the error says how long Cloudflare asks to wait; until then, requests under the same limit are not sent and throw too, so stop instead of catching and continuing.
+cloudflare.request() returns a successful HTTP Response. Choose how to read it using the endpoint's response schema and the Content-Type header. For small bodies, use await response.json() for JSON, await response.text() for known text, or await response.arrayBuffer() for binary (images, PDFs, archives). Treat application/octet-stream as bytes unless you know the contents are text, such as a KV value written as text. For large downloads, read response.body in chunks, cancel the reader when you have enough, and return a small summary. Bytes your code returns appear as { base64, byteLength }.
+
+Most Cloudflare JSON APIs return { success, errors, messages, result, result_info? }. For these endpoints, check body.success === false even on HTTP 2xx before using body.result or reporting success. Don't assume an envelope for bare JSON or GraphQL. On list endpoints, use body.result_info (such as total_pages or cursor, per the endpoint schema) to fetch more pages.
+
+HTTP failures throw an Error naming the method, path, HTTP status and Cloudflare's errors. For HTTP 401/403 it also says which permission the endpoint needs and whether reconnecting will help. Requests slow down by themselves near a rate limit. For HTTP 429 the error says how long Cloudflare asks to wait; until then, requests under the same limit are not sent and throw too, so stop instead of catching and continuing.
+
+Example: One page of an enveloped JSON list:
+async () => {
+  const response = await cloudflare.request({ method: "GET", path: "/zones", query: { page: 1, per_page: 10 } });
+  const body = await response.json();
+  if (body.success === false) throw new Error(JSON.stringify(body.errors));
+  return { result: body.result, result_info: body.result_info };
+}
 
 Example: Worker with bindings (a multipart/form-data upload):
 async () => {
@@ -698,7 +709,9 @@ async () => {
   form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
   form.append("worker.js", new Blob([code], { type: "application/javascript+module" }), "worker.js");
   const response = await cloudflare.request({ method: "PUT", path: \`/accounts/\${accountId}/workers/scripts/my-worker\`, body: form });
-  return response.json();
+  const body = await response.json();
+  if (body.success === false) throw new Error(JSON.stringify(body.errors));
+  return body;
 }`
 
 const ACCOUNT_ID_PARAM_DESCRIPTION =
