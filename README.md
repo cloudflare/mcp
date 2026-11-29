@@ -175,6 +175,34 @@ execute({
 });
 ```
 
+### Stream large API responses
+
+`cloudflare.request()` buffers up to 8 MiB per API response. `truncate: false` only affects the tool result, not this limit. Use `cloudflare.requestStream()` for larger responses such as Worker code, R2 objects, or analytics exports. It takes the same options and returns a successful HTTP `Response`. It still throws for non-2xx responses. If an API reports errors inside a 2xx response body, check those yourself.
+
+Read only what you need and return a small result to the MCP client. For example, inspect the `Content-Type` and the first chunk of a Worker's deployed code without downloading the rest:
+
+```javascript
+async () => {
+  const response = await cloudflare.requestStream({
+    method: 'GET',
+    path: `/accounts/${accountId}/workers/scripts/my-worker/content/v2`,
+    query: { omit: 'sourcemaps' },
+  });
+  const contentType = response.headers.get('content-type');
+  const reader = response.body?.getReader();
+  if (!reader) return { contentType, preview: '' };
+
+  try {
+    const { value } = await reader.read();
+    return { contentType, preview: new TextDecoder().decode(value?.subarray(0, 1024)) };
+  } finally {
+    await reader.cancel();
+  }
+}
+```
+
+The preview includes any multipart headers in that chunk. To process the entire response, read and process chunks in a loop instead of calling `response.text()`, `response.json()`, or `response.arrayBuffer()`, which buffer the whole body.
+
 ### GraphQL Analytics API
 
 The server automatically detects and handles Cloudflare's GraphQL Analytics API endpoints. GraphQL queries work seamlessly through the same `execute` tool:

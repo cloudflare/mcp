@@ -137,6 +137,7 @@ export function refusalFor(
 
 /** An empty list with `result_info` is a couple of hundred bytes; longer bodies aren't read. */
 const MAX_EMPTY_LIST_BYTES = 4096
+export const MAX_API_ERROR_BYTES = 64 * 1024
 
 function isJson(response: Response): boolean {
   const type = (response.headers.get('content-type') ?? '').split(';', 1)[0].trim().toLowerCase()
@@ -208,26 +209,26 @@ export async function reviewResponse(
 
   if (refused) {
     // A 403 says in its body whether it refused the credential; a 401 always did.
-    const text = response.status === 403 ? await response.text() : undefined
-    const body = text === undefined ? response.body : text
-    const refusal = refusalFor(
-      response.status,
-      text === undefined ? undefined : parseJson(text),
-      method,
-      authorization,
-      permissions
-    )
-    return refusal ? withRefusalHeaders(response, body, refusal) : withBody(response, body)
+    const text = response.status === 403 ? await inspectBody(response, MAX_API_ERROR_BYTES) : ''
+    if (text === undefined) {
+      return response
+    }
+    const refusal = refusalFor(response.status, parseJson(text), method, authorization, permissions)
+    return refusal ? withRefusalHeaders(response, response.body, refusal) : response
   }
   if (!emptyListProvesNothing(method, authorization, permissions)) {
     return response
   }
 
-  const text = await response.text()
+  const text = await inspectBody(response, MAX_EMPTY_LIST_BYTES)
+  if (text === undefined) {
+    return response
+  }
   const refusal = refusalFor(response.status, parseJson(text), method, authorization, permissions)
   if (!refusal) {
-    return withBody(response, text)
+    return response
   }
+  await response.body?.cancel()
   const refused403 = new Response(null, {
     status: refusal.status,
     headers: { 'Content-Type': 'application/json' }
@@ -235,13 +236,30 @@ export async function reviewResponse(
   return withRefusalHeaders(refused403, JSON.stringify(filteredListBody()), refusal)
 }
 
-/** `response` with `body`, whose stream was read to decide. */
-function withBody(response: Response, body: BodyInit | null): Response {
-  return new Response(body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers: response.headers
-  })
+async function inspectBody(response: Response, maxBytes: number): Promise<string | undefined> {
+  const reader = (response.clone().body as ReadableStream<Uint8Array> | null)?.getReader()
+  if (!reader) {
+    return ''
+  }
+  const decoder = new TextDecoder()
+  let bytes = 0
+  let text = ''
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) {
+        return text + decoder.decode()
+      }
+      bytes += value.byteLength
+      if (bytes > maxBytes) {
+        void reader.cancel().catch(() => undefined)
+        return undefined
+      }
+      text += decoder.decode(value, { stream: true })
+    }
+  } finally {
+    reader.releaseLock()
+  }
 }
 
 function withRefusalHeaders(response: Response, body: BodyInit | null, refusal: Refusal): Response {

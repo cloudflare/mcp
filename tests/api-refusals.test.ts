@@ -110,6 +110,48 @@ describe('execute explains a refused request', () => {
     expect(text).toContain('reconnecting will not help')
   })
 
+  it('preserves the OAuth scope explanation for requestStream', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read'])
+    refuseDnsRecords()
+
+    const text = await execute(token, GET_DNS.replace('request(', 'requestStream('))
+
+    expect(text).toContain(`Cloudflare API error: GET ${DNS_PATH} returned HTTP 403.`)
+    expect(text).toContain('`dns.read` (DNS Read)')
+  })
+
+  it('limits the successful JSON list probe and passes through the original body', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read'])
+    const prefix = '{"success":true,"result":[{"id":"record"}],"padding":"'
+    const upstream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(prefix + 'x'.repeat(8192)))
+      }
+    })
+    server.use(
+      http.get(
+        `${API_BASE}${DNS_PATH}`,
+        () => new HttpResponse(upstream, { headers: { 'Content-Type': 'application/json' } })
+      )
+    )
+
+    const text = await execute(
+      token,
+      `async () => {
+        const response = await cloudflare.requestStream({ method: "GET", path: "${DNS_PATH}" });
+        const reader = response.body.getReader();
+        try {
+          const { value } = await reader.read();
+          return new TextDecoder().decode(value.subarray(0, ${prefix.length}));
+        } finally {
+          await reader.cancel();
+        }
+      }`
+    )
+
+    expect(text).toBe(prefix)
+  })
+
   it('points to an API token for an endpoint OAuth cannot reach', async () => {
     const token = await connectWithOAuth(['user:read', 'account:read'], {
       id: ACCOUNT_ID,

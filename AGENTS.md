@@ -240,7 +240,7 @@ Cloudflare refuses some endpoints without the permission (D1, KV, R2) but filter
 - An empty list, in the envelope's `result` or bare. A list with rows is never doubted.
 - None of the endpoint's permissions is Account Settings Read, Memberships Read or User Details Read. The baseline scopes sit outside the catalog and grant those for some endpoints (`/accounts/{account_id}/members`, `/memberships`, `/user/invites` answer with data) but not others (`audit_logs`, alerting refuse), so an empty list there could be genuine and is left alone. They are never counted as held for a real refusal.
 
-The refusal's body (`filteredListBody()`) says Cloudflare answered 200 with an empty list, so the error doesn't pretend Cloudflare sent the 403. An account that really has none is asked for the scope once; after that the empty list is trusted. `execute` reads the body only once the decision is `missing`, and not when `Content-Length` exceeds 4 KB.
+The refusal's body (`filteredListBody()`) says Cloudflare answered 200 with an empty list, so the error doesn't pretend Cloudflare sent the 403. An account that really has none is asked for the scope once; after that the empty list is trusted. `execute` probes successful JSON bodies only when the decision is `missing` and inspects at most 4 KiB. If the body exceeds that limit, it passes through the original stream without inferring a refusal. It inspects at most 64 KiB of a 403 body before deciding whether it refused the credential.
 
 #### Step-up (`insufficient_scope`)
 
@@ -306,6 +306,8 @@ Responses capped at ~6,000 tokens (~24KB). `src/truncate.ts` shrinks oversized J
 The cap is on by default in Code Mode and off for the direct tools (`?codemode=false`): `createServer` defaults `truncateToolResult` to `codemode`. Clients without code mode of their own use our Code Mode, where results go straight to the model. Clients with their own code mode use the direct tools and parse each result in their own code, so a capped result would lose data.
 
 In Code Mode, `search` and `execute` take an optional `truncate` boolean. `truncate: false` returns that call's result whole, for an agent writing it to a file or pipe rather than reading it; `truncate: true` caps it. An omitted `truncate` uses the connection's default. Its description doesn't state the default, because the tool metadata is the same for every connection. The direct tools take no such argument.
+
+Separately, `cloudflare.request()` rejects API response bodies over 8 MiB before parsing them, regardless of `truncate`. `cloudflare.requestStream()` takes the same options and uses the same outbound controls. It returns a successful HTTP `Response` for the sandbox to consume in chunks and throws for non-2xx responses. The MCP client still gets only the callback's final return value.
 
 `?truncateToolResult=` still sets the connection's default in either mode (on unless the value is exactly `false`), but it is no longer documented in the README. It stays because clients use it: ~60,000 `/mcp?truncateToolResult=false` requests in a sampled week of Workers Logs, and removing it would start truncating their results. `src/mcp-handler.ts` reads it next to `?codemode=false`.
 

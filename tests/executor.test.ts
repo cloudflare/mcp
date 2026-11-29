@@ -12,6 +12,7 @@ import { clearKv } from './helpers/kv'
 import { clearSpec, seedSpec } from './helpers/spec'
 import { callTool, toolText } from './helpers/mcp'
 import { server } from './setup/msw'
+import { MAX_BUFFERED_RESPONSE_MIB } from '../src/constants'
 import { MOST_IN_FLIGHT, setWaitBudgetMs } from '../src/rate-limit'
 
 /**
@@ -298,6 +299,140 @@ describe('execute: binary responses', () => {
       expect(text).toBe('a,b\n1,2')
     }
   )
+})
+
+describe('execute: streamed and bounded responses', () => {
+  it.each([
+    {
+      path: `/accounts/${ACCOUNT_ID}/workers/scripts/example/content/v2`,
+      contentType: 'multipart/form-data; boundary=example',
+      firstChunk: '--example\r\nContent-Type: application/javascript+module\r\n\r\n'
+    },
+    {
+      path: `/accounts/${ACCOUNT_ID}/r2/buckets/b/objects/large.bin`,
+      contentType: 'application/octet-stream',
+      firstChunk: '\u0000\u0001'
+    },
+    {
+      path: '/analytics/sql',
+      contentType: 'application/x-ndjson',
+      firstChunk: '{"value":"1"}\n'
+    }
+  ])('reads a prefix and returns before EOF for $contentType', async (fixture) => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    const bytes = new TextEncoder().encode(fixture.firstChunk)
+    let authorization: string | null = null
+    let accept: string | null = null
+    let query: string | null = null
+    const upstream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes)
+      }
+    })
+    server.use(
+      http.get(`${API_BASE}${fixture.path}`, ({ request }) => {
+        authorization = request.headers.get('authorization')
+        accept = request.headers.get('accept')
+        query = new URL(request.url).searchParams.get('sample')
+        return new HttpResponse(upstream, { headers: { 'Content-Type': fixture.contentType } })
+      })
+    )
+
+    const result = await callTool(API_TOKEN, 'execute', {
+      code: `async () => {
+        const response = await cloudflare.requestStream({
+          method: "GET", path: ${JSON.stringify(fixture.path)}, query: { sample: true },
+          headers: { Accept: ${JSON.stringify(fixture.contentType)} }
+        });
+        const reader = response.body.getReader();
+        const received = new Uint8Array(${bytes.byteLength});
+        let offset = 0;
+        try {
+          while (offset < received.length) {
+            const { value, done } = await reader.read();
+            if (done) throw new Error("Unexpected EOF");
+            const prefix = value.subarray(0, received.length - offset);
+            received.set(prefix, offset);
+            offset += prefix.byteLength;
+          }
+        } finally {
+          await reader.cancel();
+        }
+        return { status: response.status, contentType: response.headers.get("content-type"), bytes: [...received] };
+      }`
+    })
+
+    expect(result.result?.isError).toBeFalsy()
+    expect(JSON.parse(toolText(result))).toEqual({
+      status: 200,
+      contentType: fixture.contentType,
+      bytes: [...bytes]
+    })
+    expect(authorization).toBe(`Bearer ${API_TOKEN}`)
+    expect(accept).toBe(fixture.contentType)
+    expect(query).toBe('true')
+  })
+
+  it.each(['application/json', 'application/octet-stream'])(
+    'rejects an oversized %s body without Content-Length or EOF',
+    async (contentType) => {
+      mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+      const path = `/accounts/${ACCOUNT_ID}/large-response`
+      let remaining = MAX_BUFFERED_RESPONSE_MIB + 1
+      const chunk = new Uint8Array(1024 * 1024).fill(0x20)
+      const upstream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (remaining > 0) {
+            remaining--
+            controller.enqueue(chunk)
+          }
+        }
+      })
+      server.use(
+        http.get(
+          `${API_BASE}${path}`,
+          () => new HttpResponse(upstream, { headers: { 'Content-Type': contentType } })
+        )
+      )
+
+      const result = await callTool(API_TOKEN, 'execute', {
+        code: `async () => cloudflare.request({ method: "GET", path: "${path}" })`,
+        truncate: false
+      })
+
+      expect(result.result?.isError).toBe(true)
+      expect(toolText(result)).toContain(`exceeds ${MAX_BUFFERED_RESPONSE_MIB} MiB`)
+      expect(toolText(result)).toContain('Use cloudflare.requestStream()')
+    }
+  )
+
+  it('throws a bounded HTTP error for an oversized JSON 403', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    const upstream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"error":"' + 'x'.repeat(128 * 1024)))
+      }
+    })
+    server.use(
+      http.get(
+        `${API_BASE}/oversized-error`,
+        () =>
+          new HttpResponse(upstream, {
+            status: 403,
+            headers: { 'Content-Type': 'application/json' }
+          })
+      )
+    )
+
+    const result = await callTool(API_TOKEN, 'execute', {
+      code: 'async () => cloudflare.requestStream({ method: "GET", path: "/oversized-error" })',
+      truncate: false
+    })
+
+    expect(result.result?.isError).toBe(true)
+    expect(toolText(result)).toContain('GET /oversized-error returned HTTP 403.')
+    expect(toolText(result)).toContain('API error body exceeded 64 KiB')
+  })
 })
 
 describe('execute: retries', () => {
