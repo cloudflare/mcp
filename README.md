@@ -175,16 +175,65 @@ execute({
 });
 ```
 
+### Stream large API responses
+
+By default, `cloudflare.request()` returns the parsed body, so existing code can still read `.result` and `.result_info` on Cloudflare envelopes. Bare JSON is returned as-is, and non-JSON bodies return text or bytes.
+
+Pass `as: 'response'` to get a native HTTP `Response` without parsing the body. Use `response.json()`, `response.text()`, or `response.arrayBuffer()` for small bodies and `response.body` for large ones. HTTP failures and recognized permission refusals still throw; with `as: 'response'`, check for other application errors in the body yourself. The MCP client receives only the value your code returns, not a stream; `truncate` controls that value, not the API response.
+
+Read only what you need and return a small result to the MCP client. For example, inspect the `Content-Type` and the first chunk of a Worker's deployed code without downloading the rest:
+
+```javascript
+async () => {
+  const response = await cloudflare.request({
+    method: 'GET',
+    path: `/accounts/${accountId}/workers/scripts/my-worker/content/v2`,
+    query: { omit: 'sourcemaps' },
+    as: 'response',
+  });
+  const contentType = response.headers.get('content-type');
+  const reader = response.body?.getReader();
+  if (!reader) return { contentType, preview: '' };
+
+  try {
+    const { value } = await reader.read();
+    return { contentType, preview: new TextDecoder().decode(value?.subarray(0, 1024)) };
+  } finally {
+    await reader.cancel();
+  }
+}
+```
+
+The preview includes any multipart headers in that chunk. To process the entire response, read and process chunks in a loop instead of calling `response.text()`, `response.json()`, or `response.arrayBuffer()`, which buffer the whole body.
+
+For a small `multipart/form-data` bundle, parse the file by part name. Cap the bytes before calling `.formData()` so a large response, even without a `Content-Length` header, does not get buffered in full:
+
+```javascript
+let bytes = 0;
+const bounded = response.body.pipeThrough(new TransformStream({
+  transform(chunk, controller) {
+    if ((bytes += chunk.byteLength) > 4 * 1024 * 1024) {
+      throw new Error('Bundle exceeds 4 MiB; stream its parts instead');
+    }
+    controller.enqueue(chunk);
+  },
+}));
+const form = await new Response(bounded, { headers: response.headers }).formData();
+const module = form.get('worker.js');
+```
+
+For a larger bundle, parse its multipart boundaries incrementally and cancel the reader after the part you need. For a code-only edit, use the [Replace Worker Script Content endpoint](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/content/methods/update/) and preserve all other modules. For a full upload, pass `FormData` with a JSON `metadata` part and named module files. In both cases let the runtime set the boundary.
+
 ### GraphQL Analytics API
 
-The server automatically detects and handles Cloudflare's GraphQL Analytics API endpoints. GraphQL queries work seamlessly through the same `execute` tool:
+Use the same helper for GraphQL Analytics. By default it throws when GraphQL returns errors without data, and preserves partial data with its errors:
 
 ```javascript
 execute({
   code: `async () => {
     const response = await cloudflare.request({
       method: "POST",
-      path: "/client/v4/graphql",
+      path: "/graphql",
       body: {
         query: \`query {
           viewer {
@@ -205,7 +254,7 @@ execute({
         variables: {}
       }
     });
-    return response.result;
+    return response;
   }`,
   account_id: "your-account-id",
 });

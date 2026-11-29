@@ -29,30 +29,24 @@ interface CloudflareRequestOptions {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
   query?: Record<string, string | number | boolean | undefined>;
-  // Request headers the endpoint declares, such as { "cf-r2-jurisdiction": "eu" } for an R2 bucket
-  // in a jurisdiction, or { "If-Match": etag }. Authorization is always the session's.
+  // Endpoint headers, e.g. "If-Match" or "cf-r2-jurisdiction". Authorization is the session's.
   headers?: Record<string, string>;
-  // A string, bytes (Uint8Array, ArrayBuffer), Blob, FormData, URLSearchParams or stream is sent as
-  // it is. Any other value is sent as JSON. Content-Type defaults to application/json for JSON and
-  // for strings: set it in headers for other text, such as { "Content-Type": "text/plain" } for SQL,
-  // and for bytes. FormData, Blob and URLSearchParams bring their own.
+  // Strings, bytes, Blob, FormData, URLSearchParams and streams pass through; other values become JSON.
+  // Strings default to application/json; set Content-Type for other text (e.g. text/plain for SQL).
   body?: unknown;
 }
 
-// The response body as the API sends it. Most APIs wrap it in this envelope; a few send their JSON
-// bare (the spec's response schema shows which). Non-JSON responses are text, or a Uint8Array for
-// binary content (images, PDFs, archives). Bytes in the value your code returns appear as
-// { base64, byteLength }. A failed request throws.
 interface CloudflareEnvelope<T = unknown> {
   success: boolean;
   errors: Array<{ code: number; message: string }>;
   messages: Array<{ code: number; message: string }>;
   result: T;
-  result_info?: { page: number; per_page: number; total_pages: number; count: number; total_count: number };
+  result_info?: { page: number; per_page: number; total_pages: number; count: number; total_count: number; cursor?: string };
 }
 
 declare const cloudflare: {
-  request<T = CloudflareEnvelope>(options: CloudflareRequestOptions): Promise<T>;
+  request(options: CloudflareRequestOptions & { as: "response" }): Promise<Response>;
+  request<T = CloudflareEnvelope>(options: CloudflareRequestOptions & { as?: never }): Promise<T>;
 };
 
 declare const accountId: string;

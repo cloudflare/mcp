@@ -17,7 +17,12 @@ import {
 import type { AuthProps } from '../auth/types'
 import type { Connection } from '../api-permissions'
 import { authorize, explainRefusal, isCatalogScope } from '../api-permissions'
-import { MISSING_SCOPE_HEADER, REFUSAL_HINT_HEADER, reviewResponse } from '../api-refusals'
+import {
+  MAX_API_ERROR_BYTES,
+  MISSING_SCOPE_HEADER,
+  REFUSAL_HINT_HEADER,
+  reviewResponse
+} from '../api-refusals'
 import { policyRefusalHint, sameSubscription, subscriptionCreate } from '../policy-guards'
 import type { SubscriptionKey } from '../policy-guards'
 import {
@@ -383,8 +388,7 @@ globalThis.fetch = async (input, init) => {
 // "Cloudflare API error: GET /zones/x/dns_records returned HTTP 403 (Ray ID 8f...).",
 // then the error body as the API sent it, then the server's explanation of a
 // 401/403 or a 429. A request this sandbox answered itself is "not sent". The
-// body is raw, so nothing the API says is lost, such as an error
-// with a code but no message.
+// body preserves details such as an error with a code but no message.
 function apiError(method, path, response, body) {
   const hint = response.headers.get(${JSON.stringify(REFUSAL_HINT_HEADER)});
   const rateLimit = response.headers.get(${JSON.stringify(RATE_LIMIT_HEADER)});
@@ -414,13 +418,8 @@ function isJsonType(type) {
   return /^application\\/(?:[\\w.-]+\\+)?json$/.test(type);
 }
 
-// Media types that are always binary, returned as bytes even when they happen
-// to be valid UTF-8.
 const BINARY_TYPES = /^(?:image|audio|video|font)\\/|^application\\/(?:pdf|zip|gzip|x-gzip|x-tar|x-7z-compressed|wasm|vnd\\.tcpdump\\.pcap|vnd\\.google\\.protobuf|x-protobuf)$/;
 
-// A non-JSON response as text when it is valid UTF-8, else as bytes. KV values
-// and other application/octet-stream text stay strings; a JPEG never decodes,
-// so its bytes are kept instead of being replaced with U+FFFD.
 function decodeBody(bytes, type) {
   if (BINARY_TYPES.test(type)) return bytes;
   try {
@@ -475,8 +474,11 @@ function requestHeaders({ headers, contentType, body, rawBody }) {
 }
 
 // The value the code returns, with bytes as { base64, byteLength } so they
-// survive being rendered as JSON. Values without bytes are returned unchanged.
+// survive being rendered as JSON. HTTP responses and streams stay in the sandbox.
 function encodeBytes(value, seen = new Set()) {
+  if (value instanceof Response || value instanceof ReadableStream) {
+    throw new Error("Return data from the response, not the Response or stream itself. Use response.json(), response.text(), response.arrayBuffer(), or a stream reader.");
+  }
   if (value instanceof ArrayBuffer) value = new Uint8Array(value);
   if (ArrayBuffer.isView(value)) {
     const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
@@ -505,70 +507,98 @@ function encodeBytes(value, seen = new Set()) {
 // names it ("does not have permission 'com.cloudflare.api.account.zone.analytics.read'
 // for zone ..."); an account dataset says only "authorization denied".
 function graphqlRefusal(errors) {
-  const messages = errors.map((e) => String(e.message || ""));
+  const messages = errors.map((entry) => String(entry?.message || ""));
   if (messages.some((m) => m.includes("'com.cloudflare.api.account.zone.analytics.read'"))) return "zone";
   if (messages.some((m) => /^authorization denied$/i.test(m.trim()) || m.includes("'com.cloudflare.api.account.analytics.read'"))) return "account";
   return undefined;
 }
 
+function isGraphqlPath(path) {
+  return path.split("?")[0].replace(/\\/+$/, "").endsWith("/graphql");
+}
+
+function throwIfGraphqlFailed(data, permissionOnly = false) {
+  const errors = Array.isArray(data?.errors) ? data.errors : [];
+  if (errors.length === 0 || data.data != null) return;
+  const refusal = graphqlRefusal(errors);
+  if (permissionOnly && !refusal) return;
+  const error = new Error("GraphQL error: " + errors.map((entry) => entry?.message).join(", "));
+  error.graphqlRefusal = refusal;
+  throw error;
+}
+
+async function readErrorText(response, maxBytes) {
+  const reader = response.body?.getReader();
+  if (!reader) return { text: "", truncated: false };
+  const decoder = new TextDecoder();
+  let remaining = maxBytes;
+  let text = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return { text: text + decoder.decode(), truncated: false };
+      if (value.byteLength > remaining) {
+        text += decoder.decode(value.subarray(0, remaining));
+        void reader.cancel().catch(() => undefined);
+        return { text, truncated: true };
+      }
+      remaining -= value.byteLength;
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+async function request(options) {
+  const { method, path, query, body } = options;
+  const url = new URL(apiBase + path);
+  if (query) {
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined) url.searchParams.set(key, String(value));
+    }
+  }
+  const response = await fetch(url.toString(), {
+    method,
+    headers: requestHeaders(options),
+    body: encodeBody(body),
+  });
+  const type = mediaType(response.headers.get("content-type"));
+  const json = isJsonType(type);
+  const graphql = isGraphqlPath(path);
+  if (!response.ok) {
+    const { text, truncated } = await readErrorText(response, json ? ${MAX_API_ERROR_BYTES} : 2048);
+    if (!json) throw apiError(method, path, response, text.slice(0, 500));
+    if (truncated) throw apiError(method, path, response, "API error body exceeded ${MAX_API_ERROR_BYTES / 1024} KiB. First 500 characters:\\n" + text.slice(0, 500));
+
+    const data = parseJson(text);
+    if (data === undefined) throw apiError(method, path, response, text);
+    if (graphql) throwIfGraphqlFailed(data);
+    throw apiError(method, path, response, JSON.stringify(data, null, 2));
+  }
+
+  if (options.as === "response") {
+    if (graphql && json && !(Number(response.headers.get("content-length")) > ${MAX_API_ERROR_BYTES})) {
+      const { text, truncated } = await readErrorText(response.clone(), ${MAX_API_ERROR_BYTES});
+      if (!truncated) throwIfGraphqlFailed(parseJson(text), true);
+    }
+    return response;
+  }
+
+  if (!json) return decodeBody(new Uint8Array(await response.arrayBuffer()), type);
+  const data = await response.json();
+  if (graphql) throwIfGraphqlFailed(data);
+  else if (data?.success === false) throw apiError(method, path, response, JSON.stringify(data, null, 2));
+  return data;
+}
+
+function parseJson(text) {
+  try { return JSON.parse(text); } catch { return undefined; }
+}
+
 export default class CodeExecutor extends WorkerEntrypoint {
   async evaluate() {
-    const cloudflare = {
-      async request(options) {
-        const { method, path, query, body } = options;
-
-        const url = new URL(apiBase + path);
-        if (query) {
-          for (const [key, value] of Object.entries(query)) {
-            if (value !== undefined) {
-              url.searchParams.set(key, String(value));
-            }
-          }
-        }
-
-        const response = await fetch(url.toString(), {
-          method,
-          headers: requestHeaders(options),
-          body: encodeBody(body),
-        });
-
-        const responseType = mediaType(response.headers.get("content-type"));
-
-        // Text comes back as a string, binary content (images, PDFs, archives,
-        // anything that isn't valid UTF-8) as a Uint8Array, so it isn't
-        // corrupted by decoding it as UTF-8.
-        if (!isJsonType(responseType)) {
-          if (!response.ok) {
-            const text = await response.text();
-            throw apiError(method, path, response, text.slice(0, 500));
-          }
-          return decodeBody(new Uint8Array(await response.arrayBuffer()), responseType);
-        }
-
-        const data = await response.json();
-
-        // A GraphQL query that returned no data failed; partial data is
-        // returned with its errors, as the API sends it.
-        const cleanPath = path.split('?')[0].replace(/\\/+$/, '');
-        if (cleanPath === '/graphql' || cleanPath.endsWith('/graphql')) {
-          const graphqlErrors = Array.isArray(data?.errors) ? data.errors : [];
-          if (graphqlErrors.length > 0 && (data.data === null || data.data === undefined)) {
-            const error = new Error("GraphQL error: " + graphqlErrors.map(e => e.message).join(", "));
-            error.graphqlRefusal = graphqlRefusal(graphqlErrors);
-            throw error;
-          }
-          return data;
-        }
-
-        // A failed request throws; a successful one returns the body as the
-        // API sends it, in Cloudflare's envelope or, for the few APIs without
-        // it, bare.
-        if (!response.ok || data?.success === false) {
-          throw apiError(method, path, response, JSON.stringify(data, null, 2));
-        }
-        return data;
-      }
-    };
+    const cloudflare = { request };
 
     try {
       const result = await Promise.race([(${code})(), runStopped]);
@@ -660,34 +690,34 @@ function refusedAccountId(message: string): string | undefined {
 
 /**
  * Description for the `execute` tool: the Cloudflare type declarations, how
- * `accountId` is resolved, and a multipart Worker-upload example.
+ * `accountId` is resolved, and how to read a response.
  *
  * It is the same for every session. MCP clients cache tool metadata and may
  * serve one user's tool list to another, so nothing here may depend on the
  * token: no account ids or names, and no branching on token shape.
  */
-const EXECUTE_TOOL_DESCRIPTION = `Execute JavaScript code that can read, create, update, or delete resources through the Cloudflare API. First use the 'search' tool to find the right endpoints, then write code using the cloudflare.request() function.
+const EXECUTE_TOOL_DESCRIPTION = `Call the Cloudflare API from JavaScript. Use search to find endpoints and schemas. Provide an async arrow function that returns data.
 
 Available in your code:
 ${CLOUDFLARE_TYPES}
-// accountId is the account_id tool argument when passed; otherwise the session's account when it is authorized for exactly one. Reading it when neither applies throws an error.
+// accountId is the account_id argument or the session's only authorized account; otherwise it throws.
 
 When the session has access to multiple accounts, pass account_id. ${ACCOUNT_DISCOVERY_DESCRIPTION}
 
-To turn on a product for an account, such as R2, create an account subscription: POST /accounts/{account_id}/subscriptions with body { rate_plan: { id } }. Rate plan IDs include r2_paid (R2 Storage) and teams_free (Zero Trust). Only plans with no base charge can be created. The server asks the user to confirm first.
+Default: returns parsed JSON (use .result and .result_info for envelopes, not bare JSON or GraphQL), text, or Uint8Array. HTTP failures and JSON envelopes with success:false throw. On 429, stop and honor the retry hint.
 
-Your code must be an async arrow function that returns the result.
-A failed request throws an Error naming the method, path, HTTP status and Cloudflare's errors. For HTTP 401/403 it also says which permission the endpoint needs and whether reconnecting will help. Requests slow down by themselves near a rate limit. For HTTP 429 the error says how long Cloudflare asks to wait; until then, requests under the same limit are not sent and throw too, so stop instead of catching and continuing.
+Pass as:"response" for a native Response and large downloads. Use headers and the schema: json() for JSON (check success:false yourself), text() for known text, arrayBuffer() for small binary. Treat unknown application/octet-stream as bytes. For large bodies, read response.body in chunks and cancel when done. Return a small result, not a Response or stream. Returned bytes become { base64, byteLength }.
 
-Example: Worker with bindings (a multipart/form-data upload):
-async () => {
-  const code = \`export default { async fetch(request, env) { return new Response(await env.MY_KV.get('key') || 'none') } };\`;
-  const metadata = { main_module: "worker.js", bindings: [{ type: "kv_namespace", name: "MY_KV", namespace_id: "your-kv-id" }] };
-  const form = new FormData();
-  form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
-  form.append("worker.js", new Blob([code], { type: "application/javascript+module" }), "worker.js");
-  return cloudflare.request({ method: "PUT", path: \`/accounts/\${accountId}/workers/scripts/my-worker\`, body: form });
-}`
+Worker download: GET /accounts/{account_id}/workers/scripts/{script_name}/content/v2 with query { omit:"sourcemaps" } and as:"response". For multipart/form-data, parse by part name, not as JSON. Example for small bundles; the cap also works without Content-Length:
+let bytes = 0;
+const bounded = response.body.pipeThrough(new TransformStream({ transform(chunk, controller) {
+  if ((bytes += chunk.byteLength) > 4 * 1024 * 1024) throw new Error("Bundle exceeds 4 MiB; stream its parts instead");
+  controller.enqueue(chunk);
+} }));
+const file = (await new Response(bounded, { headers: response.headers }).formData()).get("worker.js");
+For larger bundles, stream multipart parts and keep only what you need. For a code-only edit, PUT to the script's /content endpoint with cf-worker-main-module-part and all named module files in FormData to preserve bindings. For a full upload, include JSON metadata. Don't set Content-Type for FormData.
+
+To enable a product, POST /accounts/{account_id}/subscriptions with { rate_plan: { id } } (r2_paid (R2 Storage), teams_free (Zero Trust)). Only plans with no base charge are allowed, with user confirmation.`
 
 const ACCOUNT_ID_PARAM_DESCRIPTION =
   'Cloudflare account ID to run against. Optional when the session is authorized for exactly one account, and for account-independent calls such as GET /accounts.'
