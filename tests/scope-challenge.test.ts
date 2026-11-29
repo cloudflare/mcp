@@ -28,10 +28,10 @@ const DNS_PATH = `/zones/${ZONE_ID}/dns_records`
 const RESOURCE_METADATA = 'https://mcp.cloudflare.com/.well-known/oauth-protected-resource/mcp'
 const BASELINE = ['user:read', 'account:read']
 
-const GET_DNS = `async () => cloudflare.request({ method: "GET", path: "${DNS_PATH}" }).then(response => response.json())`
+const GET_DNS = `async () => cloudflare.request({ method: "GET", path: "${DNS_PATH}" })`
 const ACCOUNT_ID = 'acc-1'
 const KV_PATH = `/accounts/${ACCOUNT_ID}/storage/kv/namespaces`
-const CREATE_KV = `async () => cloudflare.request({ method: "POST", path: "${KV_PATH}", body: { title: "t" } }).then(response => response.json())`
+const CREATE_KV = `async () => cloudflare.request({ method: "POST", path: "${KV_PATH}", body: { title: "t" } })`
 const CHATGPT_REDIRECT = 'https://chatgpt.com/connector_platform_oauth_redirect'
 
 beforeEach(async () => {

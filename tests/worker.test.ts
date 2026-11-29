@@ -49,11 +49,10 @@ describe('worker: execute tool call', () => {
     )
 
     const code = `async () => {
-      const response = await cloudflare.request({
+      return await cloudflare.request({
         method: "GET",
         path: "/accounts/${ACCOUNT_ID}/tokens/verify"
       })
-      return response.json()
     }`
 
     const result = await callTool(API_TOKEN, 'execute', { code })
@@ -62,7 +61,7 @@ describe('worker: execute tool call', () => {
     expect(result.result?.isError).toBeFalsy()
 
     const text = toolText(result)
-    // The executed code returns the parsed response envelope; assert the
+    // The executed code returns the cloudflare.request() envelope; assert the
     // mocked result round-tripped all the way back through the isolate.
     expect(text).toContain('"status": "active"')
     expect(text).toContain('token-1')

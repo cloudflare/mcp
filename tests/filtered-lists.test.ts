@@ -24,8 +24,7 @@ const BASELINE = ['user:read', 'account:read']
 const RESOURCE_METADATA = 'https://mcp.cloudflare.com/.well-known/oauth-protected-resource/mcp'
 const FILTERED = 'Cloudflare answered 200 with an empty list'
 
-const get = (path: string) =>
-  `async () => cloudflare.request({ method: "GET", path: "${path}" }).then(response => response.json())`
+const get = (path: string) => `async () => cloudflare.request({ method: "GET", path: "${path}" })`
 
 beforeEach(async () => {
   await seedSpec(
@@ -172,7 +171,7 @@ describe('execute', () => {
 
     const code = `async () => {
       await cloudflare.request({ method: "POST", path: "${DNS_PATH}", body: { type: "A" } })
-      return cloudflare.request({ method: "GET", path: "${DNS_PATH}" }).then(response => response.json())
+      return cloudflare.request({ method: "GET", path: "${DNS_PATH}" })
     }`
     const { status, result, text } = await resultOf(await execute(token, code))
 

@@ -158,7 +158,7 @@ execute({
       method: "GET",
       path: \`/accounts/\${accountId}/workers/scripts\`
     });
-    return (await response.json()).result;
+    return response.result;
   }`,
   account_id: "your-account-id",
 });
@@ -170,14 +170,16 @@ execute({
       method: "GET",
       path: \`/accounts/\${accountId}/workers/scripts\`
     });
-    return (await response.json()).result;
+    return response.result;
   }`,
 });
 ```
 
 ### Stream large API responses
 
-`cloudflare.request()` returns an HTTP `Response` without parsing the body. Use `response.json()`, `response.text()`, or `response.arrayBuffer()` for small bodies and `response.body` for large ones. It throws for non-2xx responses and retains permission checks that recognize certain refusals sent as 2xx. Check for other application errors in the body yourself. The MCP client receives only the value your code returns, not a stream; `truncate` controls that value, not the API response.
+By default, `cloudflare.request()` returns the parsed body, so existing code can still read `.result` and `.result_info` on Cloudflare envelopes. Bare JSON is returned as-is, and non-JSON bodies return text or bytes.
+
+Pass `as: 'response'` to get a native HTTP `Response` without parsing the body. Use `response.json()`, `response.text()`, or `response.arrayBuffer()` for small bodies and `response.body` for large ones. HTTP failures and recognized permission refusals still throw; with `as: 'response'`, check for other application errors in the body yourself. The MCP client receives only the value your code returns, not a stream; `truncate` controls that value, not the API response.
 
 Read only what you need and return a small result to the MCP client. For example, inspect the `Content-Type` and the first chunk of a Worker's deployed code without downloading the rest:
 
@@ -187,6 +189,7 @@ async () => {
     method: 'GET',
     path: `/accounts/${accountId}/workers/scripts/my-worker/content/v2`,
     query: { omit: 'sourcemaps' },
+    as: 'response',
   });
   const contentType = response.headers.get('content-type');
   const reader = response.body?.getReader();
@@ -203,9 +206,27 @@ async () => {
 
 The preview includes any multipart headers in that chunk. To process the entire response, read and process chunks in a loop instead of calling `response.text()`, `response.json()`, or `response.arrayBuffer()`, which buffer the whole body.
 
+For a small `multipart/form-data` bundle, parse the file by part name. Cap the bytes before calling `.formData()` so a large response, even without a `Content-Length` header, does not get buffered in full:
+
+```javascript
+let bytes = 0;
+const bounded = response.body.pipeThrough(new TransformStream({
+  transform(chunk, controller) {
+    if ((bytes += chunk.byteLength) > 4 * 1024 * 1024) {
+      throw new Error('Bundle exceeds 4 MiB; stream its parts instead');
+    }
+    controller.enqueue(chunk);
+  },
+}));
+const form = await new Response(bounded, { headers: response.headers }).formData();
+const module = form.get('worker.js');
+```
+
+For a larger bundle, parse its multipart boundaries incrementally and cancel the reader after the part you need. For a code-only edit, use the [Replace Worker Script Content endpoint](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/content/methods/update/) and preserve all other modules. For a full upload, pass `FormData` with a JSON `metadata` part and named module files. In both cases let the runtime set the boundary.
+
 ### GraphQL Analytics API
 
-Use the same helper for GraphQL Analytics. The server recognizes analytics permission refusals; your code handles other GraphQL errors and decides how to use partial data:
+Use the same helper for GraphQL Analytics. By default it throws when GraphQL returns errors without data, and preserves partial data with its errors:
 
 ```javascript
 execute({
@@ -233,7 +254,7 @@ execute({
         variables: {}
       }
     });
-    return response.json();
+    return response;
   }`,
   account_id: "your-account-id",
 });

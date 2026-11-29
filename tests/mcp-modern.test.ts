@@ -173,7 +173,7 @@ describe('MCP 2026-07-28 stateless handler', () => {
         HttpResponse.json(cfSuccess({ id: 'token-1', status: 'active' }))
       )
     )
-    const code = `async () => cloudflare.request({ method: "GET", path: "/accounts/${ACCOUNT_ID}/tokens/verify" }).then(response => response.json())`
+    const code = `async () => cloudflare.request({ method: "GET", path: "/accounts/${ACCOUNT_ID}/tokens/verify" })`
 
     const response = await exports.default.fetch(
       modernMcpRequest(API_TOKEN, 'tools/call', {

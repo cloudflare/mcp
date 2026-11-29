@@ -37,7 +37,7 @@ async function runExecute(
   path: string,
   body: unknown,
   init?: ResponseInit,
-  readAs = 'json'
+  readAs?: 'json' | 'text' | 'arrayBuffer'
 ): Promise<string> {
   mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
   server.use(
@@ -48,7 +48,9 @@ async function runExecute(
     )
   )
   const result = await callTool(API_TOKEN, 'execute', {
-    code: `async () => cloudflare.request({ method: "GET", path: "${path}" }).then(response => response.${readAs}())`
+    code: readAs
+      ? `async () => (await cloudflare.request({ method: "GET", path: "${path}", as: "response" })).${readAs}()`
+      : `async () => cloudflare.request({ method: "GET", path: "${path}" })`
   })
   return toolText(result)
 }
@@ -148,7 +150,7 @@ describe('execute: REST responses', () => {
       code: `async () => cloudflare.request({
         method: ${JSON.stringify(method)}, path: "/analytics/sql",
         ${method === 'POST' ? 'body' : 'query'}: { query: "SELECT 1 AS value" }
-      }).then(response => response.json())`
+      })`
     })
     expect(result.result?.isError).toBeFalsy()
     expect(JSON.parse(toolText(result))).toEqual(body)
@@ -191,9 +193,28 @@ describe('execute: REST responses', () => {
     expect(JSON.parse(text)).toEqual(body)
   })
 
-  it('leaves an HTTP 200 failure envelope for the caller to handle', async () => {
+  it('preserves direct .result and .result_info access for saved snippets', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    const body = { ...cfSuccess([{ id: 'one' }, { id: 'two' }]), result_info: { total_pages: 2 } }
+    server.use(http.get(`${API_BASE}/envelope`, () => HttpResponse.json(body)))
+    const result = await callTool(API_TOKEN, 'execute', {
+      code: `async () => {
+        const response = await cloudflare.request({ method: "GET", path: "/envelope" });
+        return { ids: (response.result ?? []).map(zone => zone.id), pages: response.result_info.total_pages };
+      }`
+    })
+    expect(result.result?.isError).toBeFalsy()
+    expect(JSON.parse(toolText(result))).toEqual({ ids: ['one', 'two'], pages: 2 })
+  })
+
+  it('throws for an HTTP 200 failure envelope by default', async () => {
     const body = cfError([{ code: 1000, message: 'Denied' }])
-    expect(JSON.parse(await runExecute('/envelope', body))).toEqual(body)
+    expect(await runExecute('/envelope', body)).toContain('returned HTTP 200')
+  })
+
+  it('leaves an HTTP 200 failure envelope on the native response', async () => {
+    const body = cfError([{ code: 1000, message: 'Denied' }])
+    expect(JSON.parse(await runExecute('/envelope', body, undefined, 'json'))).toEqual(body)
   })
 
   it('shows the error body as the API sent it, with the Ray ID', async () => {
@@ -254,7 +275,7 @@ describe('execute: binary responses', () => {
     async (type) => {
       serve(type)
       const result = await callTool(API_TOKEN, 'execute', {
-        code: `async () => cloudflare.request({ method: "GET", path: "${PATH}" }).then(response => response.arrayBuffer())`
+        code: `async () => cloudflare.request({ method: "GET", path: "${PATH}" })`
       })
       const bytes = JSON.parse(toolText(result))
       expect(bytes).toEqual({ base64: btoa(String.fromCharCode(...JPEG)), byteLength: JPEG.length })
@@ -265,7 +286,7 @@ describe('execute: binary responses', () => {
     serve('image/jpeg')
     const result = await callTool(API_TOKEN, 'execute', {
       code: `async () => {
-        const response = await cloudflare.request({ method: "GET", path: "${PATH}" });
+        const response = await cloudflare.request({ method: "GET", path: "${PATH}", as: "response" });
         const bytes = new Uint8Array(await response.arrayBuffer());
         return { first: bytes[0], length: bytes.length };
       }`
@@ -280,19 +301,15 @@ describe('execute: binary responses', () => {
     const text = await runExecute(
       `/accounts/${ACCOUNT_ID}/storage/kv/namespaces/ns/values/k`,
       'hello, kv ✓',
-      { headers: { 'Content-Type': 'application/octet-stream' } },
-      'text'
+      { headers: { 'Content-Type': 'application/octet-stream' } }
     )
     expect(text).toBe('hello, kv ✓')
   })
 
   it('returns an image as bytes even when they are valid UTF-8', async () => {
-    const text = await runExecute(
-      `/accounts/${ACCOUNT_ID}/images/v1/i/blob`,
-      'GIF89a',
-      { headers: { 'Content-Type': 'image/gif' } },
-      'arrayBuffer'
-    )
+    const text = await runExecute(`/accounts/${ACCOUNT_ID}/images/v1/i/blob`, 'GIF89a', {
+      headers: { 'Content-Type': 'image/gif' }
+    })
     expect(JSON.parse(text)).toEqual({ base64: btoa('GIF89a'), byteLength: 6 })
   })
 
@@ -311,6 +328,60 @@ describe('execute: binary responses', () => {
 })
 
 describe('execute: streamed and bounded responses', () => {
+  it.each([false, true])(
+    'bounds multipart parsing even without Content-Length (oversized: %s)',
+    async (oversized) => {
+      mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+      const path = `/accounts/${ACCOUNT_ID}/workers/scripts/example/content/v2`
+      const upstream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          const encoder = new TextEncoder()
+          controller.enqueue(
+            encoder.encode(
+              '--example\r\nContent-Disposition: form-data; name="worker.js"; filename="worker.js"\r\nContent-Type: application/javascript+module\r\n\r\nexport default {};'
+            )
+          )
+          if (oversized) {
+            controller.enqueue(new Uint8Array(4 * 1024 * 1024).fill(0x20))
+          } else {
+            controller.enqueue(encoder.encode('\r\n--example--\r\n'))
+            controller.close()
+          }
+        }
+      })
+      server.use(
+        http.get(
+          `${API_BASE}${path}`,
+          () =>
+            new HttpResponse(upstream, {
+              headers: { 'Content-Type': 'multipart/form-data; boundary=example' }
+            })
+        )
+      )
+
+      const result = await callTool(API_TOKEN, 'execute', {
+        code: `async () => {
+        const response = await cloudflare.request({ method: "GET", path: "${path}", as: "response" });
+        let bytes = 0;
+        const bounded = response.body.pipeThrough(new TransformStream({ transform(chunk, controller) {
+          if ((bytes += chunk.byteLength) > 4 * 1024 * 1024) throw new Error("Bundle exceeds 4 MiB; stream its parts instead");
+          controller.enqueue(chunk);
+        } }));
+        const file = (await new Response(bounded, { headers: response.headers }).formData()).get("worker.js");
+        return file.text();
+      }`
+      })
+
+      if (oversized) {
+        expect(result.result?.isError).toBe(true)
+        expect(toolText(result)).toContain('Bundle exceeds 4 MiB')
+      } else {
+        expect(result.result?.isError).toBeFalsy()
+        expect(toolText(result)).toBe('export default {};')
+      }
+    }
+  )
+
   it.each([
     {
       path: `/accounts/${ACCOUNT_ID}/workers/scripts/example/content/v2`,
@@ -355,7 +426,7 @@ describe('execute: streamed and bounded responses', () => {
     const result = await callTool(API_TOKEN, 'execute', {
       code: `async () => {
         const response = await cloudflare.request({
-          method: "GET", path: ${JSON.stringify(fixture.path)}, query: { sample: true },
+          method: "GET", path: ${JSON.stringify(fixture.path)}, as: "response", query: { sample: true },
           headers: { Accept: ${JSON.stringify(fixture.contentType)} }
         });
         if (!(response instanceof Response) || response.bodyUsed) throw new Error("Expected an unread Response");
@@ -413,7 +484,7 @@ describe('execute: streamed and bounded responses', () => {
 
       const result = await callTool(API_TOKEN, 'execute', {
         code: `async () => {
-          const response = await cloudflare.request({ method: "GET", path: "${path}" });
+          const response = await cloudflare.request({ method: "GET", path: "${path}", as: "response" });
           const reader = response.body.getReader();
           let received = 0;
           try {
@@ -443,7 +514,7 @@ describe('execute: streamed and bounded responses', () => {
 
       const result = await callTool(API_TOKEN, 'execute', {
         code: `async () => {
-        const response = await cloudflare.request({ method: "GET", path: "/export" });
+        const response = await cloudflare.request({ method: "GET", path: "/export", as: "response" });
         return ${value};
       }`
       })
@@ -500,7 +571,7 @@ describe('execute: retries', () => {
     )
 
     const result = await callTool(API_TOKEN, 'execute', {
-      code: `async () => cloudflare.request({ method: "PUT", path: "${path}", body: { name: "API_KEY", text: "s3cret", type: "secret_text" } }).then(response => response.json())`
+      code: `async () => cloudflare.request({ method: "PUT", path: "${path}", body: { name: "API_KEY", text: "s3cret", type: "secret_text" } })`
     })
 
     const text = toolText(result)
@@ -558,7 +629,7 @@ describe('execute: rate-limit waits', () => {
     )
 
     const result = await callTool(API_TOKEN, 'execute', {
-      code: `async () => cloudflare.request({ method: "GET", path: "${path}" }).then(response => response.json())`
+      code: `async () => cloudflare.request({ method: "GET", path: "${path}" })`
     })
 
     expect(toolText(result)).toContain('"success": true')
@@ -568,11 +639,11 @@ describe('execute: rate-limit waits', () => {
 })
 
 describe('execute: GraphQL responses', () => {
-  async function runGraphql(body: unknown): Promise<string> {
+  async function runGraphql(body: unknown, native = false): Promise<string> {
     mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
     server.use(http.post(`${API_BASE}/graphql`, () => HttpResponse.json(body as object)))
     const result = await callTool(API_TOKEN, 'execute', {
-      code: `async () => cloudflare.request({ method: "POST", path: "/graphql", body: { query: "{ viewer { __typename } }" } }).then(response => response.json())`
+      code: `async () => cloudflare.request({ method: "POST", path: "/graphql", body: { query: "{ viewer { __typename } }" }${native ? ', as: "response"' : ''} })${native ? '.then(response => response.json())' : ''}`
     })
     return toolText(result)
   }
@@ -590,9 +661,14 @@ describe('execute: GraphQL responses', () => {
     expect(JSON.parse(await runGraphql(body))).toEqual(body)
   })
 
-  it('leaves other GraphQL errors for the caller to handle', async () => {
+  it('throws for GraphQL errors without data by default', async () => {
     const body = { data: null, errors: [{ message: 'totally broken' }] }
-    expect(JSON.parse(await runGraphql(body))).toEqual(body)
+    expect(await runGraphql(body)).toContain('GraphQL error: totally broken')
+  })
+
+  it('leaves other GraphQL errors on the native response', async () => {
+    const body = { data: null, errors: [{ message: 'totally broken' }] }
+    expect(JSON.parse(await runGraphql(body, true))).toEqual(body)
   })
 })
 
@@ -617,7 +693,7 @@ describe('execute: no account resolved (multi-account user token)', () => {
       )
     )
     const result = await callTool(API_TOKEN, 'execute', {
-      code: `async () => cloudflare.request({ method: "GET", path: "/accounts" }).then(response => response.json())`
+      code: `async () => cloudflare.request({ method: "GET", path: "/accounts" })`
     })
     expect(result.result?.isError).toBeFalsy()
     expect(toolText(result)).toContain('"success": true')
@@ -626,7 +702,7 @@ describe('execute: no account resolved (multi-account user token)', () => {
   it("fails fast with the session's accounts when code reads the unset accountId", async () => {
     mockMultiAccountUser()
     const result = await callTool(API_TOKEN, 'execute', {
-      code: `async () => cloudflare.request({ method: "GET", path: \`/accounts/\${accountId}/workers/scripts\` }).then(response => response.json())`
+      code: `async () => cloudflare.request({ method: "GET", path: \`/accounts/\${accountId}/workers/scripts\` })`
     })
     const text = toolText(result)
     expect(text).toContain(
@@ -642,7 +718,7 @@ describe('execute: no account resolved (multi-account user token)', () => {
 describe('execute: account resolution', () => {
   const OTHER_ACCOUNT_ID = '00000000000000000000000000000002'
   const listWorkers =
-    'async () => cloudflare.request({ method: "GET", path: `/accounts/${accountId}/workers/scripts` }).then(response => response.json())'
+    'async () => cloudflare.request({ method: "GET", path: `/accounts/${accountId}/workers/scripts` })'
 
   function mockUnauthorized(accountId: string) {
     server.use(
@@ -820,7 +896,7 @@ describe('execute: rate limit holds', () => {
     const result = await callTool(API_TOKEN, 'execute', {
       code: `async () => {
         await cloudflare.request({ method: "GET", path: "${bucket}/objects/a" }).catch(() => {});
-        return cloudflare.request({ method: "GET", path: "/accounts/${ACCOUNT_ID}/r2/buckets" }).then(response => response.json());
+        return cloudflare.request({ method: "GET", path: "/accounts/${ACCOUNT_ID}/r2/buckets" });
       }`
     })
 
@@ -840,7 +916,7 @@ describe('execute: rate limit holds', () => {
     const result = await callTool(API_TOKEN, 'execute', {
       code: `async () => {
         await cloudflare.request({ method: "GET", path: "${bucket}/objects/a" }).catch(() => {});
-        return cloudflare.request({ method: "GET", path: "/accounts/${ACCOUNT_ID}/workers/scripts" }).then(response => response.json());
+        return cloudflare.request({ method: "GET", path: "/accounts/${ACCOUNT_ID}/workers/scripts" });
       }`
     })
 
@@ -908,7 +984,7 @@ describe('execute: rate limit holds', () => {
     const result = await callTool(API_TOKEN, 'execute', {
       code: `async () => {
         await cloudflare.request({ method: "GET", path: "${path}" });
-        return cloudflare.request({ method: "GET", path: "${path}" }).then(response => response.json());
+        return cloudflare.request({ method: "GET", path: "${path}" });
       }`
     })
 

@@ -128,7 +128,7 @@ describe('execute explains a refused request', () => {
     const text = await execute(
       token,
       `async () => {
-        const response = await cloudflare.request({ method: "GET", path: "${DNS_PATH}" });
+        const response = await cloudflare.request({ method: "GET", path: "${DNS_PATH}", as: "response" });
         const reader = response.body.getReader();
         try {
           const { value } = await reader.read();
@@ -364,7 +364,7 @@ describe('execute explains a GraphQL query refused for a missing analytics permi
     ]
   }
   const ACCOUNT_DENIED = { data: null, errors: [{ message: 'authorization denied' }] }
-  const QUERY = `async () => cloudflare.request({ method: "POST", path: "/graphql", body: { query: "{ viewer { zones { zoneTag } } }" } }).then(response => response.json())`
+  const QUERY = `async () => cloudflare.request({ method: "POST", path: "/graphql", body: { query: "{ viewer { zones { zoneTag } } }" }, as: "response" }).then(response => response.json())`
 
   function answerGraphql(body: object): void {
     server.use(http.post(`${API_BASE}/graphql`, () => HttpResponse.json(body)))
@@ -438,7 +438,7 @@ describe('execute explains a GraphQL query refused for a missing analytics permi
     const { text, meta } = await executeResult(
       token,
       `async () => {
-        const response = await cloudflare.request({ method: "POST", path: "/graphql", body: { query: "{ viewer { zones { zoneTag } } }" } });
+        const response = await cloudflare.request({ method: "POST", path: "/graphql", body: { query: "{ viewer { zones { zoneTag } } }" }, as: "response" });
         const reader = response.body.getReader();
         try {
           const { value } = await reader.read();
