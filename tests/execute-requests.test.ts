@@ -70,7 +70,7 @@ async function run(code: string, respond: Respond = () => HttpResponse.json(cfSu
 /** Run one `cloudflare.request({ <options> })` that must succeed, and return what the API received. */
 async function send(options: string, respond?: Respond): Promise<Received> {
   const { received, text, isError } = await run(
-    `async () => cloudflare.request({ ${options} })`,
+    `async () => cloudflare.request({ ${options} }).then(response => response.status)`,
     respond
   )
   expect(isError, text).toBe(false)
@@ -246,8 +246,8 @@ describe('execute: R2 buckets in a jurisdiction (#278)', () => {
   it('lists no buckets without the header, and the EU buckets with it', async () => {
     const { text } = await run(
       `async () => {
-        const without = await cloudflare.request({ method: "GET", path: "${BUCKETS}" });
-        const withEu = await cloudflare.request({ method: "GET", path: "${BUCKETS}", headers: { "cf-r2-jurisdiction": "eu" } });
+        const without = await cloudflare.request({ method: "GET", path: "${BUCKETS}" }).then(response => response.json());
+        const withEu = await cloudflare.request({ method: "GET", path: "${BUCKETS}", headers: { "cf-r2-jurisdiction": "eu" } }).then(response => response.json());
         return { without: without.result.buckets, withEu: withEu.result.buckets };
       }`,
       r2
@@ -260,7 +260,7 @@ describe('execute: R2 buckets in a jurisdiction (#278)', () => {
 
   it('reads an EU bucket with the header, and gets 10006 without it', async () => {
     const found = await run(
-      `async () => cloudflare.request({ method: "GET", path: "${BUCKETS}/backups", headers: { "cf-r2-jurisdiction": "eu" } })`,
+      `async () => cloudflare.request({ method: "GET", path: "${BUCKETS}/backups", headers: { "cf-r2-jurisdiction": "eu" } }).then(response => response.json())`,
       r2
     )
     expect(JSON.parse(found.text).result).toEqual({ name: 'backups', jurisdiction: 'eu' })
@@ -339,7 +339,7 @@ describe('execute: how headers are sent', () => {
 
   it('sends the headers again when a rate-limited request is retried', async () => {
     const { received, isError, text } = await run(
-      `async () => cloudflare.request({ method: "PUT", path: "${PATH}/b/lifecycle", headers: { "cf-r2-jurisdiction": "eu" }, body: { rules: [] } })`,
+      `async () => cloudflare.request({ method: "PUT", path: "${PATH}/b/lifecycle", headers: { "cf-r2-jurisdiction": "eu" }, body: { rules: [] } }).then(response => response.status)`,
       (_, count) =>
         count === 1
           ? HttpResponse.json(cfError([{ code: 10429, message: 'rate limited' }]), {

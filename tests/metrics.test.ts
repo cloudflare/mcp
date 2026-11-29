@@ -213,7 +213,7 @@ describe('tool_call emission via the real worker', () => {
     const writeSpy = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
 
     await callTool(API_TOKEN, 'execute', {
-      code: `async () => cloudflare.request({ method: "GET", path: "/accounts/${ACCOUNT_ID}/tokens/verify" })`
+      code: `async () => cloudflare.request({ method: "GET", path: "/accounts/${ACCOUNT_ID}/tokens/verify" }).then(response => response.json())`
     })
 
     const dp = findToolCall(writeSpy)

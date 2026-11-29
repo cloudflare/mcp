@@ -158,7 +158,7 @@ execute({
       method: "GET",
       path: \`/accounts/\${accountId}/workers/scripts\`
     });
-    return response.result;
+    return (await response.json()).result;
   }`,
   account_id: "your-account-id",
 });
@@ -170,20 +170,20 @@ execute({
       method: "GET",
       path: \`/accounts/\${accountId}/workers/scripts\`
     });
-    return response.result;
+    return (await response.json()).result;
   }`,
 });
 ```
 
 ### Stream large API responses
 
-`cloudflare.request()` buffers up to 8 MiB per API response. `truncate: false` only affects the tool result, not this limit. Use `cloudflare.requestStream()` for larger responses such as Worker code, R2 objects, or analytics exports. It takes the same options and returns a successful HTTP `Response`. It still throws for non-2xx responses. If an API reports errors inside a 2xx response body, check those yourself.
+`cloudflare.request()` returns an HTTP `Response` without parsing the body. Use `response.json()`, `response.text()`, or `response.arrayBuffer()` for small bodies and `response.body` for large ones. It throws for non-2xx responses and retains permission checks that recognize certain refusals sent as 2xx. Check for other application errors in the body yourself. The MCP client receives only the value your code returns, not a stream; `truncate` controls that value, not the API response.
 
 Read only what you need and return a small result to the MCP client. For example, inspect the `Content-Type` and the first chunk of a Worker's deployed code without downloading the rest:
 
 ```javascript
 async () => {
-  const response = await cloudflare.requestStream({
+  const response = await cloudflare.request({
     method: 'GET',
     path: `/accounts/${accountId}/workers/scripts/my-worker/content/v2`,
     query: { omit: 'sourcemaps' },
@@ -205,14 +205,14 @@ The preview includes any multipart headers in that chunk. To process the entire 
 
 ### GraphQL Analytics API
 
-The server automatically detects and handles Cloudflare's GraphQL Analytics API endpoints. GraphQL queries work seamlessly through the same `execute` tool:
+Use the same helper for GraphQL Analytics. The server recognizes analytics permission refusals; your code handles other GraphQL errors and decides how to use partial data:
 
 ```javascript
 execute({
   code: `async () => {
     const response = await cloudflare.request({
       method: "POST",
-      path: "/client/v4/graphql",
+      path: "/graphql",
       body: {
         query: \`query {
           viewer {
@@ -233,7 +233,7 @@ execute({
         variables: {}
       }
     });
-    return response.result;
+    return response.json();
   }`,
   account_id: "your-account-id",
 });

@@ -19,8 +19,6 @@ export const SERVER_INFO: ServerInfo = { name: 'cloudflare-api', version: '0.1.0
  */
 export const USER_AGENT = 'cloudflare-mcp (+https://github.com/cloudflare/mcp)'
 
-export const MAX_BUFFERED_RESPONSE_MIB = 8
-
 /**
  * TypeScript declarations describing the `cloudflare` helper and `accountId`
  * binding available to the `execute` tool's sandboxed code. Inlined into the
@@ -41,21 +39,8 @@ interface CloudflareRequestOptions {
   body?: unknown;
 }
 
-// The response body as the API sends it. Most APIs wrap it in this envelope; a few send their JSON
-// bare (the spec's response schema shows which). Non-JSON responses are text, or a Uint8Array for
-// binary content (images, PDFs, archives). Bytes in the value your code returns appear as
-// { base64, byteLength }. A failed request throws.
-interface CloudflareEnvelope<T = unknown> {
-  success: boolean;
-  errors: Array<{ code: number; message: string }>;
-  messages: Array<{ code: number; message: string }>;
-  result: T;
-  result_info?: { page: number; per_page: number; total_pages: number; count: number; total_count: number };
-}
-
 declare const cloudflare: {
-  request<T = CloudflareEnvelope>(options: CloudflareRequestOptions): Promise<T>;
-  requestStream(options: CloudflareRequestOptions): Promise<Response>;
+  request(options: CloudflareRequestOptions): Promise<Response>;
 };
 
 declare const accountId: string;

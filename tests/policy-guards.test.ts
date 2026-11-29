@@ -259,7 +259,7 @@ describe('execute', () => {
       })
     )
     const body = { model: '@cf/meta/llama-3.1-8b-instruct', input: { prompt: 'hi' } }
-    const code = `async () => cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/ai/run", body: ${JSON.stringify(body)} })`
+    const code = `async () => cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/ai/run", body: ${JSON.stringify(body)} }).then(response => response.json())`
     const result = await callTool(API_TOKEN, 'execute', { code })
     expect(toolText(result)).toContain('hello there')
     expect(forwarded).toEqual(body)
@@ -309,7 +309,7 @@ describe('generated tools (?codemode=false)', () => {
 
 describe('a subscription the code catches the refusal of', () => {
   const BODY = { rate_plan: { id: 'teams_free' } }
-  const code = `async () => cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/subscriptions", body: { rate_plan: { id: "teams_free" } } }).catch(e => ({ error: String(e) }))`
+  const code = `async () => cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/subscriptions", body: { rate_plan: { id: "teams_free" } } }).then(response => response.json()).catch(e => ({ error: String(e) }))`
 
   function mockApi(): unknown[] {
     const sent: unknown[] = []
@@ -407,7 +407,7 @@ describe('creating a subscription asks the user to confirm', () => {
       MCP_URL,
       'execute',
       {
-        code: `async () => cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/subscriptions", body: ${JSON.stringify(SUBSCRIPTION)} })`
+        code: `async () => cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/subscriptions", body: ${JSON.stringify(SUBSCRIPTION)} }).then(response => response.json())`
       }
     ],
     [
@@ -547,7 +547,7 @@ describe('the price in the confirmation', () => {
           {
             name: 'execute',
             arguments: {
-              code: `async () => cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/subscriptions", body: ${JSON.stringify(body)} })`
+              code: `async () => cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/subscriptions", body: ${JSON.stringify(body)} }).then(response => response.json())`
             },
             ...(inputResponses && { inputResponses })
           },

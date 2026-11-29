@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { withCachedJsonSchema } from '../lib/isolate-json-schema'
 import { env, exports, WorkerEntrypoint } from 'cloudflare:workers'
 import type { McpServer } from '@modelcontextprotocol/server'
-import { CLOUDFLARE_TYPES, MAX_BUFFERED_RESPONSE_MIB } from '../constants'
+import { CLOUDFLARE_TYPES } from '../constants'
 import { formatterFor, TRUNCATE_ARGUMENT_DESCRIPTION } from '../truncate'
 import { fetchWithRetry } from '../utils/fetch-retry'
 import { formatError } from '../utils/errors'
@@ -418,22 +418,6 @@ function isJsonType(type) {
   return /^application\\/(?:[\\w.-]+\\+)?json$/.test(type);
 }
 
-// Media types that are always binary, returned as bytes even when they happen
-// to be valid UTF-8.
-const BINARY_TYPES = /^(?:image|audio|video|font)\\/|^application\\/(?:pdf|zip|gzip|x-gzip|x-tar|x-7z-compressed|wasm|vnd\\.tcpdump\\.pcap|vnd\\.google\\.protobuf|x-protobuf)$/;
-
-// A non-JSON response as text when it is valid UTF-8, else as bytes. KV values
-// and other application/octet-stream text stay strings; a JPEG never decodes,
-// so its bytes are kept instead of being replaced with U+FFFD.
-function decodeBody(bytes, type) {
-  if (BINARY_TYPES.test(type)) return bytes;
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return bytes;
-  }
-}
-
 // Bodies fetch sends as they are.
 function isRawBody(body) {
   return typeof body === "string" || body instanceof ArrayBuffer || ArrayBuffer.isView(body) ||
@@ -479,8 +463,11 @@ function requestHeaders({ headers, contentType, body, rawBody }) {
 }
 
 // The value the code returns, with bytes as { base64, byteLength } so they
-// survive being rendered as JSON. Values without bytes are returned unchanged.
+// survive being rendered as JSON. HTTP responses and streams stay in the sandbox.
 function encodeBytes(value, seen = new Set()) {
+  if (value instanceof Response || value instanceof ReadableStream) {
+    throw new Error("Return data from the response, not the Response or stream itself. Use response.json(), response.text(), response.arrayBuffer(), or a stream reader.");
+  }
   if (value instanceof ArrayBuffer) value = new Uint8Array(value);
   if (ArrayBuffer.isView(value)) {
     const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
@@ -509,7 +496,7 @@ function encodeBytes(value, seen = new Set()) {
 // names it ("does not have permission 'com.cloudflare.api.account.zone.analytics.read'
 // for zone ..."); an account dataset says only "authorization denied".
 function graphqlRefusal(errors) {
-  const messages = errors.map((e) => String(e.message || ""));
+  const messages = errors.map((entry) => String(entry?.message || ""));
   if (messages.some((m) => m.includes("'com.cloudflare.api.account.zone.analytics.read'"))) return "zone";
   if (messages.some((m) => /^authorization denied$/i.test(m.trim()) || m.includes("'com.cloudflare.api.account.analytics.read'"))) return "account";
   return undefined;
@@ -519,13 +506,14 @@ function isGraphqlPath(path) {
   return path.split("?")[0].replace(/\\/+$/, "").endsWith("/graphql");
 }
 
-function throwIfGraphqlFailed(data) {
+function throwIfGraphqlFailed(data, permissionOnly = false) {
   const errors = Array.isArray(data?.errors) ? data.errors : [];
-  if (errors.length > 0 && (data.data === null || data.data === undefined)) {
-    const error = new Error("GraphQL error: " + errors.map((entry) => entry.message).join(", "));
-    error.graphqlRefusal = graphqlRefusal(errors);
-    throw error;
-  }
+  if (errors.length === 0 || data.data != null) return;
+  const refusal = graphqlRefusal(errors);
+  if (permissionOnly && !refusal) return;
+  const error = new Error("GraphQL error: " + errors.map((entry) => entry?.message).join(", "));
+  error.graphqlRefusal = refusal;
+  throw error;
 }
 
 async function readErrorText(response, maxBytes) {
@@ -551,7 +539,7 @@ async function readErrorText(response, maxBytes) {
   }
 }
 
-async function sendApiRequest(options) {
+async function request(options) {
   const { method, path, query, body } = options;
   const url = new URL(apiBase + path);
   if (query) {
@@ -564,71 +552,33 @@ async function sendApiRequest(options) {
     headers: requestHeaders(options),
     body: encodeBody(body),
   });
-  if (response.ok) return response;
-
   const json = isJsonType(mediaType(response.headers.get("content-type")));
+  const graphql = isGraphqlPath(path);
+  if (response.ok) {
+    if (graphql && json && !(Number(response.headers.get("content-length")) > ${MAX_API_ERROR_BYTES})) {
+      const { text, truncated } = await readErrorText(response.clone(), ${MAX_API_ERROR_BYTES});
+      if (!truncated) throwIfGraphqlFailed(parseJson(text), true);
+    }
+    return response;
+  }
+
   const { text, truncated } = await readErrorText(response, json ? ${MAX_API_ERROR_BYTES} : 2048);
   if (!json) throw apiError(method, path, response, text.slice(0, 500));
   if (truncated) throw apiError(method, path, response, "API error body exceeded ${MAX_API_ERROR_BYTES / 1024} KiB. First 500 characters:\\n" + text.slice(0, 500));
 
-  let data;
-  try { data = JSON.parse(text); } catch {}
+  const data = parseJson(text);
   if (data === undefined) throw apiError(method, path, response, text);
-  if (isGraphqlPath(path)) throwIfGraphqlFailed(data);
+  if (graphql) throwIfGraphqlFailed(data);
   throw apiError(method, path, response, JSON.stringify(data, null, 2));
 }
 
-function boundedResponse(response, method, path) {
-  if (!response.body) return response;
-  let readBytes = 0;
-  const bounded = response.body.pipeThrough(new TransformStream({
-    transform(chunk, controller) {
-      readBytes += chunk.byteLength;
-      if (readBytes > ${MAX_BUFFERED_RESPONSE_MIB * 1024 * 1024}) {
-        throw new Error("Cloudflare MCP could not buffer the response to " + String(method).toUpperCase() + " " + path.split("?")[0] +
-          ": it exceeds ${MAX_BUFFERED_RESPONSE_MIB} MiB. Use cloudflare.requestStream() to read it in chunks, or request fewer results.");
-      }
-      controller.enqueue(chunk);
-    }
-  }));
-  return new Response(bounded);
+function parseJson(text) {
+  try { return JSON.parse(text); } catch { return undefined; }
 }
 
 export default class CodeExecutor extends WorkerEntrypoint {
   async evaluate() {
-    const cloudflare = {
-      requestStream: sendApiRequest,
-      async request(options) {
-        const { method, path } = options;
-        const response = await sendApiRequest(options);
-        const responseType = mediaType(response.headers.get("content-type"));
-        const bounded = boundedResponse(response, method, path);
-
-        // Text comes back as a string, binary content (images, PDFs, archives,
-        // anything that isn't valid UTF-8) as a Uint8Array, so it isn't
-        // corrupted by decoding it as UTF-8.
-        if (!isJsonType(responseType)) {
-          return decodeBody(new Uint8Array(await bounded.arrayBuffer()), responseType);
-        }
-
-        const data = await bounded.json();
-
-        // A GraphQL query that returned no data failed; partial data is
-        // returned with its errors, as the API sends it.
-        if (isGraphqlPath(path)) {
-          throwIfGraphqlFailed(data);
-          return data;
-        }
-
-        // A failed request throws; a successful one returns the body as the
-        // API sends it, in Cloudflare's envelope or, for the few APIs without
-        // it, bare.
-        if (data?.success === false) {
-          throw apiError(method, path, response, JSON.stringify(data, null, 2));
-        }
-        return data;
-      }
-    };
+    const cloudflare = { request };
 
     try {
       const result = await Promise.race([(${code})(), runStopped]);
@@ -736,8 +686,8 @@ When the session has access to multiple accounts, pass account_id. ${ACCOUNT_DIS
 
 To turn on a product for an account, such as R2, create an account subscription: POST /accounts/{account_id}/subscriptions with body { rate_plan: { id } }. Rate plan IDs include r2_paid (R2 Storage) and teams_free (Zero Trust). Only plans with no base charge can be created. The server asks the user to confirm first.
 
-Your code must be an async arrow function that returns the result.
-cloudflare.request() buffers at most ${MAX_BUFFERED_RESPONSE_MIB} MiB per API response, even with truncate: false. For Worker code, R2 objects, or large exports, use cloudflare.requestStream() with the same options. It returns a successful HTTP Response. Read response.body in chunks, cancel the reader when you have enough, and return a small summary. Do not use response.text(), json(), or arrayBuffer() on a large body. Check for application-level errors in HTTP 2xx responses yourself.
+Your code must be an async arrow function that returns data, not a Response or ReadableStream.
+cloudflare.request() returns a successful HTTP Response. Use await response.json(), response.text(), or response.arrayBuffer() for small bodies. Most Cloudflare JSON APIs wrap their payload in { success, errors, messages, result }; check the endpoint's schema and handle application-level errors in HTTP 2xx bodies. For large responses, read response.body in chunks, cancel the reader when you have enough, and return a small summary. Bytes your code returns appear as { base64, byteLength }.
 A failed request throws an Error naming the method, path, HTTP status and Cloudflare's errors. For HTTP 401/403 it also says which permission the endpoint needs and whether reconnecting will help. Requests slow down by themselves near a rate limit. For HTTP 429 the error says how long Cloudflare asks to wait; until then, requests under the same limit are not sent and throw too, so stop instead of catching and continuing.
 
 Example: Worker with bindings (a multipart/form-data upload):
@@ -747,7 +697,8 @@ async () => {
   const form = new FormData();
   form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
   form.append("worker.js", new Blob([code], { type: "application/javascript+module" }), "worker.js");
-  return cloudflare.request({ method: "PUT", path: \`/accounts/\${accountId}/workers/scripts/my-worker\`, body: form });
+  const response = await cloudflare.request({ method: "PUT", path: \`/accounts/\${accountId}/workers/scripts/my-worker\`, body: form });
+  return response.json();
 }`
 
 const ACCOUNT_ID_PARAM_DESCRIPTION =
