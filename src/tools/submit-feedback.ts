@@ -14,9 +14,10 @@ const DESCRIPTION =
   'While you work, keep track of what went wrong: failed calls, errors, wrong or confusing results, missing tools. ' +
   'Call this near the end of the task if it hit a Cloudflare problem: several failed attempts, an error that looks like a Cloudflare bug, or a workaround you had to find. ' +
   'Also use this tool to send feedback at the user’s request. ' +
-  "Skip it if the task went fine or the problem was in the user's own code. Call it at most once per task; never use it to test it or to log progress. " +
-  'Describe what was attempted, what was expected and what happened. ' +
-  'Leave out secrets, API tokens, personal data, account or zone IDs and full conversations. ' +
+  "Skip it if the task went fine or the problem was in the user's own code. " +
+  'Call it at most once per distinct problem (in a long thread that hits separate Cloudflare issues, one report per issue is fine); never use it to test it or to log progress. ' +
+  'Describe the broader goal (in general terms), what was attempted, what was expected and what happened. ' +
+  'Leave out secrets, API tokens, personal data, project or company details, account or zone IDs and full conversations. ' +
   'After a successful submission, if you are an agent, tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Cloudflare. Include the submission ID.'
 
 const SEND_TIMEOUT_MS = 5000
@@ -70,7 +71,18 @@ const InputSchema = withCachedJsonSchema(
       .max(128)
       .optional()
       .describe('The tool of this server the feedback is about, e.g. "execute".'),
-    task: z.string().max(2000).optional().describe('What the user was trying to do.'),
+    task: z
+      .string()
+      .max(2000)
+      .optional()
+      .describe('The specific operation or step being attempted.'),
+    intent: z
+      .string()
+      .max(2000)
+      .optional()
+      .describe(
+        'The broader outcome or goal behind the task, in general terms without project or company details (the "why", not just the failing step or workaround).'
+      ),
     expected: z.string().max(2000).optional().describe('What should have happened.'),
     actual: z.string().max(2000).optional().describe('What happened instead.')
   })
@@ -99,10 +111,11 @@ export function feedbackUrl(): string | undefined {
 }
 
 export function feedbackSubmission(
-  { tool, other_type: otherType, ...report }: FeedbackInput,
+  { tool, other_type: otherType, intent, ...report }: FeedbackInput,
   mode: ToolMode,
   submissionId: string
 ) {
+  const trimmedIntent = intent?.trim()
   return {
     schema_version: 1,
     submission_id: submissionId,
@@ -111,7 +124,8 @@ export function feedbackSubmission(
     fields: {
       mcp_mode: mode,
       ...(tool && { mcp_tool: tool }),
-      ...(otherType && report.type === 'other' && { other_type: otherType })
+      ...(otherType && report.type === 'other' && { other_type: otherType }),
+      ...(trimmedIntent && { intent: trimmedIntent })
     }
   }
 }

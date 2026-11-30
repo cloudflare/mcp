@@ -101,9 +101,13 @@ describe('submit_feedback definition', () => {
     )
     expect(description).toContain('Include the submission ID.')
     expect(description).toContain('Leave out secrets')
-    expect(description).toContain('at most once per task')
+    expect(description).toContain('project or company details')
+    expect(description).toContain('at most once per distinct problem')
+    expect(description).toContain('broader goal')
     expect(description).not.toContain('permission')
     expect(SUBMIT_FEEDBACK_TOOL.inputSchema.required).toEqual(['message', 'type', 'impact'])
+    expect(SUBMIT_FEEDBACK_TOOL.inputSchema.properties).toHaveProperty('intent')
+    expect(SUBMIT_FEEDBACK_TOOL.inputSchema.properties).toHaveProperty('task')
   })
 })
 
@@ -291,6 +295,57 @@ describe('submit_feedback report', () => {
 
     const result = await runSubmitFeedbackTool(
       { ...REPORT, message: 'the docs search returned nothing', account_id: ACCOUNT_ID },
+      'direct',
+      freshUser()
+    )
+
+    expect(result).toMatchObject({ isError: true })
+    expect(received).toHaveLength(0)
+  })
+
+  it('sends intent in fields, trimmed, and omits blank intent', () => {
+    const id = '7f0c2b8e-2f43-4c1a-9a51-0d3f6c1e8b2a'
+    const withIntent = feedbackSubmission(
+      {
+        message: 'deleting unused container tags fails in bulk',
+        type: 'friction',
+        impact: 'worked_around',
+        task: 'Delete unused container image tags',
+        intent: '  Keep the container registry from filling up automatically  '
+      },
+      'codemode',
+      id
+    )
+    expect(withIntent).toEqual({
+      schema_version: 1,
+      submission_id: id,
+      source: 'mcp',
+      message: 'deleting unused container tags fails in bulk',
+      type: 'friction',
+      impact: 'worked_around',
+      task: 'Delete unused container image tags',
+      fields: {
+        mcp_mode: 'codemode',
+        intent: 'Keep the container registry from filling up automatically'
+      }
+    })
+    expect(withIntent).not.toHaveProperty('intent')
+
+    expect(
+      feedbackSubmission({ message: 'x', type: 'bug', impact: 'none', intent: '   ' }, 'direct', id)
+        .fields
+    ).toEqual({ mcp_mode: 'direct' })
+  })
+
+  it('refuses an intent longer than 2,000 characters without sending', async () => {
+    const received = acceptFeedback()
+
+    const result = await runSubmitFeedbackTool(
+      {
+        ...REPORT,
+        message: 'preview database setup is awkward',
+        intent: 'a'.repeat(2001)
+      },
       'direct',
       freshUser()
     )
