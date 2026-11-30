@@ -303,20 +303,20 @@ describe('submit_feedback report', () => {
     expect(received).toHaveLength(0)
   })
 
-  it('sends intent in fields, trimmed, and omits blank intent', () => {
+  it('sends intent in fields, trimmed by the schema, and omits blank intent', async () => {
     const id = '7f0c2b8e-2f43-4c1a-9a51-0d3f6c1e8b2a'
-    const withIntent = feedbackSubmission(
+    const direct = feedbackSubmission(
       {
         message: 'deleting unused container tags fails in bulk',
         type: 'friction',
         impact: 'worked_around',
         task: 'Delete unused container image tags',
-        intent: '  Keep the container registry from filling up automatically  '
+        intent: 'Keep the container registry from filling up automatically'
       },
       'codemode',
       id
     )
-    expect(withIntent).toEqual({
+    expect(direct).toEqual({
       schema_version: 1,
       submission_id: id,
       source: 'mcp',
@@ -329,12 +329,59 @@ describe('submit_feedback report', () => {
         intent: 'Keep the container registry from filling up automatically'
       }
     })
-    expect(withIntent).not.toHaveProperty('intent')
-
+    expect(direct).not.toHaveProperty('intent')
     expect(
-      feedbackSubmission({ message: 'x', type: 'bug', impact: 'none', intent: '   ' }, 'direct', id)
+      feedbackSubmission({ message: 'x', type: 'bug', impact: 'none', intent: '' }, 'direct', id)
         .fields
     ).toEqual({ mcp_mode: 'direct' })
+
+    const received = acceptFeedback()
+    const maxIntent = 'a'.repeat(2000)
+
+    const withIntent = await runSubmitFeedbackTool(
+      {
+        message: 'deleting unused container tags fails in bulk',
+        type: 'friction',
+        impact: 'worked_around',
+        task: 'Delete unused container image tags',
+        intent: '  Keep the container registry from filling up automatically  '
+      },
+      'codemode',
+      freshUser()
+    )
+    const blank = await runSubmitFeedbackTool(
+      { message: 'x', type: 'bug', impact: 'none', intent: '   ' },
+      'direct',
+      freshUser()
+    )
+    const trimmedMax = await runSubmitFeedbackTool(
+      {
+        ...REPORT,
+        message: 'preview database setup is awkward',
+        intent: `  ${maxIntent}  `
+      },
+      'direct',
+      freshUser()
+    )
+
+    expect(withIntent.isError).toBeUndefined()
+    expect(blank.isError).toBeUndefined()
+    expect(trimmedMax.isError).toBeUndefined()
+    expect(received[0].body).toEqual({
+      schema_version: 1,
+      submission_id: expect.stringMatching(UUID),
+      source: 'mcp',
+      message: 'deleting unused container tags fails in bulk',
+      type: 'friction',
+      impact: 'worked_around',
+      task: 'Delete unused container image tags',
+      fields: {
+        mcp_mode: 'codemode',
+        intent: 'Keep the container registry from filling up automatically'
+      }
+    })
+    expect(received[1].body.fields).toEqual({ mcp_mode: 'direct' })
+    expect(received[2].body.fields).toEqual({ mcp_mode: 'direct', intent: maxIntent })
   })
 
   it('refuses an intent longer than 2,000 characters without sending', async () => {

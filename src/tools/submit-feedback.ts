@@ -78,6 +78,7 @@ const InputSchema = withCachedJsonSchema(
       .describe('The specific operation or step being attempted.'),
     intent: z
       .string()
+      .trim()
       .max(2000)
       .optional()
       .describe(
@@ -115,7 +116,6 @@ export function feedbackSubmission(
   mode: ToolMode,
   submissionId: string
 ) {
-  const trimmedIntent = intent?.trim()
   return {
     schema_version: 1,
     submission_id: submissionId,
@@ -125,7 +125,7 @@ export function feedbackSubmission(
       mcp_mode: mode,
       ...(tool && { mcp_tool: tool }),
       ...(otherType && report.type === 'other' && { other_type: otherType }),
-      ...(trimmedIntent && { intent: trimmedIntent })
+      ...(intent && { intent })
     }
   }
 }
