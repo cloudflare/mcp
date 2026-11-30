@@ -347,7 +347,8 @@ export interface RequestClient {
 const MAX_CLIENT_FIELD = 128
 
 // Loose on purpose: clientField() drops anything that isn't a usable string.
-const ClientInfo = z.object({ name: z.unknown(), version: z.unknown() })
+// Optional, since Zod 4 requires a key typed z.unknown() to be present.
+const ClientInfo = z.object({ name: z.unknown().optional(), version: z.unknown().optional() })
 
 function clientField(value: unknown): string | undefined {
   if (typeof value !== 'string') {

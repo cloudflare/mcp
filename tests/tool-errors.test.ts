@@ -5,6 +5,8 @@ import { executionErrorKind } from '../src/tools/execute'
 import {
   apiFailureKind,
   classified,
+  isCodeSyntaxError,
+  isHttpStatus,
   isToolErrorKind,
   refusalKind,
   toolErrorOf
@@ -54,6 +56,7 @@ describe('error kinds', () => {
           replaySafe: true,
           rateLimits: undefined,
           errorKind: undefined,
+          apiStatus: undefined,
           ...fields
         },
         oauth
@@ -82,6 +85,7 @@ describe('error kinds', () => {
           replaySafe: true,
           rateLimits: undefined,
           errorKind: undefined,
+          apiStatus: undefined,
           graphqlRefusal
         },
         connection
@@ -94,6 +98,25 @@ describe('error kinds', () => {
       'refused_other'
     )
     expect(refusal('zone', DIRECT_CONNECTION)).toBe('refused_other')
+  })
+
+  it('accepts only integers from 100 to 599 as HTTP statuses', () => {
+    expect(isHttpStatus(100)).toBe(true)
+    expect(isHttpStatus(599)).toBe(true)
+    for (const value of [99, 600, -5, 1.5, Number.NaN, Infinity, '500', undefined]) {
+      expect(isHttpStatus(value)).toBe(false)
+    }
+  })
+
+  it('recognises a sandbox that could not start because the code does not parse', () => {
+    expect(
+      isCodeSyntaxError(
+        new Error("Failed to start Worker:\nUncaught SyntaxError: Unexpected token ';'")
+      )
+    ).toBe(true)
+    expect(isCodeSyntaxError(new Error('Failed to start Worker: out of memory'))).toBe(false)
+    expect(isCodeSyntaxError(new SyntaxError('thrown by the code'))).toBe(false)
+    expect(isCodeSyntaxError('Failed to start Worker:\nUncaught SyntaxError: x')).toBe(false)
   })
 
   it('accepts only known kinds from the sandbox', () => {

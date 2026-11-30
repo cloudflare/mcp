@@ -37,7 +37,14 @@ import {
 } from '../charge-confirmation'
 import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
 import type { ScopeChallenge } from '../scope-challenge'
-import { apiFailureKind, classified, isToolErrorKind, refusalKind } from '../tool-errors'
+import {
+  apiFailureKind,
+  classified,
+  isCodeSyntaxError,
+  isHttpStatus,
+  isToolErrorKind,
+  refusalKind
+} from '../tool-errors'
 import type { ToolErrorKind } from '../tool-errors'
 import {
   getWaitBudgetMs,
@@ -84,7 +91,12 @@ const Evaluation = z.union([
     // Why it failed, for metrics only: the failing request's status, the kind
     // GlobalOutbound named (any other string is dropped), whether it was never
     // sent, whether the code read a missing accountId, and whether the run was stopped.
-    apiStatus: z.number().int().optional(),
+    // Code can throw its own error with any apiStatus: one that isn't an HTTP
+    // status is dropped rather than failing the whole result.
+    apiStatus: z
+      .unknown()
+      .optional()
+      .transform((status) => (isHttpStatus(status) ? status : undefined)),
     errorKind: z
       .string()
       .optional()
@@ -147,7 +159,10 @@ export class GlobalOutbound extends WorkerEntrypoint<Env, GlobalOutboundProps> {
     const allowed = new URL(this.env.CLOUDFLARE_API_BASE).hostname
     const requested = new URL(request.url).hostname
     if (requested !== allowed) {
-      return new Response(`Forbidden: requests to ${requested} are not allowed`, { status: 403 })
+      return new Response(`Forbidden: requests to ${requested} are not allowed`, {
+        status: 403,
+        headers: { [NOT_SENT_HEADER]: '1', [ERROR_KIND_HEADER]: 'policy_refused' }
+      })
     }
     const policyHint = await policyRefusalHint(request, this.ctx.props.confirmedSubscription)
     if (policyHint) {
@@ -884,7 +899,9 @@ export function registerExecuteTool(
           execution.apiStatus
         )
       } catch (error) {
-        const failure = classified(formatError(error), 'internal')
+        // Code that doesn't parse fails here, before the sandbox can catch it.
+        const kind = isCodeSyntaxError(error) ? 'code_error' : 'internal'
+        const failure = classified(formatError(error), kind)
         const hint = account_id ? unknownAccountHint(props, account_id) : ''
         if (hint) {
           failure.content[0].text += `\n\n${hint}`

@@ -90,6 +90,25 @@ export function refusalKind(authorization: Authorization['kind']): ToolErrorKind
   return 'refused_other'
 }
 
+/** Whether a value is an HTTP status code, an integer from 100 to 599. */
+export function isHttpStatus(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 100 && value <= 599
+}
+
+/**
+ * Whether a sandbox failed to start because the agent's code doesn't parse.
+ * The code is baked into the sandbox's module, so a syntax error stops the
+ * Worker from starting and its entrypoint call rejects with workerd's message
+ * (`Failed to start Worker:\nUncaught SyntaxError: …`), before the sandbox's
+ * own try/catch runs.
+ */
+export function isCodeSyntaxError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    /^Failed to start Worker:\s*Uncaught SyntaxError\b/.test(error.message)
+  )
+}
+
 /** The kind of a failed Cloudflare answer that isn't a refusal. */
 export function apiFailureKind(status: number): ToolErrorKind {
   if (status === 429) {

@@ -19,7 +19,8 @@ import {
   callTool,
   mcpToolCallRequest,
   modernMcpRequest,
-  parseMcpResult
+  parseMcpResult,
+  toolText
 } from './helpers/mcp'
 import { server } from './setup/msw'
 
@@ -186,6 +187,12 @@ describe('toolCallClient', () => {
       mode: 'codemode',
       connection: 'oauth'
     })
+  })
+
+  it('names a 2026-07-28 client whose clientInfo has no version', () => {
+    const ctx = contextWith({ 'io.modelcontextprotocol/clientInfo': { name: 'Claude Code' } })
+
+    expect(toolCallClient(request, ctx)).toMatchObject({ name: 'Claude Code', version: undefined })
   })
 
   it('falls back to the User-Agent for a 2025-era call', () => {
@@ -605,6 +612,47 @@ describe('tool_call emission via the real worker', () => {
     )
 
     expect(findToolCall(writeSpy)!.blobs?.[10]).toBe('needs_account')
+  })
+
+  it.each(['Number.NaN', 'Infinity', '1.5', '-5', '"500"'])(
+    'keeps the error of code that threw with apiStatus %s, and records it as code_error',
+    async (apiStatus) => {
+      mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+      const writeSpy = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+
+      const result = await callTool(API_TOKEN, 'execute', {
+        code: `async () => { throw Object.assign(new Error("boom"), { apiStatus: ${apiStatus} }) }`
+      })
+
+      expect(toolText(result)).toBe('Error: boom')
+      const dp = findToolCall(writeSpy)!
+      expect(dp.blobs?.[10]).toBe('code_error')
+      expect(dp.doubles?.[1]).toBe(0)
+    }
+  )
+
+  it.each(['execute', 'search'])(
+    'records %s code that does not parse as code_error',
+    async (tool) => {
+      mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+      const writeSpy = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+
+      const result = await callTool(API_TOKEN, tool, { code: 'async () => { return 1 +; }' })
+
+      expect(toolText(result)).toContain('SyntaxError')
+      expect(findToolCall(writeSpy)!.blobs?.[10]).toBe('code_error')
+    }
+  )
+
+  it('records a search the forge tools service failed as internal', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    vi.spyOn(env.FORGE_TOOLS, 'search').mockRejectedValue(new Error('service unavailable'))
+    const writeSpy = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+
+    const result = await callTool(API_TOKEN, 'search', { code: 'async () => 1' })
+
+    expect(toolText(result)).toContain('service unavailable')
+    expect(findToolCall(writeSpy)!.blobs?.[10]).toBe('internal')
   })
 
   it('records search code that threw as code_error', async () => {
