@@ -536,6 +536,19 @@ describe('tool_call emission via the real worker', () => {
     expect(dp.doubles?.[1]).toBe(0) // never sent, so no Cloudflare status
   })
 
+  it('records an asset upload sent without an upload JWT as policy_refused', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    const writeSpy = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+
+    await callTool(API_TOKEN, 'execute', {
+      code: `async () => cloudflare.request({ method: "POST", path: "/pages/assets/check-missing", body: { hashes: ["a"] } })`
+    })
+
+    const dp = findToolCall(writeSpy)!
+    expect(dp.blobs?.[10]).toBe('policy_refused')
+    expect(dp.doubles?.[1]).toBe(0) // never sent, so no Cloudflare status
+  })
+
   it('records code that read a missing accountId as needs_account', async () => {
     // A user token on two accounts has no account to default to.
     mockIdentityProbe({
