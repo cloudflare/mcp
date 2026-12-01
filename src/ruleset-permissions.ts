@@ -20,8 +20,12 @@
  * - to a phase entry point (`/zones/{zone_id}/rulesets/phases/{phase}/entrypoint`
  *   and its versions) of a phase in {@link ZONE_PHASE_PERMISSIONS}, the phase's
  *   permission replaces the spec's;
- * - to any other ruleset endpoint, where the phase isn't in the path, the zone
- *   permissions forge dropped are added to the spec's.
+ * - to any other zone ruleset endpoint (the phase isn't in the path, or isn't
+ *   mapped), the zone permissions replace the spec's. The spec's are the
+ *   account variant's (Account Rulesets, Account WAF, Magic Firewall…), and
+ *   keeping them made the step-up ask for `account-rulesets.*` on a zone path,
+ *   which matched it by name and didn't help. No single zone permission wins,
+ *   so the refusal lists them and asks for none.
  *
  * Account requests keep the spec's permissions: there forge kept the right
  * list, and some account phases need two permissions at once (Account WAF and
@@ -90,8 +94,7 @@ export function requestPermissions(
     return withAccess(method, [product])
   }
   if (ZONE_RULESETS.test(path)) {
-    const zone = withAccess(method, new Set(ZONE_PHASE_PERMISSIONS.values()))
-    return [...new Set([...zone, ...(permissions ?? [])])]
+    return withAccess(method, new Set(ZONE_PHASE_PERMISSIONS.values()))
   }
   return permissions
 }

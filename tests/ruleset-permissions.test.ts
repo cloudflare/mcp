@@ -45,22 +45,47 @@ describe('requestPermissions', () => {
     ).toEqual(['Zone WAF Read', 'Zone WAF Write'])
   })
 
-  it('adds the zone permissions to other zone ruleset endpoints', () => {
+  it('replaces the spec’s permissions with the zone ones for other zone ruleset endpoints', () => {
     const permissions = requestPermissions('PUT', `${ZONE}/rulesets/abc`, SPEC_WRITE)
 
     expect(permissions).toEqual(expect.arrayContaining(['Cache Settings Write', 'Zone WAF Write']))
-    expect(permissions).toEqual(expect.arrayContaining(SPEC_WRITE))
+    expect(permissions).not.toContain('Account Rulesets Write')
     expect(permissions).not.toContain('Cache Settings Read')
   })
 
-  it('adds the zone permissions for a zone phase it has no permission for', () => {
+  it('uses the zone permissions for a zone phase it has no permission for', () => {
     const permissions = requestPermissions(
       'GET',
       `${ZONE}/rulesets/phases/http_request_snippets/entrypoint`,
       SPEC_READ
     )
 
-    expect(permissions).toEqual(expect.arrayContaining([...SPEC_READ, 'Cache Settings Read']))
+    expect(permissions).toEqual(expect.arrayContaining(['Cache Settings Read', 'Zone WAF Read']))
+    expect(permissions).not.toContain('Account Rulesets Read')
+  })
+
+  it('asks for no account scope on a zone ruleset endpoint without a phase', () => {
+    for (const [method, path, template, spec] of [
+      ['GET', `${ZONE}/rulesets`, '/zones/{zone_id}/rulesets', SPEC_READ],
+      ['PUT', `${ZONE}/rulesets/abc`, '/zones/{zone_id}/rulesets/{ruleset_id}', SPEC_WRITE]
+    ] as const) {
+      const authorization = authorize(
+        oauth(),
+        { method, path, template },
+        requestPermissions(method, path, spec)
+      )
+
+      expect(authorization).toMatchObject({ kind: 'missing', scope: undefined })
+      if (authorization.kind === 'missing') {
+        expect(authorization.options).toContain(
+          method === 'GET' ? 'cache-settings.read' : 'cache-settings.write'
+        )
+        expect(
+          authorization.options.some((scope) => scope.startsWith('account-')),
+          path
+        ).toBe(false)
+      }
+    }
   })
 
   it('keeps the spec’s permissions for account and other requests', () => {
