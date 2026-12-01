@@ -365,6 +365,21 @@ body {
     scale 160ms var(--ease);
 }
 
+/*
+ * The glyph sits inline with the label, so the bottom of the cloud rests on the text's baseline
+ * (an inline SVG's bottom edge is its baseline; the clouds fill the viewBox to its bottom). Kumo's
+ * glyph is 49 × 22. Its "white" colour fills both clouds with currentColor; inheriting makes that
+ * the button's text colour in either theme, so the mark is monochrome, never orange.
+ */
+.wd-btn-cf .wd-btn-cf-mark {
+  display: inline;
+  width: calc(12px * 49 / 22);
+  height: 12px;
+  margin-right: 6px;
+  vertical-align: baseline;
+  color: inherit;
+}
+
 .wd-btn-primary {
   padding: 0 10px;
   background: var(--wd-accent);

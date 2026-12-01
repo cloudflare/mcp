@@ -1,10 +1,11 @@
-import { ArrowSquareOutIcon } from '@phosphor-icons/react'
+import { CloudflareLogo } from '@cloudflare/kumo'
 
 /*
  * The card's small pieces, drawn with host colours: an On/Off pill with a status dot, the
  * dashboard's square count badge, its Worker glyph and blue dot, and the Open in Cloudflare button.
- * The host draws Cloudflare's logo above the card, so the button carries an outlined "open" icon
- * in the text colour, not the logo (ChatGPT: "Do not include your logo as part of the response").
+ * The button names where it goes with Cloudflare's cloud glyph, drawn in one colour, the button's
+ * text colour: a destination mark on a link out to cloudflare.com, not branding on the response.
+ * Both hosts ask for monochrome icons in their text colour, so it is never orange.
  */
 
 export type ItemState = 'enabled' | 'disabled' | 'unknown'
@@ -67,7 +68,7 @@ export function WorkerDot() {
   return <span className="wd-live-dot" aria-hidden="true" />
 }
 
-/** "Open in Cloudflare": an outline button with a monochrome, outlined "open" icon. */
+/** "Open in Cloudflare": an outline button with the Cloudflare glyph in the text colour. */
 export function OpenInCloudflare({
   workerName,
   onOpen
@@ -78,13 +79,20 @@ export function OpenInCloudflare({
   return (
     <button
       type="button"
-      className="wd-btn wd-btn-ghost wd-tap-target"
+      className="wd-btn wd-btn-ghost wd-btn-cf wd-tap-target"
       data-action="openLink"
       aria-label={`Open ${workerName} in the Cloudflare dashboard`}
       onClick={onOpen}
     >
-      <ArrowSquareOutIcon size={12} weight="bold" aria-hidden="true" />
-      Open in Cloudflare
+      <span className="wd-btn-cf-label">
+        <CloudflareLogo
+          variant="glyph"
+          color="white"
+          aria-hidden="true"
+          className="wd-btn-cf-mark"
+        />
+        Open in Cloudflare
+      </span>
     </button>
   )
 }
