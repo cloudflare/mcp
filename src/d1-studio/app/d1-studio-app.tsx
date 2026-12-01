@@ -1,15 +1,5 @@
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useState,
-  type Dispatch,
-  type MouseEvent,
-  type ReactNode
-} from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
+import type { Dispatch, MouseEvent, ReactNode } from 'react'
 import {
   CaretLeftIcon,
   CaretRightIcon,
@@ -27,15 +17,8 @@ import {
 } from '@phosphor-icons/react'
 import type { App } from '@modelcontextprotocol/ext-apps'
 import { mountMcpApp } from '../../mcp-apps/app-shell/mount'
-import {
-  D1StudioInputSchema,
-  D1StudioResultSchema,
-  MODEL_ROWS,
-  type D1Cell,
-  type D1Outcome,
-  type D1Query,
-  type D1StudioResult
-} from '../contract'
+import { D1StudioInputSchema, D1StudioResultSchema, MODEL_ROWS } from '../contract'
+import type { D1Cell, D1Outcome, D1Query, D1StudioResult } from '../contract'
 import { Console, useConsoleHistory } from './console'
 import { CopyToastHost, copyAllRows, copyRows, copyScope, copyText, useCopyToast } from './copy'
 import { FORMAT_LABEL, columnType, count, duration, fitColumns } from './format'
@@ -56,21 +39,11 @@ import {
   keptOutcome,
   moved,
   shownOutcome,
-  shownSql,
-  type CardEvent,
-  type CardKind,
-  type CardState,
-  type Sort
+  shownSql
 } from './machines'
-import {
-  hostAbilities,
-  readRows,
-  readSlice,
-  runRead,
-  sendToChat,
-  studioUrl,
-  type HostAbilities
-} from './run'
+import type { CardEvent, CardKind, CardState, Sort } from './machines'
+import { hostAbilities, readRows, readSlice, runRead, sendToChat, studioUrl } from './run'
+import type { HostAbilities } from './run'
 import { foldSql, widthOf, wrapOnlyAtClauses } from './sql-fold'
 import { highlightSql } from './sql'
 import { hasIdentifier, replaceIdentifier } from '../statement'
@@ -123,7 +96,9 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
   useEffect(() => {
     // Record a completed read once. Opening or closing the card, or switching display modes,
     // does not create a new result. Keep the selected console entry where it is.
-    if (shown.source !== 'rerun' || shown === recordedInlineRun.current) return
+    if (shown.source !== 'rerun' || shown === recordedInlineRun.current) {
+      return
+    }
     recordedInlineRun.current = shown
     land(
       { purpose: 'query', title: result.answer.title, sql: shown.sql, outcome: shown.outcome },
@@ -139,7 +114,9 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
   useEffect(() => {
     const back = was.current === 'fullscreen' && display !== 'fullscreen'
     was.current = display
-    if (!back) return undefined
+    if (!back) {
+      return undefined
+    }
     dispatchAnswer({ type: 'fold' })
     const t = window.setTimeout(() => {
       const section = sectionRef.current
@@ -151,7 +128,7 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
       el?.setAttribute('data-focus', '')
     }, 120)
     return () => window.clearTimeout(t)
-  }, [display])
+  }, [display, dispatchAnswer])
   return (
     <>
       {display === 'fullscreen' ? (
@@ -171,12 +148,13 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
   )
 }
 
+const readDisplayMode = () => document.documentElement.dataset.display ?? 'inline'
+
 /** The host's display mode, which mount.tsx keeps on the root as `data-display`. */
 function useDisplayMode(): string {
-  const read = () => document.documentElement.dataset.display ?? 'inline'
-  const [mode, setMode] = useState(read)
+  const [mode, setMode] = useState(readDisplayMode)
   useEffect(() => {
-    const mo = new MutationObserver(() => setMode(read()))
+    const mo = new MutationObserver(() => setMode(readDisplayMode()))
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-display'] })
     return () => mo.disconnect()
   }, [])
@@ -208,7 +186,9 @@ function useKeyboardModality() {
   useEffect(() => {
     const root = document.documentElement
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Tab') root.dataset.kbd = ''
+      if (e.key === 'Tab') {
+        root.dataset.kbd = ''
+      }
     }
     const point = () => delete root.dataset.kbd
     window.addEventListener('keydown', key, true)
@@ -224,6 +204,7 @@ function useKeyboardModality() {
  * While the agent's call runs: its title and SQL from the tool input, then
  * skeleton rows and band in the card's own layout. No spinner inline.
  */
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- The tool's arguments as the host sent them, parsed here.
 function Pending({ input }: { input: Record<string, unknown> | undefined }) {
   const parsed = D1StudioInputSchema.safeParse(input)
   const title = parsed.success
@@ -309,17 +290,22 @@ export function useRunEffects(
       const outcome = runRead(env.app, env.database, run.sql, abort.signal)
       outcome.then(
         (o) => {
-          if (mounted.current)
+          if (mounted.current) {
             dispatch({ type: 'run.done', id: run.id, outcome: o, at: Date.now() })
+          }
         },
         (error: unknown) => {
-          if (mounted.current && !abort.signal.aborted)
+          if (mounted.current && !abort.signal.aborted) {
             dispatch({ type: 'run.error', id: run.id, error: messageOf(error) })
+          }
         }
       )
       return () => {
-        if (!mounted.current && letGo) letGo(run.sql, outcome, startedAt)
-        else abort.abort()
+        if (!mounted.current && letGo) {
+          letGo(run.sql, outcome, startedAt)
+        } else {
+          abort.abort()
+        }
       }
     }
     if (run.status === 'sending') {
@@ -336,25 +322,33 @@ export function useRunEffects(
     }
     return undefined
     // Keyed on the run's id alone: the rest of `run` is fixed for that id, and `env` for the card's life.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- See above.
   }, [id])
   // A re-run's rows also go to the model, so its next turn doesn't repeat the numbers the user no longer sees.
   const shown = state.shown
   useEffect(() => {
-    if (shown.source !== 'rerun' || !env.host.context) return
+    if (shown.source !== 'rerun' || !env.host.context) {
+      return
+    }
     void env.app
       .updateModelContext({ content: [{ type: 'text', text: rerunContext(state) }] })
       .catch(() => undefined)
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- Once per re-run that lands, with the state it lands in.
   }, [shown])
 }
 
 /** What the model is told after the user ran SQL in the view: the SQL, what it found, and the first rows. */
 function rerunContext(state: CardState): string {
   const shown = state.shown
-  if (shown.source !== 'rerun') return ''
+  if (shown.source !== 'rerun') {
+    return ''
+  }
   const o = shown.outcome
   const found = foundWords(state.found)
   const head = `The user ran this SQL in the D1 Studio view (no model turn)${found ? `; ${found}` : ''}:\n${shown.sql}`
-  if (o.status === 'failed') return `${head}\nD1 refused it: ${o.error}`
+  if (o.status === 'failed') {
+    return `${head}\nD1 refused it: ${o.error}`
+  }
   return `${head}\nIt returned ${o.rowCount} rows (columns: ${o.columns.join(', ')}). First ${Math.min(o.rows.length, MODEL_ROWS)}: ${JSON.stringify(o.rows.slice(0, MODEL_ROWS))}`
 }
 
@@ -363,7 +357,9 @@ export function useFetchEffects(state: CardState, dispatch: Dispatch<CardEvent>,
   const { fetch } = state
   const id = fetch.status === 'paging' || fetch.status === 'sorting' ? fetch.id : undefined
   useEffect(() => {
-    if (fetch.status !== 'paging' && fetch.status !== 'sorting') return undefined
+    if (fetch.status !== 'paging' && fetch.status !== 'sorting') {
+      return undefined
+    }
     const abort = new AbortController()
     const slice =
       fetch.status === 'sorting'
@@ -372,11 +368,13 @@ export function useFetchEffects(state: CardState, dispatch: Dispatch<CardEvent>,
     readSlice(env.app, env.database, shownSql(state), slice, abort.signal).then(
       (rows) => dispatch({ type: 'fetch.done', id: fetch.id, rows }),
       (error: unknown) => {
-        if (!abort.signal.aborted)
+        if (!abort.signal.aborted) {
           dispatch({ type: 'fetch.error', id: fetch.id, error: messageOf(error) })
+        }
       }
     )
     return () => abort.abort()
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- Keyed on the fetch's id alone: the rest of `fetch` is fixed for that id, and `env` for the card's life.
   }, [id])
 }
 
@@ -440,6 +438,7 @@ function Card({
   const rowsId = useId()
   const reasonId = `${useId()}-why`
   const now = useMinute()
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- heldRows reads only these parts of the state.
   const held = useMemo(() => heldRows(state), [state.shown, state.sort, state.held])
   // A read the user ran that D1 refused keeps the agent's rows under its error, dimmed.
   const kept = keptOutcome(state)
@@ -450,9 +449,13 @@ function Card({
   // On Claude the SQL is edited in fullscreen (freeform text entry belongs to the chat or fullscreen there).
   const editElsewhere = state.editable && env.host.editInFullscreen
   const openEditor = (at: Focus) => {
-    if (editElsewhere) return openFullscreen(env)
+    if (editElsewhere) {
+      return openFullscreen(env)
+    }
     setFocus(at)
-    if (state.pane === 'short') dispatch({ type: 'pane.toggle' })
+    if (state.pane === 'short') {
+      dispatch({ type: 'pane.toggle' })
+    }
   }
 
   const ranAny = state.found.kind !== 'agent'
@@ -592,7 +595,7 @@ function FixLines({
   busy: boolean
   onUse: () => void
 }) {
-  const name = fix.use.split('.').pop()!
+  const name = fix.use.split('.').at(-1) ?? fix.use
   return (
     <>
       <p className="dq-line2" role="alert">
@@ -617,7 +620,9 @@ function FixLines({
  */
 export function emptier(sql: string): [number, number] | undefined {
   const m = [...sql.matchAll(/\bAND\s+([\w.]+\s*=\s*'[^']*')/gi)].at(-1)
-  if (!m || m.index === undefined || !m[1]) return undefined
+  if (!m || m.index === undefined || !m[1]) {
+    return undefined
+  }
   const start = m.index + m[0].length - m[1].length
   return [start, start + m[1].length]
 }
@@ -655,6 +660,7 @@ export function PagerPos({ p }: { p: PagerState }) {
     el.blur()
   }
   return (
+    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An explicit live region is announced in every screen reader; <output>'s implicit one isn't.
     <span className="dq-pos" role="status" aria-live="polite">
       <span className="a17-posline">
         <span className="dq-wide-in">Rows </span>
@@ -680,9 +686,10 @@ export function PagerPos({ p }: { p: PagerState }) {
               e.preventDefault()
               go(p.total, el)
             } else if (e.key === 'Enter') {
-              const n = Number((draft ?? '').replace(/[^\d]/g, ''))
-              if (n >= 1) go(n, el)
-              else {
+              const n = Number((draft ?? '').replaceAll(/[^\d]/g, ''))
+              if (n >= 1) {
+                go(n, el)
+              } else {
                 setDraft(undefined)
                 el.blur()
               }
@@ -789,8 +796,8 @@ function Band({
   hidden: number
   stale: boolean
   now: number
-  held: readonly (readonly D1Cell[])[]
-  readRest?: (offset: number, limit: number) => Promise<readonly (readonly D1Cell[])[]>
+  held: ReadonlyArray<ReadonlyArray<D1Cell>>
+  readRest?: (offset: number, limit: number) => Promise<ReadonlyArray<ReadonlyArray<D1Cell>>>
   reasonId: string
 }) {
   const ranOk = state.found.kind !== 'agent' && state.found.kind !== 'failed'
@@ -798,7 +805,7 @@ function Band({
   const changed = state.draft !== state.query.sql
   const total = outcome.status === 'rows' ? outcome.rowCount : 0
   const meta = outcome.status === 'rows' ? outcome.meta : undefined
-  const time = meta?.durationMs != null ? duration(meta.durationMs) : undefined
+  const time = typeof meta?.durationMs === 'number' ? duration(meta.durationMs) : undefined
   const lead = ranOk ? (
     <span className="dq-ranhere dq-ranhere-ok">
       <CheckIcon size={12} weight="bold" aria-hidden="true" />
@@ -831,7 +838,7 @@ function Band({
   const copies = copyScope(held.length, total, !!readRest)
   const hint =
     kind === 'rows' && !editing
-      ? `${[time, meta?.rowsRead != null && `${count(meta.rowsRead)} rows read`].filter(Boolean).join(' · ')}. CSV and JSON copy ${copyWords(copies, total)} and every column.`
+      ? `${[time, typeof meta?.rowsRead === 'number' && `${count(meta.rowsRead)} rows read`].filter(Boolean).join(' · ')}. CSV and JSON copy ${copyWords(copies, total)} and every column.`
       : undefined
 
   const sep = <span className="dq-bsep" aria-hidden="true" />
@@ -857,7 +864,9 @@ function Band({
         <>
           <Ghost
             onClick={() => {
-              if (back) dispatch({ type: 'revert' })
+              if (back) {
+                dispatch({ type: 'revert' })
+              }
               dispatch({ type: 'pane.toggle' })
             }}
           >
@@ -886,7 +895,9 @@ function Band({
       : kind === 'error'
         ? withExpand(<CopySql sql={shownSql(state)} plain />)
         : expand || null
-  if (!lead && !tail.length && !actions) return null
+  if (!lead && !tail.length && !actions) {
+    return null
+  }
   return (
     <div className="dq-band" data-editing={editing ? '' : undefined}>
       <span className="dq-cap" title={hint}>
@@ -902,7 +913,9 @@ function Band({
 
 /** What the card's copy takes, in words: "all 1,284 rows", "the first 10,000 of 50,000 rows". */
 function copyWords(copies: number, total: number): string {
-  if (copies >= total) return total === 1 ? 'the 1 row' : `all ${count(total)} rows`
+  if (copies >= total) {
+    return total === 1 ? 'the 1 row' : `all ${count(total)} rows`
+  }
   return `the first ${count(copies)} of ${count(total)} rows`
 }
 
@@ -946,6 +959,7 @@ function Head({
         </span>
       )}
       {/* No mark: the host draws the tool's declared icon. */}
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- A larger pointer target for the disclosure button beside it, which the keyboard reaches. */}
       <span
         className="dq-title"
         data-click={disclosure ? '' : undefined}
@@ -963,10 +977,12 @@ function Head({
 
 /** The title's glyph. Running is the caret in inactive ink: the card skeletons, it doesn't spin. */
 export function Glyph({ kind }: { kind: CardKind }) {
-  if (kind === 'error')
+  if (kind === 'error') {
     return <WarningCircleIcon size={16} weight="fill" className="dq-danger" aria-hidden="true" />
-  if (kind === 'none' || kind === 'empty-db')
+  }
+  if (kind === 'none' || kind === 'empty-db') {
     return <MinusCircleIcon size={16} aria-hidden="true" />
+  }
   return (
     <CaretRightIcon
       size={12}
@@ -1008,14 +1024,17 @@ function StateLine({ outcome, kind, env }: { outcome: D1Outcome; kind: CardKind;
       </p>
     )
   }
-  if (kind === 'none')
+  if (kind === 'none') {
     return (
       <p className="dq-line2">
         The query matched no rows
-        {outcome.meta.rowsRead != null && ` after reading ${count(outcome.meta.rowsRead)}`}.
+        {typeof outcome.meta.rowsRead === 'number' &&
+          ` after reading ${count(outcome.meta.rowsRead)}`}
+        .
       </p>
     )
-  if (kind === 'empty-db')
+  }
+  if (kind === 'empty-db') {
     return (
       <p className="dq-line2 dq-line2-act">
         <span className="dq-line2-text">{env.database.name} has no tables yet.</span>
@@ -1041,6 +1060,7 @@ function StateLine({ outcome, kind, env }: { outcome: D1Outcome; kind: CardKind;
         )}
       </p>
     )
+  }
   return null
 }
 
@@ -1071,10 +1091,11 @@ function SqlPane({
 }) {
   const squiggle = outcome.status === 'failed' ? outcome.token : undefined
   if (state.pane === 'short')
-    // The folded query on the editor's own tray, so it reads as a field before anyone opens it. Nothing in the corner
-    // at rest: a click or tap anywhere opens the editor, and pointer over or keyboard focus shows an Edit face on the
-    // lowest line with room for it. Failed and empty results keep an outlined Edit (fixing pays there); a tray that no
-    // longer shows the agent's result says so in the corner.
+  // The folded query on the editor's own tray, so it reads as a field before anyone opens it. Nothing in the corner
+  // at rest: a click or tap anywhere opens the editor, and pointer over or keyboard focus shows an Edit face on the
+  // lowest line with room for it. Failed and empty results keep an outlined Edit (fixing pays there); a tray that no
+  // longer shows the agent's result says so in the corner.
+  {
     return (
       <div className="dq-cell" data-cue={cue?.kind}>
         <button
@@ -1101,7 +1122,9 @@ function SqlPane({
           }
           onBlur={(e) => e.currentTarget.removeAttribute('data-focus')}
           onClick={() => {
-            if (onEdit) return onEdit()
+            if (onEdit) {
+              return onEdit()
+            }
             onFold()
             dispatch({ type: 'pane.toggle' })
           }}
@@ -1122,6 +1145,7 @@ function SqlPane({
         {cue?.kind === 'edit' && <CueButton onClick={cue.onClick} />}
       </div>
     )
+  }
   return (
     <div className="dq-full">
       {state.editable ? (
@@ -1197,14 +1221,20 @@ function ShortSql({
   const [ch, setCh] = useState(7.2)
   useLayoutEffect(() => {
     const el = ref.current
-    if (!el) return
+    if (!el) {
+      return
+    }
     const measure = () => {
       const cs = getComputedStyle(el)
       const ctx = document.createElement('canvas').getContext('2d')
-      if (!ctx) return
+      if (!ctx) {
+        return
+      }
       ctx.font = `${cs.fontSize} ${cs.fontFamily}`
       const w = ctx.measureText('0000000000').width / 10 || 7.2
-      if (el.clientWidth) setCpl(Math.floor(el.clientWidth / w))
+      if (el.clientWidth) {
+        setCpl(Math.floor(el.clientWidth / w))
+      }
       setCh(w)
     }
     measure()
@@ -1268,8 +1298,10 @@ function ShortSql({
   )
 }
 
-const unwrapped = (line: string) =>
-  (wrapOnlyAtClauses([{ text: line }])[0] as { text: string }).text
+const unwrapped = (line: string) => {
+  const first = wrapOnlyAtClauses([{ text: line }])[0]
+  return first && 'text' in first ? first.text : line
+}
 
 /** The SQL as written, read-only: a wrapped line hangs past its own indent. */
 function AsWritten({
@@ -1287,7 +1319,7 @@ function AsWritten({
   return (
     <code className="dq-pre" data-tray={tray ? '' : undefined}>
       {sql.split('\n').map((l, i) => {
-        const indent = l.match(/^\s*/)![0].length
+        const indent = l.match(/^\s*/)?.[0].length ?? 0
         return (
           <span
             key={i}
@@ -1326,16 +1358,22 @@ function Editor({
   // Opening the query is asking to edit it; opened from the corner's Edit, the culprit is selected.
   useEffect(() => {
     const el = ref.current
-    if (!el) return
+    if (!el) {
+      return
+    }
     el.focus({ preventScroll: true })
     if (typeof focus === 'object') {
       el.setSelectionRange(focus[0], focus[1])
       return
     }
     const at = typeof focus === 'string' ? el.value.indexOf(focus) : -1
-    if (at >= 0 && typeof focus === 'string') el.setSelectionRange(at, at + focus.length)
-    else el.setSelectionRange(el.value.length, el.value.length)
+    if (at >= 0 && typeof focus === 'string') {
+      el.setSelectionRange(at, at + focus.length)
+    } else {
+      el.setSelectionRange(el.value.length, el.value.length)
+    }
     // Once, on opening.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- See above.
   }, [])
   const sql = state.draft
   return (
@@ -1409,7 +1447,9 @@ export function MarkedSql({
   squiggle?: string
 }) {
   const mark = markOf(verdictOf(sql))
-  if (!mark) return <>{highlightSql(sql, { tables, squiggle })}</>
+  if (!mark) {
+    return <>{highlightSql(sql, { tables, squiggle })}</>
+  }
   return (
     <>
       {highlightSql(sql.slice(0, mark[0]), { tables, squiggle })}
@@ -1432,8 +1472,11 @@ export function copyIsPrimary(state: CardState): boolean {
 
 /** ⌘↵ in an editor: what the primary button does (Copy SQL where it has taken Run's place). */
 export function submitKey(state: CardState, dispatch: Dispatch<CardEvent>, from: HTMLElement) {
-  if (copyIsPrimary(state)) void copyText(state.draft, 'Copied the SQL', from)
-  else dispatch({ type: 'submit' })
+  if (copyIsPrimary(state)) {
+    void copyText(state.draft, 'Copied the SQL', from)
+  } else {
+    dispatch({ type: 'submit' })
+  }
 }
 
 /**
@@ -1472,6 +1515,7 @@ export function S5Lines({
     <p
       className="s5-line"
       id={id}
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An explicit live region is announced in every screen reader; <output>'s implicit one isn't.
       role="status"
       aria-live="polite"
       data-tone={tone}
@@ -1485,9 +1529,13 @@ export function S5Lines({
   const info = <InfoIcon size={13} weight="bold" aria-hidden="true" />
   const warn = <WarningCircleIcon size={13} weight="fill" aria-hidden="true" />
   // The host couldn't run the read (not a SQL error): its own words.
-  if (run.status === 'failed') return line('danger', warn, run.error)
-  if (run.status === 'running') return line('quiet', info, 'Running…')
-  if (verdict.kind === 'write')
+  if (run.status === 'failed') {
+    return line('danger', warn, run.error)
+  }
+  if (run.status === 'running') {
+    return line('quiet', info, 'Running…')
+  }
+  if (verdict.kind === 'write') {
     return !env.host.send
       ? line(
           'note',
@@ -1515,6 +1563,7 @@ export function S5Lines({
                   'Sent to the chat. The agent runs it once you approve.'
                 )
               : line('note', info, reasonOf(verdict))
+  }
   if (verdict.kind === 'read' && outcome.status === 'failed' && !errorElsewhere) {
     const { token } = outcome
     const fix = outcome.fix ?? viewFix(outcome, state.query.outcome)
@@ -1530,7 +1579,9 @@ export function S5Lines({
       </p>
     )
   }
-  if (verdict.kind === 'read' || verdict.kind === 'empty') return null
+  if (verdict.kind === 'read' || verdict.kind === 'empty') {
+    return null
+  }
   const fix = fixOf(verdict, state.draft)
   return line(
     'danger',
@@ -1555,7 +1606,9 @@ export function viewFix(
 ): { use: string } | undefined {
   const token = failed.token
   const bare = token?.split('.').pop()
-  if (!token || !bare || agent.status !== 'rows') return undefined
+  if (!token || !bare || agent.status !== 'rows') {
+    return undefined
+  }
   const to = closest(bare, agent.columns)
   return to ? { use: token.slice(0, token.length - bare.length) + to } : undefined
 }
@@ -1580,12 +1633,14 @@ export function RunButton({
   const busy = isBusy(state.run)
   const [copied, setCopied] = useState(false)
   useEffect(() => {
-    if (!copied) return undefined
+    if (!copied) {
+      return undefined
+    }
     const t = window.setTimeout(() => setCopied(false), COPY_FEEDBACK_MS)
     return () => window.clearTimeout(t)
   }, [copied])
   const submit = () => dispatch({ type: 'submit' })
-  if (copyIsPrimary(state))
+  if (copyIsPrimary(state)) {
     return (
       <button
         type="button"
@@ -1605,9 +1660,12 @@ export function RunButton({
         <span aria-live="polite">{copied ? 'Copied' : 'Copy SQL'}</span>
       </button>
     )
+  }
   if (verdict.kind === 'write') {
     // Sent is a state, said in the line under the SQL, not a button.
-    if (state.run.status === 'sent') return null
+    if (state.run.status === 'sent') {
+      return null
+    }
     const sending = state.run.status === 'sending'
     return (
       <button
@@ -1678,20 +1736,22 @@ export function Trio({
   env,
   disabled
 }: {
-  columns?: readonly string[]
-  rows?: readonly (readonly D1Cell[])[]
+  columns?: ReadonlyArray<string>
+  rows?: ReadonlyArray<ReadonlyArray<D1Cell>>
   /** D1's row count, when the view may hold fewer. */
   total?: number
   /** False once going to a row left holes in what is held: then it isn't "the first N". */
   contiguous?: boolean
   /** `d1_raw` for the rows past those held ("Copy all"). */
-  readRest?: (offset: number, limit: number) => Promise<readonly (readonly D1Cell[])[]>
+  readRest?: (offset: number, limit: number) => Promise<ReadonlyArray<ReadonlyArray<D1Cell>>>
   env?: Env
   disabled?: boolean
 }) {
   const [state, dispatch] = useReducer(copyReducer, { status: 'idle' })
   useEffect(() => {
-    if (state.status === 'idle') return
+    if (state.status === 'idle') {
+      return
+    }
     const at = state.at
     const timer = window.setTimeout(() => dispatch({ type: 'reset', at }), COPY_FEEDBACK_MS)
     return () => window.clearTimeout(timer)
@@ -1710,7 +1770,7 @@ export function Trio({
     t?.busy || t?.failed
       ? null
       : mine
-        ? t.done!.format
+        ? t.done.format
         : state.status === 'copied'
           ? state.format
           : null
@@ -1721,6 +1781,7 @@ export function Trio({
     <span
       ref={groupRef}
       className="dq-trio"
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- A row of buttons, labelled as one; a fieldset would bring a form's semantics and styles.
       role="group"
       aria-label={disabled ? 'Copy, available when the query finishes' : `Copy ${what}`}
       data-disabled={disabled ? '' : undefined}
@@ -1739,7 +1800,9 @@ export function Trio({
           // Only when part is held: the pointer learns the scope before the click; the toast says it after.
           title={!disabled && partial ? `Copy ${what} as ${FORMAT_LABEL[f]}` : undefined}
           onClick={(e) => {
-            if (disabled) return
+            if (disabled) {
+              return
+            }
             void copyRows({
               format: f,
               columns,
@@ -1774,7 +1837,9 @@ export function Trio({
 export function CopySql({ sql, plain }: { sql: string; plain?: boolean }) {
   const [state, setState] = useState<'idle' | 'copied' | 'blocked'>('idle')
   useEffect(() => {
-    if (state === 'idle') return undefined
+    if (state === 'idle') {
+      return undefined
+    }
     const t = window.setTimeout(() => setState('idle'), COPY_FEEDBACK_MS)
     return () => window.clearTimeout(t)
   }, [state])
@@ -1810,10 +1875,10 @@ function CopyAll({
   readRest
 }: {
   format: 'csv' | 'json'
-  columns: readonly string[]
-  rows: readonly (readonly D1Cell[])[]
+  columns: ReadonlyArray<string>
+  rows: ReadonlyArray<ReadonlyArray<D1Cell>>
   total: number
-  readRest?: (offset: number, limit: number) => Promise<readonly (readonly D1Cell[])[]>
+  readRest?: (offset: number, limit: number) => Promise<ReadonlyArray<ReadonlyArray<D1Cell>>>
 }) {
   type Face =
     | { readonly kind: 'idle' }
@@ -1823,7 +1888,9 @@ function CopyAll({
     | { readonly kind: 'failed'; readonly error: string }
   const [face, setFace] = useState<Face>({ kind: 'idle' })
   useEffect(() => {
-    if (face.kind === 'idle' || face.kind === 'busy') return undefined
+    if (face.kind === 'idle' || face.kind === 'busy') {
+      return undefined
+    }
     const t = window.setTimeout(() => setFace({ kind: 'idle' }), COPY_FEEDBACK_MS)
     return () => window.clearTimeout(t)
   }, [face])
@@ -1839,8 +1906,12 @@ function CopyAll({
       aria-disabled={face.kind === 'busy' || undefined}
       data-face={face.kind}
       onClick={() => {
-        if (face.kind === 'busy') return
-        if (want > rows.length) setFace({ kind: 'busy', n: rows.length })
+        if (face.kind === 'busy') {
+          return
+        }
+        if (want > rows.length) {
+          setFace({ kind: 'busy', n: rows.length })
+        }
         void copyAllRows({
           format,
           columns,
@@ -1937,9 +2008,15 @@ export function IconButton({
 
 /** Studio types a cell by the value stored, not the column's declared type: SQLite columns hold anything. */
 function Cell({ value }: { value: D1Cell | undefined }) {
-  if (value === null || value === undefined) return <span className="dq-null">NULL</span>
-  if (typeof value === 'number') return <span className="dq-numv">{String(value)}</span>
-  if (typeof value === 'boolean') return <span className="dq-numv">{value ? '1' : '0'}</span>
+  if (value === null || value === undefined) {
+    return <span className="dq-null">NULL</span>
+  }
+  if (typeof value === 'number') {
+    return <span className="dq-numv">{String(value)}</span>
+  }
+  if (typeof value === 'boolean') {
+    return <span className="dq-numv">{value ? '1' : '0'}</span>
+  }
   const br = value.indexOf('\n')
   return (
     <span className="dq-textv" title={value.length > 32 || br !== -1 ? value : undefined}>
@@ -1972,9 +2049,9 @@ export function Grid({
   padPx,
   fit
 }: {
-  columns: readonly string[]
-  rows: readonly (readonly D1Cell[])[]
-  widthRows?: readonly (readonly D1Cell[])[]
+  columns: ReadonlyArray<string>
+  rows: ReadonlyArray<ReadonlyArray<D1Cell>>
+  widthRows?: ReadonlyArray<ReadonlyArray<D1Cell>>
   offset?: number
   pad?: number
   /** The result's row count, which sizes the gutter. */
@@ -1985,7 +2062,7 @@ export function Grid({
   label?: string
   onPage?: (d: 1 | -1) => void
   /** A re-read's moved cells: each row's old values by column. */
-  was?: ReadonlyMap<readonly D1Cell[], ReadonlyMap<number, D1Cell>>
+  was?: ReadonlyMap<ReadonlyArray<D1Cell>, ReadonlyMap<number, D1Cell>>
   onSort: (column: number) => void
   /** The agent's rows, kept under a read of the user's that D1 refused. */
   dim?: boolean
@@ -2009,7 +2086,7 @@ export function Grid({
           38,
           widthRows.reduce((m, r) => {
             const v = r[i]
-            return Math.max(m, v === null || v === undefined ? 4 : String(v).split('\n')[0]!.length)
+            return Math.max(m, v === null || v === undefined ? 4 : String(v).split('\n')[0].length)
           }, 0)
         )
       })),
@@ -2017,16 +2094,19 @@ export function Grid({
   )
   const digits = count(total ?? offset + rows.length).length
   // The inline table's column that gives way: the first text column (a name, a title), never a number.
+  const fitting = !!fit
   const flex = useMemo(
-    () => (fit ? columns.findIndex((_, i) => columnType(widthRows, i) === 'TEXT') : -1),
-    [columns, widthRows, !!fit]
+    () => (fitting ? columns.findIndex((_, i) => columnType(widthRows, i) === 'TEXT') : -1),
+    [columns, widthRows, fitting]
   )
   const [fitted, setFitted] = useState(() =>
     fit ? Math.min(fit.max, columns.length) : columns.length
   )
   useLayoutEffect(() => {
     const el = ref.current
-    if (!fit || !el) return undefined
+    if (!fit || !el) {
+      return undefined
+    }
     const measure = () => {
       const ch = (chRef.current?.getBoundingClientRect().width ?? 72) / 10 || 7.2
       const k = fitColumns(cells, ch, el.clientWidth, Math.max(34, digits * ch + 16), fit.max, flex)
@@ -2036,14 +2116,17 @@ export function Grid({
     const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [cells, digits, flex, !!fit])
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `fit` is a new object each render; whether there is one, and its max, are fixed for the table's life.
+  }, [cells, digits, flex, fitting])
   const hiddenCols = fit ? columns.length - fitted : 0
   const onHidden = fit?.onHidden
   useEffect(() => onHidden?.(hiddenCols), [hiddenCols, onHidden])
   const shownCols = fit ? columns.slice(0, fitted) : columns
   useEffect(() => {
     const el = ref.current
-    if (!el || fit) return
+    if (!el || fit) {
+      return
+    }
     const check = () => setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 1)
     check()
     el.addEventListener('scroll', check, { passive: true })
@@ -2053,6 +2136,7 @@ export function Grid({
       el.removeEventListener('scroll', check)
       ro.disconnect()
     }
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- Whether the table fits inline is fixed for its life.
   }, [])
   const widths = cells.map(
     ({ name, cell }) => `max(calc(${name}ch + ${fit ? 16 : 26}px), calc(${cell}ch + 16px))`
@@ -2065,10 +2149,12 @@ export function Grid({
           0000000000
         </span>
       )}
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The scrolling table is focusable (a region) so the keyboard can scroll it, and turns its pages with Page Up and Page Down. */}
       <div
         className="dq-grid"
         ref={ref}
         tabIndex={fit ? undefined : 0}
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- A focusable scroll box inside the card's own section, named for the table it scrolls.
         role="region"
         aria-label={
           fit
@@ -2081,7 +2167,9 @@ export function Grid({
         data-dim={busy || dim ? '' : undefined}
         onKeyDown={(e) => {
           // The table turns its own pages from the keyboard; the arrow keys keep scrolling it sideways.
-          if (!onPage || (e.key !== 'PageDown' && e.key !== 'PageUp')) return
+          if (!onPage || (e.key !== 'PageDown' && e.key !== 'PageUp')) {
+            return
+          }
           e.preventDefault()
           onPage(e.key === 'PageDown' ? 1 : -1)
         }}
@@ -2091,7 +2179,7 @@ export function Grid({
             <tr>
               <th className="dq-gutter" aria-hidden="true" style={{ minWidth: gutterW }} />
               {shownCols.map((c, i) => {
-                if (fit)
+                if (fit) {
                   return (
                     <th
                       key={i}
@@ -2102,6 +2190,7 @@ export function Grid({
                       <span className="dq-thname">{c}</span>
                     </th>
                   )
+                }
                 const dir = sort?.column === i ? sort.dir : undefined
                 const next = !dir
                   ? 'ascending'
@@ -2172,8 +2261,10 @@ export function Grid({
             })}
             {(pad > 0 || (padPx ?? 0) > 0) && (
               <tr className="dq-padrow" aria-hidden="true">
+                {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- Padding in a row hidden from assistive technology. */}
                 <td className="dq-gutter" style={{ height: padPx ?? pad * 30 }} />
                 {shownCols.map((_, c) => (
+                  // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- See above.
                   <td key={c} />
                 ))}
               </tr>
@@ -2226,14 +2317,16 @@ export function StatsCompact({
 }) {
   const { meta } = outcome
   const parts = [
-    meta.durationMs != null && <span key="t">{duration(meta.durationMs)}</span>,
-    meta.rowsRead != null && (
+    typeof meta.durationMs === 'number' && <span key="t">{duration(meta.durationMs)}</span>,
+    typeof meta.rowsRead === 'number' && (
       <span key="r" className="dq-rd">
         {count(meta.rowsRead)} <span className="dq-wide-in">rows </span>read
       </span>
     )
   ].filter(Boolean)
-  if (!parts.length) return null
+  if (!parts.length) {
+    return null
+  }
   return (
     <span
       className="dq-statsc"
@@ -2253,7 +2346,7 @@ export function StatsCompact({
           : [p]
       )}
       <Help label="these numbers">
-        {`${who === 'agent' ? 'The agent’s run, before your edit. ' : who === 'you' ? 'Your run here. ' : ''}Time: how long D1 took to run the SQL, without the network. Rows read${paged && meta.rowsRead != null ? ` (${count(meta.rowsRead)})` : ''}: the rows D1 scanned; D1 bills reads by rows read.`}
+        {`${who === 'agent' ? 'The agent’s run, before your edit. ' : who === 'you' ? 'Your run here. ' : ''}Time: how long D1 took to run the SQL, without the network. Rows read${paged && typeof meta.rowsRead === 'number' ? ` (${count(meta.rowsRead)})` : ''}: the rows D1 scanned; D1 bills reads by rows read.`}
       </Help>
     </span>
   )

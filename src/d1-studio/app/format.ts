@@ -14,35 +14,42 @@ export const FORMAT_LABEL: Record<CopyFormat, string> = {
 
 const text = (v: D1Cell) => (v === null ? 'NULL' : String(v))
 
+/** One CSV field, quoted when it holds a quote, comma or line break. */
+function csvField(v: D1Cell | string): string {
+  const s = v === null ? '' : String(v)
+  return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s
+}
+
+/** One Markdown table cell: pipes escaped, line breaks as spaces. */
+const markdownCell = (s: string) => s.replaceAll('|', String.raw`\|`).replaceAll(/\r?\n/g, ' ')
+
 export function serializeRows(
   format: CopyFormat,
-  columns: readonly string[],
-  rows: readonly (readonly D1Cell[])[]
+  columns: ReadonlyArray<string>,
+  rows: ReadonlyArray<ReadonlyArray<D1Cell>>
 ): string {
-  if (format === 'json')
+  if (format === 'json') {
     return JSON.stringify(
       rows.map((row) => Object.fromEntries(columns.map((c, i) => [c, row[i] ?? null]))),
       null,
       2
     )
+  }
   if (format === 'csv') {
-    const q = (v: D1Cell | string) => {
-      const s = v === null ? '' : String(v)
-      return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s
-    }
     return [
-      columns.map(q).join(','),
-      ...rows.map((row) => columns.map((_, i) => q(row[i] ?? null)).join(','))
+      columns.map(csvField).join(','),
+      ...rows.map((row) => columns.map((_, i) => csvField(row[i] ?? null)).join(','))
     ].join('\n')
   }
-  const esc = (s: string) => s.replaceAll('|', '\\|').replace(/\r?\n/g, ' ')
   const numeric = columns.map(
     (_, i) => rows.length > 0 && rows.every((r) => r[i] === null || typeof r[i] === 'number')
   )
   return [
-    `| ${columns.map(esc).join(' | ')} |`,
+    `| ${columns.map(markdownCell).join(' | ')} |`,
     `| ${numeric.map((n) => (n ? '---:' : '---')).join(' | ')} |`,
-    ...rows.map((row) => `| ${columns.map((_, i) => esc(text(row[i] ?? null))).join(' | ')} |`)
+    ...rows.map(
+      (row) => `| ${columns.map((_, i) => markdownCell(text(row[i] ?? null))).join(' | ')} |`
+    )
   ].join('\n')
 }
 
@@ -56,11 +63,17 @@ export function duration(ms: number): string {
 }
 
 /** The SQLite type a column's first non-NULL value has, for the header's tooltip. */
-export function columnType(rows: readonly (readonly D1Cell[])[], column: number): string {
+export function columnType(rows: ReadonlyArray<ReadonlyArray<D1Cell>>, column: number): string {
   const v = rows.find((r) => r[column] !== null && r[column] !== undefined)?.[column]
-  if (v === undefined || v === null) return 'NULL'
-  if (typeof v === 'number') return Number.isInteger(v) ? 'INTEGER' : 'REAL'
-  if (typeof v === 'boolean') return 'INTEGER'
+  if (v === undefined || v === null) {
+    return 'NULL'
+  }
+  if (typeof v === 'number') {
+    return Number.isInteger(v) ? 'INTEGER' : 'REAL'
+  }
+  if (typeof v === 'boolean') {
+    return 'INTEGER'
+  }
   return 'TEXT'
 }
 
@@ -72,20 +85,24 @@ export function columnType(rows: readonly (readonly D1Cell[])[], column: number)
  * ellipsis, down to 12 characters. At least one column always shows.
  */
 export function fitColumns(
-  cells: readonly { readonly name: number; readonly cell: number }[],
+  cells: ReadonlyArray<{ readonly name: number; readonly cell: number }>,
   ch: number,
   width: number,
   gutter: number,
   max: number,
   flex = 0
 ): number {
-  if (!cells.length) return 0
+  if (!cells.length) {
+    return 0
+  }
   const px = (i: number) => {
-    const w = Math.max(cells[i]!.name * ch + 16, cells[i]!.cell * ch + 16)
+    const w = Math.max(cells[i].name * ch + 16, cells[i].cell * ch + 16)
     return i === flex ? Math.min(w, 12 * ch + 16) : w
   }
   let used = gutter + px(0)
   let k = 1
-  while (k < Math.min(max, cells.length) && used + px(k) <= width) used += px(k++)
+  while (k < Math.min(max, cells.length) && used + px(k) <= width) {
+    used += px(k++)
+  }
   return k
 }

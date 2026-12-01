@@ -56,8 +56,12 @@ export type Verdict =
 
 export function verdictOf(sql: string): Verdict {
   const c = classifyStatement(sql)
-  if (c.kind === 'read') return { kind: 'read' }
-  if (c.kind === 'empty') return { kind: 'empty' }
+  if (c.kind === 'read') {
+    return { kind: 'read' }
+  }
+  if (c.kind === 'empty') {
+    return { kind: 'empty' }
+  }
   const code = blankLiterals(sql)
   if (c.kind === 'multiple') {
     // The first top-level `;` (literals are blanked, so a `;` in a string doesn't count).
@@ -75,8 +79,9 @@ export function verdictOf(sql: string): Verdict {
       return !!w && (READ_WORDS.includes(w) || WRITE_WORDS.has(w))
     }
     const mark: Span = [restStart, sql.trimEnd().length]
-    if (classifyStatement(keep).kind === 'read' && !pieces.some(looksLikeStatement))
+    if (classifyStatement(keep).kind === 'read' && !pieces.some(looksLikeStatement)) {
       return { kind: 'tail', keep, mark }
+    }
     return { kind: 'multiple', count: pieces.length + 1, keep, mark }
   }
   const lead = sql.length - sql.trimStart().length
@@ -86,12 +91,8 @@ export function verdictOf(sql: string): Verdict {
   }
   const word = sql.slice(lead).match(/^\S+/)?.[0] ?? c.keyword
   const suggest = closest(word, READ_WORDS)
-  return {
-    kind: 'typo',
-    word,
-    ...(suggest ? { suggest } : {}),
-    mark: [lead, lead + word.length]
-  }
+  const mark: Span = [lead, lead + word.length]
+  return suggest ? { kind: 'typo', word, suggest, mark } : { kind: 'typo', word, mark }
 }
 
 /** What the reason line says, in one short sentence. Empty for a read or an empty draft. */
@@ -112,13 +113,18 @@ export function reasonOf(v: Verdict): string {
 
 /** The fix the reason line offers, as the draft it would leave. */
 export function fixOf(v: Verdict, draft: string): { label: string; sql: string } | undefined {
-  if (v.kind === 'tail') return { label: 'Remove it', sql: v.keep }
-  if (v.kind === 'multiple') return { label: 'Keep the first', sql: v.keep }
-  if (v.kind === 'typo' && v.suggest)
+  if (v.kind === 'tail') {
+    return { label: 'Remove it', sql: v.keep }
+  }
+  if (v.kind === 'multiple') {
+    return { label: 'Keep the first', sql: v.keep }
+  }
+  if (v.kind === 'typo' && v.suggest) {
     return {
       label: `Use ${v.suggest}`,
       sql: draft.slice(0, v.mark[0]) + v.suggest + draft.slice(v.mark[1])
     }
+  }
   return undefined
 }
 
@@ -127,11 +133,19 @@ export function markOf(v: Verdict): Span | undefined {
   return v.kind === 'tail' || v.kind === 'multiple' || v.kind === 'typo' ? v.mark : undefined
 }
 
+/** A query's own final LIMIT (absent without one) and OFFSET (0 without one). */
+export interface SqlLimit {
+  readonly limit?: number
+  readonly offset: number
+}
+
 /** The query's own LIMIT and OFFSET. */
-export function limitOf(sql: string): { limit?: number; offset: number } {
+export function limitOf(sql: string): SqlLimit {
   const code = blankLiterals(sql)
   const m = code.match(/\bLIMIT\s+(\d+)(?:\s+OFFSET\s+(\d+))?\s*;?\s*$/i)
-  if (!m) return { offset: 0 }
+  if (!m) {
+    return { offset: 0 }
+  }
   return { limit: Number(m[1]), offset: Number(m[2] ?? 0) }
 }
 
@@ -139,8 +153,10 @@ export function limitOf(sql: string): { limit?: number; offset: number } {
 export function withOffset(sql: string, offset: number): string {
   const code = blankLiterals(sql)
   const m = /\bLIMIT\s+(\d+)(?:\s+OFFSET\s+\d+)?(?=\s*;?\s*$)/i.exec(code)
-  if (!m) return sql
-  const limit = m[1]!
+  if (!m) {
+    return sql
+  }
+  const limit = m[1]
   return (
     sql.slice(0, m.index) +
     (offset ? `LIMIT ${limit} OFFSET ${offset}` : `LIMIT ${limit}`) +

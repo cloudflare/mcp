@@ -1,14 +1,5 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useState,
-  type Dispatch,
-  type RefObject,
-  type SetStateAction
-} from 'react'
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
+import type { Dispatch, RefObject, SetStateAction } from 'react'
 import {
   ArrowClockwiseIcon,
   ArrowRightIcon,
@@ -37,9 +28,9 @@ import {
   submitKey,
   useFetchEffects,
   useRunEffects,
-  viewFix,
-  type Env
+  viewFix
 } from './d1-studio-app'
+import type { Env } from './d1-studio-app'
 import { toast } from './copy'
 import { count } from './format'
 import {
@@ -53,10 +44,9 @@ import {
   pageCount,
   pageRows,
   shownOutcome,
-  shownSql,
-  type CardEvent,
-  type CardState
+  shownSql
 } from './machines'
+import type { CardEvent, CardState } from './machines'
 import { readRows, runRead } from './run'
 import { highlightSql } from './sql'
 import { hasIdentifier, replaceIdentifier } from '../statement'
@@ -87,7 +77,11 @@ ORDER BY m.name, p.cid;`
 
 interface SchemaTable {
   readonly name: string
-  readonly cols: readonly { readonly name: string; readonly type: string; readonly pk: boolean }[]
+  readonly cols: ReadonlyArray<{
+    readonly name: string
+    readonly type: string
+    readonly pk: boolean
+  }>
 }
 
 /** One query in the history: the agent's (the steps, then the answer) or one run here. */
@@ -114,12 +108,12 @@ export interface PendingRead {
  * the dashboard's Studio, where a tab's run finishes while you're elsewhere.
  */
 export interface ConsoleHistory {
-  readonly entries: readonly Entry[]
+  readonly entries: ReadonlyArray<Entry>
   readonly active: number
   readonly setActive: Dispatch<SetStateAction<number>>
   /** How many of the entries are the agent's (its steps, then the answer). */
   readonly agentCount: number
-  readonly pending: readonly PendingRead[]
+  readonly pending: ReadonlyArray<PendingRead>
   /**
    * A read landed: the agent's SQL unchanged marks its step (by id) as read
    * again here; anything else is a new entry, opened when `open`.
@@ -142,7 +136,7 @@ export interface ConsoleHistory {
 }
 
 export function useConsoleHistory(result: D1StudioResult): ConsoleHistory {
-  const agent = useMemo<readonly Entry[]>(
+  const agent = useMemo<ReadonlyArray<Entry>>(
     () =>
       [...result.steps, result.answer].map((query, i) => ({
         id: `agent-${i}`,
@@ -151,9 +145,9 @@ export function useConsoleHistory(result: D1StudioResult): ConsoleHistory {
       })),
     [result]
   )
-  const [entries, setEntries] = useState<readonly Entry[]>(agent)
+  const [entries, setEntries] = useState<ReadonlyArray<Entry>>(agent)
   const [active, setActive] = useState(agent.length - 1)
-  const [pending, setPending] = useState<readonly PendingRead[]>([])
+  const [pending, setPending] = useState<ReadonlyArray<PendingRead>>([])
   // The next entry's index, counted as entries are added (several can land in one tick).
   const count = useRef(agent.length)
   const seq = useRef(0)
@@ -171,7 +165,9 @@ export function useConsoleHistory(result: D1StudioResult): ConsoleHistory {
     }
     const i = count.current++
     setEntries((es) => [...es, { id: `you-${i}`, who: 'you', query }])
-    if (open) setActive(i)
+    if (open) {
+      setActive(i)
+    }
   }
   const track: ConsoleHistory['track'] = ({
     title,
@@ -183,14 +179,14 @@ export function useConsoleHistory(result: D1StudioResult): ConsoleHistory {
   }) => {
     const key = `read-${++seq.current}`
     setPending((p) => [...p, { key, title }])
-    const done = () => setPending((p) => p.filter((r) => r.key !== key))
+    const unpend = () => setPending((p) => p.filter((r) => r.key !== key))
     outcome.then(
       (o) => {
-        done()
+        unpend()
         land({ purpose: 'query', title, sql, outcome: o }, sameAs, open, startedAt)
       },
       (error: unknown) => {
-        done()
+        unpend()
         toast(
           `D1 didn’t run “${title}”: ${messageOf(error)}`,
           document.querySelector<HTMLElement>('.cx'),
@@ -221,18 +217,23 @@ export function Console({
   history: ConsoleHistory
 }) {
   const { entries, active, setActive, agentCount, pending, land, track } = history
-  const entry = entries[active] ?? entries[entries.length - 1]!
+  // oxlint-disable-next-line typescript/no-non-null-assertion -- The history always holds the agent's answer.
+  const entry = entries[active] ?? entries.at(-1)!
 
   const sideRef = useRef<HTMLElement>(null)
   const [sideMore, setSideMore] = useState(false)
   useLayoutEffect(() => {
     const el = sideRef.current
-    if (!el) return undefined
+    if (!el) {
+      return undefined
+    }
     const read = () => setSideMore(el.scrollTop + el.clientHeight < el.scrollHeight - 2)
     read()
     const ro = new ResizeObserver(read)
     ro.observe(el)
-    for (const c of Array.from(el.children)) ro.observe(c)
+    for (const c of Array.from(el.children)) {
+      ro.observe(c)
+    }
     el.addEventListener('scroll', read, { passive: true })
     return () => {
       ro.disconnect()
@@ -256,7 +257,9 @@ export function Console({
     })
   // A table clicked in the schema: its first 100 rows, read at once beside whatever runs, opened when they land.
   const pick = (t: string) => {
-    if (!env.host.run) return
+    if (!env.host.run) {
+      return
+    }
     const sql = `SELECT * FROM ${quote(t)} LIMIT 100;`
     track({
       title: `${t}, first 100 rows`,
@@ -313,7 +316,7 @@ export function Console({
               ? {
                   n: fixIndex + 1,
                   open: () => setActive(fixIndex),
-                  with: fixedWith(entry.query.outcome, entries[fixIndex]!.query.sql)
+                  with: fixedWith(entry.query.outcome, entries[fixIndex].query.sql)
                 }
               : undefined
           }
@@ -325,7 +328,9 @@ export function Console({
 
 /** The name the step that fixed a failed one used in place of D1's missing one, when its SQL has it. */
 function fixedWith(bad: D1Outcome, goodSql: string): string | undefined {
-  if (bad.status !== 'failed' || !bad.fix) return undefined
+  if (bad.status !== 'failed' || !bad.fix) {
+    return undefined
+  }
   return goodSql.includes(bad.fix.use) ? bad.fix.use : undefined
 }
 
@@ -381,15 +386,18 @@ function Main({
   const sentAt = useRef(0)
   const runId = state.run.status === 'running' ? state.run.id : undefined
   useEffect(() => {
-    if (runId !== undefined) sentAt.current = Date.now()
+    if (runId !== undefined) {
+      sentAt.current = Date.now()
+    }
   }, [runId])
   // A run that lands becomes an entry of the history (the agent's SQL unchanged only marks its step as ran here).
   const shown = state.shown
   const opened = useRef(shown)
   useEffect(() => {
     // The re-read an entry opens on (above) already landed, and one shown from the history (below) is already there.
-    if (shown.source !== 'rerun' || shown === opened.current || shown.outcome === entry.latest)
+    if (shown.source !== 'rerun' || shown === opened.current || shown.outcome === entry.latest) {
       return
+    }
     const same = shown.sql.trim() === entry.query.sql.trim()
     onRan(
       {
@@ -401,13 +409,19 @@ function Main({
       sentAt.current
     )
     // Once per landed run.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- The entry and onRan are read as they are when the run lands.
   }, [shown])
   // A re-read of this step that lands from the history (one you let go of earlier) shows here too.
   const latest = entry.latest
   useEffect(() => {
-    if (!latest || !entry.ranAt) return
-    if (state.shown.source === 'rerun' && state.shown.outcome === latest) return
+    if (!latest || !entry.ranAt) {
+      return
+    }
+    if (state.shown.source === 'rerun' && state.shown.outcome === latest) {
+      return
+    }
     dispatch({ type: 'reread', outcome: latest, at: entry.ranAt })
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- Once per re-read that lands, with what is shown then.
   }, [latest])
 
   const taRef = useRef<HTMLTextAreaElement>(null)
@@ -532,12 +546,14 @@ function Main({
 
 /** The receipt's glyph: the step's number, a warning where it failed, a clock for a query run here. */
 function StepGlyph({ e, n }: { e: Entry; n: number }) {
-  if (e.query.outcome.status === 'failed')
+  if (e.query.outcome.status === 'failed') {
     return (
       <WarningCircleIcon size={15} weight="fill" className="dq-danger cx-gl" aria-label="Failed" />
     )
-  if (e.who === 'you')
+  }
+  if (e.who === 'you') {
     return <ClockCounterClockwiseIcon size={14} className="cx-gl" aria-hidden="true" />
+  }
   return (
     <span className="cx-n">
       <span className="cx-n-ink">{n}</span>
@@ -562,11 +578,11 @@ function History({
   agentCount,
   pending
 }: {
-  entries: readonly Entry[]
+  entries: ReadonlyArray<Entry>
   active: number
   open: (i: number) => void
   agentCount: number
-  pending: readonly PendingRead[]
+  pending: ReadonlyArray<PendingRead>
 }) {
   const mine = entries.slice(agentCount)
   const fixedIn = (i: number) => {
@@ -646,7 +662,9 @@ function History({
 /** D1's words for the rail, with the name it is about kept whole on one line. */
 function ErrWords({ text, token }: { text: string; token?: string }) {
   const at = token ? text.lastIndexOf(token) : -1
-  if (!token || at < 0) return <>{text}</>
+  if (!token || at < 0) {
+    return <>{text}</>
+  }
   return (
     <>
       {text.slice(0, at)}
@@ -658,38 +676,51 @@ function ErrWords({ text, token }: { text: string; token?: string }) {
 
 /** The database's tables (sqlite_master), each opening into its columns (pragma_table_info): one `d1_raw` read. */
 function Schema({ env, onPick }: { env: Env; onPick: (table: string) => void }) {
-  const [tables, setTables] = useState<readonly SchemaTable[] | { error: string } | null>(null)
+  const [tables, setTables] = useState<ReadonlyArray<SchemaTable> | { error: string } | null>(null)
   const [reads, setReads] = useState(0)
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   useEffect(() => {
-    if (!env.host.run) return undefined
+    if (!env.host.run) {
+      return undefined
+    }
     const abort = new AbortController()
     setTables(null)
     runRead(env.app, env.database, SCHEMA_SQL, abort.signal).then(
       (o) => {
-        if (o.status === 'failed') return setTables({ error: o.error })
-        const by = new Map<string, { name: string; type: string; pk: boolean }[]>()
+        if (o.status === 'failed') {
+          return setTables({ error: o.error })
+        }
+        const by = new Map<string, Array<{ name: string; type: string; pk: boolean }>>()
         for (const [tbl, col, type, pk] of o.rows) {
           const name = String(tbl)
-          if (!by.has(name)) by.set(name, [])
-          by.get(name)!.push({ name: String(col), type: String(type ?? ''), pk: Number(pk) > 0 })
+          const cols = by.get(name) ?? []
+          cols.push({ name: String(col), type: String(type ?? ''), pk: Number(pk) > 0 })
+          by.set(name, cols)
         }
         setTables([...by].map(([name, cols]) => ({ name, cols })))
       },
       (error: unknown) => {
-        if (!abort.signal.aborted) setTables({ error: messageOf(error) })
+        if (!abort.signal.aborted) {
+          setTables({ error: messageOf(error) })
+        }
       }
     )
     return () => abort.abort()
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- Read on opening and on each Read again; the console's database doesn't change while it is open.
   }, [reads])
-  if (!env.host.run) return null
+  if (!env.host.run) {
+    return null
+  }
   const flip = (t: string) => {
     const s = new Set(open)
-    if (s.has(t)) s.delete(t)
-    else s.add(t)
+    if (s.has(t)) {
+      s.delete(t)
+    } else {
+      s.add(t)
+    }
     setOpen(s)
   }
-  const list = Array.isArray(tables) ? (tables as readonly SchemaTable[]) : null
+  const list = Array.isArray(tables) ? (tables as ReadonlyArray<SchemaTable>) : null
   return (
     <div className="cx-sec cx-schema">
       <p className="cx-label">
@@ -697,6 +728,7 @@ function Schema({ env, onPick }: { env: Env; onPick: (table: string) => void }) 
         {list ? (
           <span className="cx-labeln">{list.length}</span>
         ) : !tables ? (
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An explicit live region is announced in every screen reader; <output>'s implicit one isn't.
           <span className="cx-reading" role="status">
             <span className="dq-spin" aria-hidden="true" />
             Reading
@@ -722,7 +754,7 @@ function Schema({ env, onPick }: { env: Env; onPick: (table: string) => void }) 
         </ul>
       ) : !list ? (
         <p className="dq-errtext cx-schemaerr" role="alert">
-          {(tables as { error: string }).error}
+          {'error' in tables ? tables.error : null}
         </p>
       ) : (
         <ul className="cx-tlist">
@@ -784,11 +816,15 @@ function EdLine({
   token?: string
   tables: ReadonlySet<string>
 }) {
-  if (!text) return <span className="cx-l"> </span>
+  if (!text) {
+    return <span className="cx-l"> </span>
+  }
   const a = mark ? Math.max(0, mark[0] - at) : -1
   const b = mark ? Math.min(text.length, mark[1] - at) : -1
   const hl = (t: string, squiggle?: string) => highlightSql(t, { tables, squiggle })
-  if (!mark || b <= 0 || a >= text.length) return <span className="cx-l">{hl(text, token)}</span>
+  if (!mark || b <= 0 || a >= text.length) {
+    return <span className="cx-l">{hl(text, token)}</span>
+  }
   return (
     <span className="cx-l">
       {hl(text.slice(0, a), token)}
@@ -828,9 +864,11 @@ function Editor({
   const running = state.run.status === 'running'
   const track = () => {
     const el = taRef.current
-    if (!el) return
+    if (!el) {
+      return
+    }
     const before = el.value.slice(0, el.selectionStart).split('\n')
-    setPos([before.length, before.at(-1)!.length + 1])
+    setPos([before.length, (before.at(-1)?.length ?? 0) + 1])
   }
   const mark = markOf(verdictOf(draft))
   const outcome = shownOutcome(state)
@@ -850,17 +888,22 @@ function Editor({
   // The lines as drawn, not as typed: a one-line read that wraps to three gets three, so its mark is in view.
   useLayoutEffect(() => {
     const pre = edBox.current?.querySelector('.cx-edpre')
-    if (!pre) return
-    const drawn = Array.from(pre.children).reduce(
-      (n, l) => n + Math.max(1, Math.round((l as HTMLElement).offsetHeight / ED_LH)),
+    if (!pre) {
+      return
+    }
+    const drawn = Array.from(pre.querySelectorAll<HTMLElement>(':scope > *')).reduce(
+      (n, l) => n + Math.max(1, Math.round(l.offsetHeight / ED_LH)),
       0
     )
     onMeasure(Math.max(1, drawn))
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- Measured once, when the step opens.
   }, [])
   // A failed step opens with D1's marked name in view, scrolled by whole lines, a line of context under it.
   useLayoutEffect(() => {
     const box = edBox.current
-    if (!box) return
+    if (!box) {
+      return
+    }
     const all = draft.split('\n')
     const i = focusToken ? all.findIndex((l) => l.includes(focusToken)) : -1
     if (i < 0 || all.length <= edLines) {
@@ -869,6 +912,7 @@ function Editor({
     }
     const first = Math.max(0, Math.min(i - (edLines - 2), all.length - edLines - 1))
     box.scrollTo({ top: first ? ED_TOP + first * ED_LH : 0 })
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- Scrolled when the editor's height is known, not as you type.
   }, [edLines])
   return (
     <div className="cx-edpane" style={{ ['--ed-lines' as string]: edLines }}>
@@ -974,8 +1018,8 @@ function Result({
 }: {
   state: CardState
   outcome: D1Outcome
-  rows: readonly (readonly D1Cell[])[]
-  held: readonly (readonly D1Cell[])[]
+  rows: ReadonlyArray<ReadonlyArray<D1Cell>>
+  held: ReadonlyArray<ReadonlyArray<D1Cell>>
   offset: number
   dim: boolean
   sorting: boolean
@@ -997,7 +1041,9 @@ function Result({
   useLayoutEffect(() => {
     const box = ref.current
     const grid = box?.querySelector<HTMLElement>('.dq-grid')
-    if (!box || !grid) return undefined
+    if (!box || !grid) {
+      return undefined
+    }
     const measure = () => {
       const head = grid.querySelector<HTMLElement>('thead')?.offsetHeight ?? ROW_H
       const bar = grid.offsetHeight - grid.clientHeight
@@ -1028,10 +1074,13 @@ function Result({
       ro.disconnect()
       grid.removeEventListener('scroll', scroll)
     }
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- onSpare is the parent's latest; the rows' layout changes only with these.
   }, [outcome, rows.length])
   useLayoutEffect(() => {
     const grid = ref.current?.querySelector<HTMLElement>('.dq-grid')
-    if (!grid) return
+    if (!grid) {
+      return
+    }
     const bottom = grid.scrollTop + grid.clientHeight < grid.scrollHeight - 2
     setMore((m) => (m.bottom === bottom ? m : { ...m, bottom }))
   }, [lay])
@@ -1070,13 +1119,14 @@ function Result({
       </div>
     )
   }
-  if (outcome.rowCount === 0)
+  if (outcome.rowCount === 0) {
     return (
       <div className="cx-result cx-err">
         <p className="cx-errhead">No rows</p>
         <p className="cx-none">The query ran and matched nothing.</p>
       </div>
     )
+  }
   return (
     <div
       className="cx-result"

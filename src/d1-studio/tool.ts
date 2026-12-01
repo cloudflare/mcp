@@ -1,8 +1,8 @@
-import { z } from 'zod'
 import { autoResolvedAccountId, missingAccountMessage } from '../auth/account-access'
 import { tools as d1Tools } from '../generated/forge-mcp/d1/tools'
-import { ApiReadError, ApiReadUnsupported, apiReader } from '../mcp-apps/api-read'
+import { ApiReadError, apiReader, isUnsupportedRead } from '../mcp-apps/api-read'
 import { defineMcpApp } from '../mcp-apps/define'
+import type { AppToolArguments } from '../mcp-apps/define'
 import { appHtml } from './app-html.generated'
 import {
   D1StudioInputSchema,
@@ -10,10 +10,9 @@ import {
   D1_STUDIO_RESOURCE_URI,
   D1_STUDIO_TOOL,
   D1_STUDIO_TOOL_CONFIG,
-  MODEL_ROWS,
-  type D1Query,
-  type D1StudioResult
+  MODEL_ROWS
 } from './contract'
+import type { D1Query, D1StudioResult } from './contract'
 import { TABLES_SQL, readDatabaseName, runRead, tableNames, withFix } from './read'
 import { classifyStatement } from './statement'
 
@@ -26,17 +25,22 @@ export const D1_RUN_TOOL = 'd1_raw'
  * `classifyStatement` proves is a read, never a `batch`. Writes go to the
  * chat for the agent to run once the user agrees.
  */
-export function rawCallRefusal(tool: string, args: Record<string, unknown>): string | undefined {
-  if (tool !== D1_RUN_TOOL) return undefined
+export function rawCallRefusal(tool: string, args: AppToolArguments): string | undefined {
+  if (tool !== D1_RUN_TOOL) {
+    return undefined
+  }
   const body = args.body
   const sql =
     body && typeof body === 'object' && !Array.isArray(body) && !('batch' in body)
       ? (body as { sql?: unknown }).sql
       : undefined
-  if (typeof sql !== 'string')
+  if (typeof sql !== 'string') {
     return 'D1 Studio runs one read from the view, as `body.sql`; a batch or another body is refused.'
+  }
   const statement = classifyStatement(sql)
-  if (statement.kind === 'read') return undefined
+  if (statement.kind === 'read') {
+    return undefined
+  }
   return `D1 Studio runs only one read from the view (${statement.kind === 'write' ? statement.keyword : statement.kind}). The agent runs writes with d1_query once the user agrees.`
 }
 
@@ -68,22 +72,26 @@ function refusalOf(label: string, sql: string): string | undefined {
 export const SHOWN_NOTE =
   'The user sees these rows in an interactive table above your reply. Answer in a sentence or two from them; do not repeat the rows as a table or list.'
 
-export function modelText(result: D1StudioResult): string {
-  const brief = (q: D1Query) => {
-    const o = q.outcome
-    if (o.status === 'failed') return { title: q.title, sql: q.sql, error: o.error }
-    return {
-      title: q.title,
-      sql: q.sql,
-      columns: o.columns,
-      rows: o.rows.slice(0, MODEL_ROWS),
-      rowCount: o.rowCount,
-      ...(o.rowCount > MODEL_ROWS && {
-        note: `First ${MODEL_ROWS} of ${o.rowCount} rows; the user sees up to ${o.rows.length} in the view.`
-      }),
-      meta: o.meta
-    }
+/** One query as the model reads it: its outcome with at most {@link MODEL_ROWS} rows. */
+function brief(q: D1Query) {
+  const o = q.outcome
+  if (o.status === 'failed') {
+    return { title: q.title, sql: q.sql, error: o.error }
   }
+  return {
+    title: q.title,
+    sql: q.sql,
+    columns: o.columns,
+    rows: o.rows.slice(0, MODEL_ROWS),
+    rowCount: o.rowCount,
+    ...(o.rowCount > MODEL_ROWS && {
+      note: `First ${MODEL_ROWS} of ${o.rowCount} rows; the user sees up to ${o.rows.length} in the view.`
+    }),
+    meta: o.meta
+  }
+}
+
+export function modelText(result: D1StudioResult): string {
   return JSON.stringify({
     shown: SHOWN_NOTE,
     database: result.database,
@@ -103,8 +111,9 @@ export const d1StudioApp = defineMcpApp({
   modelText,
   async run(input, context, signal) {
     const accountId = input.account_id ?? autoResolvedAccountId(context.props)
-    if (!accountId)
+    if (!accountId) {
       return { ok: false, text: missingAccountMessage(context.props, 'Use GET /accounts.') }
+    }
 
     const steps = input.steps ?? []
     // Nothing is sent unless every query is one read.
@@ -112,7 +121,9 @@ export const d1StudioApp = defineMcpApp({
       ...steps.map((s, i) => refusalOf(`Step ${i + 1} (${s.title})`, s.sql)),
       input.sql === undefined ? undefined : refusalOf('sql', input.sql)
     ].filter((r): r is string => !!r)
-    if (refusals.length) return { ok: false, text: refusals.join('\n') }
+    if (refusals.length) {
+      return { ok: false, text: refusals.join('\n') }
+    }
 
     const reader = apiReader(context, signal, 'd1_studio')
     try {
@@ -123,8 +134,8 @@ export const d1StudioApp = defineMcpApp({
         run(TABLES_SQL)
       ])
       // Steps run in order: a later step was written after the agent saw the earlier ones.
-      const ran: D1Query[] = []
-      for (const step of steps)
+      const ran: Array<D1Query> = []
+      for (const step of steps) {
         ran.push({
           purpose: 'query',
           title: step.title,
@@ -132,6 +143,7 @@ export const d1StudioApp = defineMcpApp({
           ...(step.note && { note: step.note }),
           outcome: await run(step.sql)
         })
+      }
       const answer: D1Query =
         input.sql === undefined
           ? {
@@ -165,11 +177,15 @@ export const d1StudioApp = defineMcpApp({
         }
       }
     } catch (error) {
-      if (signal.aborted) throw error
-      if (error instanceof ApiReadError)
+      if (signal.aborted) {
+        throw error
+      }
+      if (error instanceof ApiReadError) {
         return { ok: false, text: error.text, meta: error.result._meta }
-      if (error instanceof ApiReadUnsupported || error instanceof z.ZodError)
+      }
+      if (isUnsupportedRead(error)) {
         return { ok: false, text: 'Cloudflare returned an unsupported D1 response.' }
+      }
       throw error
     }
   }

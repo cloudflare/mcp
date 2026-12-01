@@ -291,7 +291,9 @@ describe('re-runs from the view (Code Mode)', () => {
       }
     ).result
     expect(result.isError).toBe(true)
-    expect(result.content[0]!.text).toMatch(/d1_raw is served here only for the MCP App views that write with it/)
+    expect(result.content[0]!.text).toMatch(
+      /d1_raw is served here only for the MCP App views that write with it/
+    )
     expect(sent).toEqual([])
   })
 })

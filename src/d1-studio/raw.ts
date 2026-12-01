@@ -4,7 +4,8 @@
  * Worker or DOM imports.
  */
 import { z } from 'zod'
-import { MAX_ROWS, type D1Cell, type D1Outcome } from './contract'
+import { MAX_ROWS } from './contract'
+import type { D1Cell, D1Outcome } from './contract'
 import { cleanD1Error, errorToken } from './statement'
 
 const RawStatement = z.object({
@@ -41,7 +42,9 @@ const cell = (v: unknown): D1Cell =>
  */
 export function rawOutcome(status: number, body: unknown): D1Outcome {
   const parsed = RawBody.safeParse(body)
-  if (!parsed.success) return { status: 'failed', error: 'D1 returned an unexpected response.' }
+  if (!parsed.success) {
+    return { status: 'failed', error: 'D1 returned an unexpected response.' }
+  }
   const errors = parsed.data.errors ?? []
   const { result } = parsed.data
   const last = result?.at(-1)

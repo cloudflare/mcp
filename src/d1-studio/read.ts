@@ -4,7 +4,8 @@
  * Only statements `classifyStatement` proves are reads reach this module.
  */
 import { z } from 'zod'
-import { ApiReadUnsupported, type ApiReader } from '../mcp-apps/api-read'
+import { ApiReadUnsupported } from '../mcp-apps/api-read'
+import type { ApiReader } from '../mcp-apps/api-read'
 import type { D1Outcome } from './contract'
 import { rawOutcome } from './raw'
 import { blankLiterals, closest } from './statement'
@@ -33,7 +34,10 @@ export async function runRead(
     )
     return rawOutcome(status, body)
   } catch (error) {
-    if (error instanceof ApiReadUnsupported) return { status: 'failed', error: error.message }
+    // oxlint-disable-next-line @nkzw/no-instanceof -- Reads report an unusable answer through its error class.
+    if (error instanceof ApiReadUnsupported) {
+      return { status: 'failed', error: error.message }
+    }
     throw error
   }
 }
@@ -56,8 +60,10 @@ export async function readDatabaseName(
 }
 
 /** The table and view names in a `TABLES_SQL` outcome. */
-export function tableNames(outcome: D1Outcome): string[] {
-  if (outcome.status !== 'rows') return []
+export function tableNames(outcome: D1Outcome): Array<string> {
+  if (outcome.status !== 'rows') {
+    return []
+  }
   const at = outcome.columns.indexOf('name')
   return at < 0 ? [] : outcome.rows.flatMap((row) => (typeof row[at] === 'string' ? [row[at]] : []))
 }
@@ -65,15 +71,17 @@ export function tableNames(outcome: D1Outcome): string[] {
 /** The tables (of `tables`) a statement names after FROM or JOIN, with their aliases. */
 export function tablesIn(
   sql: string,
-  tables: readonly string[]
-): { table: string; alias?: string }[] {
+  tables: ReadonlyArray<string>
+): Array<{ table: string; alias?: string }> {
   const known = new Map(tables.map((t) => [t.toLowerCase(), t]))
-  const out: { table: string; alias?: string }[] = []
+  const out: Array<{ table: string; alias?: string }> = []
   for (const m of blankLiterals(sql).matchAll(
     /\b(?:FROM|JOIN)\s+([A-Za-z_][\w]*)(?:\s+(?:AS\s+)?(?!(?:WHERE|JOIN|LEFT|RIGHT|FULL|OUTER|INNER|CROSS|ON|GROUP|ORDER|LIMIT|HAVING|UNION|EXCEPT|INTERSECT|WINDOW|RETURNING|INDEXED|NOT|USING|NATURAL)\b)([A-Za-z_]\w*))?/gi
   )) {
-    const table = known.get(m[1]!.toLowerCase())
-    if (table) out.push({ table, ...(m[2] && { alias: m[2] }) })
+    const table = known.get(m[1].toLowerCase())
+    if (table) {
+      out.push({ table, ...(m[2] && { alias: m[2] }) })
+    }
   }
   return out
 }
@@ -90,17 +98,22 @@ export async function withFix(
   databaseId: string,
   sql: string,
   outcome: D1Outcome,
-  tables: readonly string[]
+  tables: ReadonlyArray<string>
 ): Promise<D1Outcome> {
-  if (outcome.status !== 'failed' || !outcome.token) return outcome
+  if (outcome.status !== 'failed' || !outcome.token) {
+    return outcome
+  }
   const kind = outcome.error.match(/no such (column|table)/i)?.[1]?.toLowerCase()
   if (kind === 'table') {
     const use = closest(outcome.token, tables)
     return use ? { ...outcome, fix: { use } } : outcome
   }
-  if (kind !== 'column') return outcome
+  if (kind !== 'column') {
+    return outcome
+  }
+  const [qualifier = '', column = ''] = outcome.token.split('.', 2)
   const [prefix, name] = outcome.token.includes('.')
-    ? (outcome.token.split('.', 2) as [string, string])
+    ? [qualifier, column]
     : [undefined, outcome.token]
   const named = tablesIn(sql, tables).filter(
     (t) =>
@@ -116,11 +129,15 @@ export async function withFix(
         databaseId,
         `PRAGMA table_info(${JSON.stringify(table)});`
       )
-      if (info.status !== 'rows') continue
+      if (info.status !== 'rows') {
+        continue
+      }
       const at = info.columns.indexOf('name')
       const columns = info.rows.flatMap((r) => (typeof r[at] === 'string' ? [r[at]] : []))
       const use = closest(name, columns)
-      if (use) return { ...outcome, fix: { use: prefix ? `${prefix}.${use}` : use, table } }
+      if (use) {
+        return { ...outcome, fix: { use: prefix ? `${prefix}.${use}` : use, table } }
+      }
     }
   } catch {
     // The fix is a hint: a refused or failed lookup leaves the outcome as D1 gave it.

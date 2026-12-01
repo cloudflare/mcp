@@ -32,14 +32,19 @@ export interface HighlightOptions {
 }
 
 /** The SQL as coloured spans. */
-export function highlightSql(sql: string, { tables, squiggle }: HighlightOptions): ReactNode[] {
-  const out: ReactNode[] = []
+export function highlightSql(
+  sql: string,
+  { tables, squiggle }: HighlightOptions
+): Array<ReactNode> {
+  const out: Array<ReactNode> = []
   let last = 0
   for (const m of sql.matchAll(TOKEN)) {
     const at = m.index
-    if (at > last) out.push(sql.slice(last, at))
+    if (at > last) {
+      out.push(sql.slice(last, at))
+    }
     const [text, comment, string, quoted, word, number, op] = m
-    const bare = quoted ? quoted.replace(/^["`]|["`]$/g, '') : word
+    const bare = quoted ? quoted.replaceAll(/^["`]|["`]$/g, '') : word
     const kind =
       squiggle && bare === squiggle
         ? 'err'
@@ -68,6 +73,8 @@ export function highlightSql(sql: string, { tables, squiggle }: HighlightOptions
     )
     last = at + text.length
   }
-  if (last < sql.length) out.push(sql.slice(last))
+  if (last < sql.length) {
+    out.push(sql.slice(last))
+  }
   return out
 }

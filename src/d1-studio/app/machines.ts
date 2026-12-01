@@ -12,8 +12,10 @@
  * - {@link cardKind}: what a card shows, derived from its query and run,
  *   never stored, so it can't disagree with them.
  */
-import { MAX_ROWS, type D1Cell, type D1Outcome, type D1Query } from '../contract'
-import { limitOf, verdictOf, withOffset, type Verdict } from './verdict'
+import { MAX_ROWS } from '../contract'
+import type { D1Cell, D1Outcome, D1Query } from '../contract'
+import { limitOf, verdictOf, withOffset } from './verdict'
+import type { Verdict } from './verdict'
 
 // ── What a card shows ──
 
@@ -28,9 +30,15 @@ export type CardKind = 'running' | 'rows' | 'none' | 'empty-db' | 'error'
 
 /** The kind of a query's outcome; `null` is the agent's call still running. */
 export function cardKind(purpose: D1Query['purpose'], outcome: D1Outcome | null): CardKind {
-  if (!outcome) return 'running'
-  if (outcome.status === 'failed') return 'error'
-  if (outcome.rows.length) return 'rows'
+  if (!outcome) {
+    return 'running'
+  }
+  if (outcome.status === 'failed') {
+    return 'error'
+  }
+  if (outcome.rows.length) {
+    return 'rows'
+  }
   return purpose === 'tables' ? 'empty-db' : 'none'
 }
 
@@ -40,7 +48,9 @@ export type Sort = { readonly column: number; readonly dir: 'asc' | 'desc' } | n
 
 /** Ascending, descending, then back to the order the query returned. */
 export function nextSort(sort: Sort, column: number): Sort {
-  if (sort?.column !== column) return { column, dir: 'asc' }
+  if (sort?.column !== column) {
+    return { column, dir: 'asc' }
+  }
   return sort.dir === 'asc' ? { column, dir: 'desc' } : null
 }
 
@@ -50,17 +60,23 @@ export function nextSort(sort: Sort, column: number): Sort {
  * values keep the query's order.
  */
 export function sortRows(
-  rows: readonly (readonly D1Cell[])[],
+  rows: ReadonlyArray<ReadonlyArray<D1Cell>>,
   sort: Sort
-): readonly (readonly D1Cell[])[] {
-  if (!sort) return rows
+): ReadonlyArray<ReadonlyArray<D1Cell>> {
+  if (!sort) {
+    return rows
+  }
   const { column } = sort
   const sign = sort.dir === 'asc' ? 1 : -1
   return [...rows].sort((a, b) => {
     const x = a[column] ?? null
     const y = b[column] ?? null
-    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1
-    if (typeof x === 'number' && typeof y === 'number') return (x - y) * sign
+    if (x === null || y === null) {
+      return x === y ? 0 : x === null ? 1 : -1
+    }
+    if (typeof x === 'number' && typeof y === 'number') {
+      return (x - y) * sign
+    }
     return (
       String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' }) * sign
     )
@@ -88,10 +104,10 @@ export const PAGE_ROWS = 10
 /** The rows a page of the fullscreen console's result shows, scrolled inside it. */
 export const CONSOLE_PAGE_ROWS = 100
 
-type Rows = readonly (readonly D1Cell[])[]
+type Rows = ReadonlyArray<ReadonlyArray<D1Cell>>
 
 /** How long the view waits for the host to confirm a message before it offers Copy SQL instead. */
-export const SEND_TIMEOUT_MS = 5_000
+export const SEND_TIMEOUT_MS = 5000
 
 /**
  * What the last run found, against the rows on screen before it:
@@ -106,7 +122,7 @@ export type Found =
   | {
       readonly kind: 'changed'
       readonly cells: number
-      readonly was: ReadonlyMap<readonly D1Cell[], ReadonlyMap<number, D1Cell>>
+      readonly was: ReadonlyMap<ReadonlyArray<D1Cell>, ReadonlyMap<number, D1Cell>>
     }
   | { readonly kind: 'count'; readonly before: number; readonly after: number }
   | { readonly kind: 'edited' }
@@ -270,16 +286,23 @@ export function initialCard(
 
 /** Same columns and row count: cell by cell, in order. Otherwise the count is what changed. */
 export function compareOutcomes(before: D1Outcome, after: D1Outcome): Found {
-  if (before.status !== 'rows' || after.status !== 'rows') return { kind: 'edited' }
-  if (before.rowCount !== after.rowCount || before.rows.length !== after.rows.length)
+  if (before.status !== 'rows' || after.status !== 'rows') {
+    return { kind: 'edited' }
+  }
+  if (before.rowCount !== after.rowCount || before.rows.length !== after.rows.length) {
     return { kind: 'count', before: before.rowCount, after: after.rowCount }
-  if (before.columns.join('\u0000') !== after.columns.join('\u0000')) return { kind: 'edited' }
-  const was = new Map<readonly D1Cell[], Map<number, D1Cell>>()
+  }
+  if (before.columns.join('\u0000') !== after.columns.join('\u0000')) {
+    return { kind: 'edited' }
+  }
+  const was = new Map<ReadonlyArray<D1Cell>, Map<number, D1Cell>>()
   let cells = 0
   after.rows.forEach((row, i) => {
-    const old = before.rows[i]!
+    const old = before.rows[i]
     row.forEach((v, c) => {
-      if (v === (old[c] ?? null)) return
+      if (v === (old[c] ?? null)) {
+        return
+      }
       cells++
       const m = was.get(row) ?? new Map<number, D1Cell>()
       m.set(c, old[c] ?? null)
@@ -294,16 +317,23 @@ export const moved = (found: Found) => found.kind === 'changed' || found.kind ==
 
 /** The receipt's words after "✓ Ran here", one spelling at every width. */
 export function foundWords(found: Found): string | undefined {
-  if (found.kind === 'same') return 'no change'
-  if (found.kind === 'changed')
+  if (found.kind === 'same') {
+    return 'no change'
+  }
+  if (found.kind === 'changed') {
     return `${found.cells} ${found.cells === 1 ? 'value' : 'values'} changed`
-  if (found.kind === 'count') return `now ${found.after} ${found.after === 1 ? 'row' : 'rows'}`
+  }
+  if (found.kind === 'count') {
+    return `now ${found.after} ${found.after === 1 ? 'row' : 'rows'}`
+  }
   return undefined
 }
 
 /** Revert only when there is something of the agent's to go back to: an edited draft, or rows from other SQL. */
 export function canRevert(state: CardState): boolean {
-  if (state.run.status === 'sending') return false
+  if (state.run.status === 'sending') {
+    return false
+  }
   return state.draft !== state.query.sql || shownSql(state) !== state.query.sql
 }
 
@@ -314,10 +344,16 @@ export function isStale(state: CardState, now: number): boolean {
 /** The rows' age, one spelling at every width: "25 min ago", "3h ago", "yesterday", "Nov 21". */
 export function ageWords(ms: number, now: number): string {
   const min = Math.floor(ms / 60_000)
-  if (min < 60) return `${min} min ago`
+  if (min < 60) {
+    return `${min} min ago`
+  }
   const h = Math.floor(min / 60)
-  if (h < 24) return `${h}h ago`
-  if (h < 48) return 'yesterday'
+  if (h < 24) {
+    return `${h}h ago`
+  }
+  if (h < 48) {
+    return 'yesterday'
+  }
   return new Date(now - ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
 
@@ -326,20 +362,27 @@ export function ageWords(ms: number, now: number): string {
  * (sorted in the view when held whole), or those read past them / sorted by D1.
  */
 export function heldBlocks(state: CardState): ReadonlyMap<number, Rows> {
-  if (state.held) return state.held
+  if (state.held) {
+    return state.held
+  }
   const outcome = shownOutcome(state)
-  if (outcome.status !== 'rows') return new Map()
-  if (!isPartial(outcome)) return new Map([[0, sortRows(outcome.rows, state.sort)]])
+  if (outcome.status !== 'rows') {
+    return new Map()
+  }
+  if (!isPartial(outcome)) {
+    return new Map([[0, sortRows(outcome.rows, state.sort)]])
+  }
   const blocks = new Map<number, Rows>()
-  for (let b = 0; b * MAX_ROWS < outcome.rows.length; b++)
+  for (let b = 0; b * MAX_ROWS < outcome.rows.length; b++) {
     blocks.set(b, outcome.rows.slice(b * MAX_ROWS, (b + 1) * MAX_ROWS))
+  }
   return blocks
 }
 
 /** Every row the view holds, in the order shown (what the copy trio copies). */
 export function heldRows(state: CardState): Rows {
   const blocks = heldBlocks(state)
-  return [...blocks.keys()].sort((a, b) => a - b).flatMap((b) => blocks.get(b)!)
+  return [...blocks.keys()].sort((a, b) => a - b).flatMap((b) => blocks.get(b) ?? [])
 }
 
 /** Whether what is held runs from the first row without a hole, so it is "the first N". */
@@ -351,15 +394,20 @@ export function heldIsContiguous(state: CardState): boolean {
 /** The rows of one page, by their place in the whole result; a row not held is missing. */
 export function pageRows(state: CardState, page: number): Rows {
   const outcome = shownOutcome(state)
-  if (outcome.status !== 'rows') return []
+  if (outcome.status !== 'rows') {
+    return []
+  }
   const blocks = heldBlocks(state)
-  if (!isPartial(outcome) && !state.held)
+  if (!isPartial(outcome) && !state.held) {
     return (blocks.get(0) ?? []).slice(page * state.pageSize, (page + 1) * state.pageSize)
-  const out: (readonly D1Cell[])[] = []
+  }
+  const out: Array<ReadonlyArray<D1Cell>> = []
   const end = Math.min((page + 1) * state.pageSize, outcome.rowCount)
   for (let i = page * state.pageSize; i < end; i++) {
     const row = blocks.get(Math.floor(i / MAX_ROWS))?.[i % MAX_ROWS]
-    if (row) out.push(row)
+    if (row) {
+      out.push(row)
+    }
   }
   return out
 }
@@ -367,11 +415,17 @@ export function pageRows(state: CardState, page: number): Rows {
 /** The first block a page needs that isn't held, or undefined when every row of it is. */
 function missingBlock(state: CardState, page: number): number | undefined {
   const outcome = shownOutcome(state)
-  if (outcome.status !== 'rows') return undefined
+  if (outcome.status !== 'rows') {
+    return undefined
+  }
   const blocks = heldBlocks(state)
   const first = Math.floor((page * state.pageSize) / MAX_ROWS)
   const last = Math.floor((Math.min((page + 1) * state.pageSize, outcome.rowCount) - 1) / MAX_ROWS)
-  for (let b = first; b <= last; b++) if (!blocks.has(b)) return b
+  for (let b = first; b <= last; b++) {
+    if (!blocks.has(b)) {
+      return b
+    }
+  }
   return undefined
 }
 
@@ -382,10 +436,16 @@ function missingBlock(state: CardState, page: number): number | undefined {
  */
 export function limitPaging(state: CardState): { limit: number; offset: number } | undefined {
   const outcome = shownOutcome(state)
-  if (outcome.status !== 'rows' || isPartial(outcome) || !state.can.run) return undefined
+  if (outcome.status !== 'rows' || isPartial(outcome) || !state.can.run) {
+    return undefined
+  }
   const { limit, offset } = limitOf(shownSql(state))
-  if (!limit || limit > PAGE_ROWS) return undefined
-  if (outcome.rows.length !== limit && offset === 0) return undefined
+  if (!limit || limit > PAGE_ROWS) {
+    return undefined
+  }
+  if (outcome.rows.length !== limit && offset === 0) {
+    return undefined
+  }
   return { limit, offset }
 }
 
@@ -468,8 +528,12 @@ export function submitAction(
   draft: string
 ): { kind: 'run' } | { kind: 'send'; verdict: Verdict } | { kind: 'none'; verdict: Verdict } {
   const verdict = verdictOf(draft)
-  if (verdict.kind === 'read') return { kind: 'run' }
-  if (verdict.kind === 'write') return { kind: 'send', verdict }
+  if (verdict.kind === 'read') {
+    return { kind: 'run' }
+  }
+  if (verdict.kind === 'write') {
+    return { kind: 'send', verdict }
+  }
   return { kind: 'none', verdict }
 }
 
@@ -477,8 +541,9 @@ export function cardReducer(state: CardState, event: CardEvent): CardState {
   switch (event.type) {
     case 'rows.toggle':
       // Only a result with rows has rows to show (or the agent's, kept under a refused read).
-      if (cardKind(state.query.purpose, shownOutcome(state)) !== 'rows' && !keptOutcome(state))
+      if (cardKind(state.query.purpose, shownOutcome(state)) !== 'rows' && !keptOutcome(state)) {
         return state
+      }
       // Closing is the card's chevron closing the card: the editor folds with the rows (the draft is kept and the
       // folded SQL says Edited), so the card goes back to its closed form, not to an editor with no rows under it.
       // Opening shows the rows and leaves the editor as it is.
@@ -494,7 +559,9 @@ export function cardReducer(state: CardState, event: CardEvent): CardState {
     case 'pane.toggle':
       return { ...state, pane: state.pane === 'short' ? 'full' : 'short' }
     case 'draft.change':
-      if (!state.editable || state.pane !== 'full') return state
+      if (!state.editable || state.pane !== 'full') {
+        return state
+      }
       // A finished hand-off or host failure is about the old draft; editing clears it.
       return {
         ...state,
@@ -502,12 +569,20 @@ export function cardReducer(state: CardState, event: CardEvent): CardState {
         run: isBusy(state.run) ? state.run : { status: 'idle' }
       }
     case 'submit': {
-      if (!state.editable || isBusy(state.run)) return state
+      if (!state.editable || isBusy(state.run)) {
+        return state
+      }
       const action = submitAction(state.draft)
-      if (action.kind === 'none') return state
+      if (action.kind === 'none') {
+        return state
+      }
       // Each runs only where the host can do it; a write the chat already has (or may) isn't sent again.
-      if (action.kind === 'run' && !state.can.run) return state
-      if (action.kind === 'send' && (!state.can.send || isHandedOff(state.run))) return state
+      if (action.kind === 'run' && !state.can.run) {
+        return state
+      }
+      if (action.kind === 'send' && (!state.can.send || isHandedOff(state.run))) {
+        return state
+      }
       const id = state.nextId
       const run: Run =
         action.kind === 'run'
@@ -516,7 +591,9 @@ export function cardReducer(state: CardState, event: CardEvent): CardState {
       return { ...state, run, nextId: id + 1 }
     }
     case 'run.done': {
-      if (state.run.status !== 'running' || state.run.id !== event.id) return state
+      if (state.run.status !== 'running' || state.run.id !== event.id) {
+        return state
+      }
       const sql = state.run.sql
       const shown: Shown = { source: 'rerun', sql, outcome: event.outcome, readAt: event.at }
       const hasRows = event.outcome.status === 'rows' && event.outcome.rows.length > 0
@@ -535,44 +612,56 @@ export function cardReducer(state: CardState, event: CardEvent): CardState {
         return { ...failed, rows: keptOutcome(failed) ? state.rows : 'closed' }
       }
       if (sql === state.query.sql)
-        // The agent's SQL read again is a refresh: the editor had nothing to say, so it folds back to the tray and the
-        // rows open on what the read found, compared with what was on screen.
+      // The agent's SQL read again is a refresh: the editor had nothing to say, so it folds back to the tray and the
+      // rows open on what the read found, compared with what was on screen.
+      {
         return {
           ...fresh,
           pane: 'short',
           rows: hasRows ? 'open' : 'closed',
           found: compareOutcomes(shownOutcome(state), event.outcome)
         }
+      }
       // The user's SQL: the editor stays open (they are iterating), the rows open on the answer.
       return { ...fresh, rows: hasRows ? 'open' : 'closed', found: { kind: 'edited' } }
     }
     case 'run.error':
-      if (state.run.status !== 'running' || state.run.id !== event.id) return state
+      if (state.run.status !== 'running' || state.run.id !== event.id) {
+        return state
+      }
       return { ...state, run: { status: 'failed', error: event.error } }
     case 'send.done':
       // A confirmation after the view stopped waiting still lands.
       if (
         (state.run.status !== 'sending' && state.run.status !== 'unconfirmed') ||
         state.run.id !== event.id
-      )
+      ) {
         return state
+      }
       return { ...state, run: { status: 'sent', sql: state.run.sql } }
     case 'send.error':
       if (
         (state.run.status !== 'sending' && state.run.status !== 'unconfirmed') ||
         state.run.id !== event.id
-      )
+      ) {
         return state
+      }
       return { ...state, run: { status: 'refused', sql: state.run.sql } }
     case 'send.timeout':
-      if (state.run.status !== 'sending' || state.run.id !== event.id) return state
+      if (state.run.status !== 'sending' || state.run.id !== event.id) {
+        return state
+      }
       return { ...state, run: { status: 'unconfirmed', id: event.id, sql: state.run.sql } }
     case 'offset': {
-      if (!limitPaging(state) || event.offset < 0) return state
+      if (!limitPaging(state) || event.offset < 0) {
+        return state
+      }
       return cardReducer(state, { type: 'run.sql', sql: withOffset(shownSql(state), event.offset) })
     }
     case 'run.sql': {
-      if (!state.can.run || isBusy(state.run) || verdictOf(event.sql).kind !== 'read') return state
+      if (!state.can.run || isBusy(state.run) || verdictOf(event.sql).kind !== 'read') {
+        return state
+      }
       const id = state.nextId
       return {
         ...state,
@@ -583,7 +672,9 @@ export function cardReducer(state: CardState, event: CardEvent): CardState {
     }
     case 'revert': {
       // A write on its way to the chat can't be called back: the card waits to say whether it got there.
-      if (state.run.status === 'sending') return state
+      if (state.run.status === 'sending') {
+        return state
+      }
       return {
         ...initialCard(state.query, state.can, state.agentReadAt),
         pageSize: state.pageSize,
@@ -594,18 +685,24 @@ export function cardReducer(state: CardState, event: CardEvent): CardState {
     }
     case 'sort': {
       const outcome = shownOutcome(state)
-      if (outcome.status !== 'rows') return state
+      if (outcome.status !== 'rows') {
+        return state
+      }
       // From the order on its way, if one is: a second click while D1 sorts goes on from the first.
       const { fetch } = state
       const sort = nextSort(fetch.status === 'sorting' ? fetch.sort : state.sort, event.column)
       // The page stays (as in the dashboard's Studio): the same place in the new order.
       const page = isBusyFetch(fetch) ? fetch.page : state.page
       // Ranking only the rows held would mislead: D1 sorts the whole result. The page on screen stays until it lands.
-      if (isPartial(outcome)) return sortingAt(state, sort, page)
+      if (isPartial(outcome)) {
+        return sortingAt(state, sort, page)
+      }
       return { ...state, sort, page, fetch: { status: 'idle' } }
     }
     case 'page': {
-      if (event.page < 0 || event.page >= pageCount(state)) return state
+      if (event.page < 0 || event.page >= pageCount(state)) {
+        return state
+      }
       // While D1 sorts, the page asked is the one the new order lands on.
       if (state.fetch.status === 'sorting') {
         const { fetch } = state
@@ -615,10 +712,13 @@ export function cardReducer(state: CardState, event: CardEvent): CardState {
       }
       const missing = missingBlock(state, event.page)
       // A page that is held shows at once; one in flight is dropped (back while the next rows are read).
-      if (missing === undefined) return { ...state, page: event.page, fetch: { status: 'idle' } }
+      if (missing === undefined) {
+        return { ...state, page: event.page, fetch: { status: 'idle' } }
+      }
       // A page in the block already on its way waits for it; any other replaces the read (its reply is then ignored).
-      if (state.fetch.status === 'paging' && state.fetch.offset === missing * MAX_ROWS)
+      if (state.fetch.status === 'paging' && state.fetch.offset === missing * MAX_ROWS) {
         return { ...state, fetch: { ...state.fetch, page: event.page } }
+      }
       const id = state.nextId
       return {
         ...state,
@@ -628,8 +728,10 @@ export function cardReducer(state: CardState, event: CardEvent): CardState {
     }
     case 'fetch.done': {
       const { fetch } = state
-      if (!isBusyFetch(fetch) || fetch.id !== event.id) return state
-      if (fetch.status === 'sorting')
+      if (!isBusyFetch(fetch) || fetch.id !== event.id) {
+        return state
+      }
+      if (fetch.status === 'sorting') {
         return {
           ...state,
           held: new Map([[fetch.offset / MAX_ROWS, event.rows]]),
@@ -637,6 +739,7 @@ export function cardReducer(state: CardState, event: CardEvent): CardState {
           page: fetch.page,
           fetch: { status: 'idle' }
         }
+      }
       const held = new Map(heldBlocks(state))
       held.set(fetch.offset / MAX_ROWS, event.rows)
       return { ...state, held, page: fetch.page, fetch: { status: 'idle' } }
@@ -654,7 +757,9 @@ export function cardReducer(state: CardState, event: CardEvent): CardState {
       }
     case 'fetch.error': {
       const { fetch } = state
-      if (!isBusyFetch(fetch) || fetch.id !== event.id) return state
+      if (!isBusyFetch(fetch) || fetch.id !== event.id) {
+        return state
+      }
       return { ...state, fetch: { status: 'failed', error: event.error } }
     }
   }

@@ -65,9 +65,9 @@ const READ_PRAGMAS = new Set([
  * offsets still line up.
  */
 export function blankLiterals(sql: string): string {
-  return sql.replace(
+  return sql.replaceAll(
     /'(?:[^']|'')*'?|"(?:[^"]|"")*"?|`[^`]*`?|\[[^\]]*\]?|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g,
-    (m) => m.replace(/[^\n]/g, ' ')
+    (m) => m.replaceAll(/[^\n]/g, ' ')
   )
 }
 
@@ -82,36 +82,48 @@ export function classifyStatement(sql: string): StatementKind {
     .split(';')
     .map((s) => s.trim())
     .filter(Boolean)
-  if (!statements.length) return { kind: 'empty' }
-  if (statements.length > 1) return { kind: 'multiple' }
-  const statement = statements[0]!
+  if (!statements.length) {
+    return { kind: 'empty' }
+  }
+  if (statements.length > 1) {
+    return { kind: 'multiple' }
+  }
+  const statement = statements[0]
   const upper = statement.toUpperCase()
 
   for (const keyword of WRITE_KEYWORDS) {
     // Every occurrence: `replace(…)` is a string function, not REPLACE INTO, but one doesn't vouch for a later one.
-    for (const at of upper.matchAll(new RegExp(`\\b${keyword}\\b(\\s*\\()?`, 'g')))
-      if (!(keyword === 'REPLACE' && at[1])) return { kind: 'write', keyword }
+    for (const at of upper.matchAll(new RegExp(`\\b${keyword}\\b(\\s*\\()?`, 'g'))) {
+      if (!(keyword === 'REPLACE' && at[1])) {
+        return { kind: 'write', keyword }
+      }
+    }
   }
 
   const first = upper.match(/^[A-Z]+/)?.[0]
-  if (first === 'SELECT' || first === 'WITH' || first === 'VALUES' || first === 'EXPLAIN')
+  if (first === 'SELECT' || first === 'WITH' || first === 'VALUES' || first === 'EXPLAIN') {
     return { kind: 'read' }
+  }
   if (first === 'PRAGMA') {
     const pragma = statement.match(/^PRAGMA\s+(?:\w+\.)?(\w+)\s*(\(|$)/i)
-    if (pragma && READ_PRAGMAS.has(pragma[1]!.toLowerCase())) return { kind: 'read' }
+    if (pragma && READ_PRAGMAS.has(pragma[1].toLowerCase())) {
+      return { kind: 'read' }
+    }
     return { kind: 'write', keyword: 'PRAGMA' }
   }
   return { kind: 'write', keyword: first ?? statement.slice(0, 12) }
 }
 
-const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const escapeRegExp = (s: string) => s.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)
 
 /**
  * Where `name` (such as `a.start_at`) is a whole identifier in `sql`: not
  * part of a longer name, and outside strings, quoted names and comments.
  */
-function identifierSpans(sql: string, name: string): number[] {
-  if (!name) return []
+function identifierSpans(sql: string, name: string): Array<number> {
+  if (!name) {
+    return []
+  }
   const re = new RegExp(`(?<![\\w$])${escapeRegExp(name)}(?![\\w$])`, 'gi')
   return [...blankLiterals(sql).matchAll(re)].map((m) => m.index)
 }
@@ -124,8 +136,9 @@ export function hasIdentifier(sql: string, name: string): boolean {
 /** `sql` with each whole-identifier `name` replaced by `use`; text inside strings and comments stays as it was. */
 export function replaceIdentifier(sql: string, name: string, use: string): string {
   let out = sql
-  for (const at of identifierSpans(sql, name).reverse())
+  for (const at of identifierSpans(sql, name).reverse()) {
     out = out.slice(0, at) + use + out.slice(at + name.length)
+  }
   return out
 }
 
@@ -154,23 +167,22 @@ function editDistance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
   for (let i = 1; i <= a.length; i++) {
     const row = [i]
-    for (let j = 1; j <= b.length; j++)
-      row[j] = Math.min(
-        prev[j]! + 1,
-        row[j - 1]! + 1,
-        prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1)
-      )
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    }
     prev = row
   }
-  return prev[b.length]!
+  return prev[b.length]
 }
 
 /** The name in `names` within two edits of `word`, ignoring case (the nearest), or undefined. */
-export function closest(word: string, names: readonly string[]): string | undefined {
+export function closest(word: string, names: ReadonlyArray<string>): string | undefined {
   let best: string | undefined
   let bestD = 3
   for (const n of names) {
-    if (n.toLowerCase() === word.toLowerCase()) continue
+    if (n.toLowerCase() === word.toLowerCase()) {
+      continue
+    }
     const d = editDistance(word.toLowerCase(), n.toLowerCase())
     if (d < bestD) {
       best = n

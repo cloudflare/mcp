@@ -12,25 +12,35 @@
  */
 
 export type Tok = { text: string } | { fold: string; hidden: string }
-export type Line = Tok[]
-export type Folded = { lines: Line[]; flow: boolean; cont?: number[]; over?: boolean }
+export type Line = Array<Tok>
+export type Folded = { lines: Array<Line>; flow: boolean; cont?: Array<number>; over?: boolean }
 export type FoldMode = 'tail' | 'any'
 
 const CLAUSE =
   /\b(FROM|WHERE|GROUP BY|ORDER BY|LIMIT|HAVING|(?:LEFT |INNER |CROSS |LEFT OUTER )?JOIN)\b/gi
 
 /** Split at top-level clause keywords (not inside parentheses or strings). */
-function clauses(flat: string): { kw: string; body: string }[] {
+function clauses(flat: string): Array<{ kw: string; body: string }> {
   let depth = 0
   let inStr = false
-  const cuts: { at: number; kw: string }[] = [{ at: 0, kw: '' }]
+  const cuts: Array<{ at: number; kw: string }> = [{ at: 0, kw: '' }]
   for (let i = 0; i < flat.length; i++) {
     const ch = flat[i]
-    if (ch === "'") inStr = !inStr
-    if (inStr) continue
-    if (ch === '(') depth++
-    if (ch === ')') depth--
-    if (depth !== 0) continue
+    if (ch === "'") {
+      inStr = !inStr
+    }
+    if (inStr) {
+      continue
+    }
+    if (ch === '(') {
+      depth++
+    }
+    if (ch === ')') {
+      depth--
+    }
+    if (depth !== 0) {
+      continue
+    }
     CLAUSE.lastIndex = i
     const m = CLAUSE.exec(flat)
     if (m && m.index === i && (i === 0 || /\s/.test(flat[i - 1]))) {
@@ -38,32 +48,39 @@ function clauses(flat: string): { kw: string; body: string }[] {
       i += m[0].length - 1
     }
   }
-  return cuts
-    .map((c, k) => ({
-      kw: c.kw,
-      body: flat.slice(c.at, k + 1 < cuts.length ? cuts[k + 1].at : flat.length).trim()
-    }))
-    .filter((c) => c.body)
+  return cuts.flatMap((c, k) => {
+    const body = flat.slice(c.at, k + 1 < cuts.length ? cuts[k + 1].at : flat.length).trim()
+    return body ? [{ kw: c.kw, body }] : []
+  })
 }
 
 function splitTop(s: string) {
-  const out: string[] = []
+  const out: Array<string> = []
   let depth = 0
   let cur = ''
   for (const ch of s) {
-    if (ch === '(') depth++
-    if (ch === ')') depth--
+    if (ch === '(') {
+      depth++
+    }
+    if (ch === ')') {
+      depth--
+    }
     if (ch === ',' && depth === 0) {
       out.push(cur)
       cur = ''
-    } else cur += ch
+    } else {
+      cur += ch
+    }
   }
-  return [...out, cur].map((x) => x.trim()).filter(Boolean)
+  return [...out, cur].flatMap((x) => {
+    const part = x.trim()
+    return part ? [part] : []
+  })
 }
 
 const t = (text: string): Tok => ({ text })
 const f = (fold: string, hidden: string): Tok => ({ fold, hidden })
-const join = (parts: Line[]): Line => parts.flatMap((p, i) => (i ? [t(' '), ...p] : p))
+const join = (parts: Array<Line>): Line => parts.flatMap((p, i) => (i ? [t(' '), ...p] : p))
 
 /** Width in mono characters; a marker is set in a smaller sans face with padding. */
 export function widthOf(line: Line) {
@@ -76,26 +93,48 @@ export function widthOf(line: Line) {
  */
 export function foldSql(sql: string, cpl: number, tailCh = 0, mode: FoldMode = 'tail'): Folded {
   const f0 = foldTail(sql, cpl, tailCh)
-  if (!tailCh || f0.flow) return f0
-  const last = f0.lines[f0.lines.length - 1]
-  if (widthOf(last) <= cpl - tailCh) return f0
-  if (mode === 'tail') return { ...f0, over: true }
+  if (!tailCh || f0.flow) {
+    return f0
+  }
+  const last = f0.lines.at(-1) ?? []
+  if (widthOf(last) <= cpl - tailCh) {
+    return f0
+  }
+  if (mode === 'tail') {
+    return { ...f0, over: true }
+  }
   // 'any': the last line, whatever clause it is, splits at its last top-level AND (or comma) where what follows fits
   // beside the corner action and what precedes fits the line. The continuation hangs 2ch, like a wrapped clause.
-  if (!last.every((k) => 'text' in k)) return { ...f0, over: true }
-  const text = last.map((k) => (k as { text: string }).text).join('')
-  const cuts: number[] = []
+  if (!last.every((k) => 'text' in k)) {
+    return { ...f0, over: true }
+  }
+  const text = last.map((k) => k.text).join('')
+  const cuts: Array<number> = []
   let depth = 0
   let inStr = false
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]
-    if (ch === "'") inStr = !inStr
-    if (inStr) continue
-    if (ch === '(') depth++
-    if (ch === ')') depth--
-    if (depth) continue
-    if (text.startsWith(' AND ', i) || text.startsWith(' OR ', i)) cuts.push(i + 1)
-    if (ch === ',' && text[i + 1] === ' ') cuts.push(i + 2)
+    if (ch === "'") {
+      inStr = !inStr
+    }
+    if (inStr) {
+      continue
+    }
+    if (ch === '(') {
+      depth++
+    }
+    if (ch === ')') {
+      depth--
+    }
+    if (depth) {
+      continue
+    }
+    if (text.startsWith(' AND ', i) || text.startsWith(' OR ', i)) {
+      cuts.push(i + 1)
+    }
+    if (ch === ',' && text[i + 1] === ' ') {
+      cuts.push(i + 2)
+    }
   }
   for (const at of cuts.reverse()) {
     const head = text.slice(0, at).trimEnd()
@@ -109,11 +148,15 @@ export function foldSql(sql: string, cpl: number, tailCh = 0, mode: FoldMode = '
 }
 
 function foldTail(sql: string, cpl: number, tailCh: number): Folded {
-  const flat = sql.replace(/\s+/g, ' ').trim()
+  const flat = sql.replaceAll(/\s+/g, ' ').trim()
   const cs = clauses(flat)
-  if (!cs.length || !/^SELECT\b/i.test(cs[0].body)) return { lines: [[t(flat)]], flow: true }
+  if (!cs.length || !/^SELECT\b/i.test(cs[0].body)) {
+    return { lines: [[t(flat)]], flow: true }
+  }
   // One line as written when it fits; otherwise one clause per line, and nothing is cut when it's short.
-  if (flat.length <= cpl - tailCh) return { lines: [[t(flat)]], flow: false }
+  if (flat.length <= cpl - tailCh) {
+    return { lines: [[t(flat)]], flow: false }
+  }
   const cut = flat.length > cpl * 2
 
   const list = cs[0].body.replace(/^SELECT\s+(DISTINCT\s+)?/i, '')
@@ -125,7 +168,7 @@ function foldTail(sql: string, cpl: number, tailCh: number): Folded {
       : [t(cs[0].body)]
   const from = cs.filter((c) => c.kw === 'FROM').map((c) => [t(c.body)] as Line)
   const joins = cs.filter((c) => c.kw.endsWith('JOIN'))
-  const joinTok: Line[] = !cut
+  const joinTok: Array<Line> = !cut
     ? joins.map((j) => [t(j.body)])
     : joins.length
       ? [
@@ -147,19 +190,25 @@ function foldTail(sql: string, cpl: number, tailCh: number): Folded {
 
   // If SELECT … FROM can't share a line, FROM starts its own rather than wrapping mid-clause.
   const first = join([sel, ...from, ...joinTok])
-  const lines: Line[] =
+  const lines: Array<Line> =
     widthOf(first) <= cpl || !from.length ? [first] : [sel, join([...from, ...joinTok])]
-  if (where.length) lines.push(join(where))
+  if (where.length) {
+    lines.push(join(where))
+  }
   const tail = join([...group, ...order])
   if (tail.length) {
-    if (widthOf(tail) <= cpl - tailCh || !group.length || !order.length) lines.push(tail)
-    else {
+    if (widthOf(tail) <= cpl - tailCh || !group.length || !order.length) {
+      lines.push(tail)
+    } else {
       // The tail splits at ORDER BY. GROUP BY goes up beside the line above when it fits there, so the split costs no
       // line; otherwise it takes its own.
-      const prev = lines[lines.length - 1]
+      const prev = lines.at(-1) ?? []
       const up = join([prev, join(group)])
-      if (widthOf(up) <= cpl) lines[lines.length - 1] = up
-      else lines.push(join(group))
+      if (widthOf(up) <= cpl) {
+        lines[lines.length - 1] = up
+      } else {
+        lines.push(join(group))
+      }
       lines.push(join(order))
     }
   }
@@ -185,16 +234,26 @@ export function wrapOnlyAtClauses(line: Line): Line {
   let inStr = false
   let item = 0
   return line.map((tok) => {
-    if (!('text' in tok)) return tok
+    if (!('text' in tok)) {
+      return tok
+    }
     const s = tok.text
     let out = ''
     for (let i = 0; i < s.length; i++) {
-      const ch = s[i]!
+      const ch = s[i]
       item++
-      if (ch === "'") inStr = !inStr
-      if (!inStr && ch === '(') depth++
-      if (!inStr && ch === ')') depth--
-      if (!inStr && depth <= 0 && ch === ',') item = 0
+      if (ch === "'") {
+        inStr = !inStr
+      }
+      if (!inStr && ch === '(') {
+        depth++
+      }
+      if (!inStr && ch === ')') {
+        depth--
+      }
+      if (!inStr && depth <= 0 && ch === ',') {
+        item = 0
+      }
       if (ch !== ' ') {
         out += ch
         continue

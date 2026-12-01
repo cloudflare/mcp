@@ -1,5 +1,6 @@
 import type { App } from '@modelcontextprotocol/ext-apps'
-import { MAX_ROWS, type D1Cell, type D1Outcome, type D1StudioResult } from '../contract'
+import { MAX_ROWS } from '../contract'
+import type { D1Cell, D1Outcome, D1StudioResult } from '../contract'
 import type { Sort } from './machines'
 import { rawOutcome } from '../raw'
 import { blankLiterals, isReadStatement } from '../statement'
@@ -52,7 +53,7 @@ export function hostAbilities(app: App): HostAbilities {
  * The text of a host tool error. A result with `isError` is the server's
  * explained error (a refusal, a step-up); the host's own failures throw.
  */
-const textOf = (r: { content: { type: string; text?: string }[] }) =>
+const textOf = (r: { content: Array<{ type: string; text?: string }> }) =>
   r.content.flatMap((c) => (c.type === 'text' && c.text ? [c.text] : [])).join('\n')
 
 /**
@@ -68,7 +69,9 @@ export async function runRead(
   sql: string,
   signal?: AbortSignal
 ): Promise<D1Outcome> {
-  if (!isReadStatement(sql)) throw new Error('Only a single read runs here.')
+  if (!isReadStatement(sql)) {
+    throw new Error('Only a single read runs here.')
+  }
   const r = await app
     .callServerTool(
       {
@@ -85,14 +88,17 @@ export async function runRead(
       if (
         !signal?.aborted &&
         /timed out/i.test(error instanceof Error ? error.message : String(error))
-      )
+      ) {
         throw new Error(`No answer from D1 in ${READ_TIMEOUT_MS / 1000} s.`)
+      }
       throw error
     })
   const text = textOf(r)
   if (!r.isError) {
     const body = parseJson(text)
-    if (body === undefined) throw new Error('D1 returned an unexpected response.')
+    if (body === undefined) {
+      throw new Error('D1 returned an unexpected response.')
+    }
     return rawOutcome(200, body)
   }
   // A SQL error is a tool error: `Cloudflare API error: POST … returned HTTP 400.`, a blank line, then D1's
@@ -101,7 +107,9 @@ export async function runRead(
   const body = parseJson(text.split('\n\n')[1])
   if (status === 400 && body !== undefined) {
     const outcome = rawOutcome(status, body)
-    if (outcome.status === 'failed') return outcome
+    if (outcome.status === 'failed') {
+      return outcome
+    }
   }
   throw new Error(text || 'The query failed.')
 }
@@ -122,8 +130,11 @@ export function sliceSql(
   // Without its final `;`, also when a comment follows it (comments and strings are blanked to find it).
   const code = blankLiterals(sql).trimEnd()
   const inner = sql.slice(0, code.endsWith(';') ? code.length - 1 : code.length).trim()
-  if (!/^(?:SELECT|VALUES|WITH)\b/i.test(inner.replace(/^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)+/, '')))
+  if (
+    !/^(?:SELECT|VALUES|WITH)\b/i.test(inner.replace(/^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)+/, ''))
+  ) {
     return undefined
+  }
   const order = sort
     ? ` ORDER BY ${sort.column + 1} ${sort.dir === 'asc' ? 'ASC' : 'DESC'} NULLS LAST`
     : ''
@@ -143,16 +154,23 @@ export async function readSlice(
   sql: string,
   slice: { sort: Sort; offset: number; limit?: number },
   signal?: AbortSignal
-): Promise<readonly (readonly D1Cell[])[]> {
+): Promise<ReadonlyArray<ReadonlyArray<D1Cell>>> {
   const wrapped = sliceSql(sql, { limit: MAX_ROWS, ...slice })
-  if (!wrapped) throw new Error('This query can’t be read a page at a time here.')
+  if (!wrapped) {
+    throw new Error('This query can’t be read a page at a time here.')
+  }
   const outcome = await runRead(app, database, wrapped, signal)
-  if (outcome.status === 'failed') throw new Error(outcome.error)
+  if (outcome.status === 'failed') {
+    throw new Error(outcome.error)
+  }
   return outcome.rows
 }
 
+// oxlint-disable-next-line quality/no-unknown-returns -- Every caller hands the body to rawOutcome, which parses it.
 function parseJson(text: string | undefined): unknown {
-  if (!text) return undefined
+  if (!text) {
+    return undefined
+  }
   try {
     return JSON.parse(text) as unknown
   } catch {
@@ -175,7 +193,9 @@ export async function sendToChat(
       }
     ]
   })
-  if (r.isError) throw new Error('The host did not accept the message.')
+  if (r.isError) {
+    throw new Error('The host did not accept the message.')
+  }
 }
 
 /** The database in the dashboard's Studio (stratus `pages/d1/routes.ts`). */
@@ -196,8 +216,8 @@ export async function readRows(
   sql: string,
   { sort, offset, limit }: { sort: Sort; offset: number; limit: number },
   signal?: AbortSignal
-): Promise<readonly (readonly D1Cell[])[]> {
-  const out: (readonly D1Cell[])[] = []
+): Promise<ReadonlyArray<ReadonlyArray<D1Cell>>> {
+  const out: Array<ReadonlyArray<D1Cell>> = []
   for (let at = offset; at < offset + limit; at += MAX_ROWS) {
     const rows = await readSlice(
       app,
@@ -207,7 +227,9 @@ export async function readRows(
       signal
     )
     out.push(...rows)
-    if (rows.length < Math.min(MAX_ROWS, offset + limit - at)) break
+    if (rows.length < Math.min(MAX_ROWS, offset + limit - at)) {
+      break
+    }
   }
   return out
 }

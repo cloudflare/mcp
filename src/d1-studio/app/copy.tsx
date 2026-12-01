@@ -15,16 +15,17 @@
 import { useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { CheckIcon, WarningCircleIcon } from '@phosphor-icons/react'
-import { MAX_ROWS, type D1Cell } from '../contract'
+import { MAX_ROWS } from '../contract'
+import type { D1Cell } from '../contract'
 import { FORMAT_LABEL, count, serializeRows } from './format'
 import type { CopyFormat } from './machines'
 
 /** The most rows "Copy all" reads into the clipboard. */
 export const COPY_CAP = 10_000
 /** `d1_raw` block size for "Copy all". */
-export const COPY_BLOCK = 1_000
+export const COPY_BLOCK = 1000
 
-type Rows = readonly (readonly D1Cell[])[]
+type Rows = ReadonlyArray<ReadonlyArray<D1Cell>>
 
 interface ToastState {
   readonly id: number
@@ -56,7 +57,9 @@ const isLatest = (copy: number) => copy === latest
  */
 let said = 0
 const speaks = (copy: number) => {
-  if (copy < said) return false
+  if (copy < said) {
+    return false
+  }
   said = copy
   return true
 }
@@ -69,11 +72,12 @@ const emit = () => listeners.forEach((l) => l())
 function show(s: Omit<ToastState, 'id'>, ms = 4000) {
   current = { ...s, id: ++seq }
   window.clearTimeout(hideTimer)
-  if (!s.busy)
+  if (!s.busy) {
     hideTimer = window.setTimeout(() => {
       current = null
       emit()
     }, ms)
+  }
   emit()
 }
 const subscribe = (l: () => void) => {
@@ -100,7 +104,9 @@ async function write(text: Promise<string>): Promise<boolean> {
   } catch {
     // Older sandboxes allow the selection-based copy when the async API is blocked.
     const value = await text.catch(() => undefined)
-    if (value === undefined) return false
+    if (value === undefined) {
+      return false
+    }
     try {
       await navigator.clipboard.writeText(value)
       return true
@@ -127,11 +133,16 @@ export async function copyText(
 ): Promise<boolean | undefined> {
   const copy = start()
   const ok = await write(Promise.resolve(text))
-  if (!speaks(copy)) return undefined
+  if (!speaks(copy)) {
+    return undefined
+  }
   // Only in the console: the inline card says it on the button, with no popover.
   if (insideOf(from)) {
-    if (ok) toast(words, from)
-    else toast('The host blocked the clipboard', from, true)
+    if (ok) {
+      toast(words, from)
+    } else {
+      toast('The host blocked the clipboard', from, true)
+    }
   }
   return ok
 }
@@ -161,7 +172,7 @@ export async function copyAllRows({
   onProgress
 }: {
   format: CopyFormat
-  columns: readonly string[]
+  columns: ReadonlyArray<string>
   rows: Rows
   total: number
   readRest?: (offset: number, limit: number) => Promise<Rows>
@@ -171,14 +182,19 @@ export async function copyAllRows({
   // Its own words from now on: an older copy that lands while this one reads stays silent.
   speaks(copy)
   const want = copyScope(rows.length, total, !!readRest)
-  const out: (readonly D1Cell[])[] = rows.slice(0, want)
+  const out: Array<ReadonlyArray<D1Cell>> = rows.slice(0, want)
   const text = (async () => {
     for (let off = out.length; off < want; off += MAX_ROWS) {
-      if (!isLatest(copy)) throw new Superseded()
+      if (!isLatest(copy)) {
+        throw new Superseded()
+      }
       onProgress?.(off)
-      out.push(...(await readRest!(off, Math.min(MAX_ROWS, want - off))))
+      // copyScope reads past the held rows only with readRest.
+      out.push(...((await readRest?.(off, Math.min(MAX_ROWS, want - off))) ?? []))
     }
-    if (!isLatest(copy)) throw new Superseded()
+    if (!isLatest(copy)) {
+      throw new Superseded()
+    }
     return serializeRows(format, columns, out)
   })()
   const written = await write(text)
@@ -186,9 +202,13 @@ export async function copyAllRows({
     () => true as const,
     (error: unknown) => error
   )
-  if (!isLatest(copy) || !speaks(copy) || read instanceof Superseded) return undefined
-  if (read !== true)
+  // oxlint-disable-next-line @nkzw/no-instanceof -- Superseded is this module's own marker for a copy a newer one replaced.
+  if (!isLatest(copy) || !speaks(copy) || read instanceof Superseded) {
+    return undefined
+  }
+  if (read !== true) {
     return { status: 'failed', error: read instanceof Error ? read.message : String(read) }
+  }
   return written ? { status: 'copied', rows: out.length } : { status: 'blocked' }
 }
 
@@ -213,7 +233,7 @@ export function copyRows({
   from
 }: {
   format: CopyFormat
-  columns: readonly string[]
+  columns: ReadonlyArray<string>
   rows: Rows
   total: number
   contiguous?: boolean
@@ -225,7 +245,9 @@ export function copyRows({
   const inside = insideOf(from)
   const copy = start()
   return write(Promise.resolve(serializeRows(format, columns, rows))).then((ok) => {
-    if (!speaks(copy)) return undefined
+    if (!speaks(copy)) {
+      return undefined
+    }
     if (!ok) {
       show({ text: 'The host blocked the clipboard', inside, failed: true })
       return false
@@ -251,10 +273,15 @@ export function copyRows({
       const text = (async () => {
         const out = [...rows]
         for (let off = rows.length; off < total; off += COPY_BLOCK) {
-          if (!isLatest(copyAll)) throw new Superseded()
-          out.push(...(await readRest!(off, Math.min(COPY_BLOCK, total - off))))
+          if (!isLatest(copyAll)) {
+            throw new Superseded()
+          }
+          // Copy all is offered only with readRest.
+          out.push(...((await readRest?.(off, Math.min(COPY_BLOCK, total - off))) ?? []))
         }
-        if (!isLatest(copyAll)) throw new Superseded()
+        if (!isLatest(copyAll)) {
+          throw new Superseded()
+        }
         return serializeRows(format, columns, out)
       })()
       void write(text).then(async (written) => {
@@ -262,15 +289,20 @@ export function copyRows({
           () => true,
           (error: unknown) => (error instanceof Error ? error.message : String(error))
         )
-        if (!isLatest(copyAll) || !speaks(copyAll)) return
-        if (read !== true) show({ text: `D1 didn’t read the rest: ${read}`, inside, failed: true })
-        else if (!written) show({ text: 'The host blocked the clipboard', inside, failed: true })
-        else
+        if (!isLatest(copyAll) || !speaks(copyAll)) {
+          return
+        }
+        if (read !== true) {
+          show({ text: `D1 didn’t read the rest: ${read}`, inside, failed: true })
+        } else if (!written) {
+          show({ text: 'The host blocked the clipboard', inside, failed: true })
+        } else {
           show({
             text: `Copied all ${count(total)} rows as ${label}`,
             inside,
             done: { format, from }
           })
+        }
       })
     }
     const action =
@@ -295,11 +327,14 @@ export function copyRows({
 /** The one toast. Mounted once, by the view's root. */
 export function CopyToastHost() {
   const t = useSyncExternalStore(subscribe, () => current)
-  if (!t) return null
+  if (!t) {
+    return null
+  }
   return createPortal(
     <div
       className="cp-toast"
       key={t.id}
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An explicit live region is announced in every screen reader; <output>'s implicit one isn't.
       role="status"
       aria-live="polite"
       data-inside={t.inside ? '' : undefined}
