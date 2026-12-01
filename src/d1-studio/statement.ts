@@ -100,18 +100,22 @@ export function classifyStatement(sql: string): StatementKind {
     }
   }
 
-  const first = upper.match(/^[A-Z]+/)?.[0]
-  if (first === 'SELECT' || first === 'WITH' || first === 'VALUES' || first === 'EXPLAIN') {
+  // EXPLAIN runs nothing of what it explains, but SQLite applies a pragma while it compiles it
+  // (`EXPLAIN PRAGMA foreign_keys = 0` turns them off), so what follows EXPLAIN must be a read too.
+  const explain = statement.match(/^EXPLAIN(?:\s+QUERY\s+PLAN)?(?![\w$])\s*/i)?.[0] ?? ''
+  const explained = statement.slice(explain.length)
+  const first = explained.toUpperCase().match(/^[A-Z]+/)?.[0]
+  if (first === 'SELECT' || first === 'WITH' || first === 'VALUES') {
     return { kind: 'read' }
   }
   if (first === 'PRAGMA') {
-    const pragma = statement.match(/^PRAGMA\s+(?:\w+\.)?(\w+)\s*(\(|$)/i)
+    const pragma = explained.match(/^PRAGMA\s+(?:\w+\.)?(\w+)\s*(\(|$)/i)
     if (pragma && READ_PRAGMAS.has(pragma[1].toLowerCase())) {
       return { kind: 'read' }
     }
     return { kind: 'write', keyword: 'PRAGMA' }
   }
-  return { kind: 'write', keyword: first ?? statement.slice(0, 12) }
+  return { kind: 'write', keyword: first ?? (explain ? 'EXPLAIN' : statement.slice(0, 12)) }
 }
 
 const escapeRegExp = (s: string) => s.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)

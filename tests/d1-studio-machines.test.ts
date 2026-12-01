@@ -69,6 +69,8 @@ describe('classifyStatement', () => {
     'select * from t;',
     'WITH x AS (SELECT 1) SELECT * FROM x',
     'EXPLAIN QUERY PLAN SELECT * FROM t',
+    'explain select 1',
+    'EXPLAIN PRAGMA table_info(t)',
     'VALUES (1), (2)',
     'PRAGMA table_info(appointments)',
     "SELECT replace(name, 'a', 'b') FROM t",
@@ -93,6 +95,10 @@ describe('classifyStatement', () => {
     ['CREATE INDEX i ON t(a)', 'CREATE'],
     ['PRAGMA foreign_keys = OFF', 'PRAGMA'],
     ['PRAGMA journal_mode', 'PRAGMA'],
+    // SQLite applies a pragma while it compiles the EXPLAIN, so EXPLAIN doesn't make it a read.
+    ['EXPLAIN PRAGMA foreign_keys = 0', 'PRAGMA'],
+    ['EXPLAIN QUERY PLAN PRAGMA defer_foreign_keys = 1', 'PRAGMA'],
+    ['EXPLAIN', 'EXPLAIN'],
     ['BEGIN', 'BEGIN'],
     ['END TRANSACTION', 'END'],
     ['ATTACH DATABASE x AS y', 'ATTACH']
