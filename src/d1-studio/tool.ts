@@ -107,7 +107,7 @@ export const d1StudioApp = defineMcpApp({
   output: D1StudioResultSchema,
   resource: { uri: D1_STUDIO_RESOURCE_URI, name: 'D1 Studio', html: appHtml, prefersBorder: true },
   appTools: d1Tools.filter((tool) => tool.name === D1_RUN_TOOL),
-  allowsAppToolCall: (name, args) => rawCallRefusal(name, args) === undefined,
+  appToolCallRefusal: rawCallRefusal,
   modelText,
   async run(input, context, signal) {
     const accountId = input.account_id ?? autoResolvedAccountId(context.props)

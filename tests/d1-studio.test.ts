@@ -291,9 +291,8 @@ describe('re-runs from the view (Code Mode)', () => {
       }
     ).result
     expect(result.isError).toBe(true)
-    expect(result.content[0]!.text).toMatch(
-      /d1_raw is served here only for the MCP App views that write with it/
-    )
+    // D1 Studio's own reason, so the model knows to run writes with d1_query.
+    expect(result.content[0]!.text).toMatch(/^D1 Studio runs (only )?one read from the view/)
     expect(sent).toEqual([])
   })
 })
