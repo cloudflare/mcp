@@ -20,9 +20,10 @@ export interface DraftSpec {
 export interface GroundedAction {
   readonly id: string
   readonly label: string
-  readonly kind: 'open-link' | 'call-worker-diagram' | 'draft'
+  /** `ask-in-chat` sends `message` as the user's next turn, so the model answers it with a new card. */
+  readonly kind: 'open-link' | 'ask-in-chat' | 'draft'
   readonly url?: string
-  readonly scriptName?: string
+  readonly message?: string
   readonly draft?: DraftSpec
   readonly primary?: boolean
 }
@@ -222,23 +223,62 @@ const RESOURCE_META: Record<ResourceType, { short: string; label: string }> = {
   other: { short: 'Other', label: 'Other bindings' }
 }
 
-const SHORT_OVERFLOW_LABEL = new Map<string, string>([
-  ['Service', 'Svc'],
-  ['Queue', 'Queue'],
-  ['D1', 'D1'],
-  ['KV', 'KV'],
-  ['R2', 'R2'],
-  ['DO', 'DO'],
-  ['Workflow', 'WF'],
-  ['Vectorize', 'Vec'],
-  ['Analytics', 'AE'],
-  ['Hyperdrive', 'HD'],
-  ['Assets', 'Assets'],
-  ['AI', 'AI'],
-  ['Browser', 'Browser'],
-  ['Email', 'Email'],
-  ['Other', 'Other']
+/** The overflow summary names each type in full; only the row label is shortened. */
+const OVERFLOW_LABEL = new Map<string, string>([
+  ['Analytics', 'Analytics Engine'],
+  ['DO', 'Durable Object']
 ])
+
+/** A relationship's identity apart from which deployed version carries it. */
+function withoutVersion(edge: Relationship): string {
+  return JSON.stringify(edge, (key, value: unknown) =>
+    key === 'deployedVersion' ? undefined : value
+  )
+}
+
+interface DrawnRelationship {
+  readonly edge: Relationship
+  /** Its position in `relationships`, which names its view item. */
+  readonly index: number
+  /** Every deployed version carries it, so it is drawn once with no version qualifier. */
+  readonly everyVersion: boolean
+}
+
+/**
+ * The relationships to draw, one per configured connection. The collector sends a binding once
+ * for each deployed version that carries it; a binding every deployed version carries is drawn
+ * once, without a version qualifier, and one only some versions carry keeps each version's row.
+ */
+export function collapseVersionedRelationships(
+  graph: WorkerDiagram
+): ReadonlyArray<DrawnRelationship> {
+  const versionCount = graph.worker.deployment?.versions.length ?? 0
+  const versionsByKey = new Map<string, Set<string>>()
+  for (const edge of graph.relationships) {
+    if ('deployedVersion' in edge && edge.deployedVersion) {
+      const key = withoutVersion(edge)
+      const versions = versionsByKey.get(key) ?? new Set<string>()
+      versions.add(edge.deployedVersion.id)
+      versionsByKey.set(key, versions)
+    }
+  }
+  const drawn = new Set<string>()
+  return graph.relationships.flatMap((edge, index): Array<DrawnRelationship> => {
+    if (!('deployedVersion' in edge) || !edge.deployedVersion) {
+      return [{ edge, index, everyVersion: false }]
+    }
+    const key = withoutVersion(edge)
+    const everyVersion = versionCount > 0 && (versionsByKey.get(key)?.size ?? 0) >= versionCount
+    if (!everyVersion) {
+      return [{ edge, index, everyVersion }]
+    }
+    if (drawn.has(key)) {
+      return []
+    }
+    drawn.add(key)
+    return [{ edge, index, everyVersion }]
+  })
+}
 
 function isCoverageGap(entry: CoverageEntry): boolean {
   return (
@@ -411,7 +451,8 @@ function buildCompactItem(
   edge: Relationship,
   index: number,
   graph: WorkerDiagram,
-  urls: ReturnType<typeof workerUrlsFor>
+  urls: ReturnType<typeof workerUrlsFor>,
+  everyVersion: boolean
 ): CompactItem | null {
   if (edge.kind === 'preview') {
     return null
@@ -426,7 +467,7 @@ function buildCompactItem(
   if ('entrypoint' in edge && edge.entrypoint) {
     qualifiers.push(`entrypoint: ${edge.entrypoint}`)
   }
-  if ('deployedVersion' in edge && edge.deployedVersion) {
+  if ('deployedVersion' in edge && edge.deployedVersion && !everyVersion) {
     qualifiers.push(
       `${edge.deployedVersion.percentage}% · version ${edge.deployedVersion.id.slice(0, 8)}`
     )
@@ -538,9 +579,9 @@ function buildCompactItem(
         },
         {
           id: `${id}-map`,
-          label: `Map ${safeText(target)}`,
-          kind: 'call-worker-diagram',
-          scriptName: target
+          label: `Map ${safeText(target)} in chat`,
+          kind: 'ask-in-chat',
+          message: `Show me the Worker diagram for "${safeText(target)}" in account ${accountId}.`
         }
       ]
       if (edge.direction === 'incoming') {
@@ -774,7 +815,7 @@ function selectInlineBindings(items: ReadonlyArray<CompactItem>): InlineBindingS
   const remaining = items.filter((item) => !pickedIds.has(item.id))
   const counts = new Map<string, number>()
   for (const item of remaining) {
-    const label = SHORT_OVERFLOW_LABEL.get(item.typeShort) ?? item.typeShort
+    const label = OVERFLOW_LABEL.get(item.typeShort) ?? item.typeShort
     counts.set(label, (counts.get(label) ?? 0) + 1)
   }
   const overflowSummary = Array.from(counts.entries())
@@ -803,8 +844,10 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
   const previewRels = graph.relationships.filter(
     (r): r is Extract<Relationship, { kind: 'preview' }> => r.kind === 'preview'
   )
-  const allItems = graph.relationships
-    .map((edge, idx) => buildCompactItem(edge, idx, graph, urls))
+  const allItems = collapseVersionedRelationships(graph)
+    .map(({ edge, index, everyVersion }) =>
+      buildCompactItem(edge, index, graph, urls, everyVersion)
+    )
     .filter((item): item is CompactItem => item !== null)
 
   const domainItems = allItems.filter((i) => i.group === 'domains')

@@ -1,12 +1,10 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowLeftIcon,
   ArrowRightIcon,
   ArrowSquareOutIcon,
   CaretDownIcon,
   CheckCircleIcon,
   CornersOutIcon,
-  GitForkIcon,
   PaperPlaneRightIcon,
   PlusIcon,
   SidebarSimpleIcon,
@@ -29,10 +27,6 @@ import { InlineFlow } from './InlineFlow'
 export interface HostBridge {
   readonly openLink: (url: string) => Promise<void>
   readonly sendMessage: (text: string) => Promise<void>
-  readonly callWorkerDiagram: (
-    accountId: string,
-    scriptName: string
-  ) => Promise<{ ok: boolean; text: string; diagram?: WorkerDiagram }>
   readonly updateModelContext: (text: string) => Promise<void>
   readonly requestDisplayMode: (mode: 'inline' | 'fullscreen') => Promise<void>
   readonly canFullscreen: boolean
@@ -99,30 +93,27 @@ function groupItemsBySection(
 
 function FullscreenActionButton({
   action,
-  busy,
   primaryOverride,
   onRun
 }: {
   action: GroundedAction
-  busy?: boolean
   primaryOverride?: boolean
   onRun: (action: GroundedAction) => void
 }) {
   const isPrimary = primaryOverride ?? Boolean(action.primary)
-  const icon = busy ? (
-    <span className="wd-spin wd-spin-sm" aria-hidden="true" />
-  ) : action.kind === 'open-link' ? (
-    <ArrowSquareOutIcon size={12} weight="bold" aria-hidden="true" />
-  ) : action.kind === 'call-worker-diagram' ? (
-    <GitForkIcon size={12} weight="bold" aria-hidden="true" />
-  ) : (
-    <PlusIcon size={12} weight="bold" aria-hidden="true" />
-  )
+  const icon =
+    action.kind === 'open-link' ? (
+      <ArrowSquareOutIcon size={12} weight="bold" aria-hidden="true" />
+    ) : action.kind === 'ask-in-chat' ? (
+      <PaperPlaneRightIcon size={12} weight="bold" aria-hidden="true" />
+    ) : (
+      <PlusIcon size={12} weight="bold" aria-hidden="true" />
+    )
   const dataAction =
     action.kind === 'open-link'
       ? 'openLink'
-      : action.kind === 'call-worker-diagram'
-        ? 'callServerTool'
+      : action.kind === 'ask-in-chat'
+        ? 'sendMessage'
         : undefined
   return (
     <button
@@ -131,7 +122,6 @@ function FullscreenActionButton({
       data-action={dataAction}
       data-disclosure={dataAction ? undefined : `draft-${action.id}`}
       data-fs-act={action.id}
-      disabled={busy}
       onClick={() => onRun(action)}
     >
       {icon}
@@ -266,7 +256,6 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
   const noTriggers = triggerKinds.length === 0 && tailItems.length === 0 && triggerGaps.length === 0
 
   const visibleBindings = bindingsOpen ? bindings.items : bindings.inlineItems
-  const hasUnkBinding = visibleBindings.some((item) => item.unresolvedName)
 
   return (
     <section
@@ -281,7 +270,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
             <div className="wd-warn-row">
               <WarningCircleIcon
                 size={13}
-                weight="fill"
+                weight="bold"
                 className="wd-warn-ico"
                 aria-hidden="true"
               />
@@ -349,7 +338,9 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
                 <span className="wd-mono wd-rx-host">
                   <BreakableHost text={item.primaryText} />
                   {!trafficOpen && routeItems.length > 1 ? (
-                    <span className="wd-rx-more wd-tabnum"> +{routeItems.length - 1}</span>
+                    <span className="wd-rx-more wd-rx-plus wd-tabnum">
+                      +{routeItems.length - 1}
+                    </span>
                   ) : null}
                 </span>
               </li>
@@ -424,7 +415,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
                           {items[0]?.primaryText}
                         </span>
                         {items.length > 1 ? (
-                          <span className="wd-muted wd-tabnum"> +{items.length - 1}</span>
+                          <span className="wd-muted wd-rx-plus wd-tabnum">+{items.length - 1}</span>
                         ) : null}
                         {n < triggerKinds.length - 1 ? <span className="wd-sep">·</span> : null}
                       </span>
@@ -435,7 +426,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
                   <p className="wd-rx-line">
                     <span className="wd-rx-tk">Tail events from</span> {tailItems[0]?.primaryText}
                     {tailItems.length > 1 ? (
-                      <span className="wd-muted wd-tabnum"> +{tailItems.length - 1}</span>
+                      <span className="wd-muted wd-rx-plus wd-tabnum">+{tailItems.length - 1}</span>
                     ) : null}
                   </p>
                 ) : null}
@@ -520,11 +511,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
                 : 'None: env has no bindings yet'}
             </p>
           ) : (
-            <ul
-              className="wd-bind-list"
-              data-has-unk={hasUnkBinding ? '' : undefined}
-              aria-label="Configured bindings"
-            >
+            <ul className="wd-bind-list" aria-label="Configured bindings">
               {visibleBindings.map((item) => (
                 <li key={item.id} className="wd-bind-item">
                   <span className="wd-b-type">{item.typeShort}</span>
@@ -532,16 +519,13 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
                   <span className="wd-b-arrow" aria-hidden="true">
                     →
                   </span>
-                  <span className={item.unresolvedName ? 'wd-b-target wd-mono' : 'wd-b-target'}>
-                    {item.primaryText}
+                  {/* "name unread" wraps under its own target, so it never narrows the others. */}
+                  <span className="wd-b-target-cell">
+                    <span className={item.unresolvedName ? 'wd-b-target wd-mono' : 'wd-b-target'}>
+                      {item.primaryText}
+                    </span>
+                    {item.unresolvedName ? <span className="wd-b-unk">name unread</span> : null}
                   </span>
-                  {hasUnkBinding ? (
-                    item.unresolvedName ? (
-                      <span className="wd-b-unk">name unread</span>
-                    ) : (
-                      <span className="wd-b-unk-empty" aria-hidden="true" />
-                    )
-                  ) : null}
                 </li>
               ))}
             </ul>
@@ -597,19 +581,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
 }
 
 /** Fullscreen Workbench: full Stratus diagram + docked collapsible inspector sidebar (responsive by container width). */
-function FullscreenWorkbench({
-  model,
-  host,
-  backWorkerName,
-  onNavigateDiagram,
-  onNavigateBack
-}: {
-  model: CompactWorkerModel
-  host: HostBridge
-  backWorkerName?: string | null
-  onNavigateDiagram?: (next: WorkerDiagram) => void
-  onNavigateBack?: () => void
-}) {
+function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host: HostBridge }) {
   // Open on entry with the Worker selected, so the inspector is never empty.
   const [inspectorOpen, setInspectorOpen] = useState(true)
   const [selection, setSelection] = useState<FullscreenSelection>({ kind: 'worker' })
@@ -617,7 +589,6 @@ function FullscreenWorkbench({
   const returnFocusRef = useRef<HTMLElement | null>(null)
   const [focusTick, setFocusTick] = useState(0)
   const [draftState, setDraftState] = useState<SidebarDraftState | null>(null)
-  const [busyActionId, setBusyActionId] = useState<string | null>(null)
   const [toolError, setToolError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -703,18 +674,14 @@ function FullscreenWorkbench({
         setFocusTick((n) => n + 1)
         return
       }
-      if (action.kind === 'call-worker-diagram' && action.scriptName) {
-        setBusyActionId(action.id)
-        const res = await host.callWorkerDiagram(model.accountId, action.scriptName)
-        setBusyActionId(null)
-        if (res.ok && res.diagram && onNavigateDiagram) {
-          onNavigateDiagram(res.diagram)
-        } else {
-          setToolError(res.text)
-        }
+      // Another Worker is another context: ask in chat, so the model answers with a new card.
+      if (action.kind === 'ask-in-chat' && action.message) {
+        await host.sendMessage(action.message).catch((error: unknown) => {
+          setToolError(error instanceof Error ? error.message : 'Host declined the message.')
+        })
       }
     },
-    [host, model.accountId, onNavigateDiagram]
+    [host]
   )
 
   const sendDraft = useCallback(async () => {
@@ -786,7 +753,7 @@ function FullscreenWorkbench({
           {draftState.status === 'sent' ? (
             <div className="wd-draft-receipt" role="status" data-draft-sent="">
               <span className="wd-receipt-ok">
-                <CheckCircleIcon size={14} weight="fill" aria-hidden="true" />
+                <CheckCircleIcon size={14} weight="bold" aria-hidden="true" />
                 <span>Asked in chat · nothing modified</span>
               </span>
               <button
@@ -822,7 +789,7 @@ function FullscreenWorkbench({
                 disabled={draftState.status === 'sending'}
                 onClick={() => void sendDraft()}
               >
-                <PaperPlaneRightIcon size={12} weight="fill" aria-hidden="true" />
+                <PaperPlaneRightIcon size={12} weight="bold" aria-hidden="true" />
                 <span>{draftState.status === 'sending' ? 'Sending…' : 'Send to chat'}</span>
               </button>
             </div>
@@ -943,12 +910,7 @@ function FullscreenWorkbench({
 
           <div className="wd-sb-actions">
             {model.workerActions.map((act) => (
-              <FullscreenActionButton
-                key={act.id}
-                action={act}
-                busy={busyActionId === act.id}
-                onRun={(a) => void runAction(a)}
-              />
+              <FullscreenActionButton key={act.id} action={act} onRun={(a) => void runAction(a)} />
             ))}
           </div>
         </div>
@@ -1070,7 +1032,6 @@ function FullscreenWorkbench({
                 <FullscreenActionButton
                   key={act.id}
                   action={act}
-                  busy={busyActionId === act.id}
                   onRun={(a) => void runAction(a)}
                 />
               ))}
@@ -1120,18 +1081,6 @@ function FullscreenWorkbench({
       aria-label={`Worker architecture map: ${model.workerName}`}
     >
       <header className="wd-head">
-        {backWorkerName && onNavigateBack ? (
-          <button
-            type="button"
-            className="wd-glyph"
-            data-disclosure="back-worker"
-            aria-label={`Back to ${backWorkerName}`}
-            title={`Back to ${backWorkerName}`}
-            onClick={onNavigateBack}
-          >
-            <ArrowLeftIcon size={14} weight="bold" aria-hidden="true" />
-          </button>
-        ) : null}
         <div className="wd-meta">
           <button
             type="button"
@@ -1171,7 +1120,7 @@ function FullscreenWorkbench({
 
       {model.coverage.hasGaps && model.coverage.bannerText ? (
         <div className="wd-warn-strip" role="status" data-coverage-banner="">
-          <WarningCircleIcon size={13} weight="fill" className="wd-warn-ico" aria-hidden="true" />
+          <WarningCircleIcon size={13} weight="bold" className="wd-warn-ico" aria-hidden="true" />
           <span className="wd-warn-text">{model.coverage.bannerText}</span>
         </div>
       ) : null}
@@ -1586,28 +1535,24 @@ function FullscreenWorkbench({
 export function Diagram({
   diagram,
   host,
-  displayMode,
-  backWorkerName,
-  onNavigateDiagram,
-  onNavigateBack
+  displayMode
 }: {
   diagram: WorkerDiagram
   host: HostBridge
   displayMode: 'inline' | 'fullscreen'
-  backWorkerName?: string | null
-  onNavigateDiagram?: (next: WorkerDiagram) => void
-  onNavigateBack?: () => void
 }) {
   const model = useMemo(() => buildCompactModel(diagram), [diagram])
   const [kbdMode, setKbdMode] = useState(false)
   // Below the family breakpoint the flow can't hold its two-dimensional shape: show the receipt in node shells.
   const wrapRef = useRef<HTMLDivElement>(null)
   const [narrow, setNarrow] = useState(false)
-  useEffect(() => {
+  // Measured before the first paint, so a narrow card never flashes the wide flow's fixed columns.
+  useLayoutEffect(() => {
     const el = wrapRef.current
     if (!el) {
       return
     }
+    setNarrow(el.getBoundingClientRect().width < 440)
     const ro = new ResizeObserver(([entry]) => {
       if (entry) {
         setNarrow(entry.contentRect.width < 440)
@@ -1647,9 +1592,6 @@ export function Diagram({
           key={`${model.requestId}:${model.workerName}`}
           model={model}
           host={host}
-          backWorkerName={backWorkerName}
-          onNavigateDiagram={onNavigateDiagram}
-          onNavigateBack={onNavigateBack}
         />
       ) : narrow ? (
         <InlineReceipt key={`${model.requestId}:${model.workerName}`} model={model} host={host} />
@@ -1663,18 +1605,33 @@ export function Diagram({
 export function PendingCard({ scriptName }: { scriptName?: string }) {
   return (
     <section className="wd wd-state" aria-label="Loading Worker architecture" aria-busy="true">
-      <div className="wd-skel-body" aria-hidden="true">
-        <div className="wd-skel-box">
-          <span className="wd-skel-line wd-skel-w40" />
+      {/* The card's own shape: Domains & routes and Triggers over the Worker and its Bindings. */}
+      <div className="wd-skel-flow" aria-hidden="true">
+        <div className="wd-skel-node" data-skel="urls">
+          <span className="wd-skel-head">
+            <span className="wd-skel-line wd-skel-w40" />
+          </span>
           <span className="wd-skel-line wd-skel-w80" />
+          <span className="wd-skel-line wd-skel-w60" />
         </div>
-        <div className="wd-skel-row">
-          <span className="wd-skel-pill" />
-          <span className="wd-skel-pill" />
-          <span className="wd-skel-pill wd-skel-wide" />
+        <div className="wd-skel-node" data-skel="triggers">
+          <span className="wd-skel-head">
+            <span className="wd-skel-line wd-skel-w40" />
+          </span>
+          <span className="wd-skel-line wd-skel-w70" />
         </div>
-        <div className="wd-skel-box">
-          <span className="wd-skel-line wd-skel-w30" />
+        <div className="wd-skel-node" data-skel="worker">
+          <span className="wd-skel-head">
+            <span className="wd-skel-line wd-skel-w60" />
+          </span>
+          <span className="wd-skel-line wd-skel-w80" />
+          <span className="wd-skel-line wd-skel-w70" />
+        </div>
+        <div className="wd-skel-node" data-skel="bindings">
+          <span className="wd-skel-head">
+            <span className="wd-skel-line wd-skel-w30" />
+          </span>
+          <span className="wd-skel-line wd-skel-w80" />
           <span className="wd-skel-line wd-skel-w70" />
           <span className="wd-skel-line wd-skel-w60" />
         </div>
@@ -1723,7 +1680,7 @@ export function ErrorCard({
       <div className="wd-err-body" role="alert">
         <WarningCircleIcon
           size={16}
-          weight="fill"
+          weight="bold"
           className="wd-glyph-danger wd-err-ico"
           aria-hidden="true"
         />
@@ -1756,7 +1713,7 @@ export function ErrorCard({
               disabled={listState === 'sending' || listState === 'sent'}
               onClick={handleList}
             >
-              <PaperPlaneRightIcon size={12} weight="fill" aria-hidden="true" />
+              <PaperPlaneRightIcon size={12} weight="bold" aria-hidden="true" />
               <span>
                 {listState === 'sending'
                   ? 'Asking…'

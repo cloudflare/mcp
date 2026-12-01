@@ -48,14 +48,19 @@
   --wd-lh-cap: var(--font-text-xs-line-height, 16px);
   /* Emphasis is Kumo's: Text bold, buttons and node titles are medium (500), not semibold. */
   --wd-w-em: var(--font-weight-medium, 500);
+  --wd-r-xs: var(--border-radius-xs, 4px);
   --wd-r-sm: var(--border-radius-sm, 6px);
   --wd-r-md: var(--border-radius-md, 8px);
   --wd-r-lg: var(--border-radius-lg, 10px);
+  --wd-r-xl: var(--border-radius-xl, 12px);
+  --wd-r-full: var(--border-radius-full, 9999px);
   --wd-bw: max(var(--border-width-regular, 1px), 0.5px);
   /* Cloudflare's accent: the rollout bar and the Worker node's dot. */
   --wd-accent: light-dark(#0b5cff, #3d8bff);
   --wd-accent-hover: light-dark(#0a4fdb, #5c9dff);
   --wd-accent2: color-mix(in srgb, var(--wd-accent) 38%, var(--wd-bg));
+  /* Text on the brand accent: the accent's own pair, white in both themes. */
+  --wd-on-accent: #fff;
   /*
    * Diagram nodes, as the dashboard's (Stratus ServiceArchitecture): a tinted shell holding a
    * raised white face, each with its own border, so every node reads as a double border. The face
@@ -71,8 +76,11 @@
   --wd-card-shadow:
     0 10px 15px -3px light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.3)),
     0 4px 6px -4px light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.3));
-  /* Below the host's composer and home indicator (safeAreaInsets). */
+  /* Where the host draws over the App: nav bar, composer, notch (safeAreaInsets). */
+  --wd-safe-top: 0px;
+  --wd-safe-right: 0px;
   --wd-safe-bottom: 0px;
+  --wd-safe-left: 0px;
 }
 
 html,
@@ -206,7 +214,7 @@ body {
   min-width: 18px;
   height: 18px;
   padding: 0 4px;
-  border-radius: 4px;
+  border-radius: var(--wd-r-xs);
   background: var(--wd-fg2);
   color: var(--wd-bg);
   font-size: var(--wd-t-cap);
@@ -232,7 +240,7 @@ body {
   flex: none;
   height: 20px;
   padding: 0 7px;
-  border-radius: 999px;
+  border-radius: var(--wd-r-full);
   background: var(--wd-bg);
   box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-line2);
   color: var(--wd-fg);
@@ -271,29 +279,8 @@ body {
   padding: 6px var(--pad-r) 6px 8px;
 }
 
-.wd-glyph {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--wd-r-sm);
-  color: var(--muted);
-  transition:
-    background-color 120ms ease,
-    color 120ms ease,
-    scale 160ms var(--ease);
-}
-
 .wd-glyph-danger {
   color: var(--wd-danger);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  button.wd-glyph:hover {
-    background: var(--hover);
-    color: var(--wd-fg);
-  }
 }
 
 .wd-meta {
@@ -378,21 +365,10 @@ body {
     scale 160ms var(--ease);
 }
 
-.wd-btn-cf {
-  gap: 6px;
-}
-
-/* Kumo's glyph is 49 × 22; orange on an outline button, never on the blue. */
-.wd-btn-cf-mark {
-  flex: none;
-  width: calc(14px * 49 / 22);
-  height: 14px;
-}
-
 .wd-btn-primary {
   padding: 0 10px;
   background: var(--wd-accent);
-  color: #fff;
+  color: var(--wd-on-accent);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -558,16 +534,18 @@ body {
 
 /* Receipt rows: state (or kind) column | exact value. One row per hostname, so each On/Off is its own. */
 .wd-rx {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+  display: grid;
+  grid-template-columns: minmax(44px, max-content) minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 1px;
 }
 
+/* One grid for the list, rows on its subgrid: the label column fits its longest label. */
 .wd-rx-row {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-columns: subgrid;
   align-items: baseline;
-  column-gap: 6px;
   min-height: 17px;
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
@@ -590,6 +568,10 @@ body {
 
 .wd-rx-host[data-off] {
   color: var(--muted);
+}
+
+.wd-rx-plus {
+  margin-inline-start: 0.4em;
 }
 
 .wd-rx-more {
@@ -736,14 +718,14 @@ body {
   display: flex;
   gap: 2px;
   height: 4px;
-  border-radius: 3px;
+  border-radius: var(--wd-r-full);
   overflow: hidden;
   background: var(--tray);
 }
 
 .wd-split-seg {
   height: 100%;
-  border-radius: 2px;
+  border-radius: var(--wd-r-full);
 }
 
 .wd-split-primary {
@@ -762,16 +744,24 @@ body {
   column-gap: 6px;
 }
 
-.wd-bind-list[data-has-unk] {
-  grid-template-columns: max-content max-content auto minmax(0, 1fr) auto;
-}
-
 .wd-bind-item {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: subgrid;
   align-items: baseline;
-  height: 17px;
+  min-height: 17px;
+}
+
+.wd-b-target-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  min-width: 0;
+}
+
+.wd-b-target-cell > .wd-b-target {
+  max-width: 100%;
 }
 
 .wd-b-type {
@@ -814,10 +804,6 @@ body {
   font-weight: var(--wd-w-em);
   color: var(--warn-ink);
   white-space: nowrap;
-}
-
-.wd-b-unk-empty {
-  width: 0;
 }
 
 .wd-empty-line {
@@ -976,7 +962,7 @@ body {
 .wd-fs-shell,
 .wd-service-shell {
   padding: 4px;
-  border-radius: calc(var(--wd-r-md) + 4px);
+  border-radius: var(--wd-r-xl);
   background: var(--tray);
   box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-node-line);
   min-width: 0;
@@ -1472,6 +1458,12 @@ body {
     gap: 8px;
   }
 
+  /* The Worker and its bindings take the full width, so the Worker node never clips. */
+  .wd-fs-col-mid,
+  .wd-fs-col-out {
+    grid-column: 1 / -1;
+  }
+
   .wd-fs-col-mid {
     align-self: start;
   }
@@ -1527,54 +1519,75 @@ body {
 }
 
 /* ── Pending (S8) & Error (S7) States ── */
-.wd-spin {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 1.5px solid var(--wd-line2);
-  border-top-color: var(--wd-fg);
-  animation: wd-spin 700ms linear infinite;
+.wd-skel-flow {
+  display: grid;
+  grid-template-columns: minmax(0, 232px) minmax(0, 1fr);
+  grid-template-areas:
+    'urls triggers'
+    'worker bindings';
+  gap: 22px 26px;
+  padding: 14px 12px 12px;
 }
 
-.wd-spin-sm {
-  width: 10px;
-  height: 10px;
-}
-
-@keyframes wd-spin {
-  to {
-    rotate: 360deg;
-  }
-}
-
-.wd-skel-body {
+.wd-skel-node {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding: 16px;
-}
-
-.wd-skel-box {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
-  border-radius: var(--wd-r-md);
+  padding: 4px 4px 10px;
+  border-radius: var(--wd-r-xl);
   background: var(--tray);
-  box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-line2);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-node-line);
 }
 
-.wd-skel-row {
+.wd-skel-node > .wd-skel-line {
+  margin-inline: 8px;
+}
+
+.wd-skel-node[data-skel='urls'] {
+  grid-area: urls;
+}
+
+.wd-skel-node[data-skel='triggers'] {
+  grid-area: triggers;
+}
+
+.wd-skel-node[data-skel='worker'] {
+  grid-area: worker;
+}
+
+.wd-skel-node[data-skel='bindings'] {
+  grid-area: bindings;
+}
+
+.wd-skel-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: var(--wd-r-md);
+  background: var(--bg);
+  box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-node-line);
 }
 
-.wd-skel-line,
-.wd-skel-pill {
+.wd-skel-head > .wd-skel-line {
+  flex: 1 1 auto;
+  max-width: 40%;
+}
+
+@container wd (width < 440px) {
+  .wd-skel-flow {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'urls' 'triggers' 'worker' 'bindings';
+    gap: 12px;
+    padding: 10px;
+  }
+}
+
+.wd-skel-line {
   display: block;
   border-radius: var(--wd-r-sm);
-  background: var(--wd-bg3);
+  /* Text-coloured, so it shows on the tray in every host and theme. */
+  background: color-mix(in srgb, var(--wd-fg) 10%, transparent);
   animation: wd-pulse 1.4s ease-in-out infinite;
 }
 
@@ -1600,17 +1613,6 @@ body {
 
 .wd-skel-w80 {
   width: 80%;
-}
-
-.wd-skel-pill {
-  height: 20px;
-  width: 72px;
-  border-radius: 999px;
-}
-
-.wd-skel-wide {
-  flex: 1 1 auto;
-  border-radius: var(--wd-r-sm);
 }
 
 @keyframes wd-pulse {
@@ -1709,7 +1711,6 @@ body {
     border-radius: var(--wd-r-md);
   }
 
-  .wd-skel-body,
   .wd-err-body {
     padding: 12px;
   }
@@ -1743,7 +1744,54 @@ body {
   }
 }
 
-/* Fullscreen: the last row stays above the host's composer and home indicator. */
+/* Fullscreen controls get 44 px taps on touch screens too, as the inline card's do. */
+@media (pointer: coarse) {
+  .wd-fs-root :is(.wd-ghost, .wd-btn, .wd-ib) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .wd-fs-root .wd-btn {
+    padding: 0 12px;
+  }
+
+  .wd-fs-root .wd-mini-add {
+    width: 44px;
+    height: 44px;
+    margin-block: -9px;
+    margin-inline-end: -8px;
+  }
+
+  .wd-fs-root :is(.wd-fs-row-flat, .wd-fs-brow, .wd-fs-title, .wd-service-head) {
+    min-height: 44px;
+  }
+
+  /* A taller row keeps its text and arrow on one centred line. */
+  .wd-fs-root .wd-fs-row-flat {
+    align-items: center;
+  }
+
+  .wd-fs-root .wd-fs-brow {
+    align-content: center;
+  }
+
+  .wd-fs-root .wd-sb-actions {
+    gap: 8px;
+  }
+}
+
+/*
+ * Fullscreen: nothing interactive under the host's nav bar, composer or notch. The toolbar sits
+ * below safeAreaInsets.top, both sides inside left and right, the last row above bottom.
+ */
+.wd-fs-root {
+  /* The insets are inside the 100vh, or the last row is pushed back under the composer. */
+  box-sizing: border-box;
+  padding-top: var(--wd-safe-top);
+  padding-right: var(--wd-safe-right);
+  padding-left: var(--wd-safe-left);
+}
+
 .wd-fs-root > .wd-footer {
   padding-bottom: var(--wd-safe-bottom);
 }
@@ -1966,11 +2014,11 @@ body {
  */
 .wd-fl-binds {
   display: grid;
-  grid-template-columns: 70px fit-content(40%) auto minmax(0, 1fr);
+  grid-template-columns: max-content fit-content(40%) auto minmax(0, 1fr);
 }
 
 .wd-fl[data-narrow] .wd-fl-binds {
-  grid-template-columns: 64px fit-content(40%) auto minmax(0, 1fr);
+  grid-template-columns: max-content fit-content(40%) auto minmax(0, 1fr);
 }
 
 .wd-fl .wd-fl-binds > .wd-fl-brow {
@@ -2145,7 +2193,7 @@ body {
   background: var(--tray);
 }
 
-.wd:not(.wd-fs-root) > :is(.wd-layer, .wd-receipt-body, .wd-skel-body, .wd-err-body) {
+.wd:not(.wd-fs-root) > :is(.wd-layer, .wd-receipt-body, .wd-skel-flow, .wd-err-body) {
   position: relative;
   background: var(--bg);
   border-radius: var(--wd-r-md);

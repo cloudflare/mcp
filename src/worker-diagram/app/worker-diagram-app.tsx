@@ -13,7 +13,7 @@ type ToolArguments = Parameters<App['callServerTool']>[0]['arguments']
 
 type ViewState =
   | { kind: 'pending'; scriptName?: string }
-  | { kind: 'ready'; stack: ReadonlyArray<WorkerDiagram> }
+  | { kind: 'ready'; diagram: WorkerDiagram }
   | { kind: 'error'; scriptName?: string; message: string }
 
 function applyTheme(mode: string | undefined) {
@@ -26,7 +26,8 @@ function applyTheme(mode: string | undefined) {
 
 /**
  * Take the host's colours, fonts, sizes and radii (Claude sends them; ChatGPT sends none, and the
- * CSS falls back to apps-sdk-ui's values), and keep the last row above its safe area.
+ * CSS falls back to apps-sdk-ui's values), and keep everything interactive inside the safe area:
+ * below the nav bar, clear of the notch, above the composer.
  */
 function applyHostStyles(ctx: McpUiHostContext | undefined) {
   if (!ctx) {
@@ -38,11 +39,13 @@ function applyHostStyles(ctx: McpUiHostContext | undefined) {
   if (ctx.styles?.css?.fonts) {
     applyHostFonts(ctx.styles.css.fonts)
   }
-  if (ctx.safeAreaInsets) {
-    document.documentElement.style.setProperty(
-      '--wd-safe-bottom',
-      `${Math.max(0, ctx.safeAreaInsets.bottom)}px`
-    )
+  const insets = ctx.safeAreaInsets
+  if (insets) {
+    const root = document.documentElement.style
+    root.setProperty('--wd-safe-top', `${Math.max(0, insets.top)}px`)
+    root.setProperty('--wd-safe-right', `${Math.max(0, insets.right)}px`)
+    root.setProperty('--wd-safe-bottom', `${Math.max(0, insets.bottom)}px`)
+    root.setProperty('--wd-safe-left', `${Math.max(0, insets.left)}px`)
   }
 }
 
@@ -104,7 +107,7 @@ function WorkerDiagramApp() {
         })
         return
       }
-      setState({ kind: 'ready', stack: [parsed.data] })
+      setState({ kind: 'ready', diagram: parsed.data })
     }
 
     app.onhostcontextchanged = (ctx) => {
@@ -174,30 +177,6 @@ function WorkerDiagramApp() {
           throw new Error('Host declined message draft.')
         }
       },
-      async callWorkerDiagram(accountId, scriptName) {
-        try {
-          const res = await app.callServerTool({
-            name: DIAGRAM_TOOL_NAME,
-            arguments: { account_id: accountId, script_name: scriptName }
-          })
-          if (res.isError) {
-            return {
-              ok: false,
-              text: extractText(res.content) || `Could not map Worker "${scriptName}".`
-            }
-          }
-          const parsed = WorkerDiagramSchema.safeParse(res.structuredContent)
-          if (parsed.success) {
-            return { ok: true, text: `Loaded ${parsed.data.worker.name}.`, diagram: parsed.data }
-          }
-          return { ok: false, text: `Unexpected diagram response for "${scriptName}".` }
-        } catch (error) {
-          return {
-            ok: false,
-            text: error instanceof Error ? error.message : `Could not map Worker "${scriptName}".`
-          }
-        }
-      },
       async updateModelContext(text) {
         if (!app.getHostCapabilities()?.updateModelContext) {
           return
@@ -232,7 +211,7 @@ function WorkerDiagramApp() {
                     if (!res.isError) {
                       const parsed = WorkerDiagramSchema.safeParse(res.structuredContent)
                       if (parsed.success) {
-                        setState({ kind: 'ready', stack: [parsed.data] })
+                        setState({ kind: 'ready', diagram: parsed.data })
                         return
                       }
                     }
@@ -257,33 +236,7 @@ function WorkerDiagramApp() {
     )
   }
 
-  const current = state.stack.at(-1)
-  // A ready state always holds at least one diagram.
-  if (!current) {
-    return null
-  }
-  const prev = state.stack.at(-2) ?? null
-
-  return (
-    <Diagram
-      diagram={current}
-      host={host}
-      displayMode={displayMode}
-      backWorkerName={prev?.worker.name ?? null}
-      onNavigateDiagram={(next) =>
-        setState((curr) =>
-          curr.kind === 'ready' ? { kind: 'ready', stack: [...curr.stack, next] } : curr
-        )
-      }
-      onNavigateBack={() =>
-        setState((curr) =>
-          curr.kind === 'ready' && curr.stack.length > 1
-            ? { kind: 'ready', stack: curr.stack.slice(0, -1) }
-            : curr
-        )
-      }
-    />
-  )
+  return <Diagram diagram={state.diagram} host={host} displayMode={displayMode} />
 }
 
 const rootElement = document.getElementById('root')

@@ -96,25 +96,6 @@ const TRIGGER_LABEL: Record<(typeof TRIGGER_KINDS)[number], string> = {
   tail: 'Tail from'
 }
 
-const SHORT_TYPES = new Map([
-  ['Svc', 'Service'],
-  ['WF', 'Workflow'],
-  ['Vec', 'Vectorize'],
-  ['AE', 'Analytics Engine'],
-  ['HD', 'Hyperdrive']
-])
-
-/** The overflow summary abbreviates types to fit a list row; the flow has room to name them. */
-function spellOut(summary: string): string {
-  return summary
-    .split(' · ')
-    .map((part) => {
-      const m = /^(\d+ )?(.+)$/.exec(part)
-      return m ? `${m[1] ?? ''}${SHORT_TYPES.get(m[2] ?? '') ?? m[2] ?? ''}` : part
-    })
-    .join(' · ')
-}
-
 // ── Connectors ───────────────────────────────────────────────────────────────
 
 type Edge = { from: string; to: string; side: 'down' | 'right'; empty?: boolean }
@@ -279,6 +260,8 @@ function useNarrow(ref: React.RefObject<HTMLElement | null>, below: number): boo
     if (!el) {
       return
     }
+    // Before the first paint, so the narrow layout never flashes the wide one's fixed columns.
+    setNarrow(el.getBoundingClientRect().width < below)
     const ro = new ResizeObserver(([entry]) => {
       if (entry) {
         setNarrow(entry.contentRect.width < below)
@@ -626,9 +609,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
               label={`Show ${bindings.overflowCount} more`}
               onToggle={() => setBindOpen((v) => !v)}
             />
-            {!bindOpen ? (
-              <span className="wd-fl-more-sum">{spellOut(bindings.overflowSummary)}</span>
-            ) : null}
+            {!bindOpen ? <span className="wd-fl-more-sum">{bindings.overflowSummary}</span> : null}
           </div>
         ) : null}
         {narrow && hasOutputs ? (
@@ -693,7 +674,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
             <div className="wd-warn-row">
               <WarningCircleIcon
                 size={13}
-                weight="fill"
+                weight="bold"
                 className="wd-warn-ico"
                 aria-hidden="true"
               />

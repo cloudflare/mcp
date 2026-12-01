@@ -1,8 +1,10 @@
-import { CloudflareLogo } from '@cloudflare/kumo'
+import { ArrowSquareOutIcon } from '@phosphor-icons/react'
 
 /*
  * The card's small pieces, drawn with host colours: an On/Off pill with a status dot, the
  * dashboard's square count badge, its Worker glyph and blue dot, and the Open in Cloudflare button.
+ * The host draws Cloudflare's logo above the card, so the button carries an outlined "open" icon
+ * in the text colour, not the logo (ChatGPT: "Do not include your logo as part of the response").
  */
 
 export type ItemState = 'enabled' | 'disabled' | 'unknown'
@@ -65,7 +67,7 @@ export function WorkerDot() {
   return <span className="wd-live-dot" aria-hidden="true" />
 }
 
-/** "Open in Cloudflare": the outline button with the Cloudflare glyph, as Vercel's "Open in Vercel". */
+/** "Open in Cloudflare": an outline button with a monochrome, outlined "open" icon. */
 export function OpenInCloudflare({
   workerName,
   onOpen
@@ -76,12 +78,12 @@ export function OpenInCloudflare({
   return (
     <button
       type="button"
-      className="wd-btn wd-btn-ghost wd-btn-cf wd-tap-target"
+      className="wd-btn wd-btn-ghost wd-tap-target"
       data-action="openLink"
       aria-label={`Open ${workerName} in the Cloudflare dashboard`}
       onClick={onOpen}
     >
-      <CloudflareLogo variant="glyph" aria-hidden="true" className="wd-btn-cf-mark" />
+      <ArrowSquareOutIcon size={12} weight="bold" aria-hidden="true" />
       Open in Cloudflare
     </button>
   )
