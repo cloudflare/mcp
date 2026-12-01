@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { authorize, isCatalogScope } from '../src/api-permissions'
-import { ZONE_PHASE_PERMISSIONS, requestPermissions } from '../src/ruleset-permissions'
+import {
+  ZONE_PHASE_PERMISSIONS,
+  ZONE_RULESET_PERMISSIONS,
+  requestPermissions
+} from '../src/ruleset-permissions'
 
 const oauth = (...scopes: string[]) => ({ kind: 'oauth' as const, scopes })
 
@@ -55,6 +59,25 @@ describe('requestPermissions', () => {
     expect(permissions).toEqual(expect.arrayContaining(['Cache Settings Write', 'Zone WAF Write']))
     expect(permissions).not.toContain('Account Rulesets Write')
     expect(permissions).not.toContain('Cache Settings Read')
+  })
+
+  it('includes the zone permissions no phase takes', () => {
+    const permissions = requestPermissions('GET', `${ZONE}/rulesets`, SPEC_READ)
+
+    expect(permissions).toEqual(
+      expect.arrayContaining(['Custom Pages Read', 'Managed headers Read', 'Logs Read'])
+    )
+  })
+
+  it('counts a zone scope no phase takes as granted on a zone ruleset list', () => {
+    const path = `${ZONE}/rulesets`
+    expect(
+      authorize(
+        oauth('custom-pages.read'),
+        { method: 'GET', path, template: '/zones/{zone_id}/rulesets' },
+        requestPermissions('GET', path, SPEC_READ)
+      )
+    ).toEqual({ kind: 'granted', held: ['custom-pages.read'] })
   })
 
   it('uses the zone permissions for a zone phase it has no permission for', () => {
@@ -125,7 +148,7 @@ describe('requestPermissions', () => {
   })
 
   it('names only permissions that have a catalog scope', () => {
-    for (const product of new Set(ZONE_PHASE_PERMISSIONS.values())) {
+    for (const product of ZONE_RULESET_PERMISSIONS) {
       const options = authorize(
         oauth(),
         { method: 'GET', path: `${ZONE}/rulesets`, template: '/zones/{zone_id}/rulesets' },

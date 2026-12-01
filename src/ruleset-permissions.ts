@@ -21,7 +21,8 @@
  *   and its versions) of a phase in {@link ZONE_PHASE_PERMISSIONS}, the phase's
  *   permission replaces the spec's;
  * - to any other zone ruleset endpoint (the phase isn't in the path, or isn't
- *   mapped), the zone permissions replace the spec's. The spec's are the
+ *   mapped), the zone permissions ({@link ZONE_RULESET_PERMISSIONS}) replace
+ *   the spec's. The spec's are the
  *   account variant's (Account Rulesets, Account WAF, Magic Firewall…), and
  *   keeping them made the step-up ask for `account-rulesets.*` on a zone path,
  *   which matched it by name and didn't help. No single zone permission wins,
@@ -70,6 +71,23 @@ export const ZONE_PHASE_PERMISSIONS: ReadonlyMap<string, string> = new Map([
   ['http_log_custom_fields', 'Logs']
 ])
 
+/**
+ * The zone permissions, without ` Read` or ` Write`, that `cloudflare/api-schemas`
+ * lists for every `/zones/{zone_id}/rulesets/…` endpoint, less those it also
+ * lists for `/accounts/{account_id}/rulesets/…` (Account Rulesets, Account WAF,
+ * Magic Firewall, Select Configuration…). Logs is listed for both, and stays:
+ * `http_log_custom_fields` is a zone phase. These are the phases' permissions
+ * plus Custom Pages and Managed headers, which no phase in
+ * {@link ZONE_PHASE_PERMISSIONS} takes. Snippets and Cloud Connector aren't
+ * listed for these endpoints, so they aren't here: their rules are managed
+ * through `/snippets` and `/cloud_connector`.
+ */
+export const ZONE_RULESET_PERMISSIONS: ReadonlySet<string> = new Set([
+  ...ZONE_PHASE_PERMISSIONS.values(),
+  'Custom Pages',
+  'Managed headers'
+])
+
 const ZONE_PHASE_ENTRYPOINT =
   /^\/zones\/[^/]+\/rulesets\/phases\/([^/]+)\/entrypoint(?:\/versions(?:\/[^/]+)?)?\/?$/
 const ZONE_RULESETS = /^\/zones\/[^/]+\/rulesets(?:\/|$)/
@@ -106,7 +124,7 @@ export function requestPermissions(
     return withAccess(method, [product])
   }
   if (ZONE_RULESETS.test(path)) {
-    return withAccess(method, new Set(ZONE_PHASE_PERMISSIONS.values()))
+    return withAccess(method, ZONE_RULESET_PERMISSIONS)
   }
   return permissions
 }
