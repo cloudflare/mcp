@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it } from 'vitest'
+import { CLOUDFLARE_TYPES } from '../src/constants'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { clearSpec } from './helpers/spec'
@@ -399,6 +400,9 @@ describe('execute: how headers are sent', () => {
     expect(received).toHaveLength(0)
     expect(isError).toBe(true)
     expect(text).toContain('upload JWT')
+    expect(text).toContain('headers: { Authorization: "Bearer <upload JWT>" }')
+    expect(CLOUDFLARE_TYPES).not.toContain("Authorization is always the session's")
+    expect(CLOUDFLARE_TYPES).toContain('{ Authorization: "Bearer <upload JWT>" }')
   })
 
   it.each([
