@@ -25,7 +25,14 @@
  *   account variant's (Account Rulesets, Account WAF, Magic Firewall…), and
  *   keeping them made the step-up ask for `account-rulesets.*` on a zone path,
  *   which matched it by name and didn't help. No single zone permission wins,
- *   so the refusal lists them and asks for none.
+ *   so the refusal lists them and asks for none. The cost: since the phase
+ *   isn't known, any zone permission counts there (`zone-waf.read` on a Cache
+ *   Rules ruleset fetched by ID), so a refusal by a connection holding one is
+ *   still explained as something other than a missing scope. And an empty list
+ *   from a connection holding only account scopes is refused as unproven.
+ *
+ * A request the spec has no permissions for keeps none: it is left to the
+ * explanation of an unlisted endpoint rather than guessed.
  *
  * Account requests keep the spec's permissions: there forge kept the right
  * list, and some account phases need two permissions at once (Account WAF and
@@ -37,7 +44,9 @@
  * Cloudflare API token permissions reference (each permission names the product
  * it grants) and the Ruleset Engine phases list (each phase names its product).
  * Only phases whose permission `cloudflare/api-schemas` lists for zone rulesets
- * are here. Others, such as `http_request_snippets`, keep the spec's.
+ * are here. Others, such as `http_request_snippets` and
+ * `http_request_cloud_connector`, which are managed through `/snippets` and
+ * `/cloud_connector` rather than an entry point, get the zone list.
  */
 export const ZONE_PHASE_PERMISSIONS: ReadonlyMap<string, string> = new Map([
   ['http_request_dynamic_redirect', 'Dynamic URL Redirects'],
@@ -88,6 +97,9 @@ export function requestPermissions(
   path: string,
   permissions: ReadonlyArray<string> | undefined
 ): ReadonlyArray<string> | undefined {
+  if (permissions === undefined) {
+    return undefined
+  }
   const phase = ZONE_PHASE_ENTRYPOINT.exec(path)?.[1]
   const product = phase === undefined ? undefined : ZONE_PHASE_PERMISSIONS.get(phase)
   if (product) {

@@ -41,7 +41,11 @@ describe('requestPermissions', () => {
 
   it('covers the entry point’s versions', () => {
     expect(
-      requestPermissions('GET', `${ZONE}/rulesets/phases/http_ratelimit/entrypoint/versions/3`, [])
+      requestPermissions(
+        'GET',
+        `${ZONE}/rulesets/phases/http_ratelimit/entrypoint/versions/3`,
+        SPEC_READ
+      )
     ).toEqual(['Zone WAF Read', 'Zone WAF Write'])
   })
 
@@ -86,6 +90,31 @@ describe('requestPermissions', () => {
         ).toBe(false)
       }
     }
+  })
+
+  it('reads HEAD and lower-case methods, and a trailing slash', () => {
+    expect(requestPermissions('head', `${CACHE_RULES}/`, SPEC_READ)).toEqual([
+      'Cache Settings Read',
+      'Cache Settings Write'
+    ])
+    expect(requestPermissions('put', CACHE_RULES, SPEC_WRITE)).toEqual(['Cache Settings Write'])
+  })
+
+  it('leaves a zone ruleset request the spec lists nothing for unlisted', () => {
+    expect(requestPermissions('GET', CACHE_RULES, undefined)).toBeUndefined()
+    expect(requestPermissions('GET', `${ZONE}/rulesets`, undefined)).toBeUndefined()
+  })
+
+  it('does not count account scopes as granted on a zone ruleset list', () => {
+    // So an empty list from such a connection is refused as unproven, with no step-up.
+    const path = `${ZONE}/rulesets`
+    expect(
+      authorize(
+        oauth('account-rulesets.read', 'account-waf.read'),
+        { method: 'GET', path, template: '/zones/{zone_id}/rulesets' },
+        requestPermissions('GET', path, SPEC_READ)
+      )
+    ).toMatchObject({ kind: 'missing', scope: undefined })
   })
 
   it('keeps the spec’s permissions for account and other requests', () => {
