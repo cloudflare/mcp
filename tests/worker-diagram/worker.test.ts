@@ -12,6 +12,12 @@ import {
   parseMcpResult
 } from '../helpers/mcp'
 import { server } from '../setup/msw'
+import { CLOUDFLARE_ICONS } from '../../src/constants'
+import {
+  DIAGRAM_RESOURCE_URI,
+  DIAGRAM_TOOL_TITLE,
+  DIAGRAM_WHEN_SHOWN
+} from '../../src/worker-diagram/contract'
 
 const TOKEN = 'acct-token-diagram'
 const ACCOUNT_ID = '00000000000000000000000000000001'
@@ -26,6 +32,48 @@ afterEach(async () => {
   await clearSpec()
   await clearKv(env.OAUTH_KV)
 })
+
+/** The API's answers for a Worker with no bindings, routes, schedules or callers. */
+function emptyWorkerResponse(request: Pick<Request, 'url'>): Response {
+  const path = new URL(request.url).pathname
+  const json = (result: unknown, resultInfo?: unknown) =>
+    HttpResponse.json({
+      success: true,
+      errors: [],
+      messages: [],
+      result,
+      ...(resultInfo !== undefined && { result_info: resultInfo })
+    })
+  if (path.endsWith('/settings')) return json({ bindings: [], tail_consumers: [] })
+  if (path.endsWith('/deployments'))
+    return json(
+      {
+        deployments: [
+          {
+            id: '10000000-0000-4000-8000-000000000001',
+            created_on: '2026-11-10T00:00:00.000Z',
+            source: 'api',
+            strategy: 'percentage',
+            versions: [{ version_id: '20000000-0000-4000-8000-000000000001', percentage: 100 }]
+          }
+        ]
+      },
+      { page: 1, per_page: 1, count: 1, total_count: 1, total_pages: 1 }
+    )
+  if (path.includes('/versions/'))
+    return json({
+      id: '20000000-0000-4000-8000-000000000001',
+      number: 1,
+      created_on: '2026-11-10T00:00:00.000Z',
+      bindings: [],
+      urls: []
+    })
+  if (path.endsWith('/workers/subdomain')) return json({ subdomain: 'synthetic-account' })
+  if (path.endsWith('/subdomain')) return json({ enabled: false, previews_enabled: false })
+  if (path.endsWith('/schedules')) return json({ schedules: [] })
+  if (path === `/client/v4/accounts/${ACCOUNT_ID}`) return json({ id: ACCOUNT_ID })
+  return json([], { page: 1, total_pages: 1, total_count: 0 })
+}
 
 it('publishes identical widget metadata in both modes and protocol envelopes', async () => {
   const definitions = []
@@ -105,13 +153,63 @@ describe.each([DIRECT_URL, MCP_URL])('Worker diagram integration at %s', (url) =
           destructiveHint: false,
           idempotentHint: true,
           openWorldHint: true
-        },
-        _meta: {
-          ui: { resourceUri: 'ui://cloudflare/worker-diagram.html' },
-          'ui/resourceUri': 'ui://cloudflare/worker-diagram.html'
         }
       })
+      // None of these clients declares MCP Apps, so the tool is listed without its card.
+      expect(diagram).not.toHaveProperty('_meta')
     }
+  })
+
+  it('links the card, with the Cloudflare icon and a host-drawn frame, for a client that declares MCP Apps', async () => {
+    const listed = await parseMcpResult(
+      await exports.default.fetch(modernMcpRequest(TOKEN, 'tools/list', {}, { url, mcpApps: true }))
+    )
+    expect(listed.result?.tools?.find((tool) => tool.name === 'workers_diagram')).toMatchObject({
+      icons: CLOUDFLARE_ICONS,
+      _meta: {
+        ui: { resourceUri: DIAGRAM_RESOURCE_URI },
+        'ui/resourceUri': DIAGRAM_RESOURCE_URI
+      }
+    })
+    const read = (await parseMcpResult(
+      await exports.default.fetch(
+        modernMcpRequest(TOKEN, 'resources/read', { uri: DIAGRAM_RESOURCE_URI }, { url })
+      )
+    )) as { result?: { contents?: Array<{ _meta?: unknown }> } }
+    expect(read.result?.contents?.[0]?._meta).toMatchObject({ ui: { prefersBorder: true } })
+  })
+
+  it('tells a client that renders the card not to redraw it, and gives any other client the JSON', async () => {
+    // Resolve the token first, so the API mock below answers only the collector's reads.
+    await exports.default.fetch(new Request(url, mcpToolListRequest(TOKEN)))
+    server.use(http.all(`${API_BASE}/*`, ({ request }) => emptyWorkerResponse(request)))
+    const params = {
+      name: 'workers_diagram',
+      arguments: { account_id: ACCOUNT_ID, script_name: 'diagram-target' }
+    }
+
+    const call = async (mcpApps: boolean) =>
+      (
+        await parseMcpResult(
+          await exports.default.fetch(
+            modernMcpRequest(TOKEN, 'tools/call', params, { url, mcpApps })
+          )
+        )
+      ).result
+    const viewed = await call(true)
+    const textOnly = await call(false)
+
+    const json = JSON.stringify(viewed?.structuredContent)
+    expect(viewed?.isError).not.toBe(true)
+    expect(viewed?.content).toEqual([
+      {
+        type: 'text',
+        text: `The user already sees this result as the interactive ${DIAGRAM_TOOL_TITLE} card. ${DIAGRAM_WHEN_SHOWN}\n\n${json}`
+      }
+    ])
+    expect(textOnly?.content).toEqual([
+      { type: 'text', text: JSON.stringify(textOnly?.structuredContent) }
+    ])
   })
 
   it('returns a safe root failure without a fabricated graph', async () => {

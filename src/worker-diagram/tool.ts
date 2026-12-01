@@ -11,7 +11,6 @@ import {
 } from './contract'
 import type { WorkerDiagram } from './contract'
 import { appHtml } from './app-html.generated'
-import { CLOUDFLARE_ICONS } from '../icons'
 
 /** workers_diagram: one Worker's configured connections, triggers and bindings. */
 export const workerDiagramApp = defineMcpApp({
@@ -26,8 +25,10 @@ export const workerDiagramApp = defineMcpApp({
     idempotentHint: true,
     openWorldHint: true
   },
-  icons: CLOUDFLARE_ICONS,
-  whenShown: DIAGRAM_WHEN_SHOWN,
+  // Only a client that renders the card gets this text; the model otherwise retells or redraws
+  // the diagram under it. A client without MCP Apps gets the whole result as JSON.
+  modelText: (value) =>
+    `The user already sees this result as the interactive ${DIAGRAM_TOOL_TITLE} card. ${DIAGRAM_WHEN_SHOWN}\n\n${JSON.stringify(value)}`,
   input: DiagramInputSchema,
   output: WorkerDiagramSchema,
   resource: {
