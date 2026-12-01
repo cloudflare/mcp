@@ -3,6 +3,7 @@ import { authorize, isCatalogScope } from '../src/api-permissions'
 import {
   ZONE_PHASE_PERMISSIONS,
   ZONE_RULESET_PERMISSIONS,
+  permissionsToAskFor,
   requestPermissions
 } from '../src/ruleset-permissions'
 
@@ -50,7 +51,23 @@ describe('requestPermissions', () => {
         `${ZONE}/rulesets/phases/http_ratelimit/entrypoint/versions/3`,
         SPEC_READ
       )
-    ).toEqual(['Zone WAF Read', 'Zone WAF Write'])
+    ).toEqual(['Zone WAF Read', 'Zone WAF Write', 'Account WAF Read', 'Account WAF Write'])
+  })
+
+  it('accepts every permission that grants the phase', () => {
+    const path = (phase: string) => `${ZONE}/rulesets/phases/${phase}/entrypoint`
+    expect(requestPermissions('PUT', path('http_custom_errors'), SPEC_WRITE)).toEqual([
+      'Custom Errors Write',
+      'Custom Pages Write'
+    ])
+    expect(requestPermissions('PUT', path('http_request_transform'), SPEC_WRITE)).toEqual([
+      'Zone Transform Rules Write',
+      'Transform Rules Write'
+    ])
+    expect(requestPermissions('GET', path('http_request_snippets'), SPEC_READ)).toEqual([
+      'Snippets Read',
+      'Snippets Write'
+    ])
   })
 
   it('replaces the spec’s permissions with the zone ones for other zone ruleset endpoints', () => {
@@ -61,12 +78,14 @@ describe('requestPermissions', () => {
     expect(permissions).not.toContain('Cache Settings Read')
   })
 
-  it('includes the zone permissions no phase takes', () => {
+  it('accepts only permissions that grant the zone ruleset itself off a phase entry point', () => {
     const permissions = requestPermissions('GET', `${ZONE}/rulesets`, SPEC_READ)
 
     expect(permissions).toEqual(
-      expect.arrayContaining(['Custom Pages Read', 'Managed headers Read', 'Logs Read'])
+      expect.arrayContaining(['Custom Pages Read', 'Managed headers Read', 'Account WAF Read'])
     )
+    expect(permissions).not.toContain('Snippets Read')
+    expect(permissions).not.toContain('Account Rulesets Read')
   })
 
   it('counts a zone scope no phase takes as granted on a zone ruleset list', () => {
@@ -83,7 +102,7 @@ describe('requestPermissions', () => {
   it('uses the zone permissions for a zone phase it has no permission for', () => {
     const permissions = requestPermissions(
       'GET',
-      `${ZONE}/rulesets/phases/http_request_snippets/entrypoint`,
+      `${ZONE}/rulesets/phases/http_request_trust_and_safety/entrypoint`,
       SPEC_READ
     )
 
@@ -91,7 +110,7 @@ describe('requestPermissions', () => {
     expect(permissions).not.toContain('Account Rulesets Read')
   })
 
-  it('asks for no account scope on a zone ruleset endpoint without a phase', () => {
+  it('asks for no scope, and not Account Rulesets, on a zone ruleset endpoint without a phase', () => {
     for (const [method, path, template, spec] of [
       ['GET', `${ZONE}/rulesets`, '/zones/{zone_id}/rulesets', SPEC_READ],
       ['PUT', `${ZONE}/rulesets/abc`, '/zones/{zone_id}/rulesets/{ruleset_id}', SPEC_WRITE]
@@ -108,9 +127,11 @@ describe('requestPermissions', () => {
           method === 'GET' ? 'cache-settings.read' : 'cache-settings.write'
         )
         expect(
-          authorization.options.some((scope) => scope.startsWith('account-')),
+          authorization.options.filter((scope) => scope.startsWith('account-')),
           path
-        ).toBe(false)
+        ).toEqual(
+          method === 'GET' ? ['account-waf.read', 'account-waf.write'] : ['account-waf.write']
+        )
       }
     }
   })
@@ -128,12 +149,12 @@ describe('requestPermissions', () => {
     expect(requestPermissions('GET', `${ZONE}/rulesets`, undefined)).toBeUndefined()
   })
 
-  it('does not count account scopes as granted on a zone ruleset list', () => {
+  it('does not count Account Rulesets as granted on a zone ruleset list', () => {
     // So an empty list from such a connection is refused as unproven, with no step-up.
     const path = `${ZONE}/rulesets`
     expect(
       authorize(
-        oauth('account-rulesets.read', 'account-waf.read'),
+        oauth('account-rulesets.read'),
         { method: 'GET', path, template: '/zones/{zone_id}/rulesets' },
         requestPermissions('GET', path, SPEC_READ)
       )
@@ -148,7 +169,10 @@ describe('requestPermissions', () => {
   })
 
   it('names only permissions that have a catalog scope', () => {
-    for (const product of ZONE_RULESET_PERMISSIONS) {
+    for (const product of new Set([
+      ...ZONE_RULESET_PERMISSIONS,
+      ...[...ZONE_PHASE_PERMISSIONS.values()].flat()
+    ])) {
       const options = authorize(
         oauth(),
         { method: 'GET', path: `${ZONE}/rulesets`, template: '/zones/{zone_id}/rulesets' },
@@ -198,5 +222,49 @@ describe('authorize for a Cache Rules request', () => {
         requestPermissions('GET', CACHE_RULES, SPEC_READ)
       )
     ).toEqual({ kind: 'granted', held: ['cache-settings.read'] })
+  })
+})
+
+describe('authorize for a WAF request', () => {
+  const path = `${ZONE}/rulesets/phases/http_request_firewall_custom/entrypoint`
+  const request = (method: string) => ({
+    method,
+    path,
+    template: ENTRYPOINT_TEMPLATE,
+    askFor: permissionsToAskFor(method, path)
+  })
+
+  it('asks for Zone WAF, not Account WAF, though both grant it', () => {
+    expect(
+      authorize(oauth(), request('GET'), requestPermissions('GET', path, SPEC_READ))
+    ).toMatchObject({ kind: 'missing', scope: 'zone-waf.read' })
+    expect(
+      authorize(oauth(), request('PUT'), requestPermissions('PUT', path, SPEC_WRITE))
+    ).toMatchObject({ kind: 'missing', scope: 'zone-waf.write' })
+  })
+
+  it('counts Account WAF as granted', () => {
+    expect(
+      authorize(
+        oauth('account-waf.read'),
+        request('GET'),
+        requestPermissions('GET', path, SPEC_READ)
+      )
+    ).toEqual({ kind: 'granted', held: ['account-waf.read'] })
+  })
+})
+
+describe('permissionsToAskFor', () => {
+  it('names the phase’s own product', () => {
+    expect(
+      permissionsToAskFor('GET', `${ZONE}/rulesets/phases/http_custom_errors/entrypoint`)
+    ).toEqual(['Custom Errors Read', 'Custom Errors Write'])
+  })
+
+  it('names nothing off a mapped zone phase entry point', () => {
+    expect(permissionsToAskFor('GET', `${ZONE}/rulesets`)).toBeUndefined()
+    expect(
+      permissionsToAskFor('GET', `${ACCOUNT}/rulesets/phases/http_ratelimit/entrypoint`)
+    ).toBeUndefined()
   })
 })
