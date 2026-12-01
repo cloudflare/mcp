@@ -689,19 +689,21 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
       return
     }
     const msg = draftState.draft.message
+    // The host may answer after another draft has opened: settle only the draft that was sent.
+    const sentId = draftState.draft.id
     setDraftState((curr) => (curr ? { ...curr, status: 'sending', errorText: undefined } : null))
     try {
       await host.sendMessage(msg)
-      setDraftState((curr) => (curr ? { ...curr, status: 'sent' } : null))
+      setDraftState((curr) => (curr?.draft.id === sentId ? { ...curr, status: 'sent' } : curr))
     } catch (error) {
       setDraftState((curr) =>
-        curr
+        curr?.draft.id === sentId
           ? {
               ...curr,
               status: 'error',
               errorText: error instanceof Error ? error.message : 'Host declined the message.'
             }
-          : null
+          : curr
       )
     }
   }, [draftState, host])
