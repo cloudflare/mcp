@@ -5,6 +5,7 @@ import type { StaticResource } from '../skills/handlers'
 import { workersBillingAlertApp, workersUsageAlertApp } from '../workers-usage-alert/tool'
 import { r2StorageAlertApp } from '../r2-storage-alert/tool'
 import { workersSpendLimitApp } from '../workers-spend-limit/tool'
+import { APP_TOOL_CALL_REFUSED } from './define'
 import type { AppContext, AppToolArguments, McpApp } from './define'
 import { withoutAppView } from './capability'
 
@@ -45,10 +46,6 @@ export function mcpAppNamed(name: string): McpApp | undefined {
 export const MCP_APP_GENERATED_TOOLS: ReadonlyArray<Tool> = [
   ...new Map(MCP_APPS.flatMap((app) => app.appTools).map((tool) => [tool.name, tool])).values()
 ].map((tool) => appOnly(cloudflareTool(tool)))
-
-/** Code Mode's refusal of an App-only generated tool call no App's view would send. */
-export const APP_TOOL_CALL_REFUSED = (name: string): string =>
-  `${name} is served here only for the MCP App views that write with it, and only with the bodies those views send. Use execute for any other call.`
 
 /**
  * Why Code Mode refuses a call to an App-only generated tool, or `undefined`

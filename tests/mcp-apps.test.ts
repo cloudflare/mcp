@@ -8,6 +8,7 @@ import { AUTH_PROPS_VERSION, type AuthProps } from '../src/auth/types'
 import { DIRECT_CONNECTION, type Connection } from '../src/api-permissions'
 import { ScopeChallenge } from '../src/scope-challenge'
 import {
+  APP_TOOL_CALL_REFUSED,
   compactJsonSchema,
   defineMcpApp,
   MCP_APP_MIME,
@@ -21,7 +22,6 @@ import {
   graphqlRefused
 } from '../src/mcp-apps/api-read'
 import {
-  APP_TOOL_CALL_REFUSED,
   MCP_APP_GENERATED_TOOLS,
   MCP_APPS,
   appToolCallRefusal,

@@ -32,6 +32,10 @@ export interface AppContext {
   readonly view?: boolean
 }
 
+/** Code Mode's refusal of an App-only generated tool call no App's view would send. */
+export const APP_TOOL_CALL_REFUSED = (name: string): string =>
+  `${name} is served here only for the MCP App views that write with it, and only with the bodies those views send. Use execute for any other call.`
+
 /** A call's arguments to one of an App's `appTools`, as the view sent them. */
 // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- The generated tool's input schema owns these arguments.
 export type AppToolArguments = Record<string, unknown>
