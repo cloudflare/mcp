@@ -61,6 +61,7 @@ const operations = {
   zones: ['zones_list', '/zones'],
   routes: ['workers_routes_list', '/zones/{zone_id}/workers/routes'],
   scripts: ['workers_legacy_scripts_list', '/accounts/{account_id}/workers/scripts'],
+  workers: ['workers_list', '/accounts/{account_id}/workers/workers'],
   queues: ['queues_list', '/accounts/{account_id}/queues'],
   deployments: [
     'workers_deployments_list',
@@ -255,6 +256,15 @@ function unpaginated(info: unknown, partial: (reason: Reason) => void) {
   }
 }
 
+const WorkerInventoryRow = z.object({
+  name: Label,
+  references: z.unknown().optional(),
+  tail_consumers: z.array(z.object({ name: Label }))
+})
+const WorkerServiceReferences = z.object({ workers: z.array(z.object({ name: Label })) })
+const WORKER_INVENTORY_PAGE_SIZE = 100
+const WORKER_INVENTORY_PAGE_LIMIT = 5
+
 /** Request-local bounds only. An external admission gate must enforce any run-wide approval. */
 export async function collectWorkerDiagram(
   requested: DiagramInput,
@@ -295,6 +305,7 @@ export async function collectWorkerDiagram(
   const deployedVersions: Array<{ id: string; percentage: number; urls: Array<string> }> = []
   let omittedRootVersions = 0
   let omittedReverseVersions = 0
+  let inventoryTailCoverage: Coverage | undefined
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- One entry per key of the coverage schema, so it is the coverage object.
   const coverage = Object.fromEntries(
     Object.keys(WorkerDiagramSchema.shape.coverage.shape).map((key) => [
@@ -522,6 +533,63 @@ export async function collectWorkerDiagram(
 
   const accountPath = { account_id: input.account_id }
   const scriptPath = { ...accountPath, script_name: input.script_name }
+
+  // The target's references list service callers. Tail consumers point the other way:
+  // inspect every inventory row's outgoing tails to discover who sends tails to the target.
+  async function readIncomingWorkerInventory() {
+    const workers = new Map<string, z.infer<typeof WorkerInventoryRow>>()
+    let total: number | undefined
+    for (let page = 1; page <= WORKER_INVENTORY_PAGE_LIMIT; page++) {
+      const body = await read('workers', accountPath, {
+        page,
+        per_page: WORKER_INVENTORY_PAGE_SIZE,
+        order_by: 'name',
+        order: 'asc'
+      })
+      const info = ListPage.safeParse(body.result_info).data
+      const rows = z.array(WorkerInventoryRow).safeParse(body.result).data
+      if (
+        !rows ||
+        info?.page !== page ||
+        info.total_count === undefined ||
+        (info.count !== undefined && info.count !== rows.length) ||
+        (total !== undefined && total !== info.total_count) ||
+        info.total_count > WORKER_INVENTORY_PAGE_SIZE * WORKER_INVENTORY_PAGE_LIMIT
+      ) {
+        return
+      }
+      total = info.total_count
+      for (const row of rows) {
+        if (workers.has(row.name)) {
+          return
+        }
+        workers.set(row.name, row)
+      }
+      if (workers.size > total) {
+        return
+      }
+      if (workers.size === total) {
+        if (info.total_pages !== undefined && info.total_pages !== page) {
+          return
+        }
+        const target = workers.get(input.script_name)
+        const references = WorkerServiceReferences.safeParse(target?.references).data
+        if (!references) {
+          return
+        }
+        return {
+          serviceCallers: references.workers.map(({ name }) => name),
+          tailSources: [...workers.values()].filter((row) =>
+            row.tail_consumers.some(({ name }) => name === input.script_name)
+          )
+        }
+      }
+      if (!rows.length || (info.total_pages !== undefined && info.total_pages <= page)) {
+        return
+      }
+    }
+  }
+
   async function category(
     keys: Array<CoverageKey>,
     action: (partial: (reason: Reason) => void) => Promise<void>
@@ -1011,36 +1079,54 @@ export async function collectWorkerDiagram(
       }
     }
     await category(['incomingServices', 'incomingTails'], async (partial) => {
-      if (
-        coverage.resourceBindings.state !== 'complete' ||
-        coverage.outgoingTails.state !== 'complete'
-      ) {
-        partial('readFailure')
+      const start = attempts
+      const inventory = await readIncomingWorkerInventory().catch((error: unknown) => {
+        if (isStop(error) || isChallenge(error)) {
+          throw error
+        }
+        return undefined
+      })
+      let callerNames: Array<string>
+      if (inventory) {
+        for (const { name } of inventory.tailSources) {
+          if (name === input.script_name) {
+            continue
+          }
+          add({ kind: 'tail', direction: 'incoming', endpoint: { kind: 'worker', name } })
+        }
+        inventoryTailCoverage = { state: 'complete', reads: attempts - start }
+        callerNames = inventory.serviceCallers
+      } else {
+        if (
+          coverage.resourceBindings.state !== 'complete' ||
+          coverage.outgoingTails.state !== 'complete'
+        ) {
+          partial('readFailure')
+        }
+        if (omittedRootVersions) {
+          partial('versionLimit')
+        }
+        const body = await read('scripts', accountPath)
+        const scripts = z.array(z.object({ id: Label })).parse(body.result)
+        enumeration(body.result_info, partial, scripts.length)
+        callerNames = scripts.map((script) => script.id)
+        if (new Set(callerNames).size !== callerNames.length) {
+          partial('readFailure')
+        }
       }
-      if (omittedRootVersions) {
-        partial('versionLimit')
-      }
-      const body = await read('scripts', accountPath)
-      const scripts = z.array(z.object({ id: Label })).parse(body.result)
-      enumeration(body.result_info, partial, scripts.length)
-      if (new Set(scripts.map((script) => script.id)).size !== scripts.length) {
-        partial('readFailure')
-      }
-      const names = [...new Set(scripts.map((script) => script.id))]
-        .sort()
-        .filter((name) => name !== input.script_name)
+      const names = [...new Set(callerNames)].sort().filter((name) => name !== input.script_name)
       if (names.length > 32) {
         partial('rowLimit')
       }
-      // Each Worker needs about three reads. Reads reserved by Workers already under way count
-      // against the budget, so the same Workers are scanned as when this ran one at a time.
+      // Reserve one deployment and one version read per caller; the fallback also needs settings.
+      // Reads reserved by Workers already under way count against the shared budget.
       const base = attempts
       let reserved = 0
       await inParallel(names.slice(0, 32), 8, async (name) => {
         if (base + reserved >= 48) {
           throw new Stop('budget')
         }
-        let mine = 3
+        let mine = inventory ? 2 : 3
         let used = 0
         reserved += mine
         const spend = () => {
@@ -1051,11 +1137,13 @@ export async function collectWorkerDiagram(
           }
         }
         try {
-          spend()
-          const settings = Settings.parse(
-            (await read('settings', { ...accountPath, script_name: name })).result
-          )
-          project({ ...settings, bindings: [] }, name, partial)
+          if (!inventory) {
+            spend()
+            const settings = Settings.parse(
+              (await read('settings', { ...accountPath, script_name: name })).result
+            )
+            project({ ...settings, bindings: [] }, name, partial)
+          }
           spend()
           const deployment = await activeDeployment(name)
           const active = deployment.versions.filter((version) => version.percentage > 0)
@@ -1085,6 +1173,18 @@ export async function collectWorkerDiagram(
                 ? { id: version.version_id, percentage: version.percentage }
                 : undefined
             )
+          }
+          if (
+            inventory &&
+            !relationships.some(
+              (edge) =>
+                edge.kind === 'serviceBinding' &&
+                edge.direction === 'incoming' &&
+                edge.endpoint.name === name
+            )
+          ) {
+            // The index names a caller but does not prove which deployed binding calls the target.
+            partial('unprovenEnumeration')
           }
         } catch (error) {
           if (isStop(error) || isChallenge(error)) {
@@ -1151,12 +1251,14 @@ export async function collectWorkerDiagram(
       coverage[key] = { ...coverage[key], omittedVersions: omittedRootVersions }
     }
   }
+  if (inventoryTailCoverage) {
+    coverage.incomingTails = inventoryTailCoverage
+  }
+  const omittedIncomingVersions =
+    omittedReverseVersions + (inventoryTailCoverage ? 0 : omittedRootVersions)
   for (const key of ['incomingServices', 'incomingTails'] as const) {
-    if (omittedRootVersions + omittedReverseVersions && coverage[key].state === 'partial') {
-      coverage[key] = {
-        ...coverage[key],
-        omittedVersions: omittedRootVersions + omittedReverseVersions
-      }
+    if (omittedIncomingVersions && coverage[key].state === 'partial') {
+      coverage[key] = { ...coverage[key], omittedVersions: omittedIncomingVersions }
     }
   }
   const diagram = WorkerDiagramSchema.parse({

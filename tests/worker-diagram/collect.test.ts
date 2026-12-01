@@ -182,11 +182,11 @@ describe('Worker diagram collector through the real Worker', () => {
     )
     expect(diagram.coverage.resourceBindings).toEqual({ state: 'complete', reads: 1 })
     expect(diagram.coverage.emailTriggers).toEqual({ state: 'unsupported', reads: 0 })
-    expect(diagram.reads).toEqual({ operations: 11, attempts: 11 })
+    expect(diagram.reads).toEqual({ operations: 12, attempts: 12 })
     expect(JSON.stringify(result)).not.toMatch(
       /never-export|SECRET_NAME|TEXT_NAME|observability|password/
     )
-    expect(requests).toHaveLength(9)
+    expect(requests).toHaveLength(10)
     for (const request of requests) {
       expect(request.method).toBe('GET')
       expect(request.redirect).toBe('manual')
@@ -278,9 +278,111 @@ describe('Worker diagram collector through the real Worker', () => {
     }
   })
 
-  it('assembles literal one-hop incoming relationships without following their targets', async () => {
+  it('uses paginated Worker references and reads bindings only for referenced service callers', async () => {
+    const caller = 'synthetic-caller'
+    const tail = 'synthetic-tail-source'
+    const pages: string[] = []
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/workers`, ({ request }) => {
+        const query = new URL(request.url).searchParams
+        pages.push(query.get('page') ?? '')
+        expect(query.get('per_page')).toBe('100')
+        return query.get('page') === '1'
+          ? json(
+              [
+                {
+                  id: 'worker-id',
+                  name: TARGET,
+                  references: { workers: [{ name: caller }] },
+                  tail_consumers: [{ name: 'outgoing-tail' }]
+                },
+                { id: 'caller-id', name: caller, tail_consumers: [] }
+              ],
+              { page: 1, count: 2, total_count: 3 }
+            )
+          : json([{ id: 'tail-id', name: tail, tail_consumers: [{ name: TARGET }] }], {
+              page: 2,
+              count: 1,
+              total_count: 3
+            })
+      }),
+      http.get(
+        `${API_BASE}/accounts/${ACCOUNT}/workers/workers/${caller}/versions/${VERSION}`,
+        () =>
+          json({
+            id: VERSION,
+            number: 1,
+            created_on: CREATED,
+            urls: [],
+            bindings: [
+              { type: 'service', name: 'MATCH', service: TARGET },
+              { type: 'service', name: 'UNRELATED', service: 'another-worker' }
+            ]
+          })
+      )
+    )
+
+    const diagram = WorkerDiagramSchema.parse((await call()).result?.structuredContent)
+
+    expect(pages).toEqual(['1', '2'])
+    expect(
+      diagram.relationships.filter((edge) => 'direction' in edge && edge.direction === 'incoming')
+    ).toEqual([
+      {
+        kind: 'serviceBinding',
+        direction: 'incoming',
+        endpoint: { kind: 'worker', name: caller },
+        bindingName: 'MATCH'
+      },
+      { kind: 'tail', direction: 'incoming', endpoint: { kind: 'worker', name: tail } }
+    ])
+    expect(diagram.coverage.incomingServices).toEqual({ state: 'complete', reads: 4 })
+    expect(diagram.coverage.incomingTails).toEqual({ state: 'complete', reads: 2 })
+    expect(requests.map(({ url }) => new URL(url).pathname)).not.toContain(
+      `/client/v4/accounts/${ACCOUNT}/workers/scripts`
+    )
+    expect(
+      requests.map(({ url }) => new URL(url).pathname).filter((path) => path.endsWith('/settings'))
+    ).toEqual([`/client/v4/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`])
+    expect(requests.some(({ url }) => url.includes(`/workers/scripts/${tail}/`))).toBe(false)
+  })
+
+  it('keeps incoming tails complete when a listed caller has no matching deployed binding', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/workers`, () =>
+        json(
+          [
+            {
+              name: TARGET,
+              references: { workers: [{ name: 'synthetic-caller' }] },
+              tail_consumers: []
+            },
+            { name: 'synthetic-caller', tail_consumers: [] }
+          ],
+          { page: 1, count: 2, total_count: 2 }
+        )
+      )
+    )
+
+    const diagram = WorkerDiagramSchema.parse((await call()).result?.structuredContent)
+
+    expect(diagram.coverage.incomingServices).toEqual({
+      state: 'partial',
+      reads: 3,
+      reasons: ['unprovenEnumeration']
+    })
+    expect(diagram.coverage.incomingTails).toEqual({ state: 'complete', reads: 1 })
+    expect(
+      diagram.relationships.filter((edge) => 'direction' in edge && edge.direction === 'incoming')
+    ).toEqual([])
+  })
+
+  it('falls back to the bounded scan when the Worker list lacks service references', async () => {
     const settingsNames: string[] = []
     server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/workers`, () =>
+        json([{ name: TARGET, tail_consumers: [] }], { page: 1, count: 1, total_count: 1 })
+      ),
       http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts`, () =>
         json([{ id: TARGET }, { id: 'synthetic-caller' }], { ...page, total_count: 2 })
       ),
@@ -370,7 +472,7 @@ describe('Worker diagram collector through the real Worker', () => {
     )
     expect(diagram.relationships).toHaveLength(6)
     expect(settingsNames).toEqual([TARGET, 'synthetic-caller'])
-    expect(diagram.coverage.incomingServices).toEqual({ state: 'complete', reads: 4 })
+    expect(diagram.coverage.incomingServices).toEqual({ state: 'complete', reads: 5 })
     expect(JSON.stringify(diagram)).not.toMatch(/never-export|not-a-target/)
   })
 
@@ -834,12 +936,12 @@ describe('Worker diagram collector through the real Worker', () => {
     expect(diagram.worker.name).toBe('synthetic-worker')
     expect(diagram.coverage.incomingServices).toEqual({
       state: 'partial',
-      reads: 1,
+      reads: 2,
       reasons: ['unsupportedPagination', 'unprovenEnumeration']
     })
     expect(diagram.coverage.incomingTails).toEqual({
       state: 'partial',
-      reads: 1,
+      reads: 2,
       reasons: ['unsupportedPagination', 'unprovenEnumeration']
     })
     expect(

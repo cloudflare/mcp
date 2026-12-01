@@ -234,7 +234,7 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
       ])
       expect(diagram.coverage[scope === 'root' ? 'deployment' : 'incomingServices']).toEqual({
         state: 'complete',
-        reads: scope === 'root' ? 1 : 4
+        reads: scope === 'root' ? 1 : 5
       })
       expect(reads.filter((read) => read.includes(`/workers/${name}/versions/`))).toEqual([
         versionPath(FIRST, name)
@@ -297,7 +297,7 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
       expect(diagram.coverage[scope === 'root' ? 'deployment' : 'incomingServices']).toEqual(
         scope === 'root'
           ? { state: 'failed', reads: 1 }
-          : { state: 'partial', reads: 3, reasons: ['readFailure'] }
+          : { state: 'partial', reads: 4, reasons: ['readFailure'] }
       )
       expect(diagram.relationships.filter((edge) => edge.kind === 'serviceBinding')).toEqual([])
       expect(reads.filter((read) => read.includes(`/workers/${name}/versions/`))).toEqual([])
@@ -371,7 +371,7 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
     })
     expect(diagram.coverage.incomingServices).toEqual({
       state: 'partial',
-      reads: 1,
+      reads: 2,
       reasons: ['readFailure', 'versionLimit'],
       omittedVersions: 1
     })
@@ -741,7 +741,7 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
     ])
     expect(diagram.coverage.incomingServices).toEqual({
       state: 'partial',
-      reads: 5,
+      reads: 6,
       reasons: ['versionLimit'],
       omittedVersions: 1
     })
