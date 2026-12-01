@@ -109,7 +109,11 @@ function failure(text: string): CallToolResult {
   return { isError: true, content: [{ type: 'text', text }] }
 }
 
-/** Runs `run` over `items`, at most `limit` at a time, and rethrows the first failure after all settle. */
+/**
+ * Runs `run` over `items`, at most `limit` at a time, and rethrows the first failure after all
+ * settle. A step-up Challenge wins over an earlier failure, so a Stop from one lane can't hide
+ * another lane's missing scope from the client.
+ */
 async function inParallel<T>(items: Array<T>, limit: number, run: (item: T) => Promise<void>) {
   let next = 0
   let failed = false
@@ -120,7 +124,7 @@ async function inParallel<T>(items: Array<T>, limit: number, run: (item: T) => P
       try {
         await run(item)
       } catch (error) {
-        if (!failed) {
+        if (!failed || (isChallenge(error) && !isChallenge(failure))) {
           failure = error
         }
         failed = true
