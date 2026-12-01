@@ -63,13 +63,23 @@ class FakeApp {
 }
 
 let drawn: unknown
-mock.module('@modelcontextprotocol/ext-apps', () => ({ App: FakeApp }))
+// applyHostStyleVariables and applyHostFonts (mount.tsx's applyHostStyles, since fe11ba42) only style the page.
+mock.module('@modelcontextprotocol/ext-apps', () => ({
+  App: FakeApp,
+  applyHostStyleVariables: () => {},
+  applyHostFonts: () => {}
+}))
 mock.module('react-dom/client', () => ({
   createRoot: () => ({ render: (node: unknown) => (drawn = node) })
 }))
 ;(globalThis as any).document = {
   getElementById: () => ({}),
-  documentElement: { dataset: {}, style: {}, lang: '', dir: '' }
+  documentElement: {
+    dataset: {},
+    style: { setProperty: () => {}, removeProperty: () => {} },
+    lang: '',
+    dir: ''
+  }
 }
 
 let mountMcpApp: (o: any) => void

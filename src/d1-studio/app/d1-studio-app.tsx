@@ -1,4 +1,13 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react'
 import type { Dispatch, MouseEvent, ReactNode } from 'react'
 import {
   CaretLeftIcon,
@@ -19,7 +28,7 @@ import type { App } from '@modelcontextprotocol/ext-apps'
 import { mountMcpApp } from '../../mcp-apps/app-shell/mount'
 import { D1StudioInputSchema, D1StudioResultSchema, MODEL_ROWS } from '../contract'
 import type { D1Cell, D1Outcome, D1Query, D1StudioResult } from '../contract'
-import { Console, useConsoleHistory } from './console'
+import { Console, titleOf, useConsoleHistory } from './console'
 import { CopyToastHost, copyAllRows, copyRows, copyScope, copyText, useCopyToast } from './copy'
 import { FORMAT_LABEL, columnType, count, duration, fitColumns } from './format'
 import {
@@ -100,13 +109,16 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
       return
     }
     recordedInlineRun.current = shown
+    // The agent's title only for the agent's SQL: "Run here" lists titles, and your own query gets its own.
+    const title =
+      shown.sql.trim() === result.answer.sql.trim() ? result.answer.title : titleOf(shown.sql)
     land(
-      { purpose: 'query', title: result.answer.title, sql: shown.sql, outcome: shown.outcome },
+      { purpose: 'query', title, sql: shown.sql, outcome: shown.outcome },
       undefined,
       false,
       shown.readAt
     )
-  }, [shown, land, result.answer.title])
+  }, [shown, land, result.answer.title, result.answer.sql])
   // Back from fullscreen: the card is the closed card again (its draft kept), focus on the ⛶.
   const sectionRef = useRef<HTMLElement>(null)
   const was = useRef(display)
@@ -1473,7 +1485,7 @@ export function copyIsPrimary(state: CardState): boolean {
 /** ⌘↵ in an editor: what the primary button does (Copy SQL where it has taken Run's place). */
 export function submitKey(state: CardState, dispatch: Dispatch<CardEvent>, from: HTMLElement) {
   if (copyIsPrimary(state)) {
-    void copyText(state.draft, 'Copied the SQL', from)
+    copyDraft(state.draft, from)
   } else {
     dispatch({ type: 'submit' })
   }
@@ -1631,14 +1643,7 @@ export function RunButton({
 }) {
   const verdict = verdictOf(state.draft)
   const busy = isBusy(state.run)
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) {
-      return undefined
-    }
-    const t = window.setTimeout(() => setCopied(false), COPY_FEEDBACK_MS)
-    return () => window.clearTimeout(t)
-  }, [copied])
+  const copied = useSyncExternalStore(subscribeEditorCopy, () => editorCopy)
   const submit = () => dispatch({ type: 'submit' })
   if (copyIsPrimary(state)) {
     return (
@@ -1646,18 +1651,17 @@ export function RunButton({
         type="button"
         className="dq-run"
         title="Copy the SQL to paste it to the agent (⌘↵)"
-        onClick={(e) =>
-          void copyText(state.draft, 'Copied the SQL', e.currentTarget).then(
-            (ok) => ok !== undefined && setCopied(ok)
-          )
-        }
+        data-face={copied}
+        onClick={(e) => copyDraft(state.draft, e.currentTarget)}
       >
-        {copied ? (
+        {copied === 'copied' ? (
           <CheckIcon size={13} weight="bold" aria-hidden="true" />
         ) : (
           <CopyIcon size={13} weight="bold" aria-hidden="true" />
         )}
-        <span aria-live="polite">{copied ? 'Copied' : 'Copy SQL'}</span>
+        <span aria-live="polite">
+          {copied === 'copied' ? 'Copied' : copied === 'blocked' ? 'Clipboard blocked' : 'Copy SQL'}
+        </span>
       </button>
     )
   }
@@ -1719,6 +1723,48 @@ export function RunButton({
 // ── Copy ──
 
 const COPY_FEEDBACK_MS = 2500
+
+/**
+ * What the editor's Copy SQL last said. The button and ⌘↵ in the editor
+ * (submitKey) both copy, and the inline card draws no toast, so the button
+ * says how either went: Copied, or Clipboard blocked. One editor is on
+ * screen at a time, so one face serves it.
+ */
+type EditorCopy = 'idle' | 'copied' | 'blocked'
+let editorCopy: EditorCopy = 'idle'
+let editorCopyTimer = 0
+const editorCopyListeners = new Set<() => void>()
+/** Counts editors leaving the screen: a copy started in one that has gone is said nowhere, not on the next one. */
+let editorCopyEpoch = 0
+function sayEditorCopy(face: EditorCopy) {
+  editorCopy = face
+  window.clearTimeout(editorCopyTimer)
+  if (face !== 'idle') {
+    editorCopyTimer = window.setTimeout(() => sayEditorCopy('idle'), COPY_FEEDBACK_MS)
+  }
+  editorCopyListeners.forEach((l) => l())
+}
+function subscribeEditorCopy(listener: () => void) {
+  editorCopyListeners.add(listener)
+  return () => {
+    editorCopyListeners.delete(listener)
+    if (editorCopyListeners.size) {
+      return
+    }
+    // The next Copy SQL starts fresh, as every other button does.
+    editorCopyEpoch++
+    sayEditorCopy('idle')
+  }
+}
+/** The editor's Copy SQL, from its button or ⌘↵. */
+function copyDraft(sql: string, from: HTMLElement | null) {
+  const epoch = editorCopyEpoch
+  void copyText(sql, 'Copied the SQL', from).then((ok) => {
+    if (ok !== undefined && epoch === editorCopyEpoch) {
+      sayEditorCopy(ok ? 'copied' : 'blocked')
+    }
+  })
+}
 
 /**
  * Ghost trio with hairline seams. The pressed segment reads "✓ CSV"; widths
@@ -1918,7 +1964,9 @@ function CopyAll({
           rows,
           total,
           readRest,
-          onProgress: (n) => setFace({ kind: 'busy', n })
+          onProgress: (n) => setFace({ kind: 'busy', n }),
+          // A newer copy took the clipboard: this one writes nothing, so stop counting now, not when D1 answers.
+          onTakenOver: () => setFace({ kind: 'idle' })
         }).then((r) =>
           setFace(
             !r

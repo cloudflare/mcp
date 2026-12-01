@@ -47,7 +47,16 @@ let seq = 0
  * and the toast are the newer copy's.
  */
 let latest = 0
-const start = () => ++latest
+/** Copy alls still reading, told the moment a newer copy takes over, so their button stops counting. */
+const takenOver = new Map<number, () => void>()
+const start = () => {
+  const copy = ++latest
+  for (const [older, tell] of takenOver) {
+    takenOver.delete(older)
+    tell()
+  }
+  return copy
+}
 const isLatest = (copy: number) => copy === latest
 /**
  * The newest copy whose result the toast has said. Writes land in the order
@@ -169,7 +178,8 @@ export async function copyAllRows({
   rows,
   total,
   readRest,
-  onProgress
+  onProgress,
+  onTakenOver
 }: {
   format: CopyFormat
   columns: ReadonlyArray<string>
@@ -177,12 +187,17 @@ export async function copyAllRows({
   total: number
   readRest?: (offset: number, limit: number) => Promise<Rows>
   onProgress?: (copied: number) => void
+  /** A newer copy started while this one reads: it will write nothing, so its button can stop counting now. */
+  onTakenOver?: () => void
 }): Promise<CopiedAll | undefined> {
   const copy = start()
   // Its own words from now on: an older copy that lands while this one reads stays silent.
   speaks(copy)
   const want = copyScope(rows.length, total, !!readRest)
   const out: Array<ReadonlyArray<D1Cell>> = rows.slice(0, want)
+  if (onTakenOver && want > out.length) {
+    takenOver.set(copy, onTakenOver)
+  }
   const text = (async () => {
     for (let off = out.length; off < want; off += MAX_ROWS) {
       if (!isLatest(copy)) {
@@ -202,6 +217,7 @@ export async function copyAllRows({
     () => true as const,
     (error: unknown) => error
   )
+  takenOver.delete(copy)
   // oxlint-disable-next-line @nkzw/no-instanceof -- Superseded is this module's own marker for a copy a newer one replaced.
   if (!isLatest(copy) || !speaks(copy) || read instanceof Superseded) {
     return undefined

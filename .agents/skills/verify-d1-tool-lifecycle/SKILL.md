@@ -34,13 +34,13 @@ what `render` draws, so they are outside this model.
 
 | Covered | Sync point | `git hash-object` at sync |
 | --- | --- | --- |
-| `src/mcp-apps/app-shell/mount.tsx` (`mountMcpApp`) | commit `1a0a9230` | `d9188fae061831d7dc414ab7ca1b7241436b6eb9` |
-| `src/d1-studio/app/d1-studio-app.tsx` (`mountMcpApp` call, `ToolError`) | commit `1a0a9230` | `1ec41047aae192de47e285a8c96f5d0c51b80478` |
+| `src/mcp-apps/app-shell/mount.tsx` (`mountMcpApp`) | commit `e07ed4ae` | `bb313df2009b48520ae2c6f71da3491fed45faae` |
+| `src/d1-studio/app/d1-studio-app.tsx` (`mountMcpApp` call, `ToolError`) | commit `e07ed4ae` | `96a388bdb07e9ccfb59eb6c4b623077e41b1e284` |
 | `@modelcontextprotocol/ext-apps` | `2.0.4` | (package version) |
 
-The sync point is commit `1a0a9230b359b622a21c7a668b5110c57ab264a7`. Check
-with `git log 1a0a9230..HEAD -- src/mcp-apps/app-shell/mount.tsx src/d1-studio/app/d1-studio-app.tsx package.json`
-(and, for uncommitted work, `git diff 1a0a9230 -- <file>`); the hashes are a
+The sync point is commit `e07ed4ae4e3dda5862439b25d1b0db158e8db13a`. Check
+with `git log e07ed4ae..HEAD -- src/mcp-apps/app-shell/mount.tsx src/d1-studio/app/d1-studio-app.tsx package.json`
+(and, for uncommitted work, `git diff e07ed4ae -- <file>`); the hashes are a
 second check (`git hash-object src/mcp-apps/app-shell/mount.tsx src/d1-studio/app/d1-studio-app.tsx`).
 `d1-studio-app.tsx` changes often for other reasons: only its `mountMcpApp`
 call and `ToolError` are covered. If a covered part differs, read the diff of
@@ -95,6 +95,7 @@ A result that differs from this table means the code or the model changed.
 
 ### History
 
+- Moved from `1a0a9230` to `e07ed4ae`: fe11ba42 added `applyHostStyles` to `followHost` (host CSS variables, fonts, safe area). It only styles the page, so the model is unchanged; the replay's fakes gained `applyHostStyleVariables`, `applyHostFonts` and `style.setProperty/removeProperty`. `ToolError` lost a cosmetic `action={null}`; the `mountMcpApp` call and ext-apps 2.0.4 are unchanged. Both configs and the replay (10 pass) rerun.
 - First sync (mount.tsx `15dcb4f5…`): `NoLoadingAfterCancel`,
   `ConnectFailKeepsAnswer`, `CancelKeepsAnswer` and `RetrySameArguments` broke
   in AnyOrder. Fixed in `e7f95219…` by the `answered` flag, `settled = true` in

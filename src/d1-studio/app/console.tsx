@@ -202,7 +202,7 @@ const linesOf = (sql: string) => Math.max(1, sql.split('\n').length)
 /** A table name as SQL: always quoted, so a keyword (`index`) or a leading digit (`2024_orders`) still reads. */
 const quote = (t: string) => `"${t.replaceAll('"', '""')}"`
 /** A query you wrote gets a title from its first table: there is no agent's title for it. */
-const titleOf = (sql: string) => {
+export const titleOf = (sql: string) => {
   const t = sql.match(/\bFROM\s+"?(\w+)"?/i)?.[1]
   return t ? `Your query on ${t}` : 'Your query'
 }
