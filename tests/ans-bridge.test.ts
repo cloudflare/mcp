@@ -312,6 +312,37 @@ describe('ANS synchronous delivery bridge', () => {
     expect(deps.webhookFetch).toHaveBeenCalledOnce()
   })
 
+  it('matches a dashed UUID policy_id from ANS against the compact hex policyId stored from alerting', async () => {
+    const compactId = '0da2b59ef118439d8097bdfb215203c9'
+    const dashedId = '0da2b59e-f118-439d-8097-bdfb215203c9'
+    const deps = dependencies()
+    deps.loadSubscription = vi.fn(async () => ({ ...subscription, policyId: compactId }))
+    expect(
+      (await forwardAnsWebhook(request({ ...alert, policy_id: dashedId }), subscription.id, deps))
+        .status
+    ).toBe(204)
+    expect(deps.webhookFetch).toHaveBeenCalledOnce()
+
+    const uppercaseDashed = dashedId.toUpperCase()
+    expect(
+      (
+        await forwardAnsWebhook(
+          request({ ...alert, policy_id: uppercaseDashed }),
+          subscription.id,
+          deps
+        )
+      ).status
+    ).toBe(204)
+    expect(deps.webhookFetch).toHaveBeenCalledTimes(2)
+
+    const mismatched = '0da2b59e-f118-439d-8097-bdfb215203c0'
+    expect(
+      (await forwardAnsWebhook(request({ ...alert, policy_id: mismatched }), subscription.id, deps))
+        .status
+    ).toBe(403)
+    expect(deps.webhookFetch).toHaveBeenCalledTimes(2)
+  })
+
   it('requires the ANS ingress secret and account/policy/alert-type scope', async () => {
     const deps = dependencies()
     expect((await forwardAnsWebhook(request(alert, 'wrong'), subscription.id, deps)).status).toBe(

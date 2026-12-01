@@ -111,18 +111,25 @@ async function storedByServer(): Promise<string> {
   return JSON.stringify([kv, policies])
 }
 
+function toDashedUuid(hex: string): string {
+  return /^[0-9a-f]{32}$/i.test(hex)
+    ? `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+    : hex
+}
+
 function ansRequest(destination = [...records(WEBHOOKS).values()][0], overrides = {}) {
   const policy = [...records(POLICIES).values()][0]
   return new Request(destination.url as string, {
     method: 'POST',
     headers: { 'cf-webhook-auth': destination.secret as string },
-    // The shape of a real Workers issue alert from ANS (2026-10-12). It has no
-    // account_id; the policy ID binds it to the account.
+    // The shape of a real Workers issue alert from ANS. It has no account_id
+    // (or includes account_id on newer payloads); ANS sends policy_id as a
+    // dashed UUID even though /alerting/v3/policies returns 32 compact hex digits.
     body: JSON.stringify({
       name: destination.name,
       text: 'Checkout issue',
       ts: 1_800_000_000,
-      policy_id: policy?.id ?? 'deleted',
+      policy_id: policy ? toDashedUuid(policy.id) : 'deleted',
       policy_name: destination.name,
       alert_type: 'workers_observability_real_time_issue',
       alert_event: 'ALERT_STATE_EVENT_START',
