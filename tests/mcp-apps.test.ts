@@ -20,7 +20,14 @@ import {
   apiReader,
   graphqlRefused
 } from '../src/mcp-apps/api-read'
-import { MCP_APP_GENERATED_TOOLS, MCP_APPS, registerMcpApps } from '../src/mcp-apps/registry'
+import {
+  APP_TOOL_CALL_REFUSED,
+  MCP_APP_GENERATED_TOOLS,
+  MCP_APPS,
+  appToolCallRefusal,
+  registerMcpApps
+} from '../src/mcp-apps/registry'
+import { tools as d1Tools } from '../src/generated/forge-mcp/d1/tools'
 import { localDirectTools } from '../src/tools/forge-tools'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
@@ -113,6 +120,17 @@ describe('defineMcpApp', () => {
     })
   })
 
+  it('asks the host to draw the frame only when the App says so', () => {
+    const framed = defineMcpApp({
+      ...fixtureDefinition,
+      resource: { ...fixtureDefinition.resource, prefersBorder: true }
+    })
+    expect(framed.resource.content._meta).toEqual({
+      ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true }
+    })
+    expect(fixture.resource.content._meta?.ui).not.toHaveProperty('prefersBorder')
+  })
+
   it('declares the Cloudflare icon on the tool, for the host to draw in place of a logo in the card', () => {
     expect(fixture.tool.icons).toEqual([
       expect.objectContaining({
@@ -174,6 +192,40 @@ describe('defineMcpApp', () => {
     // A host without the view has only the text, so it gets the whole result.
     const text = await app.call({}, context(), ctx)
     expect(text.content).toEqual([{ type: 'text', text: '{"kind":"fixture","names":["api-mcp"]}' }])
+  })
+})
+
+describe('appToolCallRefusal', () => {
+  const raw = d1Tools.filter((tool) => tool.name === 'd1_raw')
+  const readsOnly = defineMcpApp({
+    ...fixtureDefinition,
+    name: 'reads_only',
+    appTools: raw,
+    appToolCallRefusal: (_name, args) =>
+      args.body && typeof args.body === 'object' && 'sql' in args.body
+        ? undefined
+        : 'Reads only: send one statement as body.sql.'
+  })
+  const anything = defineMcpApp({ ...fixtureDefinition, name: 'anything', appTools: raw })
+
+  it("serves a call one App's view would send", () => {
+    expect(appToolCallRefusal('d1_raw', { body: { sql: 'SELECT 1' } }, [readsOnly])).toBeUndefined()
+  })
+
+  it("refuses with the App's own reason", () => {
+    expect(appToolCallRefusal('d1_raw', { body: { batch: [] } }, [readsOnly])).toBe(
+      'Reads only: send one statement as body.sql.'
+    )
+  })
+
+  it('serves a call any App that writes with the tool allows', () => {
+    expect(
+      appToolCallRefusal('d1_raw', { body: { batch: [] } }, [readsOnly, anything])
+    ).toBeUndefined()
+  })
+
+  it('refuses a tool no App writes with, with the generic reason', () => {
+    expect(appToolCallRefusal('d1_raw', {}, [fixture])).toBe(APP_TOOL_CALL_REFUSED('d1_raw'))
   })
 })
 

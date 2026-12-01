@@ -49,8 +49,8 @@ export interface McpApp {
   readonly resource: StaticResource
   /** The generated tools the App's view calls with `callServerTool`; see {@link McpAppDefinition.appTools}. */
   readonly appTools: ReadonlyArray<GeneratedTool>
-  /** Whether Code Mode serves this call to one of the `appTools`; see {@link McpAppDefinition.allowsAppToolCall}. */
-  allowsAppToolCall(name: string, args: AppToolArguments): boolean
+  /** Why Code Mode refuses this call to one of the `appTools`, or `undefined` to serve it; see {@link McpAppDefinition.appToolCallRefusal}. */
+  appToolCallRefusal(name: string, args: AppToolArguments): string | undefined
   /** The zod schemas Code Mode registers, JSON Schema conversion cached per isolate. */
   readonly inputSchema: z.ZodObject
   readonly outputSchema: z.ZodType
@@ -73,6 +73,12 @@ export interface McpAppDefinition<Input extends z.ZodObject, Output extends z.Zo
     readonly name: string
     /** The self-contained HTML `npm run app:build` generates. */
     readonly html: string
+    /**
+     * Ask the host to draw the frame (`_meta.ui.prefersBorder`): its border,
+     * background and radius, so the view draws no ring of its own. Omitted, the
+     * host decides.
+     */
+    readonly prefersBorder?: boolean
   }
   /**
    * Generated tools (such as `alerting_policies_create`, imported from its
@@ -86,13 +92,14 @@ export interface McpAppDefinition<Input extends z.ZodObject, Output extends z.Zo
    */
   readonly appTools?: ReadonlyArray<GeneratedTool>
   /**
-   * Which calls to its `appTools` Code Mode serves. App-only visibility hides
-   * the tools from the model but doesn't limit them, so an App whose view
-   * writes only a few shapes says which: anything else is refused before it
-   * is planned. Defaults to every call. The direct tools list every generated
-   * tool anyway, so they don't ask.
+   * Why Code Mode refuses a call to one of its `appTools`, in words for the
+   * model, or `undefined` to serve it. App-only visibility hides the tools
+   * from the model but doesn't limit them, so an App whose view writes only a
+   * few shapes says which: anything else is refused, with this reason, before
+   * it is planned. Defaults to serving every call. The direct tools list every
+   * generated tool anyway, so they don't ask.
    */
-  readonly allowsAppToolCall?: (name: string, args: AppToolArguments) => boolean
+  readonly appToolCallRefusal?: (name: string, args: AppToolArguments) => string | undefined
   /**
    * The result's text for a client that renders the view, which the model
    * reads and re-reads on every later turn. Defaults to the whole result as
@@ -185,7 +192,7 @@ export function toolSignal(ctx: ServerContext): AbortSignal {
 export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType>(
   definition: McpAppDefinition<Input, Output>
 ): McpApp {
-  const { uri, name: resourceName, html } = definition.resource
+  const { uri, name: resourceName, html, prefersBorder } = definition.resource
   const meta = { ui: { resourceUri: uri }, 'ui/resourceUri': uri }
   const tool: Tool = {
     name: definition.name,
@@ -204,14 +211,19 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
       uri,
       mimeType: MCP_APP_MIME,
       text: html,
-      _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] } } }
+      _meta: {
+        ui: {
+          csp: { connectDomains: [], resourceDomains: [] },
+          ...(prefersBorder !== undefined && { prefersBorder })
+        }
+      }
     }
   }
   return {
     tool,
     resource,
     appTools: definition.appTools ?? [],
-    allowsAppToolCall: definition.allowsAppToolCall ?? (() => true),
+    appToolCallRefusal: definition.appToolCallRefusal ?? (() => undefined),
     inputSchema: withCachedJsonSchema(definition.input, compactJsonSchema),
     outputSchema: withCachedJsonSchema(definition.output, compactJsonSchema),
     async call(args, context, ctx) {
