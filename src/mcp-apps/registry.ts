@@ -37,20 +37,28 @@ export const MCP_APP_GENERATED_TOOLS: ReadonlyArray<Tool> = [
   ...new Map(MCP_APPS.flatMap((app) => app.appTools).map((tool) => [tool.name, tool])).values()
 ].map((tool) => appOnly(cloudflareTool(tool)))
 
+/** Code Mode's refusal of an App-only generated tool call no App's view would send. */
+export const APP_TOOL_CALL_REFUSED = (name: string): string =>
+  `${name} is served here only for the MCP App views that write with it, and only with the bodies those views send. Use execute for any other call.`
+
 /**
- * Whether Code Mode serves a call to an App-only generated tool: when an App
- * that writes with that tool allows these arguments. Several Apps can share
- * one tool (every notification-policy preset writes with
- * `alerting_policies_create`), so any of them is enough.
+ * Why Code Mode refuses a call to an App-only generated tool, or `undefined`
+ * when an App that writes with that tool serves these arguments. Several Apps
+ * can share one tool (every notification-policy preset writes with
+ * `alerting_policies_create`), so any of them is enough. Refused, the first
+ * such App's reason is given, else {@link APP_TOOL_CALL_REFUSED}.
  */
-export function appToolCallAllowed(
+export function appToolCallRefusal(
   name: string,
   args: AppToolArguments,
   apps: ReadonlyArray<McpApp> = MCP_APPS
-): boolean {
-  return apps.some(
-    (app) => app.appTools.some((tool) => tool.name === name) && app.allowsAppToolCall(name, args)
-  )
+): string | undefined {
+  const writers = apps.filter((app) => app.appTools.some((tool) => tool.name === name))
+  const reasons = writers.map((app) => app.appToolCallRefusal(name, args))
+  if (reasons.includes(undefined)) {
+    return undefined
+  }
+  return reasons[0] ?? APP_TOOL_CALL_REFUSED(name)
 }
 
 /** A generated tool as an App's view sees it in Code Mode: listed for the App only. */
