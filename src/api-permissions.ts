@@ -363,7 +363,7 @@ export function explainRefusal(status: 401 | 403, authorization: Authorization):
       const has = `This connection already has ${list(authorization.held.map(scopeLabel))}, which this endpoint accepts`
       return status === 401
         ? `${has}. Cloudflare answers 401 both when it rejects the credential and, on routes such as Workers KV and D1, when it refuses the request for another reason: usually the user’s role on the account or zone, or a resource in an account this connection was not granted. Reconnect only if other requests fail with 401 too.`
-        : `${has}, so reconnecting will not help. Cloudflare refused for another reason: usually the user’s role on the account or zone, or a resource in an account this connection was not granted.`
+        : `${has}, so reconnecting will not help. Cloudflare refused for another reason: usually the user’s role on the account or zone, a resource in an account this connection was not granted, or a permission the endpoint needs that the API spec does not list for it.`
     }
   }
 }

@@ -1,0 +1,97 @@
+/**
+ * The permissions a zone Rulesets API request needs, where the spec's are wrong.
+ *
+ * Forge merges endpoints that exist under both accounts and zones into one
+ * `/{account_or_zone}/{account_or_zone_id}/…` operation, and keeps only the
+ * account variant's `x-api-token-group` (checked against `openapi@5d6f585`:
+ * `cloudflare/api-schemas` lists Cache Settings, Zone WAF and the other zone
+ * permissions for `/zones/{zone_id}/rulesets/…`, and forge's merged operation
+ * lists none of them). The zone paths `processSpec` splits back out therefore
+ * claim the account permissions, such as Account Rulesets and Account WAF.
+ *
+ * And the spec lists one permission set for every phase, when each phase
+ * belongs to one product: the Cache Rules entry point needs Cache Settings,
+ * not Transform Rules. Since any one listed permission counts as enough, a
+ * connection asked for `account-rulesets.read` on a Cache Rules request, and
+ * one holding it was told its refusal was the user's role.
+ *
+ * So for a zone request:
+ *
+ * - to a phase entry point (`/zones/{zone_id}/rulesets/phases/{phase}/entrypoint`
+ *   and its versions) of a phase in {@link ZONE_PHASE_PERMISSIONS}, the phase's
+ *   permission replaces the spec's;
+ * - to any other ruleset endpoint, where the phase isn't in the path, the zone
+ *   permissions forge dropped are added to the spec's.
+ *
+ * Account requests keep the spec's permissions: there forge kept the right
+ * list, and some account phases need two permissions at once (Account WAF and
+ * Account Rulesets), which "any one is enough" can't express.
+ */
+
+/**
+ * Each zone phase's permission, without its ` Read` or ` Write`, from the
+ * Cloudflare API token permissions reference (each permission names the product
+ * it grants) and the Ruleset Engine phases list (each phase names its product).
+ * Only phases whose permission `cloudflare/api-schemas` lists for zone rulesets
+ * are here. Others, such as `http_request_snippets`, keep the spec's.
+ */
+export const ZONE_PHASE_PERMISSIONS: ReadonlyMap<string, string> = new Map([
+  ['http_request_dynamic_redirect', 'Dynamic URL Redirects'],
+  ['http_request_sanitize', 'Sanitize'],
+  ['http_request_transform', 'Zone Transform Rules'],
+  ['http_config_settings', 'Config Settings'],
+  ['http_request_origin', 'Origin'],
+  ['ddos_l7', 'HTTP DDoS Managed Ruleset'],
+  ['http_request_firewall_custom', 'Zone WAF'],
+  ['http_ratelimit', 'Zone WAF'],
+  ['http_request_firewall_managed', 'Zone WAF'],
+  ['http_request_sbfm', 'Bot Management'],
+  ['http_request_late_transform', 'Zone Transform Rules'],
+  ['http_request_cache_settings', 'Cache Settings'],
+  ['http_response_firewall_custom', 'Zone WAF'],
+  ['http_response_firewall_managed', 'Zone WAF'],
+  ['http_response_cache_settings', 'Cache Settings'],
+  ['http_custom_errors', 'Custom Errors'],
+  ['http_response_headers_transform', 'Zone Transform Rules'],
+  ['http_response_compression', 'Response Compression'],
+  ['http_log_custom_fields', 'Logs']
+])
+
+const ZONE_PHASE_ENTRYPOINT =
+  /^\/zones\/[^/]+\/rulesets\/phases\/([^/]+)\/entrypoint(?:\/versions(?:\/[^/]+)?)?\/?$/
+const ZONE_RULESETS = /^\/zones\/[^/]+\/rulesets(?:\/|$)/
+
+/** `Read` and `Write` for GET and HEAD, `Write` otherwise, as the spec lists them. */
+function withAccess(method: string, products: Iterable<string>): Array<string> {
+  const read = ['GET', 'HEAD'].includes(method.toUpperCase())
+  return [...products].flatMap((product) =>
+    read ? [`${product} Read`, `${product} Write`] : [`${product} Write`]
+  )
+}
+
+/**
+ * The permissions a request needs: the spec's, corrected for zone Rulesets API
+ * requests (see the module comment). Any one of them is enough.
+ *
+ * @param method - The request method.
+ * @param path - The request path below the API base, such as
+ *   `/zones/abc/rulesets/phases/http_request_cache_settings/entrypoint`.
+ * @param permissions - What the spec lists, from `acceptedPermissions`.
+ * @returns The permission names, or `undefined` when there are none to go by.
+ */
+export function requestPermissions(
+  method: string,
+  path: string,
+  permissions: ReadonlyArray<string> | undefined
+): ReadonlyArray<string> | undefined {
+  const phase = ZONE_PHASE_ENTRYPOINT.exec(path)?.[1]
+  const product = phase === undefined ? undefined : ZONE_PHASE_PERMISSIONS.get(phase)
+  if (product) {
+    return withAccess(method, [product])
+  }
+  if (ZONE_RULESETS.test(path)) {
+    const zone = withAccess(method, new Set(ZONE_PHASE_PERMISSIONS.values()))
+    return [...new Set([...zone, ...(permissions ?? [])])]
+  }
+  return permissions
+}

@@ -25,6 +25,7 @@ import type { AuthProps } from '../auth/types'
 import { acceptedPermissions } from '../api-permissions'
 import type { Connection } from '../api-permissions'
 import { apiCallResult } from './api-call-result'
+import { requestPermissions } from '../ruleset-permissions'
 import { toolError } from './tool-error'
 import { binaryContent, bodyValue, readResponse } from './response-body'
 import type { ScopeChallenge } from '../scope-challenge'
@@ -182,12 +183,17 @@ async function callForgeTool(
     })
   }
 
+  const path = new URL(plan.url).pathname.slice(new URL(env.CLOUDFLARE_API_BASE).pathname.length)
   const toolResult = apiCallResult(
     {
       method: plan.method,
-      path: new URL(plan.url).pathname.slice(new URL(env.CLOUDFLARE_API_BASE).pathname.length),
+      path,
       template: plan.template,
-      permissions: acceptedPermissions({ [PERMISSIONS_EXTENSION]: plan.permissions }),
+      permissions: requestPermissions(
+        plan.method,
+        path,
+        acceptedPermissions({ [PERMISSIONS_EXTENSION]: plan.permissions })
+      ),
       status: response.status,
       body: result
     },
