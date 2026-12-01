@@ -73,6 +73,11 @@ export interface McpAppDefinition<Input extends z.ZodObject, Output extends z.Zo
     readonly name: string
     /** The self-contained HTML `npm run app:build` generates. */
     readonly html: string
+    /**
+     * Ask the host to draw the view's frame (`_meta.ui.prefersBorder`), so the
+     * view draws no outer border or radius of its own. Omitted, the host decides.
+     */
+    readonly prefersBorder?: boolean
   }
   /**
    * Generated tools (such as `alerting_policies_create`, imported from its
@@ -185,7 +190,7 @@ export function toolSignal(ctx: ServerContext): AbortSignal {
 export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType>(
   definition: McpAppDefinition<Input, Output>
 ): McpApp {
-  const { uri, name: resourceName, html } = definition.resource
+  const { uri, name: resourceName, html, prefersBorder } = definition.resource
   const meta = { ui: { resourceUri: uri }, 'ui/resourceUri': uri }
   const tool: Tool = {
     name: definition.name,
@@ -204,7 +209,12 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
       uri,
       mimeType: MCP_APP_MIME,
       text: html,
-      _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] } } }
+      _meta: {
+        ui: {
+          csp: { connectDomains: [], resourceDomains: [] },
+          ...(prefersBorder !== undefined && { prefersBorder })
+        }
+      }
     }
   }
   return {

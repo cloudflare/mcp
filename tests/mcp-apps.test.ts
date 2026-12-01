@@ -113,6 +113,17 @@ describe('defineMcpApp', () => {
     })
   })
 
+  it('asks the host to draw the frame only when the App says so', () => {
+    const framed = defineMcpApp({
+      ...fixtureDefinition,
+      resource: { ...fixtureDefinition.resource, prefersBorder: true }
+    })
+    expect(framed.resource.content._meta).toEqual({
+      ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true }
+    })
+    expect(fixture.resource.content._meta?.ui).not.toHaveProperty('prefersBorder')
+  })
+
   it('declares the Cloudflare icon on the tool, for the host to draw in place of a logo in the card', () => {
     expect(fixture.tool.icons).toEqual([
       expect.objectContaining({
