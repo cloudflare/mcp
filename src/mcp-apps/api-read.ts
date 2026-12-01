@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { env } from 'cloudflare:workers'
 import type { CallToolResult } from '@modelcontextprotocol/server'
 import { acceptedPermissions, authorize, explainRefusal, findOperation } from '../api-permissions'
+import { refusalFor } from '../api-refusals'
 import { getPermissionPaths } from '../isolate-cache'
 import { apiCallResult } from '../tools/api-call-result'
 import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
@@ -114,9 +115,10 @@ async function readBounded(response: Response): Promise<unknown> {
 /**
  * Read-only Cloudflare API access for one App call. Every read is a GET to a
  * fixed path, a POST to a documented read-only query endpoint
- * ({@link READ_ONLY_POSTS}), or a GraphQL Analytics query (which has no
- * mutations), sent with the request's credential from this Worker: the token
- * never reaches the App.
+ * ({@link READ_ONLY_POSTS}), a POST whose body the caller has proved only
+ * reads ({@link ApiReader.postRead}, D1's `/raw`), or a GraphQL Analytics
+ * query (which has no mutations), sent with the request's credential from
+ * this Worker: the token never reaches the App.
  */
 /** A read-only query endpoint's JSON body, such as billable usage's `{ Metric, Granularity, TimePeriod }`. */
 // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Each query endpoint owns its body; the App's reader only serializes it.
@@ -148,6 +150,16 @@ export interface ApiReader {
    * @throws {z.ZodError} when the body doesn't match `schema`.
    */
   query<S extends z.ZodType>(path: string, body: ReadOnlyQuery, schema: S): Promise<z.output<S>>
+  /**
+   * POST a JSON body to an endpoint that only reads with it, such as D1's
+   * `/raw` with a statement the caller has proved is a read. Every answer but
+   * a refusal comes back as it is, so the caller reads the product's own
+   * errors (D1 answers a SQL error with 400).
+   *
+   * @throws {ApiReadError} for a refusal, explained like the direct tools.
+   * @throws {ApiReadUnsupported} for an oversized or non-JSON body.
+   */
+  postRead(path: string, body: unknown): Promise<{ status: number; body: unknown }>
   /**
    * POST a GraphQL Analytics query and parse its `data` with `schema`.
    *
@@ -241,6 +253,36 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
         { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) },
         schema
       ),
+
+    async postRead(path, payload) {
+      const response = await send(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload)
+      })
+      const body = await readBounded(response)
+      const requestPath = new URL(base + path).pathname.slice(basePath.length)
+      const match = findOperation(getPermissionPaths(), 'POST', requestPath)
+      const permissions = acceptedPermissions(match?.operation)
+      const call = { method: 'POST', path: requestPath }
+      const authorization = authorize(context.connection, call, permissions)
+      if (refusalFor(response.status, body, 'POST', authorization, permissions)) {
+        throw new ApiReadError(
+          apiCallResult(
+            {
+              ...call,
+              template: match?.template ?? requestPath,
+              permissions,
+              status: response.status,
+              body
+            },
+            [],
+            { ...context, formatResult: truncateResponse }
+          )
+        )
+      }
+      return { status: response.status, body }
+    },
 
     async graphql(query, variables, dataset, schema) {
       const response = await send('/graphql', {

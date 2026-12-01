@@ -1,0 +1,49 @@
+# MCP Apps
+
+An MCP App is a tool whose result an [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) host (ChatGPT, Claude) renders with a static HTML resource. Clients without Apps read the same result as JSON text and `structuredContent`, so an App never hides information from the model.
+
+Every App is served in both tool modes: Code Mode registers it next to `search` and `execute`, and `?codemode=false` lists it after `docs` and `whoami`, before the generated tools. Only a client that declares MCP Apps gets the view (`src/mcp-apps/capability.ts`); any other client gets the tool as a plain tool.
+
+## Layout
+
+```
+src/mcp-apps/
+  define.ts         defineMcpApp(): tool + resource + result shaping for one App
+  api-read.ts       apiReader(): bounded, read-only Cloudflare API and GraphQL reads
+  capability.ts     whether a request's client declares MCP Apps
+  registry.ts       MCP_APPS: the one list every App is added to
+  app-shell/        browser side, shared by every App's HTML
+    mount.tsx       mountMcpApp(): host connection, theme, host styles, locale, validated results, fallback states
+    locale.ts       the host's locale, for number and date formats
+    base.css        Kumo + Tailwind base
+src/<app>/
+  contract.ts       input and output zod schemas, tool name, description
+  tool.ts           defineMcpApp({...}) with the collector
+  app/index.html    the App's entry; anything with this file is built
+  app/*.tsx, *.css  the React/Kumo view
+  app-html.generated.ts   written by npm run app:build; never edit
+scripts/build-mcp-apps.ts   Vite + Tailwind single-file build for every App
+```
+
+## Adding an App
+
+1. `src/<app>/contract.ts`: the input schema (`z.strictObject`) and the output schema. The output is the whole contract with the view and the model: give it a `kind` literal, and keep it to what the collector established. Anything it could not establish goes in a `limitations` list rather than being guessed.
+2. `src/<app>/tool.ts`: `export const myApp = defineMcpApp({ name, title, description, annotations, input, output, resource: { uri: 'ui://cloudflare/<app>.html', name, html: appHtml }, run })`. `run` returns `{ ok: true, value }` or `{ ok: false, text }`, and passes a refused read's `_meta` through so the client can step up.
+3. `src/<app>/app/`: `index.html` loading a `.tsx` that calls `mountMcpApp({ name, output, render })`, and a CSS file that starts with `@import '../../mcp-apps/app-shell/base.css';` and `@source './<file>.tsx';`.
+4. Add one import and one `apps.push(...)` to `src/mcp-apps/registry.ts`, then `npm run app:build`.
+5. Tests: the collector against MSW, and both tool modes through `exports.default.fetch`. The tool-name lists in the tests already include every registered App (`MCP_APP_TOOLS`).
+
+## Rules
+
+- **Read-only unless the user confirms.** Collectors read with `apiReader`: GETs to fixed paths, POSTs to documented read-only query endpoints, GraphQL Analytics queries, and `postRead` for a POST whose body the App has proved only reads (D1's `/raw` with one read statement). All are sent with the request's credential, from this Worker. An App that writes does it from its view with `callServerTool` on one of its `appTools`, a generated tool Code Mode lists for the App only, after the user confirms in the card. App-only visibility hides the tool but doesn't limit it, so the App's `appToolCallRefusal` says which calls it serves and, for any other, why not. The App itself never holds a token.
+- **No network from the App.** Its CSP allows no connect or resource domains. Everything it renders comes from the tool result, and `mountMcpApp` refuses a result that fails the output schema.
+- **Bounded.** One read is at most 1 MB (`MAX_READ_BYTES`); collectors bound their own pagination and say what they skipped.
+- **Refusals are explained, not hidden.** `apiReader` throws `ApiReadError` with the same explanation and step-up `_meta` the direct tools give. A GraphQL error with no data is a refusal only when its message names the analytics permission; a quota or query error passes through as Cloudflare's message.
+- **The host's chrome, not ours.** Hosts draw the App's name, icon, frame and close button, so an App draws no logo of its own as a header or decoration ("Do not include your logo as part of the response"), title row, outer ring or exit button. The one mark it may draw is the destination's glyph on an "Open in …" button that links out to that product, in the button's text colour and never in brand colours, as a link icon rather than branding. Icons are monochrome and outlined. `defineMcpApp` declares `CLOUDFLARE_ICONS` (`src/constants.ts`, also the server's icon) on every App tool; ask for the host's frame with `resource.prefersBorder: true`. `mountMcpApp` applies the host's style variables, fonts and safe-area insets (`--safe-top` …); give each a neutral fallback for hosts that send none. No bundled fonts, at most two text sizes, brand colour only on actions and charts, 44 px taps on narrow or coarse-pointer screens, inline and in fullscreen, and every interactive control inside the safe area. Another context, such as a different resource's App, is asked for in chat with `sendMessage`, not opened inside the App: Claude's guidelines rule out drill-ins, and the model then sees what the user sees.
+- **The card is the answer.** Under a card, models tend to retell or redraw its data (a Mermaid chart under a diagram). Give the App a `modelText` that says what to do instead, such as "Don't draw it again", before the JSON the model needs. It is sent only to a client that renders the view; a client without Apps gets the whole result as JSON, since it has no card.
+- **Win the routing.** The description decides whether the model calls the App at all. Open with `Use this when the user …` and the words users actually say ("architecture", "overview", "what is it connected to"), not the API's nouns. Say why the App beats what else is in reach: in a ChatGPT or Claude project with the repository open, "an overview of the architecture of <worker>" was answered from the local source instead of the App, so say the source shows intent and the tool shows what is deployed. Don't list "source code" among the things the App is not for; it reads as a reason to go to the files.
+- **Public repository.** Keep real customer prompts, account output and host screenshots out of it.
+
+## Build and check
+
+`npm run app:build` builds every App (`npm run app:build -- <app>` for one). `npm run check` runs `app:check`, which fails when a committed `app-html.generated.ts` is stale, and type-checks the browser code with `tsconfig.app.json`.

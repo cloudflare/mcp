@@ -353,7 +353,8 @@ export function defineThresholdAlertApp<Input extends z.ZodObject, Output extend
       preset.target.tools.includes(tool.name)
     ),
     // Only the bodies this card builds, and deletes by id: see `isPresetWrite`.
-    allowsAppToolCall: (name, args) => isPresetWrite(preset, { name, arguments: args }),
+    appToolCallRefusal: (name, args) =>
+      isPresetWrite(preset, { name, arguments: args }) ? undefined : APP_TOOL_CALL_REFUSED(name),
     modelText: thresholdAlertModelText,
     run: collect
   })
