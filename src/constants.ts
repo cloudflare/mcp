@@ -58,7 +58,8 @@ interface CloudflareRequestOptions {
   path: string;
   query?: Record<string, string | number | boolean | undefined>;
   // Request headers the endpoint declares, such as { "cf-r2-jurisdiction": "eu" } for an R2 bucket
-  // in a jurisdiction, or { "If-Match": etag }. Authorization is always the session's.
+  // in a jurisdiction, or { "If-Match": etag }. Authorization is the session's except on Pages and
+  // Workers asset upload POSTs, which take { Authorization: "Bearer <upload JWT>" }.
   headers?: Record<string, string>;
   // A string, bytes (Uint8Array, ArrayBuffer), Blob, FormData, URLSearchParams or stream is sent as
   // it is. Any other value is sent as JSON. Content-Type defaults to application/json for JSON and
