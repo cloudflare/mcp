@@ -280,7 +280,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
                 className="wd-warn-ico"
                 aria-hidden="true"
               />
-              <span className="wd-warn-text" role="status">
+              <span className="wd-warn-text" role="status" title={coverage.bannerText ?? undefined}>
                 {coverage.bannerText}
               </span>
               <DisclosureButton
@@ -450,7 +450,9 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
         <div className="wd-health-strip" data-section="health">
           <span className="wd-health-mark">
             <WorkerIcon />
-            <span className="wd-health-name">{model.workerName}</span>
+            <span className="wd-health-name" title={model.workerName}>
+              {model.workerName}
+            </span>
             <WorkerDot />
           </span>
           <div className="wd-health-obs">
@@ -521,13 +523,18 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
               {visibleBindings.map((item) => (
                 <li key={item.id} className="wd-bind-item">
                   <span className="wd-b-type">{item.typeShort}</span>
-                  <span className="wd-b-name">{item.bindingName}</span>
+                  <span className="wd-b-name" title={item.bindingName}>
+                    {item.bindingName}
+                  </span>
                   <span className="wd-b-arrow" aria-hidden="true">
                     →
                   </span>
                   {/* "name unread" wraps under its own target, so it never narrows the others. */}
                   <span className="wd-b-target-cell">
-                    <span className={item.unresolvedName ? 'wd-b-target wd-mono' : 'wd-b-target'}>
+                    <span
+                      className={item.unresolvedName ? 'wd-b-target wd-mono' : 'wd-b-target'}
+                      title={item.primaryText}
+                    >
                       {item.primaryText}
                     </span>
                     {item.unresolvedName ? <span className="wd-b-unk">name unread</span> : null}
@@ -1142,7 +1149,9 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
       {model.coverage.hasGaps && model.coverage.bannerText ? (
         <div className="wd-warn-strip" role="status" data-coverage-banner="">
           <WarningCircleIcon size={13} weight="bold" className="wd-warn-ico" aria-hidden="true" />
-          <span className="wd-warn-text">{model.coverage.bannerText}</span>
+          <span className="wd-warn-text" title={model.coverage.bannerText}>
+            {model.coverage.bannerText}
+          </span>
         </div>
       ) : null}
 
@@ -1281,7 +1290,9 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                                   <BreakableHost text={item.primaryText} />
                                 </span>
                                 {item.secondaryText && item.kind === 'serviceBinding' ? (
-                                  <span className="wd-fs-meta">{item.secondaryText}</span>
+                                  <span className="wd-fs-meta" title={item.secondaryText}>
+                                    {item.secondaryText}
+                                  </span>
                                 ) : null}
                               </button>
                             </li>
@@ -1449,11 +1460,16 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                                   )
                                 }
                               >
-                                <span className="wd-mono wd-strong wd-fs-bname">
+                                <span
+                                  className="wd-mono wd-strong wd-fs-bname"
+                                  title={item.bindingName}
+                                >
                                   {item.bindingName}
                                 </span>
                                 <ArrowRightIcon size={12} className="wd-muted" aria-hidden="true" />
-                                <span className="wd-fs-val wd-fs-btarget">{item.primaryText}</span>
+                                <span className="wd-fs-val wd-fs-btarget" title={item.primaryText}>
+                                  {item.primaryText}
+                                </span>
                               </button>
                             </li>
                           ))}

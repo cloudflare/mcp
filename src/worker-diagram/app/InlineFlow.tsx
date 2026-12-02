@@ -485,7 +485,9 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
       <div className="wd-service-card">
         <div className="wd-service-head wd-fl-whead" data-fl-anchor="">
           <WorkerIcon className="wd-code-ico" />
-          <span className="wd-service-name wd-fl-wname">{model.workerName}</span>
+          <span className="wd-service-name wd-fl-wname" title={model.workerName}>
+            {model.workerName}
+          </span>
           <WorkerDot />
         </div>
         <div className="wd-service-sec wd-fl-obs">
@@ -679,7 +681,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
                 className="wd-warn-ico"
                 aria-hidden="true"
               />
-              <span className="wd-warn-text" role="status">
+              <span className="wd-warn-text" role="status" title={coverage.bannerText ?? undefined}>
                 {coverage.bannerText}
               </span>
               <Disclosure

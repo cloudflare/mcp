@@ -792,6 +792,11 @@ body {
 }
 
 .wd-b-name {
+  /* A long binding name is cut (its title has it whole), so the arrow and target stay on the card. */
+  min-width: 0;
+  max-width: 40cqi;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-family: var(--wd-mono);
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
@@ -864,11 +869,11 @@ body {
 }
 
 .wd-cov-label {
+  /* A narrow inspector wraps the label rather than cutting it: these are its only words. */
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-weight: var(--wd-w-em);
   color: var(--wd-fg);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .wd-cov-val {
@@ -1084,7 +1089,13 @@ body {
 }
 
 .wd-fs-meta {
-  flex: none;
+  /* The binding name beside a calling Worker: cut (title has it), never squeezing the Worker. */
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: var(--wd-t-body);
   color: var(--muted);
 }
@@ -1219,7 +1230,8 @@ body {
 }
 
 .wd-kv-row > :first-child {
-  white-space: nowrap;
+  /* In a narrow node the label wraps, so its pill stays inside the node's border. */
+  min-width: 0;
 }
 
 .wd-leader {
@@ -1314,13 +1326,13 @@ body {
 }
 
 .wd-sb-title {
+  /* The inspector's heading names what is selected, so a long name wraps rather than being cut. */
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
   font-weight: var(--wd-w-em);
   color: var(--wd-fg);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .wd-sb-note {
@@ -2145,6 +2157,11 @@ body {
   flex-basis: 100%;
   min-width: 0;
   color: var(--wd-fg);
+}
+
+/* A long name is cut, never the Worker glyph beside it. */
+.wd-shelled .wd-health-mark > svg {
+  flex: none;
 }
 
 .wd-health-name {
