@@ -81,10 +81,10 @@ All rules hold since these were fixed. Each path is a `regression` in `conforman
 | `Unlocked`, `Saving`, `CautionOk`, clicks | `src/workers-usage-alert/app/usage-alert-app.tsx`: `locked`, `saving`, `submit`, `onUndo`, `step`, the Undo/Edit buttons, the action `Radio.Group`, the caution `Checkbox`   |
 | `Versioned`, `Accepts`                    | `src/threshold-alert/presets.ts`: `ALERTING_POLICY`, `SPEND_POLICY` (`ifMatch`), `WORKERS_SPEND.actions`                                                                     |
 
-**Sync commit: `a3301dc0`.** The model was last confirmed to describe the files above at this commit. To see whether it needs another look:
+**Sync commit: `d7c516cf`.** The model was last confirmed to describe the files above at this commit. To see whether it needs another look:
 
 ```sh
-git diff --stat a3301dc0 -- src/threshold-alert/form.ts src/threshold-alert/create.ts src/threshold-alert/presets.ts src/workers-usage-alert/app/usage-alert-app.tsx src/tools/forge-tools.ts src/utils/fetch-retry.ts src/tools/api-call-result.ts
+git diff --stat d7c516cf -- src/threshold-alert/form.ts src/threshold-alert/create.ts src/threshold-alert/presets.ts src/workers-usage-alert/app/usage-alert-app.tsx src/tools/forge-tools.ts src/utils/fetch-retry.ts src/tools/api-call-result.ts
 ```
 
 Move the sync commit forward only after you have read those changes, confirmed that `CardWrites.tla` still describes them (or changed it), and `check.sh` passes.
