@@ -277,6 +277,20 @@ export function unconfirmedNote(phase: Phase, noun: string): string | null {
     : `No answer from Cloudflare, so this ${noun} may already exist. Check this account before creating it again.`
 }
 
+/**
+ * The account line's warning when the account's existing settings couldn't be
+ * read (`existingAlerts: null`): without it the card reads as an account with
+ * none, and Create could add a second one on the same number.
+ */
+export function unreadExistingNote(
+  existing: ReadonlyArray<unknown> | null,
+  label: string
+): string | null {
+  return existing === null
+    ? `Couldn’t check for an existing ${label}, so one may already be set.`
+    : null
+}
+
 /** The done line's second half after an Undo that didn't delete. */
 export function undoFailureLine(undo: UndoFailure, noun: string): string {
   return undo.unconfirmed

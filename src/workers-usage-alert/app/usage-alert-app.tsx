@@ -40,7 +40,8 @@ import {
   handoffOf,
   hintFor,
   undoFailureLine,
-  unconfirmedNote
+  unconfirmedNote,
+  unreadExistingNote
 } from '../../threshold-alert/form'
 import type { Phase, Step, WriteContext } from '../../threshold-alert/form'
 import { EMAIL, fmtDay, fmtDays, formatsFor, monthShort, sig as ratio } from './format'
@@ -711,6 +712,7 @@ function UsageAlertCard({
       </div>
     ))
   const existing = p.existingAlerts ?? []
+  const unreadExisting = unreadExistingNote(p.existingAlerts, preset.copy.label)
   const state = view === 'chart' ? (entered ? 'ready' : 'entering') : view
 
   return (
@@ -906,10 +908,15 @@ function UsageAlertCard({
           />
         )}
         {/* Create writes to this account: name it before the click, since the model may have picked it.
-            What already watches the same number there follows in the same line. */}
-        {ready && account && (
-          <p className="note">
-            Account: <bdi>{account}</bdi>
+            What already watches the same number there follows in the same line, or that it couldn't be read. */}
+        {ready && (account || unreadExisting) && (
+          <p className="note" data-tone={unreadExisting ? 'warn' : undefined}>
+            {account && (
+              <>
+                Account: <bdi>{account}</bdi>
+              </>
+            )}
+            {unreadExisting && `${account ? '. ' : ''}${unreadExisting}`}
             {existing.length > 0 && '. Already on it: '}
             {existing.map((a, i) => (
               <span key={i}>

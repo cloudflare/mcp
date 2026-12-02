@@ -7,7 +7,8 @@ import {
   handoffOf,
   hintFor,
   undoFailureLine,
-  unconfirmedNote
+  unconfirmedNote,
+  unreadExistingNote
 } from '../src/threshold-alert/form'
 import type { Phase, WriteContext } from '../src/threshold-alert/form'
 import { isPresetWrite } from '../src/threshold-alert/write-guard'
@@ -198,6 +199,30 @@ describe('a spending limit, which stops every Worker', () => {
         unconfirmedCaution: caution
       })
     ).toMatchObject({ tone: 'bad', text: 'Confirm first' })
+  })
+})
+
+describe('existing settings the server couldn’t read', () => {
+  it('warns that one may already be set, for every preset', () => {
+    for (const preset of [
+      WORKERS_REQUESTS_MONITOR,
+      WORKERS_REQUESTS_BILLING,
+      R2_STORAGE_BILLING,
+      WORKERS_SPEND
+    ]) {
+      const note = unreadExistingNote(null, preset.copy.label)
+
+      expect(note).toBe(
+        `Couldn’t check for an existing ${preset.copy.label}, so one may already be set.`
+      )
+    }
+  })
+
+  it('says nothing when they were read, none or some', () => {
+    const label = WORKERS_SPEND.copy.label
+
+    expect(unreadExistingNote([], label)).toBeNull()
+    expect(unreadExistingNote([{ id: 'sp_1' }], label)).toBeNull()
   })
 })
 
