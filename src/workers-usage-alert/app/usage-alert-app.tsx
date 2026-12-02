@@ -1301,6 +1301,8 @@ function placeholder(
 mountMcpApp({
   name: 'Cloudflare threshold alert',
   output: WorkersThresholdPreviewSchema,
+  // Inline only (H1-22): the card is sized for the conversation, so hosts aren't told it has a fullscreen view.
+  displayModes: ['inline'],
   render: (preview, { app }) => (
     <UsageAlertCard key={preview.checkedAt} preview={preview} app={app} />
   ),

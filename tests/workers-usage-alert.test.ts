@@ -19,6 +19,7 @@ import { MCP_URL, modernMcpRequest, parseMcpResult } from './helpers/mcp'
 import { connectWithOAuth } from './helpers/oauth'
 import { clearSpec, seedSpec } from './helpers/spec'
 import { server } from './setup/msw'
+import { appHtml } from '../src/workers-usage-alert/app-html.generated'
 
 const ACCOUNT = '023e105f4ecef8ad9ca31a8372d0c353'
 const TOKEN = 'usage-alert-token'
@@ -770,5 +771,12 @@ describe('createPolicy', () => {
     )
 
     expect(result).toEqual({ status: 'unavailable' })
+  })
+})
+
+describe('threshold card view', () => {
+  it('tells hosts it is inline only, so none offers fullscreen (H1-22)', () => {
+    // mountMcpApp sends displayModes as ui/initialize's appCapabilities.availableDisplayModes.
+    expect(appHtml).toMatch(/displayModes:\[[`'"]inline[`'"]\]/)
   })
 })
