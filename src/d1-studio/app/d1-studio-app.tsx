@@ -674,7 +674,8 @@ export function PagerPos({ p }: { p: PagerState }) {
   return (
     // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An explicit live region is announced in every screen reader; <output>'s implicit one isn't.
     <span className="dq-pos" role="status" aria-live="polite">
-      <span className="a17-posline">
+      {/* A label, so a tap anywhere on "Rows 1–100 of 5,000" goes to the field (a 44 px target on touch). */}
+      <label className="a17-posline">
         <span className="dq-wide-in">Rows </span>
         <input
           className="a17-rowfield"
@@ -711,7 +712,7 @@ export function PagerPos({ p }: { p: PagerState }) {
         {/* While a row is typed the range waits for Enter: "Rows [25,001] of 50,000 ↵". */}
         <span>{draft !== undefined ? ` of ${count(p.total)}` : to}</span>
         {draft !== undefined && <span className="a17-enter"> ↵</span>}
-      </span>
+      </label>
     </span>
   )
 }

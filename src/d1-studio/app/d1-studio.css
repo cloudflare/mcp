@@ -2553,6 +2553,11 @@ button.dq-diff {
     min-width: 44px;
     height: 44px;
   }
+  /* Go to row: its label (the whole "Rows 1–100 of 5,000") is the 44 px target, without moving the line. */
+  .a17-posline {
+    padding-block: 12px;
+    margin-block: -12px;
+  }
   /* The SQL field: a one-line query still gives a 44 px field to tap into. */
   .dq-edinput,
   .cx-edinput {
