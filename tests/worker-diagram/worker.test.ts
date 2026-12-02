@@ -13,6 +13,7 @@ import {
 } from '../helpers/mcp'
 import { server } from '../setup/msw'
 import { CLOUDFLARE_ICONS } from '../../src/constants'
+import { MCP_APP_TOOLS } from '../../src/mcp-apps/registry'
 import {
   DIAGRAM_RESOURCE_URI,
   DIAGRAM_TOOL_TITLE,
@@ -267,14 +268,16 @@ describe.each([DIRECT_URL, MCP_URL])('Worker diagram integration at %s', (url) =
     expect(body.result).not.toHaveProperty('structuredContent')
   })
 
-  it('adds only the diagram to Code Mode', async () => {
+  it('adds the diagram to Code Mode with the other Apps', async () => {
     const body = await parseMcpResult(await exports.default.fetch(mcpToolListRequest(TOKEN)))
-    expect(body.result?.tools?.map((tool) => tool.name)).toEqual([
+    const names = body.result?.tools?.map((tool) => tool.name)
+    expect(names).toEqual([
       'docs',
       'search',
       'execute',
       'whoami',
-      'workers_diagram'
+      ...MCP_APP_TOOLS.map((tool) => tool.name)
     ])
+    expect(names).toContain('workers_diagram')
   })
 })
