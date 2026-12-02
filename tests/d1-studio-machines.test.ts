@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { D1Outcome, D1Query } from '../src/d1-studio/contract'
-import { fitColumns, serializeRows } from '../src/d1-studio/app/format'
+import { fitColumns, noRowsLine, serializeRows } from '../src/d1-studio/app/format'
 import {
   CONSOLE_PAGE_ROWS,
   PAGE_ROWS,
@@ -157,6 +157,14 @@ describe('D1 errors', () => {
         errors: [{ code: 7500, message: 'no such table: nope: SQLITE_ERROR' }]
       })
     ).toEqual({ status: 'failed', error: 'no such table: nope', token: 'nope' })
+  })
+})
+
+describe('noRowsLine', () => {
+  it('says how many rows D1 read only when it read some', () => {
+    expect(noRowsLine(1204)).toBe('No rows matched (1,204 read).')
+    expect(noRowsLine(0)).toBe('No rows matched.')
+    expect(noRowsLine(null)).toBe('No rows matched.')
   })
 })
 

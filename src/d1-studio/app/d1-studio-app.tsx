@@ -30,7 +30,7 @@ import { D1StudioInputSchema, D1StudioResultSchema, MODEL_ROWS } from '../contra
 import type { D1Cell, D1Outcome, D1Query, D1StudioResult } from '../contract'
 import { Console, titleOf, useConsoleHistory } from './console'
 import { CopyToastHost, copyAllRows, copyRows, copyScope, copyText, useCopyToast } from './copy'
-import { FORMAT_LABEL, columnType, count, duration, fitColumns } from './format'
+import { FORMAT_LABEL, columnType, count, duration, fitColumns, noRowsLine } from './format'
 import {
   PAGE_ROWS,
   SEND_TIMEOUT_MS,
@@ -1038,14 +1038,7 @@ function StateLine({ outcome, kind, env }: { outcome: D1Outcome; kind: CardKind;
     )
   }
   if (kind === 'none') {
-    return (
-      <p className="dq-line2">
-        The query matched no rows
-        {typeof outcome.meta.rowsRead === 'number' &&
-          ` after reading ${count(outcome.meta.rowsRead)}`}
-        .
-      </p>
-    )
+    return <p className="dq-line2">{noRowsLine(outcome.meta.rowsRead)}</p>
   }
   if (kind === 'empty-db') {
     return (

@@ -106,3 +106,10 @@ export function fitColumns(
   }
   return k
 }
+
+/** An empty result's line under the SQL: how many rows D1 looked at, when it looked at any ("read 0" says nothing). */
+export function noRowsLine(rowsRead: number | null | undefined): string {
+  return typeof rowsRead === 'number' && rowsRead > 0
+    ? `No rows matched (${count(rowsRead)} read).`
+    : 'No rows matched.'
+}
