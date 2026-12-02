@@ -1687,11 +1687,14 @@ export function PendingCard({ scriptName }: { scriptName?: string }) {
 export function ErrorCard({
   scriptName,
   message,
+  hint,
   onRetry,
   onSendList
 }: {
   scriptName?: string
   message: string
+  /** A line under the message for this kind of error, or none where the message says it all. */
+  hint: string | null
   onRetry?: () => void
   onSendList?: (draftMessage: string) => Promise<void>
 }) {
@@ -1723,45 +1726,47 @@ export function ErrorCard({
         />
         <p className="wd-err-msg">{safeText(message)}</p>
       </div>
-      <footer className="wd-footer">
-        <span className="wd-footer-note" role="status">
-          {listState === 'sent'
-            ? 'Asked in chat to list your Workers.'
-            : listState === 'error'
-              ? 'Could not send message to chat.'
-              : 'Check the Worker name or token permissions.'}
-        </span>
-        <div className="wd-footer-acts">
-          {onRetry ? (
-            <button
-              type="button"
-              className="wd-btn wd-btn-ghost wd-tap-target"
-              data-action="callServerTool"
-              onClick={onRetry}
-            >
-              Try again
-            </button>
-          ) : null}
-          {onSendList ? (
-            <button
-              type="button"
-              className="wd-btn wd-btn-primary wd-tap-target"
-              data-action="sendMessage"
-              disabled={listState === 'sending' || listState === 'sent'}
-              onClick={handleList}
-            >
-              <PaperPlaneRightIcon size={12} weight="bold" aria-hidden="true" />
-              <span>
-                {listState === 'sending'
-                  ? 'Asking…'
-                  : listState === 'sent'
-                    ? 'Asked in chat'
-                    : 'List my Workers'}
-              </span>
-            </button>
-          ) : null}
-        </div>
-      </footer>
+      {hint || onRetry || onSendList ? (
+        <footer className="wd-footer">
+          <span className="wd-footer-note" role="status">
+            {listState === 'sent'
+              ? 'Asked in chat to list your Workers.'
+              : listState === 'error'
+                ? 'Could not send message to chat.'
+                : hint}
+          </span>
+          <div className="wd-footer-acts">
+            {onRetry ? (
+              <button
+                type="button"
+                className="wd-btn wd-btn-ghost wd-tap-target"
+                data-action="callServerTool"
+                onClick={onRetry}
+              >
+                Try again
+              </button>
+            ) : null}
+            {onSendList ? (
+              <button
+                type="button"
+                className="wd-btn wd-btn-primary wd-tap-target"
+                data-action="sendMessage"
+                disabled={listState === 'sending' || listState === 'sent'}
+                onClick={handleList}
+              >
+                <PaperPlaneRightIcon size={12} weight="bold" aria-hidden="true" />
+                <span>
+                  {listState === 'sending'
+                    ? 'Asking…'
+                    : listState === 'sent'
+                      ? 'Asked in chat'
+                      : 'List my Workers'}
+                </span>
+              </button>
+            ) : null}
+          </div>
+        </footer>
+      ) : null}
     </section>
   )
 }

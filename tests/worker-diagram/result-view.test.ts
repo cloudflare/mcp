@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { WorkerDiagramSchema } from '../../src/worker-diagram/contract'
-import { UNREADABLE_RESULT_MESSAGE, resultView } from '../../src/worker-diagram/app/result-view'
+import { DIAGRAM_ERRORS, WorkerDiagramSchema } from '../../src/worker-diagram/contract'
+import { WWW_AUTHENTICATE_META_KEY } from '../../src/scope-challenge'
+import {
+  UNREADABLE_RESULT_MESSAGE,
+  STEP_UP_META_KEY,
+  errorAdvice,
+  resultView
+} from '../../src/worker-diagram/app/result-view'
 
 const diagram = WorkerDiagramSchema.parse({
   version: 1,
@@ -31,6 +37,7 @@ describe('what the Worker diagram card shows for a result', () => {
   it("shows a tool error's own message", () => {
     expect(resultView({ isError: true, content: text('No Worker named "x".') })).toEqual({
       kind: 'error',
+      errorKind: 'notFound',
       message: 'No Worker named "x".'
     })
   })
@@ -40,7 +47,56 @@ describe('what the Worker diagram card shows for a result', () => {
       { structuredContent: { version: 2, nope: true }, content: text('{"version":2,"nope":true}') },
       { content: text('only text') }
     ]) {
-      expect(resultView(result)).toEqual({ kind: 'error', message: UNREADABLE_RESULT_MESSAGE })
+      expect(resultView(result)).toEqual({
+        kind: 'error',
+        errorKind: 'unreadable',
+        message: UNREADABLE_RESULT_MESSAGE
+      })
     }
+  })
+})
+
+describe('what an error card offers', () => {
+  const kindOf = (text: string) => {
+    const view = resultView({ isError: true, content: [{ type: 'text', text }] })
+    return view.kind === 'error' ? view.errorKind : 'ready'
+  }
+
+  it('reads each collector error as its kind', () => {
+    expect(kindOf(DIAGRAM_ERRORS.cancelled)).toBe('cancelled')
+    expect(kindOf(DIAGRAM_ERRORS.notFoundIn(3))).toBe('notFound')
+    expect(kindOf(DIAGRAM_ERRORS.notFoundInAccount('x', 'a'))).toBe('notFound')
+    expect(kindOf(DIAGRAM_ERRORS.ambiguous('A (1), B (2)'))).toBe('needsAccount')
+    expect(kindOf(DIAGRAM_ERRORS.tooManyAccounts)).toBe('needsAccount')
+    expect(kindOf(DIAGRAM_ERRORS.rootDenied)).toBe('refused')
+    expect(kindOf(DIAGRAM_ERRORS.rootFailed)).toBe('failed')
+    expect(kindOf('Something else')).toBe('other')
+  })
+
+  it('reads a step-up for a missing scope as a refusal, whatever its text', () => {
+    expect(STEP_UP_META_KEY).toBe(WWW_AUTHENTICATE_META_KEY)
+    const view = resultView({
+      isError: true,
+      content: [{ type: 'text', text: 'GET /accounts/a/workers/scripts/x/settings was refused.' }],
+      _meta: { [WWW_AUTHENTICATE_META_KEY]: ['Bearer error="insufficient_scope"'] }
+    })
+    expect(view).toMatchObject({ kind: 'error', errorKind: 'refused' })
+  })
+
+  it('offers Try again only where asking again can change the answer', () => {
+    expect(errorAdvice('failed').retry).toBe(true)
+    expect(errorAdvice('cancelled').retry).toBe(true)
+    for (const kind of ['notFound', 'needsAccount', 'refused', 'disconnected'] as const) {
+      expect(errorAdvice(kind).retry).toBe(false)
+    }
+  })
+
+  it('gives no hint that repeats the message or blames the Worker name for a host problem', () => {
+    for (const kind of ['cancelled', 'disconnected', 'unreadable', 'notFound'] as const) {
+      expect(errorAdvice(kind).hint).toBeNull()
+    }
+    expect(errorAdvice('refused').hint).toMatch(/admin/)
+    expect(errorAdvice('notFound').listWorkers).toBe(true)
+    expect(errorAdvice('disconnected').listWorkers).toBe(false)
   })
 })

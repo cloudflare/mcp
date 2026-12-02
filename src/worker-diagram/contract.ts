@@ -193,3 +193,64 @@ export const DIAGRAM_WHEN_SHOWN =
   "Don't draw it again: no Mermaid, ASCII art, image, or table or list of its bindings, triggers or coverage. Reply in one to three sentences that answer the user's question with the few facts that matter most, such as the Workers and storage it connects to, and leave the rest to the card. The JSON is for answering follow-up questions."
 export const DIAGRAM_TOOL_DESCRIPTION =
   "Use this when the user names a Worker and asks about its architecture, an overview of it, how it is wired or set up, what it is connected to, what calls or triggers it, which URLs reach it, or whether a binding, domain or route is in place. A hyphenated name such as my-app-api is usually a Worker name. Call it even when the Worker's source code or wrangler config is open locally: those show what the code intends, this shows what is deployed on Cloudflare, including the other Workers that call it, which the source cannot show. Read local code afterwards only if the user asks how the code itself works. In MCP Apps-capable chat it shows an interactive architecture diagram. The diagram is the primary answer: do not redraw it or repeat its bindings, entry points, statuses or coverage in a table, list or prose summary. Returns a one-hop diagram of named incoming/outgoing service bindings, resource bindings, queues, dead-letter relationships, domains/routes, workers.dev, cron schedules, tails, deployed-version preview URLs, and per-category discovery coverage. Do not use it for request counts, CPU/latency metrics, log or trace contents, listing all Workers, or mutations such as deploy, delete, or changing bindings/schedules. Call it directly with the Worker name; account_id is optional. Read-only bounded scan; coverage can be incomplete, including reverse discovery. Email input triggers are unsupported; email sending bindings are distinct. Configuration is not observed traffic or exclusive reachability."
+
+/**
+ * The collector's error results. The card reads which one it got to choose its advice, so each is
+ * written once here and matched by `diagramErrorKind`.
+ */
+export const DIAGRAM_ERRORS = {
+  cancelled: 'Worker diagram collection cancelled.',
+  tooManyAccounts:
+    'This sign-in reaches too many accounts to search. Pass account_id for the account that has this Worker.',
+  accountMismatch: 'Worker diagram account does not match this account credential.',
+  rootDenied:
+    'This sign-in can’t read this Worker’s settings. It needs Workers Scripts Read on the account.',
+  rootFailed: 'Cloudflare didn’t return this Worker’s settings.',
+  failedSafely: 'Worker diagram collection failed safely.',
+  notFoundIn: (accounts: number) =>
+    `No Worker with that name was found in the ${accounts} accounts this sign-in can read. Check the Worker name, or pass account_id.`,
+  notFoundInAccount: (scriptName: string, accountId: string) =>
+    `No Worker named "${scriptName}" in account ${accountId}. A binding to it may name a deleted Worker, or one in another account.`,
+  ambiguous: (accounts: string) =>
+    `More than one account has a Worker with that name: ${accounts}. Pass account_id for the one you mean.`
+} as const
+
+/**
+ * What kind of error a `workers_diagram` error result is:
+ * - `notFound`: no Worker by that name, and `needsAccount`: the account is missing or wrong.
+ *   Asking again gives the same answer.
+ * - `refused`: the sign-in lacks a permission. Asking again gives the same answer.
+ * - `failed`: Cloudflare didn't answer, which can pass.
+ * - `cancelled`: the request was stopped.
+ * - `other`: any other text, such as a scope step-up's.
+ */
+export type DiagramErrorKind =
+  | 'notFound'
+  | 'needsAccount'
+  | 'refused'
+  | 'failed'
+  | 'cancelled'
+  | 'other'
+
+export function diagramErrorKind(text: string): DiagramErrorKind {
+  if (text === DIAGRAM_ERRORS.cancelled) {
+    return 'cancelled'
+  }
+  if (text.startsWith('No Worker with that name') || text.startsWith('No Worker named "')) {
+    return 'notFound'
+  }
+  if (
+    text === DIAGRAM_ERRORS.tooManyAccounts ||
+    text === DIAGRAM_ERRORS.accountMismatch ||
+    text.startsWith('More than one account has a Worker with that name')
+  ) {
+    return 'needsAccount'
+  }
+  if (text === DIAGRAM_ERRORS.rootDenied) {
+    return 'refused'
+  }
+  if (text === DIAGRAM_ERRORS.rootFailed || text === DIAGRAM_ERRORS.failedSafely) {
+    return 'failed'
+  }
+  return 'other'
+}

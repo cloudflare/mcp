@@ -8,7 +8,8 @@ import { Diagram, ErrorCard, PendingCard } from './Diagram'
 import type { HostBridge } from './Diagram'
 import { hostAbilities } from './host-abilities'
 import type { HostAbilities } from './host-abilities'
-import { resultView } from './result-view'
+import { errorAdvice, resultView } from './result-view'
+import type { ErrorKind } from './result-view'
 import './worker-diagram.css'
 
 /** Tool arguments as the host bridge types them. */
@@ -17,7 +18,7 @@ type ToolArguments = Parameters<App['callServerTool']>[0]['arguments']
 type ViewState =
   | { kind: 'pending'; scriptName?: string }
   | { kind: 'ready'; diagram: WorkerDiagram }
-  | { kind: 'error'; scriptName?: string; message: string }
+  | { kind: 'error'; scriptName?: string; errorKind: ErrorKind; message: string }
 
 function applyTheme(mode: string | undefined) {
   if (!mode) {
@@ -83,6 +84,7 @@ function WorkerDiagramApp() {
       isError?: boolean
       structuredContent?: unknown
       content?: Array<{ type: string; text?: string }>
+      _meta?: object
     }) => {
       settled = true
       syncHost()
@@ -122,7 +124,12 @@ function WorkerDiagramApp() {
         return
       }
       settled = true
-      setState({ kind: 'error', scriptName: currentScript, message: 'Request cancelled.' })
+      setState({
+        kind: 'error',
+        scriptName: currentScript,
+        errorKind: 'cancelled',
+        message: 'Request cancelled.'
+      })
     }
 
     app
@@ -135,6 +142,7 @@ function WorkerDiagramApp() {
           setState({
             kind: 'error',
             scriptName: currentScript,
+            errorKind: 'disconnected',
             message: 'Could not connect to the host. The text result remains available.'
           })
         }
@@ -176,8 +184,9 @@ function WorkerDiagramApp() {
   }
 
   if (state.kind === 'error') {
+    const advice = errorAdvice(state.errorKind)
     const canRetry = Boolean(
-      abilities.canCallTools && lastArgs && typeof lastArgs.script_name === 'string'
+      advice.retry && abilities.canCallTools && lastArgs && typeof lastArgs.script_name === 'string'
     )
     return (
       <ErrorCard
@@ -199,13 +208,19 @@ function WorkerDiagramApp() {
                     setState({
                       kind: 'error',
                       scriptName: state.scriptName,
+                      errorKind: 'failed',
                       message: error instanceof Error ? error.message : 'Retry failed.'
                     })
                   })
               }
             : undefined
         }
-        onSendList={abilities.canSendMessage ? (text) => host.sendMessage(text) : undefined}
+        hint={advice.hint}
+        onSendList={
+          advice.listWorkers && abilities.canSendMessage
+            ? (text) => host.sendMessage(text)
+            : undefined
+        }
       />
     )
   }

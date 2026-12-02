@@ -10,7 +10,7 @@ import { USER_AGENT } from '../constants'
 import { apiCallResult } from '../tools/api-call-result'
 import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
 import type { ScopeChallenge } from '../scope-challenge'
-import { WorkerDiagramSchema } from './contract'
+import { DIAGRAM_ERRORS, WorkerDiagramSchema } from './contract'
 import type { DiagramInput, WorkerDiagram } from './contract'
 import { projectConfiguration } from './project'
 import type { DeployedVersion, QueueProducer } from './project'
@@ -153,9 +153,7 @@ async function findWorkerAccount(
   }
   const accounts = props.accounts.filter((account) => /^[a-fA-F0-9]{32}$/.test(account.id))
   if (!accounts.length) {
-    return failure(
-      'This sign-in reaches too many accounts to search. Pass account_id for the account that has this Worker.'
-    )
+    return failure(DIAGRAM_ERRORS.tooManyAccounts)
   }
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
   const base = env.CLOUDFLARE_API_BASE.replace(/\/$/, '')
@@ -179,19 +177,17 @@ async function findWorkerAccount(
     })
   )
   if (signal.aborted) {
-    return failure('Worker diagram collection cancelled.')
+    return failure(DIAGRAM_ERRORS.cancelled)
   }
   const matches = probes.filter((account) => account !== undefined)
   if (matches.length === 1) {
     return matches[0].id
   }
   if (!matches.length) {
-    return failure(
-      `No Worker with that name was found in the ${accounts.length} accounts this sign-in can read. Check the Worker name, or pass account_id.`
-    )
+    return failure(DIAGRAM_ERRORS.notFoundIn(accounts.length))
   }
   return failure(
-    `More than one account has a Worker with that name: ${matches.map((account) => `${account.name} (${account.id})`).join(', ')}. Pass account_id for the one you mean.`
+    DIAGRAM_ERRORS.ambiguous(matches.map((account) => `${account.name} (${account.id})`).join(', '))
   )
 }
 
@@ -287,7 +283,7 @@ export async function collectWorkerDiagram(
   }
   const input = { account_id: account, script_name: requested.script_name }
   if (props.type === 'account_token' && props.account.id !== input.account_id) {
-    return failure('Worker diagram account does not match this account credential.')
+    return failure(DIAGRAM_ERRORS.accountMismatch)
   }
 
   const controller = new AbortController()
@@ -298,6 +294,7 @@ export async function collectWorkerDiagram(
   let attempts = 0
   let rootEstablished = false
   let rootMissing = false
+  let rootDenied = false
   const worker: WorkerDiagram['worker'] = { name: input.script_name }
   const relationships: Array<Relationship> = []
   const relationshipKeys = new Set<string>()
@@ -684,6 +681,9 @@ export async function collectWorkerDiagram(
         await read('settings', scriptPath).catch((error: unknown) => {
           if (isReadFailure(error) && error.status === 404) {
             rootMissing = true
+          }
+          if (isReadFailure(error) && error.denied) {
+            rootDenied = true
           }
           throw error
         })
@@ -1201,20 +1201,16 @@ export async function collectWorkerDiagram(
       return error.result
     }
     if (signal.aborted || (isStop(error) && error.reason === 'cancelled')) {
-      return failure('Worker diagram collection cancelled.')
+      return failure(DIAGRAM_ERRORS.cancelled)
     }
     if (rootMissing) {
-      return failure(
-        `No Worker named "${input.script_name}" in account ${input.account_id}. A binding to it may name a deleted Worker, or one in another account.`
-      )
+      return failure(DIAGRAM_ERRORS.notFoundInAccount(input.script_name, input.account_id))
     }
     if (!rootEstablished) {
-      return failure(
-        'Worker diagram unavailable. Verify the account and Worker and their read permissions.'
-      )
+      return failure(rootDenied ? DIAGRAM_ERRORS.rootDenied : DIAGRAM_ERRORS.rootFailed)
     }
     if (!isStop(error)) {
-      return failure('Worker diagram collection failed safely.')
+      return failure(DIAGRAM_ERRORS.failedSafely)
     }
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- coverage holds exactly the schema's keys.
     for (const key of Object.keys(coverage) as Array<CoverageKey>) {
@@ -1232,7 +1228,7 @@ export async function collectWorkerDiagram(
     controller.abort()
   }
   if (signal.aborted) {
-    return failure('Worker diagram collection cancelled.')
+    return failure(DIAGRAM_ERRORS.cancelled)
   }
   if (queueProducers.length) {
     const queues = coverage.queues

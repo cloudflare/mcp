@@ -4,7 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { collectWorkerDiagram } from '../../src/worker-diagram/collect'
 import worker from '../../src/index'
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
-import { WorkerDiagramSchema } from '../../src/worker-diagram/contract'
+import {
+  DIAGRAM_ERRORS,
+  WorkerDiagramSchema,
+  diagramErrorKind
+} from '../../src/worker-diagram/contract'
 import { workerPresentation } from '../../src/worker-diagram/app/presentation'
 import { buildCompactModel } from '../../src/worker-diagram/app/model'
 import { ScopeChallenge } from '../../src/scope-challenge'
@@ -262,6 +266,24 @@ describe('Worker diagram collector through the real Worker', () => {
       ]
     })
     expect(result).not.toHaveProperty('structuredContent')
+  })
+
+  it('says the sign-in cannot read a Worker whose settings are refused, not that it is unavailable', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`, () =>
+        HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+          status: 403
+        })
+      )
+    )
+
+    const result = (await call()).result!
+
+    expect(result).toMatchObject({
+      isError: true,
+      content: [{ type: 'text', text: DIAGRAM_ERRORS.rootDenied }]
+    })
+    expect(diagramErrorKind(DIAGRAM_ERRORS.rootDenied)).toBe('refused')
   })
 
   it('does not invent logs or traces state when settings corrupt it', async () => {

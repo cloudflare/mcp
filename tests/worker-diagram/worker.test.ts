@@ -237,7 +237,7 @@ describe.each([DIRECT_URL, MCP_URL])('Worker diagram integration at %s', (url) =
         content: [
           {
             type: 'text',
-            text: 'Worker diagram unavailable. Verify the account and Worker and their read permissions.'
+            text: 'Cloudflare didn’t return this Worker’s settings.'
           }
         ]
       })
