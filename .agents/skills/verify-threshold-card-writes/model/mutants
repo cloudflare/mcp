@@ -4,3 +4,9 @@ Alerting|NoUntoldOrphan|s/(CreateLostButMade ==.*?)toldMaybe' = TRUE/$1toldMaybe
 Alerting|NoSilentDuplicate|s/(CreateDone ==.*?)madeId' = nextId/$1madeId' = madeId/s|afterCreate 'done' stops returning `made`, so the next click creates again
 Alerting|NoSilentDuplicate|s/YouClickCreate ==\n    \/\\ Unlocked \/\\ ~Saving/YouClickCreate ==\n    \/\\ Unlocked/|the button creates even when the card made a setting (no `saving` check)
 Alerting|TypeOK|s/(YouClickEdit ==\n    \/\\ phase \\in \{)/$1"deleting", /|Edit enabled while Undo is deleting
+Alerting|OnMeansOn|s/(UndoRefused ==\n    \/\\ write = "delete") \/\\ Exists\(madeId\)/$1/|create.ts reads a 404 on Undo as refused, not as already deleted
+Alerting|TryAgainCanWork|s/(SaveRefused ==\n    \/\\ write = "save") \/\\ Accepts\(madeId, madeVer\)/$1/|afterSave reads a 404 on Save as a plain refusal: Try again
+Alerting|DeletedMeansNothingLeft|s/Deleted == IF toldMaybe THEN "deletedMaybeMore" ELSE "deleted"/Deleted == "deleted"/|afterUndo ignores an earlier Create that got no answer
+Alerting|GoneMeansGone|s/(SaveGone ==.*?)madeId' = None \/\\ madeVer' = 0/$1madeId' = madeId \/\\ madeVer' = madeVer/s|afterSave keeps `made` after a 404
+Spend|OutOfDateMeansChanged|s/(SaveRefused ==.*?)phase' = "failedSave"/$1phase' = "failedSaveConflict"/s|afterSave reads every refused Save as out of date
+Spend|RefusedMeansUnchanged|s/(SaveConflict ==.*?)phase' = "failedSaveConflict"/$1phase' = "failedSave"/s|afterSave reads a 412 as a plain refusal: "wasn't changed"

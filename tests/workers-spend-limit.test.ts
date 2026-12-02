@@ -18,7 +18,7 @@ import {
 import { exactNumber, policyNumber } from '../src/threshold-alert/units'
 import { READ_ONLY_POSTS } from '../src/mcp-apps/api-read'
 import { MCP_APPS } from '../src/mcp-apps/registry'
-import { API_BASE, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
+import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, modernMcpRequest, parseMcpResult } from './helpers/mcp'
 import { clearSpec, seedSpec } from './helpers/spec'
@@ -363,6 +363,57 @@ describe.each([
       { method: 'DELETE', ifMatch: '2', body: null }
     ])
     expect(limit).toMatchObject({ action: 'usage_block', threshold_cents: 5000 })
+  })
+
+  describe('a Save or Undo the network loses', () => {
+    const callTool: CallTool = async (c) => {
+      const response = await exports.default.fetch(
+        modernMcpRequest(TOKEN, 'tools/call', { ...c }, { url, mcpApps: true })
+      )
+      return ((await parseMcpResult(response)) as { result: Awaited<ReturnType<CallTool>> }).result
+    }
+    const target = WORKERS_SPEND.target
+    const ref = { id: POLICY_ID, version: 1 }
+    const body = WORKERS_SPEND.policy(ACCOUNT, 8000, 'me@example.com', 'usage_block')
+
+    it('sends each once: a resent PUT or DELETE would be refused for a change that was made', async () => {
+      let puts = 0
+      let deletes = 0
+      server.use(
+        http.put(`${SPEND}/${POLICY_ID}`, () => {
+          puts++
+          return HttpResponse.error()
+        }),
+        http.delete(`${SPEND}/${POLICY_ID}`, () => {
+          deletes++
+          return HttpResponse.error()
+        })
+      )
+
+      const saved = await updateSetting(callTool, target, ACCOUNT, ref, body)
+      const deleted = await deleteSetting(callTool, target, ACCOUNT, ref)
+
+      // No answer: the card says it may have been made, never that it wasn't.
+      expect([saved.status, deleted.status]).toEqual(['unknown', 'unknown'])
+      expect([puts, deletes]).toEqual([1, 1])
+    })
+
+    it('reads a 412 on Save and a 404 on Undo as Cloudflare answered them', async () => {
+      server.use(
+        http.put(`${SPEND}/${POLICY_ID}`, () =>
+          HttpResponse.json(cfError([{ code: 1001, message: 'version mismatch' }]), { status: 412 })
+        ),
+        http.delete(`${SPEND}/${POLICY_ID}`, () =>
+          HttpResponse.json(cfError([{ code: 1002, message: 'not found' }]), { status: 404 })
+        )
+      )
+
+      const saved = await updateSetting(callTool, target, ACCOUNT, ref, body)
+      const deleted = await deleteSetting(callTool, target, ACCOUNT, ref)
+
+      expect(saved).toMatchObject({ status: 'refused', httpStatus: 412 })
+      expect(deleted).toMatchObject({ status: 'refused', httpStatus: 404 })
+    })
   })
 
   it('serves its own App resource, the shared view', async () => {

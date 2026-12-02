@@ -269,8 +269,10 @@ async function callForgeTool(
     },
     {
       caller: 'forge_tool_call',
-      // A POST or PATCH that may have reached Cloudflare isn't sent again: it could create a second policy.
-      retryNetworkErrors: !['POST', 'PATCH'].includes(plan.method.toUpperCase())
+      // Only a read is sent again after a network error. A write may have reached Cloudflare: a second
+      // POST makes a second resource, and a second DELETE or If-Match PUT is refused (404, 412) for a
+      // change that was made.
+      retryNetworkErrors: ['GET', 'HEAD'].includes(plan.method.toUpperCase())
     }
   )
   // A 429's headers say how long to wait; the agent only sees the body.

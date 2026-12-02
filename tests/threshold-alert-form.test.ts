@@ -169,6 +169,93 @@ describe('the card after Undo', () => {
   })
 })
 
+// Cloudflare's answers that say what happened to the setting, as create.ts reads them.
+const GONE = {
+  status: 'refused',
+  error: 'Cloudflare API error: DELETE … returned HTTP 404.',
+  httpStatus: 404
+} as const
+const STALE = {
+  status: 'refused',
+  error: 'Cloudflare API error: PUT … returned HTTP 412.',
+  httpStatus: 412
+} as const
+
+describe('answers that say what happened to the setting', () => {
+  const spend = context(WORKERS_SPEND, actionOf(WORKERS_SPEND, 'usage_block'))
+  const noun = spend.action.noun
+  const made = { id: POLICY, version: 1 }
+
+  it('Undo answered 404: it is already deleted, not still on', () => {
+    const step = afterUndo(GONE, made, spend)
+
+    expect(step).toMatchObject({ phase: { kind: 'editing', deleted: true }, made: null })
+    expect(step.tell).toContain(`${POLICY} was already deleted on account Usage Co`)
+    expect(step.tell).not.toContain('still exists')
+  })
+
+  it('Save answered 404: says it is already deleted, forgets it, and offers Create', () => {
+    const step = afterSave(GONE, made, spend)
+
+    expect(step).toMatchObject({ phase: { kind: 'editing', gone: true }, made: null })
+    expect(hintFor({ phase: step.phase, noun, invalid: false, address: 'a@b.co' })).toMatchObject({
+      text: 'Already deleted'
+    })
+    expect(
+      buttonLabel({ phase: step.phase, action: spend.action, saving: false, handoff: 'server' })
+    ).toBe(spend.action.create)
+    expect(step.tell).toContain('already deleted')
+  })
+
+  it('Save answered 412: out of date, with no Try again that can only be refused', () => {
+    const step = afterSave(STALE, made, spend)
+
+    expect(step.phase).toMatchObject({ kind: 'failed', write: 'save', conflict: true })
+    expect(step.made).toBeUndefined()
+    const hint = hintFor({ phase: step.phase, noun, invalid: false, address: 'a@b.co' })
+    expect(hint?.text).toBe('Out of date')
+    expect(hint?.say).not.toContain('Try again')
+    expect(hint?.say).not.toContain('wasn’t changed')
+    expect(
+      buttonLabel({ phase: step.phase, action: spend.action, saving: true, handoff: 'server' })
+    ).toBe(spend.action.save)
+    expect(step.tell).toContain('It still exists')
+  })
+
+  it('Undo answered 412: still on, since Cloudflare kept it', () => {
+    const step = afterUndo(STALE, made, spend)
+
+    expect(step.phase).toMatchObject({ kind: 'created', undo: { unconfirmed: false } })
+    expect(step.tell).toContain('it still exists')
+  })
+})
+
+describe('after a Create that got no answer', () => {
+  const earlier = { ...context(), unansweredCreate: true }
+
+  it('Undo never says no alert is left: the unanswered Create may have made one', () => {
+    const step = afterUndo({ status: 'done' }, { id: POLICY }, earlier)
+
+    expect(step).toMatchObject({
+      phase: { kind: 'editing', deleted: true, maybeOthers: true },
+      made: null
+    })
+    expect(step.tell).not.toContain('No alert from this card exists now')
+    expect(step.tell).toContain('another alert may exist')
+    const hint = hintFor({ phase: step.phase, noun: 'alert', invalid: false, address: 'a@b.co' })
+    expect(hint?.say).not.toContain('Nothing will happen at the line')
+    expect(unconfirmedNote(step.phase, 'alert')).toContain('another alert may exist')
+  })
+
+  it('Undo with every Create answered still says none is left', () => {
+    const step = afterUndo({ status: 'done' }, { id: POLICY }, context())
+
+    expect(step.phase).toEqual({ kind: 'editing', deleted: true })
+    expect(step.tell).toContain('No alert from this card exists now')
+    expect(unconfirmedNote(step.phase, 'alert')).toBeNull()
+  })
+})
+
 describe('the button, by what the host can do', () => {
   const editing: Phase = { kind: 'editing' }
   const label = (caps: Parameters<typeof handoffOf>[0]) =>

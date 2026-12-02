@@ -12,5 +12,5 @@ status=0
 echo "== rules"; .agents/formal/tlc-rules.sh "$here/model" "${1:-}" || status=1
 echo "== mutants"; .agents/formal/tlc-mutants.sh "$here/model" || status=1
 echo "== code"; npx --no-install tsx "$here/conformance.ts" || status=1
-[ $status = 0 ] && echo "PASS: model, mutants and code agree; known findings unchanged" || echo "FAIL: see CHANGED / MISSED / MISMATCH / GONE above"
+[ $status = 0 ] && echo "PASS: model, mutants and code agree" || echo "FAIL: see CHANGED / MISSED / MISMATCH / GONE above"
 exit $status

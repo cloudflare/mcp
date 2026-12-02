@@ -279,7 +279,9 @@ function UsageAlertCard({
     setLimitState(v)
   }
 
-  const locked = !ready || (phase.kind !== 'editing' && phase.kind !== 'failed')
+  // A Save refused as out of date (412) can't work again: the form stays locked on its message.
+  const conflict = phase.kind === 'failed' && phase.conflict === true
+  const locked = !ready || (phase.kind !== 'editing' && phase.kind !== 'failed') || conflict
   const address = email.trim()
   const invalid = touched && !EMAIL.test(address)
   const done = phase.kind === 'created' || phase.kind === 'sent' || phase.kind === 'review'
@@ -558,6 +560,8 @@ function UsageAlertCard({
   const policy = preset.policy(p.accountId, limit, address, action.id)
   const target = preset.target
   const request = target.request(p.accountId, policy)
+  /** A Create got no answer: it may have made a setting the card doesn't hold, for as long as the card is open. */
+  const [unansweredCreate, setUnansweredCreate] = useState(false)
   const written: WriteContext = {
     preset,
     action,
@@ -565,7 +569,8 @@ function UsageAlertCard({
     account,
     name,
     does: action.does(address),
-    what: preset.passes(limit)
+    what: preset.passes(limit),
+    unansweredCreate
   }
   const settle = (next: Phase) => {
     setPhase(next)
@@ -593,6 +598,9 @@ function UsageAlertCard({
     }
     if (next.tell) {
       tell(next.tell)
+    }
+    if (next.phase.kind === 'failed' && next.phase.write === 'create' && next.phase.unconfirmed) {
+      setUnansweredCreate(true)
     }
     if (next.phase.kind === 'created') {
       createdAt.current = performance.now()
@@ -966,10 +974,15 @@ function UsageAlertCard({
                   // A write with no answer stays unconfirmed: editing the address doesn't settle it.
                   if (
                     phase.kind === 'editing'
-                      ? phase.deleted
-                      : !unconfirmed && phase.kind === 'failed'
+                      ? phase.deleted || phase.gone
+                      : !unconfirmed && !conflict && phase.kind === 'failed'
                   ) {
-                    setPhase(EDITING)
+                    // The warning that another setting may exist stays: the edit doesn't settle it.
+                    setPhase(
+                      phase.kind === 'editing' && phase.maybeOthers
+                        ? { kind: 'editing', maybeOthers: true }
+                        : EDITING
+                    )
                   }
                 }}
                 onBlur={() => address && setTouched(true)}
@@ -994,7 +1007,7 @@ function UsageAlertCard({
               variant="primary"
               className="create"
               loading={phase.kind === 'sending'}
-              disabled={!ready}
+              disabled={!ready || conflict}
               onClick={() => void submit()}
             >
               {buttonLabel({ phase, action, saving, handoff })}

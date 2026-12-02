@@ -22,12 +22,13 @@ export type CallTool = (call: ToolCall) => Promise<ToolResult>
 
 /**
  * What a write did. `done`, with the setting it made or changed (its id and,
- * for a spend policy, its new version); `refused` with Cloudflare's reason;
- * `unavailable` when the connection lists no such tool.
+ * for a spend policy, its new version); `refused` with Cloudflare's reason and
+ * its HTTP status (`404`: no such setting; `412`: a spend policy's `If-Match`
+ * is out of date); `unavailable` when the connection lists no such tool.
  */
 export type WriteResult =
   | { status: 'done'; ref?: SettingRef }
-  | { status: 'refused'; error: string }
+  | { status: 'refused'; error: string; httpStatus?: number }
   /** No answer from Cloudflare: the write may have been made, so it isn't safe to send again. */
   | { status: 'unknown'; error: string }
   | { status: 'unavailable' }
@@ -52,9 +53,16 @@ async function write(call: CallTool, request: ToolCall): Promise<WriteResult> {
     // answer the write wasn't made: a lost connection, a timeout, or a 5xx, which a gateway can
     // send after the API saved it.
     const first = text(r).split('\n', 1)[0]
-    return first.startsWith('Cloudflare API error:') && !/\breturned HTTP 5\d\d\b/.test(first)
+    const httpStatus = Number(/\breturned HTTP (\d{3})\b/.exec(first)?.[1]) || undefined
+    if (
+      !first.startsWith('Cloudflare API error:') ||
+      (httpStatus !== undefined && httpStatus >= 500)
+    ) {
+      return { status: 'unknown', error: text(r) }
+    }
+    return httpStatus === undefined
       ? { status: 'refused', error: text(r) }
-      : { status: 'unknown', error: text(r) }
+      : { status: 'refused', error: text(r), httpStatus }
   }
   const ref = writtenRef(text(r))
   return ref ? { status: 'done', ref } : { status: 'done' }

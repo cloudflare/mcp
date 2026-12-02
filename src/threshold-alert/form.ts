@@ -20,20 +20,33 @@ export type Write = 'create' | 'save'
  * setting handed to the chat (`sent`), or else the request to send (`review`).
  */
 export type Phase =
-  /** `deleted`: Undo just deleted the setting this card made; the field says so until the next edit. */
-  | { readonly kind: 'editing'; readonly deleted?: true }
+  /**
+   * `deleted`: Undo just deleted the setting this card made. `gone`: Save found
+   * it already deleted. Either way the field says so until the next edit.
+   * `maybeOthers`: an earlier Create got no answer, so a setting the card
+   * doesn't hold may exist.
+   */
+  | {
+      readonly kind: 'editing'
+      readonly deleted?: true
+      readonly gone?: true
+      readonly maybeOthers?: true
+    }
   | { readonly kind: 'sending' }
   /** `undo`: Undo is deleting it, or it didn't: refused with Cloudflare's reason, or unanswered. */
   | { readonly kind: 'created'; readonly undo?: 'deleting' | UndoFailure }
   /**
    * A refused write, with Cloudflare's reason, or one that got no answer
    * (`unconfirmed`): that write may have been made, so the card never says nothing changed.
+   * `conflict`: a Save refused because the spend policy changed since the card
+   * last wrote it (412). Sending it again can't work, so the button is off.
    */
   | {
       readonly kind: 'failed'
       readonly write: Write
       readonly reason: string
       readonly unconfirmed: boolean
+      readonly conflict?: true
     }
   | { readonly kind: 'sent' }
   | { readonly kind: 'review' }
@@ -74,6 +87,11 @@ export interface WriteContext {
   readonly does: string
   /** What it waits for, for the model: "Workers requests pass 1,000,000 in 7 days". */
   readonly what: string
+  /**
+   * A Create from this card got no answer earlier, so it may have made a
+   * setting the card doesn't hold: Undo can't say none is left.
+   */
+  readonly unansweredCreate?: boolean
 }
 
 /** Where a write leaves the form, and what the model is told, if anything. */
@@ -124,6 +142,15 @@ export function readFailure(text: string): ReadFailure {
 const listOf = (c: WriteContext) =>
   c.preset.target.kind === 'spend_policy' ? 'spend policies' : 'notification policies'
 
+/** What the model is told is left after the card's setting is deleted: none, or maybe one an unanswered Create made. */
+const leftAfterDelete = (c: WriteContext) =>
+  c.unansweredCreate
+    ? `An earlier ${c.action.create} from this card got no answer, so another ${c.action.noun} may exist: list the account's ${listOf(c)} and check for "${c.name}" before saying none is left.`
+    : `No ${c.action.noun} from this card exists now.`
+
+/** Cloudflare's status for a refused write: `404` no such setting, `412` a spend policy's `If-Match` is out of date. */
+const refusedWith = (r: WriteResult) => (r.status === 'refused' ? r.httpStatus : undefined)
+
 /** Create, with the host's `callServerTool`. `unavailable`: the connection lists no such tool, so hand it off. */
 export function afterCreate(result: WriteResult, c: WriteContext): Step | 'handoff' {
   const { noun } = c.action
@@ -152,6 +179,28 @@ export function afterCreate(result: WriteResult, c: WriteContext): Step | 'hando
 /** Save, on the setting the card made: update it to what the card now shows. */
 export function afterSave(result: WriteResult, made: SettingRef, c: WriteContext): Step {
   const { noun } = c.action
+  if (result.status === 'refused' && result.httpStatus === 404) {
+    // Deleted outside the card, or by an Undo that got no answer: nothing to save, and nothing to Undo.
+    return {
+      phase: c.unansweredCreate
+        ? { kind: 'editing', gone: true, maybeOthers: true }
+        : { kind: 'editing', gone: true },
+      made: null,
+      tell: `${c.action.save} in the ${c.preset.toolName} App found ${noun} ${made.id} already deleted on account ${c.account}, so nothing was saved. ${leftAfterDelete(c)} Don't recreate it unless the user asks.`
+    }
+  }
+  if (result.status === 'refused' && result.httpStatus === 412) {
+    return {
+      phase: {
+        kind: 'failed',
+        write: 'save',
+        reason: result.error,
+        unconfirmed: false,
+        conflict: true
+      },
+      tell: `${c.action.save} in the ${c.preset.toolName} App was refused: ${noun} ${made.id} on account ${c.account} changed since the card last saved it (outside the card, or by a save that got no answer), so the card can't save over it. It still exists. Get it to see what it does now before changing it.`
+    }
+  }
   switch (result.status) {
     case 'done':
       return {
@@ -186,11 +235,14 @@ export function afterSave(result: WriteResult, made: SettingRef, c: WriteContext
  */
 export function afterUndo(result: WriteResult, made: SettingRef, c: WriteContext): Step {
   const { noun } = c.action
-  if (result.status === 'done') {
+  // A 404: it's already deleted, by an earlier Undo that got no answer or outside the card.
+  if (result.status === 'done' || refusedWith(result) === 404) {
     return {
-      phase: { kind: 'editing', deleted: true },
+      phase: c.unansweredCreate
+        ? { kind: 'editing', deleted: true, maybeOthers: true }
+        : { kind: 'editing', deleted: true },
       made: null,
-      tell: `${capital(noun)} ${made.id} deleted on account ${c.account}: no ${noun} from this card exists now. The user clicked Undo in the ${c.preset.toolName} App. Don't recreate it unless the user asks.`
+      tell: `${capital(noun)} ${made.id} ${result.status === 'done' ? 'deleted' : 'was already deleted'} on account ${c.account}. ${leftAfterDelete(c)} The user clicked Undo in the ${c.preset.toolName} App. Don't recreate it unless the user asks.`
     }
   }
   const unconfirmed = result.status === 'unknown'
@@ -242,6 +294,13 @@ export function hintFor(f: {
   }
   if (phase.kind === 'failed') {
     const saving = phase.write === 'save'
+    if (phase.conflict) {
+      return {
+        tone: 'bad',
+        text: 'Out of date',
+        say: `Didn’t save: the ${noun} changed since this card last saved it, so the card can’t save over it. Ask in chat to show it again.`
+      }
+    }
     if (phase.unconfirmed) {
       return saving
         ? {
@@ -261,12 +320,25 @@ export function hintFor(f: {
       say: `Didn’t save: ${failureReason(phase.reason)}. ${saving ? `The ${noun} wasn’t changed` : 'Nothing was created'}. Try again.`
     }
   }
-  if (phase.kind === 'editing' && phase.deleted) {
+  if (phase.kind === 'editing' && phase.gone) {
     return {
-      tone: '',
-      text: 'Deleted',
-      say: `The ${noun} was deleted. Nothing will happen at the line.`
+      tone: 'bad',
+      text: 'Already deleted',
+      say: `The ${noun} was already deleted, so nothing was saved.${phase.maybeOthers ? ` An earlier attempt got no answer, so another ${noun} may exist.` : ''}`
     }
+  }
+  if (phase.kind === 'editing' && phase.deleted) {
+    return phase.maybeOthers
+      ? {
+          tone: '',
+          text: 'Deleted',
+          say: `This ${noun} was deleted. An earlier attempt got no answer, so another ${noun} may exist.`
+        }
+      : {
+          tone: '',
+          text: 'Deleted',
+          say: `The ${noun} was deleted. Nothing will happen at the line.`
+        }
   }
   return null
 }
@@ -281,6 +353,9 @@ export function buttonLabel(f: {
 }): string {
   const { phase, action } = f
   if (phase.kind === 'failed') {
+    if (phase.conflict) {
+      return action.save
+    }
     if (phase.unconfirmed) {
       return phase.write === 'save' ? 'Save anyway' : 'Create anyway'
     }
@@ -298,6 +373,9 @@ export function buttonLabel(f: {
 
 /** The note under the chart after a write with no answer: where everyone sees it, before the button. */
 export function unconfirmedNote(phase: Phase, noun: string): string | null {
+  if (phase.kind === 'editing' && phase.maybeOthers) {
+    return `An earlier attempt got no answer from Cloudflare, so another ${noun} may exist. Check this account.`
+  }
   if (phase.kind !== 'failed' || !phase.unconfirmed) {
     return null
   }
