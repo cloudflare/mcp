@@ -53,7 +53,7 @@ const lines: ReadonlyArray<[string, string, string]> = [
   [
     'Draw(error): retryFor re-evaluated at each draw',
     mount,
-    'return draw(() => renderError(text, retryFor(toolName()), toolName()))'
+    'return draw(() => renderError(text, retryFor(toolName()), toolName(), input))'
   ],
   [
     'YouClickTryAgain: pending, then the call with `input ?? {}`',
@@ -68,7 +68,7 @@ const lines: ReadonlyArray<[string, string, string]> = [
   [
     'the threshold view keys its pending and error placeholders by tool name',
     view,
-    'renderPending: (toolName) => ('
+    'renderPending: (toolName, input) => ('
   ],
   [
     'the threshold view shows Try again only when mount gives a retry (and not on a refusal)',
