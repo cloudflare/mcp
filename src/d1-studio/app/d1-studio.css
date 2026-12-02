@@ -2611,6 +2611,11 @@ button.dq-diff {
     min-height: 48px;
     padding-block: 8px;
   }
+  /* No logo on a phone: ChatGPT draws the app's logo and name itself ("Do not include your logo as part of the
+     response"), and the head needs the width for the title. */
+  .cx-mark {
+    display: none;
+  }
   /* The title wraps to two lines at most; the whole title is its tooltip. */
   .cx-title > span {
     display: -webkit-box;
