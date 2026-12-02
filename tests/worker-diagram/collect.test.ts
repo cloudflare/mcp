@@ -6,6 +6,7 @@ import worker from '../../src/index'
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { WorkerDiagramSchema } from '../../src/worker-diagram/contract'
 import { workerPresentation } from '../../src/worker-diagram/app/presentation'
+import { buildCompactModel } from '../../src/worker-diagram/app/model'
 import { ScopeChallenge } from '../../src/scope-challenge'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from '../helpers/cloudflare-api'
 import { clearKv } from '../helpers/kv'
@@ -263,8 +264,8 @@ describe('Worker diagram collector through the real Worker', () => {
     expect(result).not.toHaveProperty('structuredContent')
   })
 
-  it('does not invent logs or traces state when settings omit or corrupt it', async () => {
-    for (const observability of [undefined, { enabled: 'true' }]) {
+  it('does not invent logs or traces state when settings corrupt it', async () => {
+    for (const observability of [{ enabled: 'true' }, 'on']) {
       server.use(
         http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`, () =>
           json({ ...root, observability })
@@ -276,6 +277,32 @@ describe('Worker diagram collector through the real Worker', () => {
       expect(diagram.worker.traces).toBeUndefined()
       expect(subjectFields(result).map((field) => field.value)).toEqual(['Unknown', 'Unknown'])
     }
+  })
+
+  it('maps a Worker with no bindings and no observability settings as complete, not limited', async () => {
+    // What Cloudflare sends for such a Worker: settings with no `observability` field, and a
+    // version with no `bindings` field (the spec marks it optional).
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`, () =>
+        json(root)
+      ),
+      http.get(
+        `${API_BASE}/accounts/${ACCOUNT}/workers/workers/${TARGET}/versions/${VERSION}`,
+        () => json({ id: VERSION, number: 1, created_on: CREATED, urls: [] })
+      ),
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/queues`, () =>
+        json([], { page: 1, per_page: 100, count: 0, total_count: 0, total_pages: 0 })
+      )
+    )
+    const result = (await call()).result!
+    const diagram = WorkerDiagramSchema.parse(result.structuredContent)
+    expect(diagram.worker).toMatchObject({ logs: 'disabled', traces: 'disabled' })
+    const limited = Object.entries(diagram.coverage).filter(
+      ([, entry]) => entry.state !== 'complete' && entry.state !== 'unsupported'
+    )
+    expect(limited).toEqual([])
+    expect(subjectFields(result).map((field) => field.value)).toEqual(['Disabled', 'Disabled'])
+    expect(buildCompactModel(diagram).coverage.bannerText).toBeNull()
   })
 
   it('uses paginated Worker references and reads bindings only for referenced service callers', async () => {

@@ -36,7 +36,8 @@ export const Deployments = z.object({ deployments: z.array(z.unknown()) })
 export const Version = z.object({
   id: z.uuid(),
   created_on: z.iso.datetime(),
-  bindings: z.array(z.unknown()),
+  // A version with no bindings has no `bindings` field (the spec marks it optional): none, not unread.
+  bindings: z.array(z.unknown()).default([]),
   urls: z.array(z.string().url().max(2048)).max(100)
 })
 export const ACTIVE_VERSION_LIMIT = 2
@@ -48,8 +49,14 @@ export const ACTIVE_VERSION_LIMIT = 2
  * for `logs.enabled` only, so it decides logs when `logs.enabled` is absent and never decides
  * traces: Wrangler writes `{ enabled: false, logs: { enabled: true } }` for a config that turns
  * on only `logs`, and those Workers do log.
+ *
+ * Settings leave `observability` out for a Worker that never configured it (when present, the
+ * spec requires its `enabled`), so both are off. `null` is read the same way.
  */
 export function observabilityState(value: unknown, field: 'logs' | 'traces') {
+  if (value === undefined || value === null) {
+    return 'disabled' as const
+  }
   const parsed = z.object({ enabled: z.boolean().optional() }).safeParse(value)
   if (!parsed.success) {
     return 'unknown' as const

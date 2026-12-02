@@ -911,7 +911,10 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
     [{ enabled: false, logs: { enabled: false } }, 'disabled', undefined],
     // The top-level flag is shorthand for logs.enabled only.
     [{ enabled: true }, 'enabled', undefined],
-    [{ enabled: false }, 'disabled', undefined]
+    [{ enabled: false }, 'disabled', undefined],
+    // Settings leave observability out for a Worker that never configured it.
+    [undefined, 'disabled', 'disabled'],
+    [null, 'disabled', 'disabled']
   ] as const)(
     'keeps script-level logs and traces coverage independent for %j',
     async (observability, logs, traces) => {
