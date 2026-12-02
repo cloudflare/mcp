@@ -1763,8 +1763,8 @@ body {
   }
 }
 
-/* Fullscreen controls get 44 px taps on touch screens too, as the inline card's do. */
-@media (pointer: coarse) {
+/* Fullscreen controls get 44 px taps on touch and on narrow frames, as the inline card's do. */
+@media (pointer: coarse), (width < 440px) {
   .wd-fs-root :is(.wd-ghost, .wd-btn, .wd-ib) {
     min-height: 44px;
     min-width: 44px;
