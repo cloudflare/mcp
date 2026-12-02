@@ -36,7 +36,7 @@ import type { AuthProps } from '../auth/types'
 import { acceptedPermissions } from '../api-permissions'
 import type { Connection } from '../api-permissions'
 import { apiCallResult } from './api-call-result'
-import { toolError } from './tool-error'
+import { notSentError, toolError } from './tool-error'
 import { binaryContent, bodyValue, readResponse } from './response-body'
 import type { ScopeChallenge } from '../scope-challenge'
 import type { CallPlan } from '../forge-tools/plan'
@@ -195,7 +195,7 @@ export function registerAppGeneratedTools(
               scopeChallenge: context.scopeChallenge,
               structured: false
             })
-          : toolError(refused)
+          : notSentError(refused)
       }
     )
   }
@@ -234,9 +234,9 @@ async function callForgeTool(
     case 'unknown':
       return toolError(`Tool ${name} not found`)
     case 'invalid':
-      return toolError(plan.message)
+      return notSentError(plan.message)
     case 'needs_account':
-      return toolError(
+      return notSentError(
         missingAccountMessage(props, FORGE_ACCOUNT_DISCOVERY_GUIDANCE, plan.argument)
       )
     case 'request':
@@ -252,12 +252,12 @@ async function callForgeTool(
       return await askToConfirm(subscription)
     }
     if (confirmation === 'declined') {
-      return toolError(DECLINED_HINT)
+      return notSentError(DECLINED_HINT)
     }
   }
   const refusal = await policyRefusalHint(request, subscription)
   if (refusal) {
-    return toolError(refusal)
+    return notSentError(refusal)
   }
 
   const response = await fetchWithRetry(

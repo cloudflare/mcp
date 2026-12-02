@@ -687,6 +687,24 @@ describe.each([
     expect(posts).toBe(1)
   })
 
+  it.runIf(mode === 'Code Mode')(
+    'reads the write guard refusing a body no card builds as refused: nothing was sent',
+    async () => {
+      let posts = 0
+      server.use(
+        http.post(`${ALERTING}/policies`, () => {
+          posts++
+          return HttpResponse.json(cfSuccess({ id: 'a'.repeat(32) }))
+        })
+      )
+
+      const result = await createPolicy(callTool, ACCOUNT, { ...policy, name: 'not a card' })
+
+      expect(result.status).toBe('refused')
+      expect(posts).toBe(0)
+    }
+  )
+
   it('is unknown, not refused, when a gateway answers the create with a 5xx', async () => {
     server.use(
       http.post(`${ALERTING}/policies`, () =>

@@ -1,5 +1,6 @@
 import type { PolicyBody, SettingRef, ToolCall, WriteTarget } from './presets'
 import { ALERTING_POLICY, SPEND_POLICY } from './presets'
+import { NOT_SENT_META } from '../tools/tool-error'
 
 /**
  * The writes the App's buttons make, with the generated tools of the preset's
@@ -16,7 +17,12 @@ export const POLICY_WRITE_TOOLS: ReadonlyArray<string> = ALERTING_POLICY.tools
 /** The spend policy writes, for the spend presets' `appTools`. */
 export const SPEND_POLICY_WRITE_TOOLS: ReadonlyArray<string> = SPEND_POLICY.tools
 
-type ToolResult = { isError?: boolean; content?: ReadonlyArray<{ type: string; text?: string }> }
+type ToolResult = {
+  isError?: boolean
+  content?: ReadonlyArray<{ type: string; text?: string }>
+  /** Only {@link NOT_SENT_META} is read: the server refused the call before sending it. */
+  _meta?: unknown
+}
 /** The host's `callServerTool`: `app.callServerTool` in the App, a direct `tools/call` in tests. */
 export type CallTool = (call: ToolCall) => Promise<ToolResult>
 
@@ -34,6 +40,9 @@ export type WriteResult =
   | { status: 'unavailable' }
 
 const text = (r: ToolResult) => r.content?.find((c) => c.type === 'text')?.text ?? ''
+/** The server marked the error as a call it never sent to Cloudflare. */
+const notSent = (meta: unknown) =>
+  typeof meta === 'object' && meta !== null && NOT_SENT_META in meta && meta[NOT_SENT_META] === true
 const notFound = (s: string) => /\btool\b.*\bnot found\b|unknown tool/i.test(s)
 
 /** One call to a generated tool. Nothing is retried: each click is one request. */
@@ -48,6 +57,10 @@ async function write(call: CallTool, request: ToolCall): Promise<WriteResult> {
   if (r.isError) {
     if (notFound(text(r))) {
       return { status: 'unavailable' }
+    }
+    // The server refused the call before sending it (the write guard, a policy guard): nothing was written.
+    if (notSent(r._meta)) {
+      return { status: 'refused', error: text(r) }
     }
     // Cloudflare refused: its 4xx answer is the tool error's first line. Anything else has no
     // answer the write wasn't made: a lost connection, a timeout, or a 5xx, which a gateway can
