@@ -232,6 +232,8 @@ describe('routing', () => {
     expect(usage).toMatch(/Don’t call it to shut off, pause, cap/)
     expect(usage).toMatch(/No tool stops Workers, at a dollar amount/)
     expect(usage).toMatch(/For a dollar amount[^.]*no tool applies/)
+    expect(usage).toContain('alert me if R2 costs more than $20')
+    expect(usage).toContain('don’t turn a dollar amount into requests or storage')
   })
 
   it('claims “is there a way to get told” questions about spikes, so they don’t go to a web search', () => {
