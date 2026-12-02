@@ -2,9 +2,8 @@ import type { McpServer, Tool } from '@modelcontextprotocol/server'
 import { cloudflareTool } from '../forge-tools/cloudflare'
 import type { StaticResource } from '../skills/handlers'
 // App imports, one per line.
-import { workersBillingAlertApp, workersUsageAlertApp } from '../workers-usage-alert/tool'
-import { r2StorageAlertApp } from '../r2-storage-alert/tool'
-import { workersSpendLimitApp } from '../workers-spend-limit/tool'
+import { usageAlertApp } from '../usage-alert/tool'
+import { spendPolicyApp } from '../spend-policy/tool'
 import { APP_TOOL_CALL_REFUSED } from './define'
 import type { AppContext, AppToolArguments, McpApp } from './define'
 import { withoutAppView } from './capability'
@@ -14,10 +13,8 @@ const apps: Array<McpApp> = []
 // changes. One statement per App, on either side of this comment, so Apps in
 // flight at once merge in any order.
 // oxlint-disable unicorn/prefer-single-call -- One push per App keeps concurrent App branches mergeable.
-apps.push(workersUsageAlertApp)
-apps.push(workersBillingAlertApp)
-apps.push(r2StorageAlertApp)
-apps.push(workersSpendLimitApp)
+apps.push(usageAlertApp)
+apps.push(spendPolicyApp)
 // oxlint-enable unicorn/prefer-single-call
 
 /** Every MCP App this Worker serves, in listing order. */

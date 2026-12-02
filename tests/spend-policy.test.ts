@@ -25,7 +25,7 @@ import { clearSpec, seedSpec } from './helpers/spec'
 import { server } from './setup/msw'
 
 const ACCOUNT = '023e105f4ecef8ad9ca31a8372d0c353'
-const TOKEN = 'workers-spend-limit-token'
+const TOKEN = 'spend-policy-token'
 const USAGE = `${API_BASE}/accounts/${ACCOUNT}/billable/usage`
 const SPEND = `${API_BASE}/accounts/${ACCOUNT}/billing/spend-policies`
 const AS_OF = '2026-11-19'
@@ -113,7 +113,7 @@ describe('workers-spend preset', () => {
   })
 
   it('lists the spend policy writes for the App only, and the billable usage query as a read', () => {
-    const app = MCP_APPS.find((a) => a.tool.name === 'workers_spend_limit')
+    const app = MCP_APPS.find((a) => a.tool.name === 'spend_policy')
     expect(app?.appTools.map((t) => t.name).sort()).toEqual([...SPEND_POLICY.tools].sort())
     expect(READ_ONLY_POSTS).toEqual(['/accounts/{account_id}/billable/usage'])
   })
@@ -145,7 +145,7 @@ function costDays(from: string, to: string, workers = 1.5): CostRow[] {
 describe.each([
   ['Code Mode', MCP_URL],
   ['direct tools', `${MCP_URL}?codemode=false`]
-])('workers_spend_limit (%s)', (_mode, url) => {
+])('spend_policy (%s)', (_mode, url) => {
   let queries: Array<Record<string, unknown>> = []
 
   beforeEach(async () => {
@@ -204,12 +204,7 @@ describe.each([
 
   async function call(args: Record<string, unknown>) {
     const response = await exports.default.fetch(
-      modernMcpRequest(
-        TOKEN,
-        'tools/call',
-        { name: 'workers_spend_limit', arguments: args },
-        { url }
-      )
+      modernMcpRequest(TOKEN, 'tools/call', { name: 'spend_policy', arguments: args }, { url })
     )
     return (
       (await parseMcpResult(response)) as {
@@ -244,8 +239,8 @@ describe.each([
     // $1.50 a day: a 31-day October is $46.50, November's 18 days so far $27. The summary is in
     // the dollars the model names; the days and existing policies keep the policy's cents.
     expect(result?.structuredContent).toMatchObject({
-      kind: 'workers_spend_limit_preview',
-      action: 'notification',
+      kind: 'spend_policy:workers',
+      action: 'email',
       accountName: 'Spend Co',
       alertAvailable: true,
       existingAlerts: [{ id: POLICY_ID, kind: 'spend_limit', limit: 20000, enabled: true }],
@@ -258,9 +253,9 @@ describe.each([
   })
 
   it('starts on a spending limit when the user asked to stop Workers', async () => {
-    const result = await call({ as_of: AS_OF, action: 'usage_block', limit: 100 })
+    const result = await call({ as_of: AS_OF, action: 'stop', limit: 100 })
     expect(result?.structuredContent).toMatchObject({
-      action: 'usage_block',
+      action: 'stop',
       summary: { suggestedLimit: 100 }
     })
   })
@@ -418,7 +413,7 @@ describe.each([
 
   it('serves its own App resource, the shared view', async () => {
     const response = await exports.default.fetch(
-      modernMcpRequest(TOKEN, 'resources/read', { uri: 'ui://cloudflare/workers-spend-limit.html' })
+      modernMcpRequest(TOKEN, 'resources/read', { uri: 'ui://cloudflare/spend-policy.html' })
     )
     expect(JSON.stringify(await parseMcpResult(response))).toContain('text/html;profile=mcp-app')
   })

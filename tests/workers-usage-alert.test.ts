@@ -108,7 +108,7 @@ async function call(
     modernMcpRequest(
       TOKEN,
       'tools/call',
-      { name: 'workers_usage_alert', arguments: args },
+      { name: 'usage_alert', arguments: { metric: 'workers_requests_last_7_days', ...args } },
       { url, mcpApps }
     )
   )
@@ -235,14 +235,14 @@ describe('model', () => {
 describe.each([
   ['Code Mode', MCP_URL],
   ['direct tools', `${MCP_URL}?codemode=false`]
-])('workers_usage_alert (%s)', (_mode, url) => {
+])('usage_alert, metric workers_requests_last_7_days (%s)', (_mode, url) => {
   it('previews usage, existing alerts and a suggested limit', async () => {
     mockApi()
     const result = await call({ as_of: AS_OF }, url)
 
     expect(result?.isError).toBeUndefined()
     expect(result?.structuredContent).toMatchObject({
-      kind: 'workers_usage_alert_preview',
+      kind: 'usage_alert:workers_requests_last_7_days',
       accountId: ACCOUNT,
       today: AS_OF,
       alertAvailable: true,
@@ -309,7 +309,7 @@ describe.each([
   })
 })
 
-describe('workers_usage_alert reads', () => {
+describe('usage_alert reads', () => {
   it('reads 89 days in one query, one alias per range the dataset accepts', async () => {
     mockApi()
     await call()
@@ -480,8 +480,8 @@ describe('workers_usage_alert reads', () => {
 
     const response = await exports.default.fetch(
       modernMcpRequest(token, 'tools/call', {
-        name: 'workers_usage_alert',
-        arguments: { as_of: AS_OF }
+        name: 'usage_alert',
+        arguments: { metric: 'workers_requests_last_7_days', as_of: AS_OF }
       })
     )
 
@@ -540,7 +540,7 @@ describe('workers_usage_alert reads', () => {
   it('serves its App resource without account data', async () => {
     const response = await exports.default.fetch(
       modernMcpRequest(TOKEN, 'resources/read', {
-        uri: 'ui://cloudflare/workers-usage-alert.html'
+        uri: 'ui://cloudflare/usage-alert.html'
       })
     )
     const body = JSON.stringify(await parseMcpResult(response))
@@ -614,7 +614,7 @@ describe.each([
     for (const name of POLICY_WRITE_TOOLS)
       if (mode === 'Code Mode') expect(names).not.toContain(name)
       else expect(names).toContain(name)
-    const app = tools.find((tool) => tool.name === 'workers_usage_alert')
+    const app = tools.find((tool) => tool.name === 'usage_alert')
     expect(app).toBeDefined()
     expect(app?._meta).toBeUndefined()
   })

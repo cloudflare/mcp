@@ -301,7 +301,7 @@ const monitorName = (limit: string) => `Workers requests over ${limit} in 7 days
 
 export const WORKERS_REQUESTS_MONITOR: ThresholdAlertPreset = {
   id: 'workers-requests-monitor',
-  toolName: 'workers_usage_alert',
+  toolName: 'usage_alert',
   target: ALERTING_POLICY,
   alertType: 'custom_analytics',
   cadence: ROLLING_7_DAYS,
@@ -373,7 +373,7 @@ const billingName = (limit: string) => `Billed Workers requests over ${limit}`
 
 export const WORKERS_REQUESTS_BILLING: ThresholdAlertPreset = {
   id: 'workers-requests-billing',
-  toolName: 'workers_billing_alert',
+  toolName: 'usage_alert',
   target: ALERTING_POLICY,
   alertType: 'billing_usage_alert',
   cadence: CALENDAR_MONTH,
@@ -430,7 +430,7 @@ const r2Name = (limit: string) => `Billed R2 storage over ${limit}`
  */
 export const R2_STORAGE_BILLING: ThresholdAlertPreset = {
   id: 'r2-storage-billing',
-  toolName: 'r2_storage_alert',
+  toolName: 'usage_alert',
   target: ALERTING_POLICY,
   alertType: 'billing_usage_alert',
   cadence: CALENDAR_MONTH,
@@ -487,7 +487,7 @@ const spendName = (limit: string, action: string) =>
  */
 export const WORKERS_SPEND: ThresholdAlertPreset = {
   id: 'workers-spend',
-  toolName: 'workers_spend_limit',
+  toolName: 'spend_policy',
   target: SPEND_POLICY,
   alertType: null,
   cadence: CALENDAR_MONTH,

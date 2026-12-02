@@ -1,9 +1,10 @@
 /**
  * `defineThresholdAlertApp()`: an MCP App that charts the history of one
  * number, previews a setting on it (an alert, or a spending limit) and lets
- * the user create it from the card. Each preset (`presets.ts`) says what the
- * setting is and where it is written; each App says how to read its history
- * and how to name its output.
+ * the user create it from the card. One tool serves several numbers, its
+ * variants, and its input picks one (`usage_alert`'s `metric`). Each
+ * variant's preset (`presets.ts`) says what the setting is and where it is
+ * written; the variant says how to read its history and how to name its output.
  *
  * The collector only reads: the history and the settings already on the
  * account (notification policies and `available_alerts`, or spend policies).
@@ -60,23 +61,14 @@ export type HistoryOutcome =
       readonly meta?: Record<string, unknown>
     }
 
-export interface ThresholdAlertAppDefinition<Input extends z.ZodObject, Output extends z.ZodType> {
+/** One number a threshold alert tool serves: its preset, its history read and its result. */
+export interface ThresholdVariant<In, Out> {
   readonly preset: ThresholdAlertPreset
   /**
    * Presets whose policies count as already on this account, including this
    * one. Other policies are only counted by type.
    */
   readonly related: ReadonlyArray<ThresholdAlertPreset>
-  readonly title: string
-  readonly description: string
-  readonly annotations: ToolAnnotations
-  readonly input: Input
-  readonly output: Output
-  readonly resource: {
-    readonly uri: `ui://${string}`
-    readonly name: string
-    readonly html: string
-  }
   /** Always true of the result: what the numbers are and what the alert doesn't do. */
   readonly limitations: ReadonlyArray<string>
   /** Read the history. A failure is the tool's error: without history there is nothing to preview. */
@@ -87,7 +79,26 @@ export interface ThresholdAlertAppDefinition<Input extends z.ZodObject, Output e
     signal: AbortSignal
   ): Promise<HistoryOutcome>
   /** Name the collected facts in the App's output. `input` is what the tool was called with. */
-  shape(collected: Collected, input: z.output<Input>): z.output<Output>
+  shape(collected: Collected, input: In): Out
+}
+
+export interface ThresholdAlertAppDefinition<Input extends z.ZodObject, Output extends z.ZodType> {
+  /** The tool name, such as `usage_alert`. A permanent contract. */
+  readonly name: string
+  readonly title: string
+  readonly description: string
+  readonly annotations: ToolAnnotations
+  readonly input: Input
+  readonly output: Output
+  readonly resource: {
+    readonly uri: `ui://${string}`
+    readonly name: string
+    readonly html: string
+  }
+  /** Every number the tool serves; their presets' writes are its `appTools`. */
+  readonly variants: ReadonlyArray<ThresholdVariant<z.output<Input>, z.output<Output>>>
+  /** The variant a call's input picks. */
+  variantFor(input: z.output<Input>): ThresholdVariant<z.output<Input>, z.output<Output>>
 }
 
 const AvailableAlerts = z.object({
@@ -156,20 +167,23 @@ function accountNameOf(props: AuthProps, accountId: string): string | undefined 
 }
 
 /**
- * Define a threshold alert App: the preset's tool, its static view and a
- * read-only collector. The generated policy write tools are its `appTools`.
+ * Define a threshold alert App: one tool over its variants, its static view
+ * and a read-only collector. The generated write tools of every variant's
+ * target are its `appTools`.
  *
  * @returns The App, for `MCP_APPS` in `src/mcp-apps/registry.ts`.
  */
 export function defineThresholdAlertApp<Input extends z.ZodObject, Output extends z.ZodType>(
   definition: ThresholdAlertAppDefinition<Input, Output>
 ): McpApp {
-  const { preset } = definition
+  const toolName = definition.name
   async function collect(
     input: z.output<Input>,
     context: AppContext,
     signal: AbortSignal
   ): Promise<AppOutcome<z.output<Output>>> {
+    const variant = definition.variantFor(input)
+    const { preset } = variant
     const { account_id, limit: namedLimit, as_of } = input as ThresholdAlertInput
     // The model names an amount in its own unit (dollars); the chart and the policy count the preset's (cents).
     const limit = namedLimit === undefined ? undefined : namedLimit * (preset.unit.modelScale ?? 1)
@@ -180,8 +194,8 @@ export function defineThresholdAlertApp<Input extends z.ZodObject, Output extend
 
     const now = new Date()
     const today = as_of ?? now.toISOString().slice(0, 10)
-    const reader = apiReader(context, signal, preset.toolName)
-    const limitations = [...definition.limitations]
+    const reader = apiReader(context, signal, toolName)
+    const limitations = [...variant.limitations]
 
     // Alerting reads only add context. A refusal is noted, not fatal, and
     // never reads as "no alerts exist". They never ask for a scope: a step-up
@@ -197,7 +211,7 @@ export function defineThresholdAlertApp<Input extends z.ZodObject, Output extend
     const contextReader = apiReader(
       { ...context, scopeChallenge: new ScopeChallenge(undefined) },
       alertingSignal,
-      preset.toolName
+      toolName
     )
     // Kept apart until the history is read, so the history's notes come first as before.
     const alertingNotes: Array<string> = []
@@ -252,7 +266,7 @@ export function defineThresholdAlertApp<Input extends z.ZodObject, Output extend
           ])
     // Handled now, so an early return below leaves no rejection unhandled; the await rethrows.
     alerting.catch(() => {})
-    const history = await definition
+    const history = await variant
       .readHistory(accountId, today, reader, signal)
       .catch((error: unknown) => {
         stopAlerting.abort()
@@ -268,7 +282,7 @@ export function defineThresholdAlertApp<Input extends z.ZodObject, Output extend
     const otherPolicies: Record<string, number> = {}
     const existingAlerts = settings
       ? settings.flatMap((setting): Array<ExistingAlert> => {
-          const watch = recogniseAmong(definition.related, setting)
+          const watch = recogniseAmong(variant.related, setting)
           if (!watch) {
             // Other settings are only counted: a notification policy by type, a spend policy by product.
             const type =
@@ -320,7 +334,7 @@ export function defineThresholdAlertApp<Input extends z.ZodObject, Output extend
       )
     }
     const suggested = clamped ?? model.suggested
-    const value = definition.shape(
+    const value = variant.shape(
       {
         checkedAt: now.toISOString(),
         accountId,
@@ -340,21 +354,25 @@ export function defineThresholdAlertApp<Input extends z.ZodObject, Output extend
     return { ok: true, value }
   }
 
+  const presets = definition.variants.map((v) => v.preset)
+  const targetTools = [...new Set(presets.map((p) => p.target))].flatMap((target) =>
+    TARGET_TOOLS[target.kind].filter((tool) => target.tools.includes(tool.name))
+  )
   return defineMcpApp({
-    name: preset.toolName,
+    name: toolName,
     title: definition.title,
     description: definition.description,
     annotations: definition.annotations,
     input: definition.input,
     output: definition.output,
     resource: definition.resource,
-    // Create, Save and Undo call the target's generated tools; see `create.ts`.
-    appTools: TARGET_TOOLS[preset.target.kind].filter((tool) =>
-      preset.target.tools.includes(tool.name)
-    ),
-    // Only the bodies this card builds, and deletes by id: see `isPresetWrite`.
+    // Create, Save and Undo call the targets' generated tools; see `create.ts`.
+    appTools: targetTools,
+    // Only the bodies one of its cards builds, and deletes by id: see `isPresetWrite`.
     appToolCallRefusal: (name, args) =>
-      isPresetWrite(preset, { name, arguments: args }) ? undefined : APP_TOOL_CALL_REFUSED(name),
+      presets.some((preset) => isPresetWrite(preset, { name, arguments: args }))
+        ? undefined
+        : APP_TOOL_CALL_REFUSED(name),
     modelText: thresholdAlertModelText,
     run: collect
   })

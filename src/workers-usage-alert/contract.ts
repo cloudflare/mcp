@@ -3,35 +3,14 @@ import {
   DaySchema,
   ExistingAlertSchema,
   previewHead,
-  previewTail,
-  READ_ONLY,
-  thresholdAlertInput
+  previewTail
 } from '../threshold-alert/contract'
 import { R2StorageAlertPreviewSchema } from '../r2-storage-alert/contract'
-import { WorkersSpendPreviewSchema } from '../workers-spend-limit/contract'
+import { WorkersSpendPreviewSchema } from '../spend-policy/contract'
 import { HISTORY_DAYS } from './history'
 
 export { HISTORY_DAYS }
 export { ExistingAlertSchema }
-
-/**
- * Both Workers presets share one view, served at a URI per tool so a host
- * that caches by URI never shows one tool's card for the other.
- */
-export const USAGE_ALERT_RESOURCE_URI = 'ui://cloudflare/workers-usage-alert.html'
-export const BILLING_ALERT_RESOURCE_URI = 'ui://cloudflare/workers-billing-alert.html'
-
-export const UsageAlertInputSchema = thresholdAlertInput(
-  'Requests in 7 days to start the threshold at, when the user named a number. Otherwise the App suggests one.',
-  HISTORY_DAYS
-)
-export type UsageAlertInput = z.infer<typeof UsageAlertInputSchema>
-
-export const BillingAlertInputSchema = thresholdAlertInput(
-  'Billed Workers requests in a billing period to start the threshold at, when the user named a number (50M is 50000000). Otherwise the App suggests one.',
-  HISTORY_DAYS
-)
-export type BillingAlertInput = z.infer<typeof BillingAlertInputSchema>
 
 /** One complete UTC day's Workers requests, from the GraphQL Analytics API. */
 export const DailyRequestsSchema = DaySchema
@@ -47,8 +26,8 @@ export const USAGE_ALERT_NEXT_STEP =
 const head = previewHead
 const tail = previewTail
 
-export const UsageAlertPreviewSchema = z.object({
-  kind: z.literal('workers_usage_alert_preview'),
+export const WorkersWeekPreviewSchema = z.object({
+  kind: z.literal('usage_alert:workers_requests_last_7_days'),
   ...head,
   /** Requests in 7 days: the alert's unit. `null` with under a week of history. */
   summary: z.object({
@@ -65,10 +44,10 @@ export const UsageAlertPreviewSchema = z.object({
   alertAvailable: z.boolean().nullable(),
   ...tail
 })
-export type UsageAlertPreview = z.infer<typeof UsageAlertPreviewSchema>
+export type WorkersWeekPreview = z.infer<typeof WorkersWeekPreviewSchema>
 
-export const BillingAlertPreviewSchema = z.object({
-  kind: z.literal('workers_billing_alert_preview'),
+export const WorkersMonthPreviewSchema = z.object({
+  kind: z.literal('usage_alert:workers_requests_billing_period'),
   ...head,
   /** Requests in a month: the alert's unit. `null` with under a week of history. */
   summary: z.object({
@@ -85,36 +64,13 @@ export const BillingAlertPreviewSchema = z.object({
   alertAvailable: z.boolean().nullable(),
   ...tail
 })
-export type BillingAlertPreview = z.infer<typeof BillingAlertPreviewSchema>
+export type WorkersMonthPreview = z.infer<typeof WorkersMonthPreviewSchema>
 
 /** What the shared view renders: any threshold preset's result. */
 export const WorkersThresholdPreviewSchema = z.discriminatedUnion('kind', [
-  UsageAlertPreviewSchema,
-  BillingAlertPreviewSchema,
+  WorkersWeekPreviewSchema,
+  WorkersMonthPreviewSchema,
   R2StorageAlertPreviewSchema,
   WorkersSpendPreviewSchema
 ])
 export type WorkersThresholdPreview = z.infer<typeof WorkersThresholdPreviewSchema>
-
-/**
- * What every Workers threshold alert's description says about requests to stop traffic.
- * ChatGPT opened the card for “just shut off our Workers if they go over 1M requests”.
- */
-const NOT_A_CAP =
-  'Don’t call it to shut off, pause, cap, rate-limit or block Workers (“shut off our Workers over 1M requests”): this alert only emails and never blocks traffic. To stop Workers at a dollar amount, use workers_spend_limit; at a request count, nothing can, so say that instead.'
-
-/** What every Workers threshold alert's description says about the card, after its own first sentences. */
-const CARD_FLOW =
-  'This tool only reads. Where the App shows, its Create alert button creates the alert when the user clicks it: don’t ask in chat to confirm or create it, and don’t create it again. Only if the App hands the policy to the chat, create it with a write the user approves. Where the App shows, keep the reply short and end by pointing to the card: the user moves the line and clicks Create alert there, so don’t ask in chat for the limit or the email. In a host that shows no App, such as a terminal, don’t mention a chart: give the suggested threshold and ask in chat for the limit and the email.'
-
-export const USAGE_ALERT_TOOL_CONFIG = {
-  title: 'Workers usage alert',
-  description: `Set up an email alert for when Workers traffic gets clearly bigger than normal, such as “ping me if our Workers traffic gets way out of hand”. Use it also when the user asks whether or how they can be told about a traffic surge, a bot or attack hammering their Workers, or a request spike (“is there a way to get told when a bot hammers our Workers?”): this is that way, so call it rather than searching the web. Reads the account’s daily Workers requests for the last 89 complete days (all that Workers analytics keep) and its notification policies, and in MCP Apps hosts shows a weekly chart where the user drags the threshold (requests in 7 days) and enters an email. ${CARD_FLOW} Summarize the typical week and any existing alert instead of repeating the daily data. Request counts are not dollar cost, and the alert never blocks traffic. ${NOT_A_CAP} For a threshold on billed requests in a billing period (“before our bill passes 50M requests”), use workers_billing_alert; for dollar spend, workers_spend_limit.`,
-  annotations: READ_ONLY
-}
-
-export const BILLING_ALERT_TOOL_CONFIG = {
-  title: 'Workers billing usage alert',
-  description: `Set up a Cloudflare billing usage notification for when billed Workers requests in the current billing period pass a number, such as “email me before our Workers bill passes 50M requests” or “tell me when we go over our included Workers requests this month”. Creates a billing_usage_alert on worker_requests, the dashboard’s Usage Based Billing notification. Reads the last 89 complete days of Workers requests and the account’s notification policies, and in MCP Apps hosts shows a monthly chart where the user drags the threshold (requests in a month) and enters an email. ${CARD_FLOW} Summarize the typical month and any existing alert instead of repeating the daily data. The threshold is a request count, not dollars; the chart is Workers analytics by calendar month, which approximates billed usage in the billing period. It isn’t a spending limit and never blocks traffic. ${NOT_A_CAP} For traffic clearly above normal in any 7 days (“way out of hand”), use workers_usage_alert; for a dollar amount, workers_spend_limit.`,
-  annotations: READ_ONLY
-}

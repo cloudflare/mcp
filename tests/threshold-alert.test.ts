@@ -18,10 +18,8 @@ import {
 } from '../src/threshold-alert/presets'
 import { createPolicy, type CallTool } from '../src/threshold-alert/create'
 import { historyWindows } from '../src/workers-usage-alert/history'
-import {
-  BILLING_ALERT_TOOL_CONFIG,
-  USAGE_ALERT_TOOL_CONFIG
-} from '../src/workers-usage-alert/contract'
+import { USAGE_ALERT_TOOL_CONFIG, USAGE_METRICS } from '../src/usage-alert/contract'
+import { SPEND_POLICY_TOOL_CONFIG } from '../src/spend-policy/contract'
 import { MCP_APPS } from '../src/mcp-apps/registry'
 import { API_BASE, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
@@ -169,62 +167,86 @@ describe('presets', () => {
     ).toBeNull()
   })
 
-  it('registers one App per preset, each writing with its target’s generated tools', () => {
-    const tools = Object.values(PRESETS).map((p) => p.toolName)
-    const apps = MCP_APPS.filter((app) => tools.includes(app.tool.name))
-    expect(apps.map((a) => a.tool.name).sort()).toEqual([...tools].sort())
-    for (const preset of Object.values(PRESETS)) {
-      const app = apps.find((a) => a.tool.name === preset.toolName)
-      expect(app?.appTools.map((t) => t.name).sort()).toEqual([...preset.target.tools].sort())
+  it('registers two Apps over the presets, each writing with its presets’ generated tools', () => {
+    const tools = [...new Set(Object.values(PRESETS).map((p) => p.toolName))]
+    expect(tools.sort()).toEqual(['spend_policy', 'usage_alert'])
+    for (const name of tools) {
+      const app = MCP_APPS.find((a) => a.tool.name === name)
+      const writes = Object.values(PRESETS)
+        .filter((p) => p.toolName === name)
+        .flatMap((p) => p.target.tools)
+      expect(app?.appTools.map((t) => t.name).sort()).toEqual([...new Set(writes)].sort())
     }
+  })
+
+  it('lists usage_alert with a required metric and one output schema per metric', () => {
+    const app = MCP_APPS.find((a) => a.tool.name === 'usage_alert')
+    expect(app?.tool.inputSchema).toMatchObject({
+      type: 'object',
+      required: ['metric'],
+      properties: { metric: { enum: [...USAGE_METRICS] } }
+    })
+    const output = app?.tool.outputSchema as {
+      type?: string
+      anyOf?: Array<unknown>
+      oneOf?: Array<unknown>
+    }
+    expect(output.type).toBe('object')
+    expect((output.anyOf ?? output.oneOf)?.length).toBe(USAGE_METRICS.length)
   })
 })
 
 describe('routing', () => {
-  const described = {
-    workers_usage_alert: USAGE_ALERT_TOOL_CONFIG.description,
-    workers_billing_alert: BILLING_ALERT_TOOL_CONFIG.description
-  }
+  const usage = USAGE_ALERT_TOOL_CONFIG.description
+  const spend = SPEND_POLICY_TOOL_CONFIG.description
 
-  it('has prompts that should and shouldn’t reach each tool', () => {
-    for (const route of [
-      'workers_usage_alert',
-      'workers_billing_alert',
-      'r2_storage_alert',
-      'workers_spend_limit'
-    ] as const) {
-      expect(ROUTING_PROMPTS.filter((p) => p.route === route).length).toBeGreaterThanOrEqual(3)
+  it('has prompts that should and shouldn’t reach each tool and argument', () => {
+    for (const metric of USAGE_METRICS) {
+      expect(
+        ROUTING_PROMPTS.filter((p) => p.route === `usage_alert:${metric}`).length
+      ).toBeGreaterThanOrEqual(3)
+    }
+    for (const action of ['email', 'stop']) {
+      expect(
+        ROUTING_PROMPTS.filter((p) => p.route === `spend_policy:${action}`).length
+      ).toBeGreaterThanOrEqual(3)
     }
     expect(ROUTING_PROMPTS.filter((p) => p.route === 'none').length).toBeGreaterThanOrEqual(2)
   })
 
-  it('names its own example prompt and points to the other tool for the other kind', () => {
-    expect(described.workers_usage_alert).toContain('way out of hand')
-    expect(described.workers_usage_alert).toContain('use workers_billing_alert')
-    expect(described.workers_billing_alert).toContain('bill passes 50M requests')
-    expect(described.workers_billing_alert).toContain('use workers_usage_alert')
+  it('names an example prompt for each metric, next to the metric', () => {
+    expect(usage).toMatch(/`workers_requests_last_7_days`:[^`]*way out of hand/)
+    expect(usage).toMatch(/`workers_requests_billing_period`:[^`]*bill passes 50M requests/)
+    expect(usage).toMatch(/`r2_storage_billing_period`:[^`]*R2 storage passes 1 TB/)
   })
 
-  it('says neither blocks traffic nor measures dollars, and sends dollar amounts to workers_spend_limit', () => {
-    for (const description of Object.values(described)) {
-      expect(description).toMatch(/never blocks traffic/)
-      expect(description).toMatch(/not (dollar cost|dollars)/)
-      expect(description).toMatch(/dollar (spend|amount), workers_spend_limit/)
-      expect(description).toMatch(/Don’t call it to shut off, pause, cap/)
-      expect(description).toMatch(/To stop Workers at a dollar amount, use workers_spend_limit/)
-    }
+  it('says usage_alert never blocks or measures dollars, and sends dollar amounts to spend_policy', () => {
+    expect(usage).toMatch(/never blocks traffic/)
+    expect(usage).toMatch(/not dollar cost/)
+    expect(usage).toMatch(/Don’t call it to shut off, pause, cap/)
+    expect(usage).toMatch(/To stop Workers at a dollar amount, use spend_policy/)
+    expect(usage).toMatch(/For a dollar amount, use spend_policy/)
   })
 
   it('claims “is there a way to get told” questions about spikes, so they don’t go to a web search', () => {
-    expect(described.workers_usage_alert).toContain('is there a way to get told')
-    expect(described.workers_usage_alert).toContain('rather than searching the web')
+    expect(usage).toContain('is there a way to get told')
+    expect(usage).toContain('rather than searching the web')
+  })
+
+  it('has spend_policy stop only when asked to, and send counts and storage to usage_alert', () => {
+    expect(spend).toMatch(
+      /Pass `action: stop` only when the user explicitly asked to stop, shut off or block/
+    )
+    expect(spend).toMatch(/“cap” or “never pay more than” say the card can switch to Stop Workers/)
+    expect(spend).toMatch(/doesn’t guarantee a maximum invoice/)
+    expect(spend).toContain('use usage_alert')
   })
 })
 
 describe.each([
   ['Code Mode', MCP_URL],
   ['direct tools', `${MCP_URL}?codemode=false`]
-])('workers_billing_alert (%s)', (_mode, url) => {
+])('usage_alert, metric workers_requests_billing_period (%s)', (_mode, url) => {
   let graphqlCalls = 0
   beforeEach(async () => {
     graphqlCalls = 0
@@ -294,9 +316,17 @@ describe.each([
     await clearKv(env.OAUTH_KV)
   })
 
-  async function call(name: string, args: Record<string, unknown>) {
+  async function call(args: Record<string, unknown>) {
     const response = await exports.default.fetch(
-      modernMcpRequest(TOKEN, 'tools/call', { name, arguments: args }, { url })
+      modernMcpRequest(
+        TOKEN,
+        'tools/call',
+        {
+          name: 'usage_alert',
+          arguments: { metric: 'workers_requests_billing_period', ...args }
+        },
+        { url }
+      )
     )
     return (
       (await parseMcpResult(response)) as {
@@ -306,12 +336,12 @@ describe.each([
   }
 
   it('previews a monthly billing usage alert on the same 89 days', async () => {
-    const result = await call('workers_billing_alert', { as_of: AS_OF })
+    const result = await call({ as_of: AS_OF })
 
     expect(result?.isError).toBeUndefined()
     expect(graphqlCalls).toBe(1)
     expect(result?.structuredContent).toMatchObject({
-      kind: 'workers_billing_alert_preview',
+      kind: 'usage_alert:workers_requests_billing_period',
       accountId: ACCOUNT,
       alertAvailable: true,
       existingAlerts: [
@@ -326,12 +356,12 @@ describe.each([
   })
 
   it('starts the threshold at a number the user named', async () => {
-    const result = await call('workers_billing_alert', { as_of: AS_OF, limit: 50_000_000 })
+    const result = await call({ as_of: AS_OF, limit: 50_000_000 })
     expect(result?.structuredContent).toMatchObject({ summary: { suggestedLimit: 50_000_000 } })
   })
 
   it('keeps a named number below the busiest month, such as the included requests, and says it would email', async () => {
-    const result = await call('workers_billing_alert', { as_of: AS_OF, limit: 10_000_000 })
+    const result = await call({ as_of: AS_OF, limit: 10_000_000 })
     // A billing alert crosses its number once a period; October's 31M passes 10M.
     expect(result?.structuredContent).toMatchObject({ summary: { suggestedLimit: 10_000_000 } })
     expect(JSON.stringify(result?.structuredContent?.limitations)).toContain(
@@ -340,7 +370,7 @@ describe.each([
   })
 
   it('says so when a named number is below the lowest the line reaches', async () => {
-    const result = await call('workers_billing_alert', { as_of: AS_OF, limit: 10_000 })
+    const result = await call({ as_of: AS_OF, limit: 10_000 })
     const suggested = (result?.structuredContent?.summary as { suggestedLimit: number })
       .suggestedLimit
     expect(suggested).toBeGreaterThan(10_000)
@@ -421,10 +451,10 @@ describe.each([
     }
   })
 
-  it('serves its own App resource, the shared view', async () => {
+  it('serves the usage_alert App resource, the shared view', async () => {
     const response = await exports.default.fetch(
       modernMcpRequest(TOKEN, 'resources/read', {
-        uri: 'ui://cloudflare/workers-billing-alert.html'
+        uri: 'ui://cloudflare/usage-alert.html'
       })
     )
     expect(JSON.stringify(await parseMcpResult(response))).toContain('text/html;profile=mcp-app')

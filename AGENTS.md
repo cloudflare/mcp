@@ -24,7 +24,10 @@ cloudflare-mcp/
 │   ├── events/                    # Stateless MCP Events mapping to ANS policies and Vega automations
 │   ├── mcp-apps/                  # Shared MCP Apps: defineMcpApp, read-only apiReader, registry, app-shell
 │   ├── threshold-alert/           # Shared threshold alert Apps: presets, units, model, collector, form, policy writes and their guard
-│   ├── r2-storage-alert/          # r2_storage_alert: the threshold alert view on billed R2 storage
+│   ├── usage-alert/               # usage_alert: one App over every usage metric, by `metric`
+│   ├── workers-usage-alert/       # usage_alert's Workers request variants, and the view every threshold App shares
+│   ├── r2-storage-alert/          # usage_alert's R2 storage variant (metric r2_storage_billing_period)
+│   ├── spend-policy/              # spend_policy: Workers spend policies, an email or a spending limit
 │   ├── executor.ts                # Code executor (Worker Loader API)
 │   ├── spec-processor.ts          # OpenAPI spec $ref resolution & splitting merged paths
 │   ├── spec-release.ts            # The pinned spec release and its artifact names
@@ -176,17 +179,20 @@ The core innovation: instead of 2,500 MCP tools (~244K tokens), two tools handle
 
 ### Threshold alert Apps
 
-`src/threshold-alert/` is what every "history of one number + a line + who to tell" App shares: `defineThresholdAlertApp()` (the read-only collector: history, `available_alerts`, existing policies), the model per cadence (rolling 7 days or calendar month), the presets (each an `alert_type`, its policy body, how it recognises an existing policy, its unit and its copy), the units (`units.ts`: counts or decimal bytes, for the card, the stored policy name and the model's text), the daily windows (`history.ts`) and the generated `alerting_policies_*` writes. One tool per preset, all sharing the one view built in `src/workers-usage-alert/app/`; `workers_billing_alert` is the `billing_usage_alert` preset on `worker_requests`.
+`src/threshold-alert/` is what every "history of one number + a line + who to tell" App shares: `defineThresholdAlertApp()` (the read-only collector: history, `available_alerts`, existing policies), the model per cadence (rolling 7 days or calendar month), the presets (each an `alert_type`, its policy body, how it recognises an existing policy, its unit and its copy), the units (`units.ts`: counts or decimal bytes, for the card, the stored policy name and the model's text), the daily windows (`history.ts`) and the generated `alerting_policies_*` writes. Two tools serve the presets, both sharing the one view built in `src/workers-usage-alert/app/`, which picks its preset from the result's `kind`:
 
-A new preset is a preset in `presets.ts`, a history reader returning complete UTC days in the preset's unit, an output schema from `previewHead`/`previewTail` added to the view's union, and one App in `src/<app>/tool.ts`. `r2_storage_alert` (`src/r2-storage-alert/`) is a `billing_usage_alert` on `r2_storage`: it reads `r2StorageAdaptiveGroups` (Standard class, every bucket's daily peak) and stores each day as its peak ÷ 30, so a calendar month sums to the GB-month average billing counts and the monthly cadence applies unchanged. Its limit is bytes. `workers_spend_limit` (`src/workers-spend-limit/`) is a spend policy on `workers` (`billing_spendPolicies_*`), an email or a spending limit that stops every Worker: its days and policy are US cents, but its `limit` input and summary are whole dollars (`unit.modelScale`), so "$50" is `50`, never 50 cents. Stopping Workers needs a tick naming the account before the button writes.
+- `usage_alert` (`src/usage-alert/`) has one variant (`ThresholdVariant` in `define.ts`: a preset, its history read and its result) per `metric`: `workers_requests_last_7_days` (the hourly `custom_analytics` monitor), `workers_requests_billing_period` (the `billing_usage_alert` on `worker_requests`) and `r2_storage_billing_period`. The metric names the number and its window together, so a combination with no preset can't be asked for. Its result's `kind` is `usage_alert:<metric>`.
+- `spend_policy` (`src/spend-policy/`) has one variant per `product`, only `workers` today. `action` is `email` (the default, so a call that isn't sure never stops Workers) or `stop`, which the card shows as the preset's `notification` or `usage_block`.
+
+A new preset is a preset in `presets.ts`, a history reader returning complete UTC days in the preset's unit, an output schema from `previewHead`/`previewTail` added to the view's union, and a variant: a new `metric` of `usage_alert`, or a new `product` of `spend_policy`, not a new tool. The R2 variant (`src/r2-storage-alert/`) is a `billing_usage_alert` on `r2_storage`: it reads `r2StorageAdaptiveGroups` (Standard class, every bucket's daily peak) and stores each day as its peak ÷ 30, so a calendar month sums to the GB-month average billing counts and the monthly cadence applies unchanged. Its limit is bytes. `spend_policy` is a spend policy on `workers` (`billing_spendPolicies_*`), an email or a spending limit that stops every Worker: its days and policy are US cents, but its `limit` input and summary are whole dollars (`unit.modelScale`), so "$50" is `50`, never 50 cents. Stopping Workers needs a tick naming the account before the button writes.
 
 - **Typical period**: the median 7-day total, scaled to the period (`typicalPeriod`), so quiet weekends count; by month it is never above the busiest month charted.
 - **The card's form** is data in `form.ts`: what each write's answer (done, refused, no answer, no such tool) does to the form, its copy and what the model is told (`updateModelContext`). A write with no answer may have been made, so neither the card nor the model ever says it wasn't; an Undo that fails says why and tells the model the setting still exists. The card names the account it writes to (`accountName`, else the id). `tests/threshold-alert-form.test.ts` covers every state.
 - **Write guard** (`write-guard.ts`): app-only visibility hides the generated writes from the model but doesn't limit them, so Code Mode serves a call to one only when its body is exactly what some preset's card builds (`preset.policy`), or a delete by id (`allowsAppToolCall` in `defineMcpApp`, `appToolCallAllowed` in the registry). The direct tools list every generated tool anyway and aren't guarded.
 
-### Workers usage alert App
+### Usage alert App
 
-`src/workers-usage-alert/` is the `workers_usage_alert` MCP App, registered in `MCP_APPS`. It charts 89 days of Workers requests and previews an hourly `custom_analytics` monitor on a rolling 7 days. The tool only reads; the App's Create alert button creates the policy with the generated `alerting_policies_create` through `callServerTool`, which Code Mode lists, for the App only, to an MCP Apps host (`appTools`).
+`usage_alert` is registered in `MCP_APPS`. With `metric: workers_requests_last_7_days` it charts 89 days of Workers requests and previews an hourly `custom_analytics` monitor on a rolling 7 days. The tool only reads; the App's Create alert button creates the policy with the generated `alerting_policies_create` through `callServerTool`, which Code Mode lists, for the App only, to an MCP Apps host (`appTools`).
 
 ### MCP Apps
 

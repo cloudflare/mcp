@@ -85,7 +85,7 @@ const answer = (rows: (date: string) => Row[] = twoBuckets) =>
 describe.each([
   ['Code Mode', MCP_URL],
   ['direct tools', `${MCP_URL}?codemode=false`]
-])('r2_storage_alert (%s)', (_mode, url) => {
+])('usage_alert, metric r2_storage_billing_period (%s)', (_mode, url) => {
   let graphql: { query?: string; variables?: Record<string, unknown> } | undefined
 
   beforeEach(async () => {
@@ -138,7 +138,15 @@ describe.each([
 
   async function call(args: Record<string, unknown>) {
     const response = await exports.default.fetch(
-      modernMcpRequest(TOKEN, 'tools/call', { name: 'r2_storage_alert', arguments: args }, { url })
+      modernMcpRequest(
+        TOKEN,
+        'tools/call',
+        {
+          name: 'usage_alert',
+          arguments: { metric: 'r2_storage_billing_period', ...args }
+        },
+        { url }
+      )
     )
     return (
       (await parseMcpResult(response)) as {
@@ -169,7 +177,7 @@ describe.each([
     // 900 GB stored every day: each day counts 30 GB, so a 31-day October averages 930 GB, and
     // November's 18 days so far 540 GB.
     expect(result?.structuredContent).toMatchObject({
-      kind: 'r2_storage_alert_preview',
+      kind: 'usage_alert:r2_storage_billing_period',
       alertAvailable: true,
       existingAlerts: [{ id: 'p1', kind: 'billing', limit: 5 * TB }],
       otherPolicies: { billing_usage_alert: 1 },
@@ -250,9 +258,9 @@ describe.each([
     })
   })
 
-  it('serves its own App resource, the shared view', async () => {
+  it('serves the usage_alert App resource, the shared view', async () => {
     const response = await exports.default.fetch(
-      modernMcpRequest(TOKEN, 'resources/read', { uri: 'ui://cloudflare/r2-storage-alert.html' })
+      modernMcpRequest(TOKEN, 'resources/read', { uri: 'ui://cloudflare/usage-alert.html' })
     )
     expect(JSON.stringify(await parseMcpResult(response))).toContain('text/html;profile=mcp-app')
   })

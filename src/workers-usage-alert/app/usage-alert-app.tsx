@@ -1196,26 +1196,35 @@ function EmptyArt() {
 
 /** Which preset a result is, by its `kind`. */
 const presetOf = (p: WorkersThresholdPreview) =>
-  p.kind === 'workers_spend_limit_preview'
+  p.kind === 'spend_policy:workers'
     ? WORKERS_SPEND
-    : p.kind === 'r2_storage_alert_preview'
+    : p.kind === 'usage_alert:r2_storage_billing_period'
       ? R2_STORAGE_BILLING
-      : p.kind === 'workers_billing_alert_preview'
+      : p.kind === 'usage_alert:workers_requests_billing_period'
         ? WORKERS_REQUESTS_BILLING
         : WORKERS_REQUESTS_MONITOR
 
-/** The action a result starts on, when its preset has a choice. */
+/** The preset's action a result starts on, when its preset has a choice: `stop` is `usage_block`. */
 const startAction = (p: WorkersThresholdPreview) =>
-  p.kind === 'workers_spend_limit_preview' ? p.action : undefined
+  p.kind === 'spend_policy:workers'
+    ? p.action === 'stop'
+      ? 'usage_block'
+      : 'notification'
+    : undefined
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /**
  * No result yet: no days, so nothing to draw, edit or create. Shaped as the
- * result of the tool the host says is running, so a billing card that is
- * loading or failed shows the billing copy.
+ * result of the call the host says is running, its tool and, once the host
+ * sends it, its `metric`, so an R2 card that is loading or failed shows the
+ * R2 copy. Before the input arrives, `usage_alert` shows the 7-day card.
  */
-function placeholder(toolName: string | undefined): WorkersThresholdPreview {
+function placeholder(
+  toolName: string | undefined,
+  // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- The tool's arguments as the host sent them.
+  input?: Record<string, unknown>
+): WorkersThresholdPreview {
   const common = {
     nextStep: '',
     checkedAt: new Date().toISOString(),
@@ -1229,36 +1238,29 @@ function placeholder(toolName: string | undefined): WorkersThresholdPreview {
   }
   if (toolName === WORKERS_SPEND.toolName) {
     return {
-      kind: 'workers_spend_limit_preview',
+      kind: 'spend_policy:workers',
       ...common,
-      action: 'notification',
+      action: input?.action === 'stop' ? 'stop' : 'email',
       summary: { typicalMonth: null, thisMonth: 0, busiestMonth: 0, suggestedLimit: null }
     }
   }
-  if (toolName === R2_STORAGE_BILLING.toolName) {
-    return {
-      kind: 'r2_storage_alert_preview',
-      ...common,
-      summary: {
-        typicalMonth: null,
-        thisMonth: 0,
-        busiestMonth: 0,
-        storedNow: 0,
-        suggestedLimit: null
-      }
-    }
-  }
-  return toolName === WORKERS_REQUESTS_BILLING.toolName
-    ? {
-        kind: 'workers_billing_alert_preview',
+  const monthly = { typicalMonth: null, thisMonth: 0, busiestMonth: 0, suggestedLimit: null }
+  switch (input?.metric) {
+    case 'r2_storage_billing_period':
+      return {
+        kind: 'usage_alert:r2_storage_billing_period',
         ...common,
-        summary: { typicalMonth: null, thisMonth: 0, busiestMonth: 0, suggestedLimit: null }
+        summary: { ...monthly, storedNow: 0 }
       }
-    : {
-        kind: 'workers_usage_alert_preview',
+    case 'workers_requests_billing_period':
+      return { kind: 'usage_alert:workers_requests_billing_period', ...common, summary: monthly }
+    default:
+      return {
+        kind: 'usage_alert:workers_requests_last_7_days',
         ...common,
         summary: { typicalWeek: null, last7Days: 0, busiestWeek: 0, suggestedLimit: null }
       }
+  }
 }
 
 mountMcpApp({
@@ -1267,18 +1269,18 @@ mountMcpApp({
   render: (preview, { app }) => (
     <UsageAlertCard key={preview.checkedAt} preview={preview} app={app} />
   ),
-  renderPending: (toolName) => (
+  renderPending: (toolName, input) => (
     <UsageAlertCard
       key="pending"
-      preview={placeholder(toolName)}
+      preview={placeholder(toolName, input)}
       app={undefined}
       pending={{ kind: 'loading' }}
     />
   ),
-  renderError: (text, retry, toolName) => (
+  renderError: (text, retry, toolName, input) => (
     <UsageAlertCard
       key="error"
-      preview={placeholder(toolName)}
+      preview={placeholder(toolName, input)}
       app={undefined}
       pending={{ kind: 'error', failure: readFailure(text), retry }}
     />
