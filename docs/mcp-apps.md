@@ -14,6 +14,7 @@ src/mcp-apps/
   registry.ts       MCP_APPS: the one list every App is added to
   app-shell/        browser side, shared by every App's HTML
     mount.tsx       mountMcpApp(): host connection, theme, host styles, locale, validated results, fallback states
+    app-capabilities.ts  what the App declares in ui/initialize (its display modes)
     locale.ts       the host's locale, for number and date formats
     base.css        Kumo + Tailwind base
 src/<app>/
@@ -29,7 +30,7 @@ scripts/build-mcp-apps.ts   Vite + Tailwind single-file build for every App
 
 1. `src/<app>/contract.ts`: the input schema (`z.strictObject`) and the output schema. The output is the whole contract with the view and the model: give it a `kind` literal, and keep it to what the collector established. Anything it could not establish goes in a `limitations` list rather than being guessed.
 2. `src/<app>/tool.ts`: `export const myApp = defineMcpApp({ name, title, description, annotations, input, output, resource: { uri: 'ui://cloudflare/<app>.html', name, html: appHtml }, run })`. `run` returns `{ ok: true, value }` or `{ ok: false, text }`, and passes a refused read's `_meta` through so the client can step up.
-3. `src/<app>/app/`: `index.html` loading a `.tsx` that calls `mountMcpApp({ name, output, render })`, and a CSS file that starts with `@import '../../mcp-apps/app-shell/base.css';` and `@source './<file>.tsx';`. The states `mountMcpApp` draws itself (pending without `renderPending`, cancelled, malformed, disconnected) are a `.mcp-app-state` card from `base.css`; restyle that class if the App's own card differs.
+3. `src/<app>/app/`: `index.html` loading a `.tsx` that calls `mountMcpApp({ name, output, render })`, and a CSS file that starts with `@import '../../mcp-apps/app-shell/base.css';` and `@source './<file>.tsx';`. The states `mountMcpApp` draws itself (pending without `renderPending`, cancelled, malformed, disconnected) are a `.mcp-app-state` card from `base.css`; restyle that class if the App's own card differs. Pass `displayModes` (`['inline']`, `['inline', 'fullscreen']`) to declare the display modes the view supports, sent as `appCapabilities.availableDisplayModes` in `ui/initialize`; the Apps spec says a view must declare every mode it supports, and a host then offers only those. Without it, none are declared.
 4. Add one import and one `apps.push(...)` to `src/mcp-apps/registry.ts`, then `npm run app:build`.
 5. Tests: the collector against MSW, and both tool modes through `exports.default.fetch`. The tool-name lists in the tests already include every registered App (`MCP_APP_TOOLS`).
 
