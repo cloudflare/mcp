@@ -62,7 +62,7 @@ const RAMP = 110
 const GROW = 1.8
 const TAU = 0.055
 
-/** Two short facts under the chart, verdict first (BLUF), each sized to fit one line at 320px. */
+/** Two short facts under the chart, verdict first (BLUF), each short enough for one line at 320px, wrapping if not. */
 function outcome(
   m: Model,
   limit: number,
@@ -91,7 +91,8 @@ function outcome(
               { b: fmtDay(first.date) }
             ]
           ]
-        : limit >= 2 * m.peak
+        : // A line above the chart is far over everything: a huge multiple says nothing more than the busiest one.
+          limit >= 2 * m.peak && limit <= m.maxLimit
           ? ['', [`${none}; `, { b: `${ratio(limit / m.peak)}×` }, ` the busiest ${bucket}`]]
           : ['', [`${none}; busiest ${bucket} `, { b: sig(m.peak) }]]
   const now: Fact =
@@ -103,8 +104,8 @@ function FactLine({ fact, slot }: { fact: Fact; slot: 'past' | 'now' }) {
   return (
     <span className="sub-i" data-tone={fact[0]} data-slot={slot}>
       <i aria-hidden="true" />
-      {/* A fact that doesn't fit is ellipsized; the whole sentence stays a hover away. */}
-      <span title={plain(fact[1]).trim() || undefined}>
+      {/* A fact that doesn't fit wraps (the CSS), so the whole sentence is always on the card. */}
+      <span>
         {fact[1].map((part, i) =>
           typeof part === 'string' ? (
             part
@@ -219,16 +220,26 @@ function UsageAlertCard({
         ? 'chart'
         : 'empty'
   const ready = view === 'chart'
-  const [limit, setLimitState] = useState(() =>
-    clamp(
+  // Where the line starts. A number the user named above the line's range is kept (R1-03): the line then waits
+  // above the chart, pinned to its top edge with an arrow, over an axis fitted to the bars, until the user moves it.
+  const [start] = useState(() =>
+    Math.max(
       // The summary is in the model's unit (a spend policy's dollars); the chart counts the preset's.
       p.summary.suggestedLimit === null
         ? (m.suggested ?? m.minLimit)
         : p.summary.suggestedLimit * (preset.unit.modelScale ?? 1),
-      m.minLimit,
-      m.maxLimit
+      m.minLimit
     )
   )
+  /** The most the slider holds: the line's range, or the named number above it. */
+  const ceiling = Math.max(m.maxLimit, start)
+  /** The axis for a value: fitted over it, or over the bars and the suggestion when it is above the line's range. */
+  const axisFor = useCallback(
+    (v: number) => (v > m.maxLimit ? fitTop(m, m.suggested ?? m.dataTop) : fitTop(m, v)),
+    [m]
+  )
+  const [limit, setLimitState] = useState(start)
+  const offScale = limit > m.maxLimit
   const [entered, setEntered] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [tip, setTip] = useState<number | null>(null)
@@ -263,8 +274,8 @@ function UsageAlertCard({
   const createEl = useRef<HTMLButtonElement>(null)
   // The live axis: `top` is drawn, `target` is where it settles; `line` is the drawn line, `limit` the snapped value.
   const A = useRef({
-    top: fitTop(m, limit),
-    target: fitTop(m, limit),
+    top: axisFor(limit),
+    target: axisFor(limit),
     line: limit,
     ptr: 0,
     raf: 0,
@@ -342,7 +353,9 @@ function UsageAlertCard({
     }
     const a = A.current
     const px = (v: number) => (v / a.top) * plot.clientHeight
-    const p0 = px(a.line)
+    // A line above the axis waits at its top edge, marked as off the chart.
+    const p0 = px(Math.min(a.line, a.top))
+    plot.toggleAttribute('data-off', a.line > a.top * 1.0001)
     plot.style.setProperty('--top', String(a.top / m.base))
     line.style.transform = `translateY(${-p0}px)`
     zone.style.transform = `translateY(${-p0}px)`
@@ -509,7 +522,7 @@ function UsageAlertCard({
       plot.removeEventListener('pointercancel', up)
       draggingRef.current = false
       setDragging(false)
-      A.current.target = fitTop(m, limitRef.current)
+      A.current.target = axisFor(limitRef.current)
       kick()
       knobEl.current?.focus({ preventScroll: true })
     }
@@ -537,7 +550,7 @@ function UsageAlertCard({
       ['PageUp', L + big],
       ['PageDown', L - big],
       ['Home', m.minLimit],
-      ['End', m.maxLimit]
+      ['End', ceiling]
     ])
     const v = keys.get(e.key)
     if (v === undefined) {
@@ -546,10 +559,12 @@ function UsageAlertCard({
     e.preventDefault()
     const s =
       e.key === 'Home' || e.key === 'End' ? 1 : e.key.startsWith('Page') || e.shiftKey ? big : st
-    const next = clamp(snapTo(v, s), m.minLimit, m.maxLimit)
+    // From above the chart, any step down lands on the line's own top, on the chart.
+    const next =
+      L > m.maxLimit && v < L ? m.maxLimit : clamp(snapTo(v, s), m.minLimit, Math.max(ceiling, L))
     setLimit(next)
     a.line = next
-    a.target = fitTop(m, next)
+    a.target = axisFor(next)
     draw()
     kick()
   }
@@ -845,12 +860,32 @@ function UsageAlertCard({
                 aria-label={copy.sliderLabel}
                 aria-orientation="vertical"
                 aria-valuemin={m.minLimit}
-                aria-valuemax={m.maxLimit}
+                aria-valuemax={ceiling}
                 aria-valuenow={limit}
-                aria-valuetext={`About ${words(limit)} ${preset.unit.noun} ${copy.per}.${facts ? ` ${plain(facts[0][1])}. ${plain(facts[1][1])}.` : ''}`}
+                aria-valuetext={`About ${words(limit)} ${preset.unit.noun} ${copy.per}${offScale ? ', above the chart' : ''}.${facts ? ` ${plain(facts[0][1])}. ${plain(facts[1][1])}.` : ''}`}
                 onKeyDown={onKeyDown}
               >
-                <span aria-hidden="true">{approx(limit)}</span>
+                <span aria-hidden="true">
+                  {offScale && (
+                    <svg
+                      className="hc-up"
+                      width="8"
+                      height="10"
+                      viewBox="0 0 8 10"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M4 9V1.5M1 4.5l3-3 3 3"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  )}
+                  {approx(limit)}
+                </span>
               </div>
             </div>
           </fieldset>

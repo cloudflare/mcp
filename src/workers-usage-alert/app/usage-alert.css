@@ -74,12 +74,12 @@ body {
   line-height: 20px;
   text-wrap: balance;
 }
-/* Outcome, under the month axis as the chart's legend: two facts, one row on wide cards, two fixed rows on narrow
+/* Outcome, under the month axis as the chart's legend: two facts, one row on wide cards, two rows on narrow
    ones. The card's 16px gap less 4px keeps it with the months it summarises. */
 .sub {
   display: flex;
   gap: 4px 20px;
-  height: 20px;
+  min-height: 20px;
   margin: -4px 0 0;
   font-size: var(--text-base);
   line-height: 20px;
@@ -89,7 +89,7 @@ body {
    warnings run longer, takes what is left, so the figure that explains the line is never the one cut. */
 .sub-i {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   min-width: 0;
   max-width: 100%;
@@ -97,15 +97,14 @@ body {
 .sub-i[data-slot='past'] {
   flex: none;
 }
+/* A fact longer than its row wraps under itself, never cut: the dot stays with its first line. */
 .sub-i > span {
   display: block;
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .sub-i i {
   flex: none;
+  margin-top: 6.5px;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -491,6 +490,16 @@ body {
 }
 .hc-line .hc-knob {
   pointer-events: auto;
+}
+/* A named number above the line's range (R1-03): the line waits at the chart's top edge, dashed, and its tag
+   leads with an arrow, so the bars keep their scale and the line still reads as higher than all of them. */
+.hc[data-off] .hc-line {
+  border-top-style: dashed;
+}
+.hc-up {
+  display: inline-block;
+  margin-inline-end: 3px;
+  vertical-align: -1px;
 }
 .hc-knob {
   position: absolute;
@@ -964,11 +973,11 @@ body {
   font-weight: 500;
 }
 
-/* Narrow cards: outcome stacks into two fixed rows; chart gutters tighten. */
+/* Narrow cards: outcome stacks into two rows; chart gutters tighten. */
 @container card (max-width: 460px) {
   .sub {
     flex-direction: column;
-    height: 44px;
+    min-height: 44px;
   }
   .hc-skel {
     column-gap: 2px;

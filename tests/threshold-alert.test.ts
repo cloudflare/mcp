@@ -377,6 +377,17 @@ describe.each([
     )
   })
 
+  it('keeps a named number above the line’s range, with no correction to lead with (R1-03)', async () => {
+    // 1M a day: the line reaches 100 times the busiest bar, about 3.1B; 50B is far above it.
+    const result = await call({ as_of: AS_OF, limit: 50_000_000_000 })
+    expect(result?.structuredContent).toMatchObject({
+      summary: { suggestedLimit: 50_000_000_000 }
+    })
+    expect(JSON.stringify(result?.structuredContent?.limitations)).not.toContain(
+      'not at the number named'
+    )
+  })
+
   it('says so when a named number is below the lowest the line reaches', async () => {
     const result = await call({ as_of: AS_OF, limit: 10_000 })
     const suggested = (result?.structuredContent?.summary as { suggestedLimit: number })

@@ -23,7 +23,7 @@ import type { AppContext, AppOutcome, McpApp } from '../mcp-apps/define'
 import { tools as alertingPolicyTools } from '../generated/forge-mcp/alerting/policies/tools'
 import { tools as spendPolicyTools } from '../generated/forge-mcp/billing/spendPolicies/tools'
 import { isPresetWrite } from './write-guard'
-import { clamp, deriveModel } from './model'
+import { deriveModel } from './model'
 import type { Day, Model } from './model'
 import { recogniseAmong } from './presets'
 import type { ListedSetting, ThresholdAlertPreset } from './presets'
@@ -43,7 +43,7 @@ export interface Collected {
   readonly today: string
   readonly days: Array<Day>
   readonly model: Model
-  /** The input `limit`, clamped to the chart, or the model's suggestion. `null` with no typical period and no input. */
+  /** The input `limit` (raised to the line's lowest step, never lowered to the chart), or the model's suggestion. `null` with no typical period and no input. */
   readonly suggestedLimit: number | null
   readonly alertAvailable: boolean | null
   readonly existingAlerts: Array<ExistingAlert> | null
@@ -327,10 +327,12 @@ export function defineThresholdAlertApp<Input extends z.ZodObject, Output extend
         `The line starts a tenth above the busiest ${preset.copy.bucket}, not at the number named (${n(limit)}): that number is at or below the busiest ${preset.copy.bucket} (${n(model.peak)}), so it would already have emailed. Lead with this in one sentence and point to the card, where the user drags the line; don't ask for a number in chat.`
       )
     }
-    const clamped = named ? clamp(limit, model.minLimit, model.maxLimit) : null
+    // A number above the line's range is kept: the card shows it above the chart (R1-03), so the reply leads with
+    // it, not with a correction. Only one under the lowest gridline step moves.
+    const clamped = named ? Math.max(limit, model.minLimit) : null
     if (clamped !== null && limit !== undefined && clamped !== limit) {
       limitations.push(
-        `The line starts at ${n(clamped)}, not at the number named (${n(limit)}): that is the ${clamped > limit ? 'lowest' : 'highest'} the card's line reaches for this history. Say so in one sentence.`
+        `The line starts at ${n(clamped)}, not at the number named (${n(limit)}): that is the lowest the card's line reaches for this history. Say so in one sentence.`
       )
     }
     const suggested = clamped ?? model.suggested
