@@ -2668,4 +2668,8 @@ button.dq-diff {
   .cx-foot > .dq-trio {
     margin-left: auto;
   }
+  /* The pager and the trio wrap apart, so the seam between them has nothing to divide. */
+  .cx-foot > .cx-sep {
+    display: none;
+  }
 }
