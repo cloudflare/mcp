@@ -808,16 +808,19 @@ function UsageAlertCard({
                 <>
                   <div className="es-copy">
                     <h3>Couldn’t read your usage</h3>
-                    {/* What happened in a sentence, then Cloudflare's own words on their own line, as D1
-                        Studio shows them: a refusal reads differently from an outage, and trying again
-                        can't fix a refusal. */}
+                    {/* What happened in a sentence. A refusal's sentence says it all; otherwise Cloudflare's
+                        own message, when it sent one, follows on its own line, attributed, as D1 Studio shows
+                        it. Trying again can't fix a refusal. */}
                     <p id={ids.sub}>
                       {pending.failure.refused
                         ? `This connection doesn’t have permission to read ${copy.source}. Nothing was changed.`
                         : `${copy.source} didn’t give an answer. Nothing was changed.`}
-                      <br />
-                      <bdi>{pending.failure.detail}</bdi>
                     </p>
+                    {!pending.failure.refused && pending.failure.cloudflare && (
+                      <p className="es-said">
+                        Cloudflare: <bdi>{pending.failure.cloudflare}</bdi>
+                      </p>
+                    )}
                     {pending.retry && !pending.failure.refused && (
                       <Button variant="outline" size="sm" className="retry" onClick={pending.retry}>
                         Try again

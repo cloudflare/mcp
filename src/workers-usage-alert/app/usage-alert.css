@@ -618,17 +618,16 @@ body {
   }
 }
 
-/* Empty and read-failed share one composition: copy at the start, the dashed cloud of
-   circles large at the end, standing on the plot's floor. The drawing fills the space the bars would; the copy sits on the
-   chart's left edge like a label, so nothing floats in the middle. */
+/* Empty and read-failed share one composition: the copy at the top start, at a reading width, and the dashed cloud
+   of circles at the end, standing on the plot's floor. The drawing sits behind the copy's end, a step back in tone,
+   so it never takes width from the words (H1-21). */
 .hc-msg {
   position: absolute;
   inset-block: 0;
   inset-inline: calc(-1 * var(--gut)) calc(-1 * var(--pad-r));
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
   opacity: 0;
   pointer-events: none;
   transition: opacity 200ms ease;
@@ -644,7 +643,8 @@ body {
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
-  max-inline-size: 232px;
+  max-inline-size: min(100%, 360px);
+  padding-top: 4px;
   text-align: start;
 }
 .es-copy h3 {
@@ -662,23 +662,30 @@ body {
   color: var(--text-color-kumo-subtle);
   text-wrap: pretty;
 }
+/* Cloudflare's own words under the card's sentence: secondary, in the card's small size. */
+.es-copy .es-said {
+  font-size: var(--text-xs);
+  line-height: 16px;
+}
 .es-copy .retry {
   margin-top: 6px;
 }
 .es-stage {
-  align-self: end;
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: 0;
   display: flex;
 }
-/* currentColor at 20% is too faint on a card; it needs more ink. */
+/* Ink enough to read as a drawing, faint enough that copy over its edge stays the thing you read. */
 .es-art {
   display: block;
   height: 148px;
   width: auto;
-  color: color-mix(in oklch, var(--text-color-kumo-subtle) 55%, transparent);
+  color: color-mix(in oklch, var(--text-color-kumo-subtle) 40%, transparent);
   overflow: visible;
 }
 [data-mode='dark'] .es-art {
-  color: color-mix(in oklch, var(--text-color-kumo-subtle) 50%, transparent);
+  color: color-mix(in oklch, var(--text-color-kumo-subtle) 38%, transparent);
 }
 /* Dashes crawl, 6 units per 0.4s; the outer circle and the floor run the other way. */
 .es-dash {
@@ -697,24 +704,14 @@ body {
     stroke-dashoffset: -6;
   }
 }
-/* Narrow cards: the drawing slides behind the copy's end and steps back, so the copy keeps its width. */
+/* Narrow cards: the drawing shrinks and runs off the end edge, so the copy keeps the card's width. */
 @container card (max-width: 460px) {
-  .hc-msg {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .es-stage {
-    position: absolute;
     inset-inline-end: -56px;
-    bottom: 0;
   }
   .es-art {
     height: 104px;
     color: color-mix(in oklch, var(--text-color-kumo-subtle) 35%, transparent);
-  }
-  .es-copy {
-    max-width: 100%;
-    align-self: start;
-    padding-top: 4px;
   }
 }
 /* With no numbers there's no scale: the ticks leave with the line. */

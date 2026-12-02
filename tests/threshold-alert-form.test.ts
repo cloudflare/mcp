@@ -300,7 +300,7 @@ describe('a history read that failed', () => {
 
     const failure = readFailure(text)
 
-    expect(failure).toEqual({ refused: true, detail: 'authorization denied' })
+    expect(failure).toEqual({ refused: true, cloudflare: 'authorization denied' })
   })
 
   it('a REST 403: refused, with the error’s message', () => {
@@ -309,15 +309,30 @@ describe('a history read that failed', () => {
 
     const failure = readFailure(text)
 
-    expect(failure).toEqual({ refused: true, detail: 'Authentication error' })
+    expect(failure).toEqual({ refused: true, cloudflare: 'Authentication error' })
   })
 
-  it('an outage: not refused, so Try again can help, with the request line as it came', () => {
+  it('an outage: not refused, so Try again can help, and no message of Cloudflare’s to quote', () => {
     const text = 'Cloudflare API error: POST /graphql returned HTTP 502 with no data.'
 
     const failure = readFailure(text)
 
-    expect(failure).toEqual({ refused: false, detail: text })
+    expect(failure).toEqual({ refused: false })
+  })
+
+  it('a 500 with a message: not refused, with Cloudflare’s message', () => {
+    const text =
+      'Cloudflare API error: POST /graphql returned HTTP 500.\n\n[{"code":10001,"message":"Internal error"}]'
+
+    const failure = readFailure(text)
+
+    expect(failure).toEqual({ refused: false, cloudflare: 'Internal error' })
+  })
+
+  it('a host’s exception: nothing to quote', () => {
+    const failure = readFailure('McpError: MCP error -32603: host failed the call')
+
+    expect(failure).toEqual({ refused: false })
   })
 })
 

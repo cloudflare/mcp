@@ -118,7 +118,11 @@ const REFUSAL_EXPLANATION =
 export interface ReadFailure {
   /** Cloudflare refused the credential (401, 403, or GraphQL's permission message): trying again won't help. */
   readonly refused: boolean
-  readonly detail: string
+  /**
+   * Cloudflare's message, when it sent one: an error's `message`, or the GraphQL errors' paragraph. Never the
+   * request line or a host's exception, which say nothing the card's own sentence doesn't.
+   */
+  readonly cloudflare?: string
 }
 
 /**
@@ -134,9 +138,12 @@ export function readFailure(text: string): ReadFailure {
   const explained = paragraphs.some((p) => REFUSAL_EXPLANATION.test(p))
   const refused = explained || /returned HTTP (401|403)\b/.test(paragraphs[0] ?? '')
   const message = /"message"\s*:\s*"([^"]+)"/.exec(text)?.[1]
-  const between = paragraphs.slice(1).find((p) => !REFUSAL_EXPLANATION.test(p))
-  const detail = message ?? between ?? paragraphs[0] ?? 'No reason given'
-  return { refused, detail: detail.slice(0, 160) }
+  const fromApi = /^Cloudflare API error:/.test(paragraphs[0] ?? '')
+  const between = fromApi
+    ? paragraphs.slice(1).find((p) => !REFUSAL_EXPLANATION.test(p))
+    : undefined
+  const cloudflare = (message ?? between)?.slice(0, 160)
+  return cloudflare ? { refused, cloudflare } : { refused }
 }
 
 const listOf = (c: WriteContext) =>
