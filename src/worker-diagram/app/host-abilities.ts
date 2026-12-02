@@ -5,6 +5,7 @@ import type { GroundedAction } from './model'
 export interface HostAbilities {
   readonly canCallTools: boolean
   readonly canSendMessage: boolean
+  readonly canOpenLinks: boolean
 }
 
 /**
@@ -14,11 +15,15 @@ export interface HostAbilities {
 export function hostAbilities(capabilities: McpUiHostCapabilities | undefined): HostAbilities {
   return {
     canCallTools: Boolean(capabilities?.serverTools),
-    canSendMessage: Boolean(capabilities?.message)
+    canSendMessage: Boolean(capabilities?.message),
+    canOpenLinks: Boolean(capabilities?.openLinks)
   }
 }
 
-/** Whether the view shows this action: one that sends a chat message needs a host that takes them. */
+/**
+ * Whether the view shows this action: a dashboard link needs a host that opens links, and one that
+ * sends a chat message a host that takes them.
+ */
 export function actionAvailable(action: GroundedAction, host: HostAbilities): boolean {
-  return action.kind === 'open-link' || host.canSendMessage
+  return action.kind === 'open-link' ? host.canOpenLinks : host.canSendMessage
 }

@@ -576,10 +576,12 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
               Full map
             </button>
           ) : null}
-          <OpenInCloudflare
-            workerName={model.workerName}
-            onOpen={() => void host.openLink(model.workerUrls.overview).catch(() => undefined)}
-          />
+          {host.canOpenLinks ? (
+            <OpenInCloudflare
+              workerName={model.workerName}
+              onOpen={() => void host.openLink(model.workerUrls.overview).catch(() => undefined)}
+            />
+          ) : null}
         </div>
       </footer>
     </section>
@@ -1122,16 +1124,18 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
           >
             <span>Coverage</span>
           </button>
-          <button
-            type="button"
-            className="wd-ib"
-            data-action="openLink"
-            aria-label={`Open ${model.workerName} in Cloudflare dashboard`}
-            title="Open in Cloudflare dashboard"
-            onClick={() => void host.openLink(model.workerUrls.overview).catch(() => undefined)}
-          >
-            <ArrowSquareOutIcon size={15} weight="regular" aria-hidden="true" />
-          </button>
+          {host.canOpenLinks ? (
+            <button
+              type="button"
+              className="wd-ib"
+              data-action="openLink"
+              aria-label={`Open ${model.workerName} in Cloudflare dashboard`}
+              title="Open in Cloudflare dashboard"
+              onClick={() => void host.openLink(model.workerUrls.overview).catch(() => undefined)}
+            >
+              <ArrowSquareOutIcon size={15} weight="regular" aria-hidden="true" />
+            </button>
+          ) : null}
         </div>
       </header>
 

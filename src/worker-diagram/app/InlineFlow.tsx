@@ -742,10 +742,12 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
               Full map
             </button>
           ) : null}
-          <OpenInCloudflare
-            workerName={model.workerName}
-            onOpen={() => void host.openLink(model.workerUrls.overview).catch(() => undefined)}
-          />
+          {host.canOpenLinks ? (
+            <OpenInCloudflare
+              workerName={model.workerName}
+              onOpen={() => void host.openLink(model.workerUrls.overview).catch(() => undefined)}
+            />
+          ) : null}
         </div>
       </footer>
     </section>
