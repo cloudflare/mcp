@@ -342,7 +342,8 @@ function groupCoverageCheck(graph: WorkerDiagram, keys: ReadonlyArray<CoverageKe
   return { incomplete: true, note }
 }
 
-function formatBadgeCount(count: number, incomplete: boolean): string {
+/** A node's count: `3+` when more may be unread, `?` when none were read, never `0+`. */
+export function formatBadgeCount(count: number, incomplete: boolean): string {
   if (!incomplete) {
     return String(count)
   }

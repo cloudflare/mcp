@@ -2,7 +2,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it } from 'vitest'
 import { collectWorkerDiagram } from '../../src/worker-diagram/collect'
 import { WorkerDiagramSchema } from '../../src/worker-diagram/contract'
-import { buildCompactModel } from '../../src/worker-diagram/app/model'
+import { buildCompactModel, formatBadgeCount } from '../../src/worker-diagram/app/model'
 import { ScopeChallenge } from '../../src/scope-challenge'
 import { server } from '../setup/msw'
 import { API_BASE, cfSuccess } from '../helpers/cloudflare-api'
@@ -91,5 +91,14 @@ describe('the view model of a gradual deployment', () => {
     const assets = bindings.items.filter((item) => item.bindingName === 'ASSETS')
     expect(assets).toHaveLength(1)
     expect(assets[0]?.qualifiers).toContain('10% · version 20000000')
+  })
+})
+
+describe('a node count badge', () => {
+  it('shows a known count as it is, a lower bound with +, and nothing read as ?, never 0+', () => {
+    expect(formatBadgeCount(0, false)).toBe('0')
+    expect(formatBadgeCount(3, false)).toBe('3')
+    expect(formatBadgeCount(3, true)).toBe('3+')
+    expect(formatBadgeCount(0, true)).toBe('?')
   })
 })

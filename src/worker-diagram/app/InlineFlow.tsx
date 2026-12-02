@@ -6,6 +6,7 @@ import {
   WarningCircleIcon
 } from '@phosphor-icons/react'
 import { CountBadge, OpenInCloudflare, StatusPill, WorkerDot, WorkerIcon } from './badges'
+import { formatBadgeCount } from './model'
 import type { CompactItem, CompactWorkerModel } from './model'
 import type { HostBridge } from './Diagram'
 
@@ -413,7 +414,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
       <NodeHead
         label={narrow ? 'Traffic in' : 'Domains & routes'}
         count={{
-          text: urlsIncomplete ? `${urlCount}+` : `${urlCount}`,
+          text: formatBadgeCount(urlCount, urlsIncomplete),
           n: urlCount,
           incomplete: urlsIncomplete
         }}
@@ -460,7 +461,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
       <NodeHead
         label="Triggers"
         count={{
-          text: trigIncomplete ? `${triggerItems.length}+` : `${triggerItems.length}`,
+          text: formatBadgeCount(triggerItems.length, trigIncomplete),
           n: triggerItems.length,
           incomplete: trigIncomplete
         }}

@@ -12,7 +12,7 @@ import {
   XIcon
 } from '@phosphor-icons/react'
 import { CountBadge, OpenInCloudflare, StatusPill, WorkerDot, WorkerIcon } from './badges'
-import { buildCompactModel, safeText } from './model'
+import { buildCompactModel, formatBadgeCount, safeText } from './model'
 import type {
   CompactItem,
   CompactWorkerModel,
@@ -303,7 +303,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
             <div className="wd-sec-title-group">
               <span className="wd-sec-title">Traffic in</span>
               <CountBadge
-                text={trafficIncomplete ? `${trafficCount}+` : `${trafficCount}`}
+                text={formatBadgeCount(trafficCount, trafficIncomplete)}
                 count={trafficCount}
                 incomplete={trafficIncomplete}
               />
