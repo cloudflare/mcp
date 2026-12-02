@@ -28,3 +28,18 @@ body {
 #root {
   padding: 12px;
 }
+
+/*
+ * mountMcpApp's own views (pending, cancelled, malformed, disconnected) are a card of their own, with the Apps'
+ * 16 px inset, so they never sit flush at the frame's edge when an App sets #root's padding to 0. The ring is
+ * inset: ChatGPT sizes the frame to the content, and a ring outside the box loses its top and bottom edges.
+ * An App may restyle .mcp-app-state to match its own card.
+ */
+.mcp-app-state {
+  margin: 0;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--color-kumo-base);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-hairline);
+  line-height: 20px;
+}
