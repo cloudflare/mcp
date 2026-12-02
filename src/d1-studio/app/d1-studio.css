@@ -1603,6 +1603,8 @@ button.dq-diff {
   border-radius: 0;
   box-shadow: none;
   container: none;
+  /* Two text sizes, as in the card: the title (--title) and this one for everything else. */
+  font-size: 12.5px;
 }
 .cx :is(h1, ol, ul, p) {
   margin: 0;
@@ -1677,7 +1679,6 @@ button.dq-diff {
   gap: 6px;
   height: 24px;
   padding: 0 4px 0 8px;
-  font-size: 12px;
   font-weight: 500;
   color: var(--text-color-kumo-subtle);
 }
@@ -1730,7 +1731,6 @@ button.dq-diff {
   height: 20px;
 }
 .cx-n {
-  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   font-weight: 500;
   color: var(--text-color-kumo-subtle);
@@ -1764,7 +1764,6 @@ button.dq-diff {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  font-size: 13px;
   line-height: 20px;
   font-weight: 500;
   color: var(--text-color-kumo-default);
@@ -1775,7 +1774,6 @@ button.dq-diff {
   color: var(--text-color-kumo-strong);
 }
 .cx-hisub {
-  font-size: 12px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
   color: var(--text-color-kumo-subtle);
@@ -1821,7 +1819,7 @@ button.dq-diff {
   min-width: 0;
   height: var(--row);
   padding: 0 8px 0 2px !important;
-  font-size: 13px !important;
+  font-size: inherit !important;
   color: var(--text-color-kumo-default) !important;
 }
 .cx-tname svg {
@@ -2060,7 +2058,6 @@ button.dq-diff {
   gap: 6px;
 }
 .cx-errhead {
-  font-size: 13px;
   font-weight: 500;
   color: var(--text-color-kumo-strong);
 }
@@ -2069,7 +2066,6 @@ button.dq-diff {
   color: var(--text-color-kumo-danger);
 }
 .cx-none {
-  font-size: 13px;
   color: var(--text-color-kumo-subtle);
 }
 
@@ -2083,7 +2079,6 @@ button.dq-diff {
   padding: 0 calc(var(--inset) - 8px) 0 calc(52px - 8px);
   border-top: 1px solid var(--grid-line);
   background: var(--recess);
-  font-size: 12.5px;
   color: var(--text-color-kumo-default);
 }
 .cx-foot .dq-statsc {
@@ -2308,7 +2303,6 @@ button.dq-diff {
   column-gap: 12px;
   row-gap: 2px;
   margin-top: 2px !important;
-  font-size: 13px;
   line-height: 20px;
   color: var(--text-color-kumo-default);
 }
