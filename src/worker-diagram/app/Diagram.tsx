@@ -23,14 +23,15 @@ import type {
 import type { WorkerDiagram } from '../contract'
 import { FullscreenWires } from './wires'
 import { InlineFlow } from './InlineFlow'
+import { actionAvailable } from './host-abilities'
+import type { HostAbilities } from './host-abilities'
 
-export interface HostBridge {
+export interface HostBridge extends HostAbilities {
   readonly openLink: (url: string) => Promise<void>
   readonly sendMessage: (text: string) => Promise<void>
   readonly updateModelContext: (text: string) => Promise<void>
   readonly requestDisplayMode: (mode: 'inline' | 'fullscreen') => Promise<void>
   readonly canFullscreen: boolean
-  readonly canCallTools: boolean
 }
 
 type FullscreenSelection =
@@ -93,13 +94,18 @@ function groupItemsBySection(
 
 function FullscreenActionButton({
   action,
+  host,
   primaryOverride,
   onRun
 }: {
   action: GroundedAction
+  host: HostAbilities
   primaryOverride?: boolean
   onRun: (action: GroundedAction) => void
 }) {
+  if (!actionAvailable(action, host)) {
+    return null
+  }
   const isPrimary = primaryOverride ?? Boolean(action.primary)
   const icon =
     action.kind === 'open-link' ? (
@@ -912,7 +918,12 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
 
           <div className="wd-sb-actions">
             {model.workerActions.map((act) => (
-              <FullscreenActionButton key={act.id} action={act} onRun={(a) => void runAction(a)} />
+              <FullscreenActionButton
+                key={act.id}
+                action={act}
+                host={host}
+                onRun={(a) => void runAction(a)}
+              />
             ))}
           </div>
         </div>
@@ -1034,6 +1045,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                 <FullscreenActionButton
                   key={act.id}
                   action={act}
+                  host={host}
                   onRun={(a) => void runAction(a)}
                 />
               ))}
@@ -1041,6 +1053,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                 <FullscreenActionButton
                   key={act.id}
                   action={act}
+                  host={host}
                   primaryOverride={false}
                   onRun={(a) => void runAction(a)}
                 />
@@ -1057,6 +1070,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
             <div className="wd-sb-actions">
               <FullscreenActionButton
                 action={dashboardAction}
+                host={host}
                 primaryOverride={true}
                 onRun={(a) => void runAction(a)}
               />
@@ -1064,6 +1078,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                 <FullscreenActionButton
                   key={act.id}
                   action={act}
+                  host={host}
                   primaryOverride={false}
                   onRun={(a) => void runAction(a)}
                 />
@@ -1169,7 +1184,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                           incomplete={group.incomplete}
                         />
                       </button>
-                      {group.draftActions[0] ? (
+                      {group.draftActions[0] && actionAvailable(group.draftActions[0], host) ? (
                         <button
                           type="button"
                           className="wd-mini-add"
@@ -1392,16 +1407,18 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                       incomplete={model.bindings.incomplete}
                     />
                   </button>
-                  <button
-                    type="button"
-                    className="wd-mini-add"
-                    data-disclosure="draft-add-binding"
-                    aria-label="Add binding"
-                    title="Add binding"
-                    onClick={() => void runAction(model.bindings.addAction)}
-                  >
-                    <PlusIcon size={12} weight="bold" aria-hidden="true" />
-                  </button>
+                  {actionAvailable(model.bindings.addAction, host) ? (
+                    <button
+                      type="button"
+                      className="wd-mini-add"
+                      data-disclosure="draft-add-binding"
+                      aria-label="Add binding"
+                      title="Add binding"
+                      onClick={() => void runAction(model.bindings.addAction)}
+                    >
+                      <PlusIcon size={12} weight="bold" aria-hidden="true" />
+                    </button>
+                  ) : null}
                 </div>
                 <div className="wd-fs-body">
                   {groupedBindings.length === 0 ? (

@@ -6,6 +6,8 @@ import { DIAGRAM_TOOL_NAME, WorkerDiagramSchema } from '../contract'
 import type { WorkerDiagram } from '../contract'
 import { Diagram, ErrorCard, PendingCard } from './Diagram'
 import type { HostBridge } from './Diagram'
+import { hostAbilities } from './host-abilities'
+import type { HostAbilities } from './host-abilities'
 import './worker-diagram.css'
 
 /** Tool arguments as the host bridge types them. */
@@ -70,7 +72,7 @@ function WorkerDiagramApp() {
   const [state, setState] = useState<ViewState>({ kind: 'pending' })
   const [displayMode, setDisplayMode] = useState<'inline' | 'fullscreen'>('inline')
   const [canFullscreen, setCanFullscreen] = useState(false)
-  const [canCallTools, setCanCallTools] = useState(false)
+  const [abilities, setAbilities] = useState<HostAbilities>(() => hostAbilities(undefined))
   const [lastArgs, setLastArgs] = useState<ToolArguments>(undefined)
 
   useEffect(() => {
@@ -83,7 +85,7 @@ function WorkerDiagramApp() {
       applyHostStyles(ctx)
       setDisplayMode(applyDisplay(ctx?.displayMode))
       setCanFullscreen(Boolean(ctx?.availableDisplayModes?.includes('fullscreen')))
-      setCanCallTools(Boolean(app.getHostCapabilities()?.serverTools))
+      setAbilities(hostAbilities(app.getHostCapabilities()))
     }
 
     const handleResult = (result: {
@@ -164,7 +166,7 @@ function WorkerDiagramApp() {
   const host = useMemo<HostBridge>(
     () => ({
       canFullscreen,
-      canCallTools,
+      ...abilities,
       async openLink(url) {
         await app.openLink({ url })
       },
@@ -188,7 +190,7 @@ function WorkerDiagramApp() {
         setDisplayMode(applyDisplay(res.mode))
       }
     }),
-    [app, canFullscreen, canCallTools]
+    [app, canFullscreen, abilities]
   )
 
   if (state.kind === 'pending') {
@@ -196,7 +198,9 @@ function WorkerDiagramApp() {
   }
 
   if (state.kind === 'error') {
-    const canRetry = Boolean(canCallTools && lastArgs && typeof lastArgs.script_name === 'string')
+    const canRetry = Boolean(
+      abilities.canCallTools && lastArgs && typeof lastArgs.script_name === 'string'
+    )
     return (
       <ErrorCard
         scriptName={state.scriptName}
@@ -231,7 +235,7 @@ function WorkerDiagramApp() {
               }
             : undefined
         }
-        onSendList={(text) => host.sendMessage(text)}
+        onSendList={abilities.canSendMessage ? (text) => host.sendMessage(text) : undefined}
       />
     )
   }
