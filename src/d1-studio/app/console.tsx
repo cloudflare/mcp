@@ -285,7 +285,7 @@ export function Console({
       <header className="cx-head">
         <h1 className="cx-title">
           <CloudflareLogo variant="glyph" className="dq-mark cx-mark" aria-hidden="true" />
-          <span>{result.answer.title}</span>
+          <span title={result.answer.title}>{result.answer.title}</span>
         </h1>
         <span className="dq-grow" />
         <span className="cx-db">

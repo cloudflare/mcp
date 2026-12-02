@@ -2579,3 +2579,88 @@ button.dq-diff {
     translate: -50% -50%;
   }
 }
+
+/* ── The host's safe area in fullscreen: nothing interactive under a notch or a home indicator. The foot's tone runs
+   on under the bottom inset; without a foot, the result stops above it. ── */
+.dq.cx {
+  padding: var(--safe-top, 0px) var(--safe-right, 0px) 0 var(--safe-left, 0px);
+}
+.cx-foot {
+  height: calc(44px + var(--safe-bottom, 0px));
+  padding-bottom: var(--safe-bottom, 0px);
+}
+.cx-main:not(:has(> .cx-foot)) {
+  padding-bottom: var(--safe-bottom, 0px);
+}
+.cx-side {
+  padding-bottom: calc(16px + var(--safe-bottom, 0px));
+}
+/* The trio's faces are 44 px tall on touch: the foot's line holds them. */
+.cx-foot > .dq-trio {
+  height: auto;
+}
+
+/* ── Fullscreen on a phone (under 640 px): one column. The side (queries, then tables) sits above the editor, at most
+   a third of the height, scrolling in itself; the editor and result take the full width, and the head, the editor's
+   bar and the foot wrap onto a second line rather than run off the screen. ── */
+@media (max-width: 639px) {
+  .cx-head {
+    height: auto;
+    min-height: 48px;
+    padding-block: 8px;
+  }
+  /* The title wraps to two lines at most; the whole title is its tooltip. */
+  .cx-title > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  .cx-db {
+    flex: none;
+  }
+  .cx-body {
+    flex-direction: column;
+  }
+  .cx-side {
+    flex: none;
+    width: auto;
+    max-height: 33%;
+    padding-bottom: 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--grid-line);
+  }
+  .cx-main {
+    flex: 1 1 auto;
+  }
+  .cx-result {
+    min-height: 120px;
+  }
+  .cx-lncol {
+    display: none;
+  }
+  .cx-edbar,
+  .cx-foot {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 44px;
+    row-gap: 0;
+    padding-left: calc(var(--inset) - 8px);
+  }
+  /* Whose query on its own line; the actions under it on the right. */
+  .cx-edbar {
+    justify-content: flex-end;
+  }
+  .cx-whose {
+    flex: 1 0 100%;
+    padding: 12px 0 0 8px;
+  }
+  .cx-foot .dq-wide-in {
+    display: none;
+  }
+  .cx-foot > .dq-trio {
+    margin-left: auto;
+  }
+}
