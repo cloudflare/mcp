@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App, applyHostFonts, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps'
 import type { McpUiHostContext } from '@modelcontextprotocol/ext-apps'
-import { DIAGRAM_TOOL_NAME, WorkerDiagramSchema } from '../contract'
+import { DIAGRAM_TOOL_NAME } from '../contract'
 import type { WorkerDiagram } from '../contract'
 import { Diagram, ErrorCard, PendingCard } from './Diagram'
 import type { HostBridge } from './Diagram'
 import { hostAbilities } from './host-abilities'
 import type { HostAbilities } from './host-abilities'
+import { resultView } from './result-view'
 import './worker-diagram.css'
 
 /** Tool arguments as the host bridge types them. */
@@ -57,16 +58,6 @@ function applyDisplay(mode: string | undefined): 'inline' | 'fullscreen' {
   return next
 }
 
-function extractText(content: ReadonlyArray<{ type: string; text?: string }> | undefined): string {
-  if (!content) {
-    return ''
-  }
-  return content
-    .flatMap((block) => (block.type === 'text' && block.text ? [block.text] : []))
-    .join('\n')
-    .trim()
-}
-
 function WorkerDiagramApp() {
   const app = useMemo(() => new App({ name: 'Worker diagram', version: '1.0.0' }, {}), [])
   const [state, setState] = useState<ViewState>({ kind: 'pending' })
@@ -95,21 +86,8 @@ function WorkerDiagramApp() {
     }) => {
       settled = true
       syncHost()
-      if (result.isError) {
-        const msg = extractText(result.content) || 'Could not load Worker architecture.'
-        setState({ kind: 'error', scriptName: currentScript, message: msg })
-        return
-      }
-      const parsed = WorkerDiagramSchema.safeParse(result.structuredContent)
-      if (!parsed.success) {
-        setState({
-          kind: 'error',
-          scriptName: currentScript,
-          message: 'This result could not be displayed. Check the tool’s text result.'
-        })
-        return
-      }
-      setState({ kind: 'ready', diagram: parsed.data })
+      const view = resultView(result)
+      setState(view.kind === 'ready' ? view : { ...view, scriptName: currentScript })
     }
 
     app.onhostcontextchanged = (ctx) => {
@@ -212,18 +190,10 @@ function WorkerDiagramApp() {
                 void app
                   .callServerTool({ name: DIAGRAM_TOOL_NAME, arguments: lastArgs ?? {} })
                   .then((res) => {
-                    if (!res.isError) {
-                      const parsed = WorkerDiagramSchema.safeParse(res.structuredContent)
-                      if (parsed.success) {
-                        setState({ kind: 'ready', diagram: parsed.data })
-                        return
-                      }
-                    }
-                    setState({
-                      kind: 'error',
-                      scriptName: state.scriptName,
-                      message: extractText(res.content) || 'Could not load Worker architecture.'
-                    })
+                    const view = resultView(res)
+                    setState(
+                      view.kind === 'ready' ? view : { ...view, scriptName: state.scriptName }
+                    )
                   })
                   .catch((error: unknown) => {
                     setState({
