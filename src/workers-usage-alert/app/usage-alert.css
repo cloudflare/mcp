@@ -69,7 +69,7 @@ body {
 }
 .title {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 20px;
   text-wrap: balance;
@@ -81,7 +81,7 @@ body {
   gap: 4px 20px;
   height: 20px;
   margin: -4px 0 0;
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   line-height: 20px;
   color: var(--text-color-kumo-subtle);
 }
@@ -640,15 +640,15 @@ body {
 }
 .es-copy h3 {
   margin: 0;
-  font-size: var(--text-lg);
+  font-size: var(--text-base);
   font-weight: 500;
-  line-height: 24px;
+  line-height: 20px;
   color: var(--text-color-kumo-default);
   text-wrap: balance;
 }
 .es-copy p {
   margin: 0;
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   line-height: 20px;
   color: var(--text-color-kumo-subtle);
   text-wrap: pretty;
@@ -891,7 +891,7 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   color: var(--text-color-kumo-subtle);
 }
 .to-hint:empty {
@@ -945,14 +945,14 @@ body {
   transition: stroke-dashoffset 240ms var(--ease-out) 330ms;
 }
 .done-1 {
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 18px;
   color: var(--text-color-kumo-success);
 }
 .done-2 {
   min-width: 0;
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   line-height: 18px;
   color: var(--text-color-kumo-subtle);
   white-space: nowrap;
@@ -1107,6 +1107,10 @@ body {
 .act {
   margin: 0;
   gap: 0;
+}
+/* Kumo's segmented items are 13px; the card's two sizes are 14px and 12px. */
+.act [data-kumo-part='item-label'] {
+  font-size: var(--text-base);
 }
 .act > :first-child:not([data-kumo-part='items']) {
   position: absolute;

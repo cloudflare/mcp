@@ -1096,7 +1096,7 @@ function UsageAlertCard({
       )}
       {phase.kind === 'review' && (
         <Collapsible className="request-disclosure">
-          <Collapsible.DefaultTrigger className="text-sm font-normal text-kumo-subtle">
+          <Collapsible.DefaultTrigger className="text-xs font-normal text-kumo-subtle">
             Request to create it
           </Collapsible.DefaultTrigger>
           <Collapsible.Panel>
