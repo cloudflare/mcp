@@ -767,9 +767,29 @@ body {
 }
 
 /* ── Footer: fixed height; two layers crossfade in place; nothing below it ever moves ── */
+/* Taps are 44px on narrow cards and on coarse pointers, inline and in fullscreen: --tap is the floor every control
+   in the card and its footer keeps, and the footer grows with it. Elsewhere each control keeps its own height. */
+@media (pointer: coarse) {
+  :root {
+    --tap: 44px;
+  }
+}
+@container card (max-width: 460px) {
+  .lc > * {
+    --tap: 44px;
+  }
+}
+.to,
+.create,
+.undo,
+.edit,
+.retry,
+.act [data-kumo-part='item-label'] {
+  min-block-size: var(--tap, 0);
+}
 .foot {
   position: relative;
-  height: 68px;
+  height: calc(max(var(--tap, 0px), 36px) + 32px);
 }
 .f-layer {
   position: absolute;
