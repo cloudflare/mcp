@@ -61,6 +61,10 @@
   --wd-accent2: color-mix(in srgb, var(--wd-accent) 38%, var(--wd-bg));
   /* Text on the brand accent: the accent's own pair, white in both themes. */
   --wd-on-accent: #fff;
+  /* Filled buttons: Kumo's brand (--color-kumo-brand, --color-kumo-brand-hover), so white labels
+     pass AA in dark mode too; the lighter dark accent above is for the bar and dots only. */
+  --wd-primary: light-dark(#0b5cff, #045ede);
+  --wd-primary-hover: light-dark(#0a4fdb, #1447e6);
   /*
    * Diagram nodes, as the dashboard's (Stratus ServiceArchitecture): a tinted shell holding a
    * raised white face, each with its own border, so every node reads as a double border. The face
@@ -382,13 +386,13 @@ body {
 
 .wd-btn-primary {
   padding: 0 10px;
-  background: var(--wd-accent);
+  background: var(--wd-primary);
   color: var(--wd-on-accent);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .wd-btn-primary:hover {
-    background: var(--wd-accent-hover);
+    background: var(--wd-primary-hover);
   }
 }
 
