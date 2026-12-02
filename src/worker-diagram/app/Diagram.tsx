@@ -254,10 +254,12 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
     traffic.schedulesIncomplete
   const triggerGaps = [
     traffic.incomingWorkersIncomplete
-      ? `Calling Workers: ${traffic.incomingWorkersCoverageNote ?? 'not fully read'}`
+      ? (traffic.incomingWorkersCoverageNote ?? 'Calling Workers: not fully read')
       : null,
-    traffic.incomingQueuesIncomplete ? 'Queues: not fully read' : null,
-    traffic.schedulesIncomplete ? 'Crons: not fully read' : null
+    traffic.incomingQueuesIncomplete
+      ? (traffic.incomingQueuesCoverageNote ?? 'Queues: not fully read')
+      : null,
+    traffic.schedulesIncomplete ? (traffic.schedulesCoverageNote ?? 'Crons: not fully read') : null
   ].filter((x): x is string => Boolean(x))
   const noTriggers = triggerKinds.length === 0 && tailItems.length === 0 && triggerGaps.length === 0
 
@@ -280,7 +282,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
                 className="wd-warn-ico"
                 aria-hidden="true"
               />
-              <span className="wd-warn-text" role="status" title={coverage.bannerText ?? undefined}>
+              <span className="wd-warn-text" role="status">
                 {coverage.bannerText}
               </span>
               <DisclosureButton
@@ -373,19 +375,19 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
             {traffic.workersDevIncomplete ? (
               <li className="wd-rx-row wd-warn-inline">
                 <span className="wd-rx-k">URL</span>
-                <span>workers.dev not read</span>
+                <span>{traffic.workersDevCoverageNote ?? 'workers.dev: not fully read'}</span>
               </li>
             ) : null}
             {traffic.customDomainsIncomplete ? (
               <li className="wd-rx-row wd-warn-inline">
                 <span className="wd-rx-k">Domain</span>
-                <span>Custom domains not fully read</span>
+                <span>{traffic.customDomainsCoverageNote ?? 'Custom domains: not fully read'}</span>
               </li>
             ) : null}
             {traffic.routesIncomplete ? (
               <li className="wd-rx-row wd-warn-inline">
                 <span className="wd-rx-k">Route</span>
-                <span>{traffic.routesCoverageNote ?? 'Routes not fully read'}</span>
+                <span>{traffic.routesCoverageNote ?? 'Routes: not fully read'}</span>
               </li>
             ) : null}
           </ul>
@@ -514,9 +516,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
           </div>
           {bindings.items.length === 0 ? (
             <p className="wd-empty-line">
-              {bindings.incomplete
-                ? `0 returned (${bindings.coverageNote}). Unread isn’t absence.`
-                : 'None: env has no bindings yet'}
+              {bindings.incomplete ? bindings.coverageNote : 'No bindings'}
             </p>
           ) : (
             <ul className="wd-bind-list" aria-label="Configured bindings">
@@ -1003,7 +1003,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
         {incomplete && coverageNote ? (
           <p className="wd-sb-warn" role="status">
             <WarningCircleIcon size={13} weight="bold" aria-hidden="true" />
-            <span>Incomplete scan: {coverageNote}. Missing entries do not mean none.</span>
+            <span>{coverageNote}. Missing entries do not mean none.</span>
           </p>
         ) : null}
 
@@ -1149,9 +1149,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
       {model.coverage.hasGaps && model.coverage.bannerText ? (
         <div className="wd-warn-strip" role="status" data-coverage-banner="">
           <WarningCircleIcon size={13} weight="bold" className="wd-warn-ico" aria-hidden="true" />
-          <span className="wd-warn-text" title={model.coverage.bannerText}>
-            {model.coverage.bannerText}
-          </span>
+          <span className="wd-warn-text">{model.coverage.bannerText}</span>
         </div>
       ) : null}
 

@@ -102,3 +102,84 @@ describe('a node count badge', () => {
     expect(formatBadgeCount(0, true)).toBe('?')
   })
 })
+
+/** The split diagram with every area read in full, as a start for one gap at a time. */
+async function fullyReadDiagram() {
+  const diagram = await splitDiagram()
+  const coverage = Object.fromEntries(
+    Object.entries(diagram.coverage).map(([key, entry]) => [
+      key,
+      entry.state === 'unsupported' ? entry : { state: 'complete' as const, reads: 1 }
+    ])
+  ) as typeof diagram.coverage
+  return { ...diagram, coverage }
+}
+
+describe('the coverage banner and gap notes', () => {
+  it('names what was not read and why, and says everything else was read in full', async () => {
+    const diagram = await fullyReadDiagram()
+    const denied = {
+      ...diagram,
+      coverage: {
+        ...diagram.coverage,
+        queues: { state: 'denied' as const, reads: 1 },
+        deadLetters: { state: 'denied' as const, reads: 1 }
+      }
+    }
+
+    const model = buildCompactModel(denied)
+
+    expect(model.coverage.bannerText).toBe(
+      'Dead-letter queues and queues not shown: this sign-in can’t read them. Everything else was read in full.'
+    )
+    expect(model.traffic.incomingQueuesCoverageNote).toBe('Queues: no access')
+    expect(model.outputs.coverageNote).toBe('Dead-letter queues: no access')
+    expect(model.coverage.footerPrimary).toBe('Configuration, not live traffic')
+  })
+
+  it('puts each cause in its own sentence: no access, couldn’t read, stopped early', async () => {
+    const diagram = await fullyReadDiagram()
+    const mixed = {
+      ...diagram,
+      coverage: {
+        ...diagram.coverage,
+        routes: { state: 'denied' as const, reads: 1 },
+        customDomains: { state: 'failed' as const, reads: 1 },
+        incomingServices: {
+          state: 'notAttempted' as const,
+          reads: 0 as const,
+          reason: 'budget' as const
+        }
+      }
+    }
+
+    const model = buildCompactModel(mixed)
+
+    expect(model.coverage.bannerText).toBe(
+      'Routes not shown: this sign-in can’t read routes. Couldn’t read custom domains. Stopped early: part of calling Workers wasn’t read. Everything else was read in full.'
+    )
+    expect(model.traffic.customDomainsCoverageNote).toBe('Custom domains: couldn’t read')
+  })
+
+  it('names three areas at most, and claims nothing else was read only when something was', async () => {
+    const diagram = await splitDiagram()
+    const coverage = Object.fromEntries(
+      Object.entries(diagram.coverage).map(([key, entry]) => [
+        key,
+        entry.state === 'unsupported' ? entry : { state: 'denied' as const, reads: 1 }
+      ])
+    ) as typeof diagram.coverage
+
+    const model = buildCompactModel({ ...diagram, coverage })
+
+    expect(model.coverage.bannerText).toBe(
+      'Worker settings, Workers Logs and 15 more not shown: this sign-in can’t read them.'
+    )
+  })
+
+  it('shows no banner when everything was read', async () => {
+    const diagram = await fullyReadDiagram()
+
+    expect(buildCompactModel(diagram).coverage.bannerText).toBeNull()
+  })
+})

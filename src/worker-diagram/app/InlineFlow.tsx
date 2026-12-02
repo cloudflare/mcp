@@ -320,10 +320,12 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
     traffic.schedulesIncomplete
   const triggerGaps = [
     traffic.incomingWorkersIncomplete
-      ? `Calling Workers: ${traffic.incomingWorkersCoverageNote ?? 'not fully read'}`
+      ? (traffic.incomingWorkersCoverageNote ?? 'Calling Workers: not fully read')
       : null,
-    traffic.incomingQueuesIncomplete ? 'Queues not fully read' : null,
-    traffic.schedulesIncomplete ? 'Crons not fully read' : null
+    traffic.incomingQueuesIncomplete
+      ? (traffic.incomingQueuesCoverageNote ?? 'Queues: not fully read')
+      : null,
+    traffic.schedulesIncomplete ? (traffic.schedulesCoverageNote ?? 'Crons: not fully read') : null
   ].filter((x): x is string => Boolean(x))
 
   const visibleBindings = bindOpen ? bindings.items : bindings.inlineItems
@@ -366,14 +368,18 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
         <li className="wd-fs-empty">No URL reaches this Worker</li>
       ) : null}
       {traffic.workersDevIncomplete ? (
-        <li className="wd-fs-empty wd-warn-inline">workers.dev not read</li>
+        <li className="wd-fs-empty wd-warn-inline">
+          {traffic.workersDevCoverageNote ?? 'workers.dev: not fully read'}
+        </li>
       ) : null}
       {traffic.customDomainsIncomplete ? (
-        <li className="wd-fs-empty wd-warn-inline">Custom domains not fully read</li>
+        <li className="wd-fs-empty wd-warn-inline">
+          {traffic.customDomainsCoverageNote ?? 'Custom domains: not fully read'}
+        </li>
       ) : null}
       {traffic.routesIncomplete ? (
         <li className="wd-fs-empty wd-warn-inline">
-          {traffic.routesCoverageNote ?? 'Routes not fully read'}
+          {traffic.routesCoverageNote ?? 'Routes: not fully read'}
         </li>
       ) : null}
     </ul>
@@ -572,9 +578,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
       <div className="wd-fs-body">
         {bindings.items.length === 0 ? (
           <p className="wd-fs-empty">
-            {bindings.incomplete
-              ? `0 returned (${bindings.coverageNote}). Unread isn’t absence.`
-              : 'None: env has no bindings yet'}
+            {bindings.incomplete ? bindings.coverageNote : 'No bindings'}
           </p>
         ) : (
           <ul className="wd-fs-list wd-fl-binds" aria-label="Configured bindings">
@@ -681,7 +685,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
                 className="wd-warn-ico"
                 aria-hidden="true"
               />
-              <span className="wd-warn-text" role="status" title={coverage.bannerText ?? undefined}>
+              <span className="wd-warn-text" role="status">
                 {coverage.bannerText}
               </span>
               <Disclosure

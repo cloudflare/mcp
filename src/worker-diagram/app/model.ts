@@ -100,8 +100,10 @@ export interface TrafficReceipt {
     readonly enabled: boolean
   } | null
   readonly workersDevIncomplete: boolean
+  readonly workersDevCoverageNote: string | null
   readonly customDomains: ReadonlyArray<CompactItem>
   readonly customDomainsIncomplete: boolean
+  readonly customDomainsCoverageNote: string | null
   readonly routes: ReadonlyArray<CompactItem>
   readonly routesIncomplete: boolean
   readonly routesCoverageNote: string | null
@@ -110,8 +112,10 @@ export interface TrafficReceipt {
   readonly incomingWorkersCoverageNote: string | null
   readonly incomingQueues: ReadonlyArray<CompactItem>
   readonly incomingQueuesIncomplete: boolean
+  readonly incomingQueuesCoverageNote: string | null
   readonly schedules: ReadonlyArray<CompactItem>
   readonly schedulesIncomplete: boolean
+  readonly schedulesCoverageNote: string | null
   readonly totalEntryPoints: number
   readonly totalTriggers: number
   readonly hasExpandableDetail: boolean
@@ -296,7 +300,7 @@ function describeCoverage(entry: CoverageEntry): string {
     case 'partial':
       return `Partial (${entry.reasons.join(', ')}${entry.omittedVersions ? `, ${entry.omittedVersions} omitted` : ''})`
     case 'denied':
-      return 'Access denied'
+      return 'No access'
     case 'unsupported':
       return 'Not read by this tool'
     case 'failed':
@@ -306,21 +310,100 @@ function describeCoverage(entry: CoverageEntry): string {
   }
 }
 
-function shortState(state: CoverageEntry['state']): string {
-  switch (state) {
+/** What a gap is called in the banner, mid-sentence. */
+const GAP_NAMES: Record<CoverageKey, string> = {
+  workerSettings: 'Worker settings',
+  logs: 'Workers Logs',
+  traces: 'Workers Traces',
+  deployment: 'the active deployment',
+  deployedBindings: 'bindings',
+  previews: 'version previews',
+  d1Names: 'D1 names',
+  kvNames: 'KV names',
+  durableObjectNames: 'Durable Object names',
+  deadLetters: 'dead-letter queues',
+  workersDev: 'workers.dev',
+  customDomains: 'custom domains',
+  routes: 'routes',
+  schedules: 'cron triggers',
+  incomingServices: 'calling Workers',
+  queues: 'queues',
+  incomingTails: 'calling Workers',
+  outgoingTails: 'tail Workers',
+  resourceBindings: 'bindings',
+  emailTriggers: 'email triggers'
+}
+
+type GapCause = 'denied' | 'failed' | 'stopped' | 'partial'
+
+function gapCause(entry: CoverageEntry): GapCause {
+  switch (entry.state) {
     case 'denied':
       return 'denied'
-    case 'partial':
-      return 'partial'
     case 'failed':
       return 'failed'
-    case 'notAttempted':
-      return 'skipped'
-    case 'unsupported':
-      return 'unsupported'
-    case 'complete':
-      return 'complete'
+    case 'partial':
+      return entry.reasons.includes('readFailure')
+        ? 'failed'
+        : entry.reasons.some((r) => r === 'budget' || r === 'deadline')
+          ? 'stopped'
+          : 'partial'
+    default:
+      return entry.state === 'notAttempted' && entry.reason !== 'dependency' ? 'stopped' : 'partial'
   }
+}
+
+/** "a", "a and b", "a, b and c"; past three, "a, b and 4 more" so the banner stays short. */
+function listOf(names: ReadonlyArray<string>): string {
+  if (names.length > 3) {
+    return `${names[0]}, ${names[1]} and ${names.length - 2} more`
+  }
+  return names.length <= 1
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
+function capitalised(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+/**
+ * The banner over a partial diagram: what wasn't read, grouped by why, and that everything else
+ * was. A refusal names the sign-in, so nobody reads it as a broken Worker.
+ */
+export function coverageBannerText(graph: WorkerDiagram): string {
+  const byCause = new Map<GapCause, Array<string>>()
+  const named = new Set<string>()
+  const causes: ReadonlyArray<GapCause> = ['denied', 'failed', 'stopped', 'partial']
+  for (const cause of causes) {
+    for (const key of Object.keys(GAP_NAMES)) {
+      const entry = isCoverageKey(key) ? graph.coverage[key] : undefined
+      const name = isCoverageKey(key) ? GAP_NAMES[key] : ''
+      if (entry && isCoverageGap(entry) && gapCause(entry) === cause && !named.has(name)) {
+        named.add(name)
+        byCause.set(cause, [...(byCause.get(cause) ?? []), name])
+      }
+    }
+  }
+  const sentence = (cause: GapCause, names: ReadonlyArray<string>): string => {
+    const list = listOf(names)
+    switch (cause) {
+      case 'denied':
+        return `${capitalised(list)} not shown: this sign-in can’t read ${names.length === 1 ? list : 'them'}.`
+      case 'failed':
+        return `Couldn’t read ${list}.`
+      case 'stopped':
+        return `Stopped early: part of ${list} wasn’t read.`
+      case 'partial':
+        return `Part of ${list} wasn’t read.`
+    }
+  }
+  const sentences = causes.flatMap((cause) => {
+    const names = byCause.get(cause)
+    return names ? [sentence(cause, names)] : []
+  })
+  const anyReadInFull = Object.values(graph.coverage).some((entry) => entry.state === 'complete')
+  return [...sentences, ...(anyReadInFull ? ['Everything else was read in full.'] : [])].join(' ')
 }
 
 interface CoverageCheck {
@@ -328,7 +411,27 @@ interface CoverageCheck {
   readonly note: string | null
 }
 
-function groupCoverageCheck(graph: WorkerDiagram, keys: ReadonlyArray<CoverageKey>): CoverageCheck {
+/** How a gap reads in a node: one wording per cause, "X: no access" for a refusal. */
+function gapWords(state: CoverageEntry['state']): string {
+  return state === 'denied' ? 'no access' : state === 'failed' ? 'couldn’t read' : 'not fully read'
+}
+
+const GAP_ORDER: ReadonlyArray<CoverageEntry['state']> = [
+  'denied',
+  'failed',
+  'partial',
+  'notAttempted'
+]
+
+/**
+ * A node's coverage note. With `label`, the node's own name and its gaps' most telling cause
+ * ("Queues: no access"); without, each gap by its coverage label.
+ */
+function groupCoverageCheck(
+  graph: WorkerDiagram,
+  keys: ReadonlyArray<CoverageKey>,
+  label?: string
+): CoverageCheck {
   const gaps = keys.flatMap((key) => {
     const entry = graph.coverage[key]
     return isCoverageGap(entry) ? [{ key, entry }] : []
@@ -336,8 +439,12 @@ function groupCoverageCheck(graph: WorkerDiagram, keys: ReadonlyArray<CoverageKe
   if (gaps.length === 0) {
     return { incomplete: false, note: null }
   }
+  if (label) {
+    const worst = GAP_ORDER.find((state) => gaps.some(({ entry }) => entry.state === state))
+    return { incomplete: true, note: `${label}: ${gapWords(worst ?? 'partial')}` }
+  }
   const note = gaps
-    .map(({ key, entry }) => `${COVERAGE_LABELS[key]} ${shortState(entry.state)}`)
+    .map(({ key, entry }) => `${COVERAGE_LABELS[key]}: ${gapWords(entry.state)}`)
     .join(', ')
   return { incomplete: true, note }
 }
@@ -868,11 +975,21 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
   const domainCount = devCount + customDomainItems.length + routeItems.length
 
   const domainsCov = groupCoverageCheck(graph, ['workersDev', 'customDomains', 'routes'])
-  const routesCov = groupCoverageCheck(graph, ['routes'])
-  const workersCov = groupCoverageCheck(graph, ['incomingServices', 'incomingTails'])
-  const queuesCov = groupCoverageCheck(graph, ['queues'])
-  const triggersCov = groupCoverageCheck(graph, ['schedules'])
-  const bindingsCov = groupCoverageCheck(graph, ['deployedBindings', 'resourceBindings'])
+  const workersDevCov = groupCoverageCheck(graph, ['workersDev'], 'workers.dev')
+  const customDomainsCov = groupCoverageCheck(graph, ['customDomains'], 'Custom domains')
+  const routesCov = groupCoverageCheck(graph, ['routes'], 'Routes')
+  const workersCov = groupCoverageCheck(
+    graph,
+    ['incomingServices', 'incomingTails'],
+    'Calling Workers'
+  )
+  const queuesCov = groupCoverageCheck(graph, ['queues'], 'Queues')
+  const triggersCov = groupCoverageCheck(graph, ['schedules'], 'Crons')
+  const bindingsCov = groupCoverageCheck(
+    graph,
+    ['deployedBindings', 'resourceBindings'],
+    'Bindings'
+  )
   const outputsCov = groupCoverageCheck(graph, ['outgoingTails', 'deadLetters'])
 
   const primaryCustom =
@@ -1042,9 +1159,11 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
     workersDev: devItem
       ? { hostname: devItem.primaryText, enabled: devItem.status === 'enabled' }
       : null,
-    workersDevIncomplete: isCoverageGap(graph.coverage.workersDev),
+    workersDevIncomplete: workersDevCov.incomplete,
+    workersDevCoverageNote: workersDevCov.note,
     customDomains: customDomainItems,
-    customDomainsIncomplete: isCoverageGap(graph.coverage.customDomains),
+    customDomainsIncomplete: customDomainsCov.incomplete,
+    customDomainsCoverageNote: customDomainsCov.note,
     routes: routeItems,
     routesIncomplete: routesCov.incomplete,
     routesCoverageNote: routesCov.note,
@@ -1053,8 +1172,10 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
     incomingWorkersCoverageNote: workersCov.note,
     incomingQueues: queueItems,
     incomingQueuesIncomplete: queuesCov.incomplete,
+    incomingQueuesCoverageNote: queuesCov.note,
     schedules: triggerItems,
     schedulesIncomplete: triggersCov.incomplete,
+    schedulesCoverageNote: triggersCov.note,
     totalEntryPoints,
     totalTriggers,
     hasExpandableDetail
@@ -1076,40 +1197,7 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
   const gaps = coverageItems.filter((c) => c.isGap)
   const unsupported = coverageItems.filter((c) => c.isUnsupported)
 
-  const shortGapLabel = (key: CoverageKey): string => {
-    switch (key) {
-      case 'logs':
-        return 'logs'
-      case 'traces':
-        return 'traces'
-      case 'routes':
-        return 'routes'
-      case 'customDomains':
-        return 'domains'
-      case 'workersDev':
-        return 'workers.dev'
-      case 'd1Names':
-      case 'kvNames':
-      case 'durableObjectNames':
-        return 'names'
-      case 'incomingServices':
-      case 'incomingTails':
-        return 'workers'
-      case 'schedules':
-        return 'triggers'
-      case 'deployedBindings':
-      case 'resourceBindings':
-        return 'bindings'
-      default:
-        return COVERAGE_LABELS[key].toLowerCase()
-    }
-  }
-  const gapTags = Array.from(new Set(gaps.map((g) => shortGapLabel(g.key))))
-
-  const bannerText =
-    gaps.length > 0
-      ? `Partial · ${gaps.length} ${gaps.length === 1 ? 'check' : 'checks'} limited (${gapTags.join(', ')})`
-      : null
+  const bannerText = gaps.length > 0 ? coverageBannerText(graph) : null
 
   const totalRelationships = graph.relationships.length
   const headerCountLabel =
@@ -1117,13 +1205,8 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
       ? `${totalRelationships} returned`
       : `${totalRelationships} ${totalRelationships === 1 ? 'connection' : 'connections'}`
 
-  // One phrase, same meaning at every width.
-  const footerPrimary =
-    gaps.length > 0
-      ? 'Unread ≠ none · email triggers not read'
-      : unsupported.length > 0
-        ? 'Config only · email triggers not read'
-        : 'Config only, not live traffic'
+  // One phrase, same meaning at every width. What wasn't read is in the banner and Details.
+  const footerPrimary = 'Configuration, not live traffic'
 
   const footerNarrow = footerPrimary
 

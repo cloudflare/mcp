@@ -470,7 +470,7 @@ body {
 
 .wd-warn-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   min-width: 0;
   font-size: var(--wd-t-body);
@@ -480,15 +480,16 @@ body {
 
 .wd-warn-ico {
   flex: none;
+  /* Centred on the first line of a banner that wraps. */
+  margin-block: calc((var(--wd-lh-body) - 13px) / 2);
   color: var(--warn-ink);
 }
 
 .wd-warn-text {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  /* The banner is the one place that says what wasn't read and why: it wraps, never cuts. */
+  overflow-wrap: anywhere;
 }
 
 .wd-cov-inline-wrap {
@@ -498,7 +499,7 @@ body {
 
 .wd-warn-strip {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   margin: 0 12px 6px var(--text);
   padding: 5px 9px;
