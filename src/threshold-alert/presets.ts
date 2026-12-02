@@ -499,7 +499,7 @@ export const WORKERS_SPEND: ThresholdAlertPreset = {
     per: 'in a billing period',
     bucket: 'month',
     current: 'This month',
-    source: 'Billable usage',
+    source: 'Workers billable usage',
     unavailable: {
       title: 'Spend limits aren’t on this account',
       body: 'Spending limits and alerts are for pay-as-you-go accounts on Workers Paid, so there’s nothing to set up here.'

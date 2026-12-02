@@ -92,6 +92,35 @@ export function failureReason(text: string): string {
   return (message ?? (text.split('\n').find(Boolean) || 'try again')).slice(0, 120)
 }
 
+/** How `explainRefusal` (src/api-permissions.ts) starts the paragraph it adds to a refused read's tool error. */
+const REFUSAL_EXPLANATION =
+  /^(This connection was not granted|This connection already has|No OAuth scope covers|This endpoint needs one of|Cloudflare did not accept|The API spec lists no permissions)/
+
+/** A read the card failed on: whether Cloudflare refused it, and Cloudflare's own words, for a line of their own. */
+export interface ReadFailure {
+  /** Cloudflare refused the credential (401, 403, or GraphQL's permission message): trying again won't help. */
+  readonly refused: boolean
+  readonly detail: string
+}
+
+/**
+ * Read a tool error from the card's history read: the first line names the
+ * request, a refusal ends with the explanation `explainRefusal` adds, and
+ * Cloudflare's messages sit between.
+ */
+export function readFailure(text: string): ReadFailure {
+  const paragraphs = text
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+  const explained = paragraphs.some((p) => REFUSAL_EXPLANATION.test(p))
+  const refused = explained || /returned HTTP (401|403)\b/.test(paragraphs[0] ?? '')
+  const message = /"message"\s*:\s*"([^"]+)"/.exec(text)?.[1]
+  const between = paragraphs.slice(1).find((p) => !REFUSAL_EXPLANATION.test(p))
+  const detail = message ?? between ?? paragraphs[0] ?? 'No reason given'
+  return { refused, detail: detail.slice(0, 160) }
+}
+
 const listOf = (c: WriteContext) =>
   c.preset.target.kind === 'spend_policy' ? 'spend policies' : 'notification policies'
 

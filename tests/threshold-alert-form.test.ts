@@ -7,6 +7,7 @@ import {
   handoffOf,
   hintFor,
   undoFailureLine,
+  readFailure,
   unconfirmedNote,
   unreadExistingNote
 } from '../src/threshold-alert/form'
@@ -199,6 +200,37 @@ describe('a spending limit, which stops every Worker', () => {
         unconfirmedCaution: caution
       })
     ).toMatchObject({ tone: 'bad', text: 'Confirm first' })
+  })
+})
+
+describe('a history read that failed', () => {
+  it('a GraphQL refusal: refused, with Cloudflare’s message rather than the request line', () => {
+    const text = [
+      'Cloudflare API error: POST /graphql returned HTTP 200 with no data.',
+      'authorization denied',
+      'This connection was not granted a scope this endpoint accepts. Reconnect and grant one of: Account Analytics Read (`account-analytics.read`).'
+    ].join('\n\n')
+
+    const failure = readFailure(text)
+
+    expect(failure).toEqual({ refused: true, detail: 'authorization denied' })
+  })
+
+  it('a REST 403: refused, with the error’s message', () => {
+    const text =
+      'Cloudflare API error: POST /accounts/a/billable/usage returned HTTP 403.\n\n[{"code":10000,"message":"Authentication error"}]'
+
+    const failure = readFailure(text)
+
+    expect(failure).toEqual({ refused: true, detail: 'Authentication error' })
+  })
+
+  it('an outage: not refused, so Try again can help, with the request line as it came', () => {
+    const text = 'Cloudflare API error: POST /graphql returned HTTP 502 with no data.'
+
+    const failure = readFailure(text)
+
+    expect(failure).toEqual({ refused: false, detail: text })
   })
 })
 

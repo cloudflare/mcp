@@ -41,9 +41,10 @@ import {
   hintFor,
   undoFailureLine,
   unconfirmedNote,
+  readFailure,
   unreadExistingNote
 } from '../../threshold-alert/form'
-import type { Phase, Step, WriteContext } from '../../threshold-alert/form'
+import type { Phase, ReadFailure, Step, WriteContext } from '../../threshold-alert/form'
 import { EMAIL, fmtDay, fmtDays, formatsFor, monthShort, sig as ratio } from './format'
 import './usage-alert.css'
 
@@ -179,7 +180,7 @@ function tipBody(m: Model, w: Week, limit: number, preset: ThresholdAlertPreset)
  */
 type Pending =
   | { kind: 'loading' }
-  | { kind: 'error'; reason: string; retry: (() => void) | undefined }
+  | { kind: 'error'; failure: ReadFailure; retry: (() => void) | undefined }
 
 /**
  * The card's one content state: still reading, failed, an alert this account
@@ -242,7 +243,9 @@ function UsageAlertCard({
   const [confirmAsked, setConfirmAsked] = useState(false)
   const account = p.accountName ?? p.accountId
   const caution = action.caution?.(account)
-  const handoff = handoffOf(app?.getHostCapabilities())
+  // Before the result there is no host to ask (the pending card has no `app`): the button, disabled
+  // until the chart is ready, names the card's own action rather than guessing "Show request".
+  const handoff = app ? handoffOf(app.getHostCapabilities()) : 'server'
   const ids = { title: useId(), sub: useId(), err: useId(), hint: useId() }
 
   const plotEl = useRef<HTMLFieldSetElement>(null)
@@ -782,11 +785,17 @@ function UsageAlertCard({
                 <>
                   <div className="es-copy">
                     <h3>Couldn’t read your usage</h3>
-                    {/* Cloudflare's own reason, as D1 Studio shows it: a refusal reads differently from an outage. */}
+                    {/* What happened in a sentence, then Cloudflare's own words on their own line, as D1
+                        Studio shows them: a refusal reads differently from an outage, and trying again
+                        can't fix a refusal. */}
                     <p id={ids.sub}>
-                      {copy.source}: <bdi>{pending.reason}</bdi>. Nothing was changed.
+                      {pending.failure.refused
+                        ? `This connection doesn’t have permission to read ${copy.source}. Nothing was changed.`
+                        : `${copy.source} didn’t give an answer. Nothing was changed.`}
+                      <br />
+                      <bdi>{pending.failure.detail}</bdi>
                     </p>
-                    {pending.retry && (
+                    {pending.retry && !pending.failure.refused && (
                       <Button variant="outline" size="sm" className="retry" onClick={pending.retry}>
                         Try again
                       </Button>
@@ -1258,7 +1267,7 @@ mountMcpApp({
       key="error"
       preview={placeholder(toolName)}
       app={undefined}
-      pending={{ kind: 'error', reason: failureReason(text), retry }}
+      pending={{ kind: 'error', failure: readFailure(text), retry }}
     />
   ),
   copy: {
