@@ -4,6 +4,7 @@ import type { D1Cell, D1Outcome, D1StudioResult } from '../contract'
 import type { Sort } from './machines'
 import { rawOutcome } from '../raw'
 import { blankLiterals, isReadStatement } from '../statement'
+import { HOST_FAILED, errorSentence } from './error-text'
 
 /** The generated direct tool the view re-runs reads with (`appTools` in `../tool.ts`). */
 export const RUN_TOOL = 'd1_raw'
@@ -91,7 +92,8 @@ export async function runRead(
       ) {
         throw new Error(`No answer from D1 in ${READ_TIMEOUT_MS / 1000} s.`)
       }
-      throw error
+      // The host's own failure, not the server's answer: its exception text isn't for the user.
+      throw signal?.aborted ? error : new Error(HOST_FAILED, { cause: error })
     })
   const text = textOf(r)
   if (!r.isError) {
@@ -111,7 +113,8 @@ export async function runRead(
       return outcome
     }
   }
-  throw new Error(text || 'The query failed.')
+  // The server's error is written for the model (the request, Cloudflare's JSON): the view says it plainly.
+  throw new Error(errorSentence(text).text)
 }
 
 /**

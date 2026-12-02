@@ -57,6 +57,7 @@ import { foldSql, widthOf, wrapOnlyAtClauses } from './sql-fold'
 import { highlightSql } from './sql'
 import { hasIdentifier, replaceIdentifier } from '../statement'
 import { closest, fixOf, markOf, reasonOf, verdictOf } from './verdict'
+import { errorSentence } from './error-text'
 import './d1-studio.css'
 
 /**
@@ -2395,6 +2396,9 @@ export function StatsCompact({
 }
 
 function ToolError({ text, retry }: { text: string; retry?: () => void }) {
+  // The tool's error text is the model's (the request, Cloudflare's JSON, what to call instead): the card says it
+  // plainly, and offers Try again only where another try can answer differently.
+  const said = errorSentence(text)
   return (
     <section className="dq dq-toolerror" aria-label="D1 Studio error">
       <div className="dq-receipt" data-kind="error">
@@ -2404,8 +2408,8 @@ function ToolError({ text, retry }: { text: string; retry?: () => void }) {
           count={<CountText kind="error" rows={0} />}
         />
         <p className="dq-line2 dq-line2-act" role="alert">
-          <span className="dq-line2-text dq-errtext">{text}</span>
-          {retry && (
+          <span className="dq-line2-text dq-errtext">{said.text}</span>
+          {retry && !said.lasting && (
             <Ghost outline onClick={retry}>
               Try again
             </Ghost>

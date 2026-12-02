@@ -754,7 +754,7 @@ function Schema({ env, onPick }: { env: Env; onPick: (table: string) => void }) 
         </ul>
       ) : !list ? (
         <p className="dq-errtext cx-schemaerr" role="alert">
-          {'error' in tables ? tables.error : null}
+          {'error' in tables ? `Couldn’t read the tables. ${tables.error}` : null}
         </p>
       ) : (
         <ul className="cx-tlist">
