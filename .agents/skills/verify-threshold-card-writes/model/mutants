@@ -1,0 +1,6 @@
+# <cfg>|<rule>|<perl substitution on CardWrites.tla>|<the code change it stands for>
+Spend|NoStopWithoutTick|s/(YouClickSave ==\n    \/\\ Unlocked \/\\ Saving) \/\\ CautionOk/$1/|submit() skips `if (caution && !confirmed)` on Save
+Alerting|NoUntoldOrphan|s/(CreateLostButMade ==.*?)toldMaybe' = TRUE/$1toldMaybe' = toldMaybe/s|afterCreate 'unknown' stops telling the model to check
+Alerting|NoSilentDuplicate|s/(CreateDone ==.*?)madeId' = nextId/$1madeId' = madeId/s|afterCreate 'done' stops returning `made`, so the next click creates again
+Alerting|NoSilentDuplicate|s/YouClickCreate ==\n    \/\\ Unlocked \/\\ ~Saving/YouClickCreate ==\n    \/\\ Unlocked/|the button creates even when the card made a setting (no `saving` check)
+Alerting|TypeOK|s/(YouClickEdit ==\n    \/\\ phase \\in \{)/$1"deleting", /|Edit enabled while Undo is deleting

@@ -1,0 +1,7 @@
+# <cfg>|<rule>|<perl substitution on AppLifecycle.tla>|<the mount.tsx change it stands for>
+Spec|TryAgainOnlyWhenItCanRun|s/\(view = "error" \/\\ tk \/\\ serverTools\)/(view = "error" \/\\ tk)/|retryFor drops the `app.getHostCapabilities()?.serverTools` check
+Spec|TryAgainOnlyWhenItCanRun|s/\(view = "error" \/\\ tk \/\\ serverTools\)/(view = "error" \/\\ serverTools)/|retryFor drops the `name &&` check (Try again before toolInfo is known)
+Spec|ViewMatchesTool|s/(ToolInfoArrives ==.*?)\/\\ Draw\(drawn, TRUE\)/$1\/\\ UNCHANGED <<drawn, drawnFor, retryShown>>/s|followHost stops redrawing when `toolName() !== drawnFor`
+Spec|NoPendingWithoutWork|s/(ToolInfoArrives ==.*?)Draw\(drawn, TRUE\)/$1Draw("pending", TRUE)/s|followHost draws pending() instead of `last`
+Spec|NoPendingWithoutWork|s/\{"result", "malformed", "error"\} : Draw/{"result", "malformed", "error", "pending"} : Draw/|the retry drops its .catch, so a rejected callServerTool leaves the pending view up
+Spec|TryAgainReplaysTheCall|s/retry' = IF input = "args" THEN "args" ELSE "empty"/retry' = "empty"/|Try again calls the tool with {} instead of the call's `input`

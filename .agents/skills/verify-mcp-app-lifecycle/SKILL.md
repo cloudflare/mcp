@@ -1,0 +1,75 @@
+---
+name: verify-mcp-app-lifecycle
+description: "Model-check what an MCP App's view draws as host messages arrive (connect, host context and toolInfo, tool input, result, error, cancel, Try again), with TLA+. Use when changing src/mcp-apps/app-shell/mount.tsx, or how a view's renderPending/renderError use the tool name and retry (src/workers-usage-alert/app/usage-alert-app.tsx, bottom)."
+---
+
+# Verify the MCP App lifecycle
+
+`mountMcpApp` (`src/mcp-apps/app-shell/mount.tsx`) connects to the host and draws one thing at a time: pending, a result, a malformed result, a tool error with Try again, cancelled, or disconnected. The host's messages can come in many orders: `toolInfo` before or after connecting, input before the result, a late context change. Try again calls the tool again through the host and draws its answer. This check explores **every order** of those messages, with up to 2 Try again clicks.
+
+## The rules
+
+INVARIANTs in `model/AppLifecycle.tla`:
+
+| Rule                       | The view promises                                                              | Harm when broken                                                                                        |
+| -------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `TryAgainOnlyWhenItCanRun` | Try again appears only when the host calls server tools and has named the tool | A button that does nothing, or calls no tool                                                            |
+| `TryAgainReplaysTheCall`   | Try again runs the tool with the call's own arguments                          | The retry reads another account (the session's default) or a different limit, and the card writes to it |
+| `ViewMatchesTool`          | Once the host names the tool, the pending and error views are drawn for it     | A spend card loading with the requests alert's copy                                                     |
+| `NoPendingWithoutWork`     | A pending view shows only while the host's call or a retry is running          | A card stuck on "Reading usage…" forever                                                                |
+
+Configs: `model/Spec.cfg` assumes what the ext-apps docs say (`ontoolinput`: "sent after a tool call begins and before the tool result is available"). `model/NoInput.cfg` drops that assumption, for a host that sends the result without the input.
+
+## Run it
+
+From the repo root:
+
+```sh
+.agents/skills/verify-mcp-app-lifecycle/check.sh          # about 10 s
+.agents/skills/verify-mcp-app-lifecycle/check.sh --trace  # with each counterexample
+```
+
+It needs `mise` (TLC 1.7.4 and Temurin 25 are pinned and installed on first use; `TLA2TOOLS` and `JAVA` override them) and the repo's `npm install`. Three parts:
+
+1. **rules**: `.agents/formal/tlc-rules.sh` runs TLC on each rule of each config and compares with `model/expected`. `CHANGED` means a rule moved.
+2. **mutants**: `.agents/formal/tlc-mutants.sh` applies each line of `model/mutants`, a model version of a `mount.tsx` change (drop the `serverTools` check, drop the retry's `.catch`, …), and its rule must fail (`caught`). `MISSED` means the rule can't fail. `STALE` means the mutant no longer matches the spec text.
+3. **code** (`conformance.ts`): `mount.tsx` can't run under Node without a DOM library, which the repo doesn't have (adding one, such as happy-dom, is a new dependency: ask first). So each line the model copies is checked verbatim in the source. `MISMATCH` names the model action to re-read.
+
+Read every TLC result with the pstack `/statechart` skill: it gives a counterexample as the shortest path in plain words, and charts the lifecycle when the rules hold.
+
+## A bug or a modeling error
+
+- **`MISMATCH`:** a copied line changed. Read the new `mount.tsx`, change the action the check names (`Draw`, `Connected`, `YouClickTryAgain`, …) so it does what the code now does, rerun, then update the quoted line.
+- **A rule newly breaks:** take the trace with `--trace`. Every step is a callback in `mount.tsx`. Walk it in a real host if you can (the MCP Apps playground, or Claude with the dev server). If the code can't take a step (for example, a message the host never sends in that order), the model is too loose: tighten the action and say which ext-apps rule justifies it.
+- Never weaken a rule to make it pass.
+
+## What the model leaves out
+
+- Theme and locale changes, except that they redraw `last` (`relocalised`). Locale formatting isn't checked.
+- What the card does inside a result (its writes are `verify-threshold-card-writes`).
+- Streaming `ontoolinputpartial`, which mount ignores.
+- A host that sends several results to one view: the model has one host call.
+- Try again's call never settling (a liveness question; the model has the answer arrive).
+- Each callback runs to completion: the iframe has one thread.
+
+## Findings (at the sync commit)
+
+- Under `Spec.cfg` every rule holds.
+- Under `NoInput.cfg`, **`TryAgainReplaysTheCall` breaks**: the tool fails → Try again → `callServerTool({ name, arguments: input ?? {} })` sends `{}`, because no `ontoolinput` came. The retry then reads the session's default account with no `limit`. This is outside the ext-apps docs, so it's a hardening note, not a bug: mount could hide Try again until the input has arrived.
+
+## Coverage record
+
+| Model part                                              | Code (`src/mcp-apps/app-shell/mount.tsx` unless noted)                                                                        |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `Draw`, `drawnFor`                                      | `draw`, `last`, `drawnFor`                                                                                                    |
+| `Connected`, `ConnectFails`, `ToolInfoArrives`          | `app.connect().then(followHost).catch(…)`, `onhostcontextchanged`, `followHost`                                               |
+| `ToolInput`, `ToolResult`, `ToolError`, `ToolCancelled` | `ontoolinput`, `ontoolresult` → `show`, `ontoolcancelled`                                                                     |
+| `retryShown`, `YouClickTryAgain`, `RetryAnswers`        | `retryFor` in `show`; `renderPending`, `renderError` and `pending.retry` in `src/workers-usage-alert/app/usage-alert-app.tsx` |
+
+**Sync commit: `a3301dc0`.** Check for drift with:
+
+```sh
+git diff --stat a3301dc0 -- src/mcp-apps/app-shell/mount.tsx src/workers-usage-alert/app/usage-alert-app.tsx
+```
+
+Move the sync commit forward only after you've read those changes, confirmed that the model still describes them (or changed it), and `check.sh` passes.
