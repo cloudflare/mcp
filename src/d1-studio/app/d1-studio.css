@@ -2524,3 +2524,58 @@ button.dq-diff {
   white-space: pre;
   pointer-events: none;
 }
+
+/* ── Taps of 44 px on narrow (under 440 px) or coarse-pointer screens, inline and in fullscreen (docs/mcp-apps.md).
+   Controls in a band, a bar or the foot grow to 44 px tall where the line has the room; the small glyphs keep their
+   drawn size and get a 44 px hit area round it (::after), so the card's lines don't move. ── */
+@media (max-width: 439px), (pointer: coarse) {
+  .dq-act,
+  .dq-band .dq-run,
+  .dq-band .dq-ghost,
+  .dq-fmt,
+  .cx-edbar .dq-ghost,
+  .cx-run .dq-run,
+  .cx-erracts .dq-ghost {
+    height: 44px;
+  }
+  .dq-ex {
+    width: 44px;
+    height: 44px;
+  }
+  .cx {
+    --row: 44px;
+  }
+  .cx-tcaret {
+    width: 44px;
+    margin-left: 0;
+  }
+  .cx .cx-result .dq-th {
+    min-width: 44px;
+    height: 44px;
+  }
+  /* The SQL field: a one-line query still gives a 44 px field to tap into. */
+  .dq-edinput,
+  .cx-edinput {
+    min-height: 44px;
+  }
+  button.dq-glyph,
+  .dq-ib:not(.dq-pg),
+  .dq-help,
+  .dq-line2-act .dq-ghost,
+  .dq-sql-cell {
+    position: relative;
+  }
+  button.dq-glyph::after,
+  .dq-ib:not(.dq-pg)::after,
+  .dq-help::after,
+  .dq-line2-act .dq-ghost::after,
+  .dq-sql-cell::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    translate: -50% -50%;
+  }
+}
