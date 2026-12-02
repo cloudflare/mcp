@@ -84,6 +84,9 @@ export interface Env {
   readonly app: App
 }
 
+/** ChatGPT's smallest frame: a folded card shorter than this opens on its rows instead (H1-14). */
+const SHORT_CARD_PX = 200
+
 function Studio({ result, app }: { result: D1StudioResult; app: App }) {
   useKeyboardModality()
   const display = useDisplayMode()
@@ -120,10 +123,24 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
       shown.readAt
     )
   }, [shown, land, result.answer.title, result.answer.sql])
-  // Back from fullscreen: the card is the closed card again (its draft kept), focus on the ⛶.
   const sectionRef = useRef<HTMLElement>(null)
-  const was = useRef(display)
+  // The rows start folded under the SQL, unless the folded card would be shorter than ChatGPT's 200 px frame:
+  // then the card opens on its rows, once, before its first paint (rows.toggle opens only a result with rows).
   const [, dispatchAnswer] = answer
+  const checkedShort = useRef(false)
+  useLayoutEffect(() => {
+    if (checkedShort.current || display === 'fullscreen') {
+      return
+    }
+    checkedShort.current = true
+    const height = sectionRef.current?.getBoundingClientRect().height ?? 0
+    if (height > 0 && height < SHORT_CARD_PX && answer[0].rows === 'closed') {
+      dispatchAnswer({ type: 'rows.toggle' })
+    }
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- Once, on the first inline render: the card's default, not a rule it keeps.
+  }, [])
+  // Back from fullscreen: the card is the closed card again (its draft kept), focus on the ⛶.
+  const was = useRef(display)
   useEffect(() => {
     const back = was.current === 'fullscreen' && display !== 'fullscreen'
     was.current = display
