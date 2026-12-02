@@ -103,6 +103,23 @@ function applyDisplayMode(mode: string | undefined): boolean {
   return true
 }
 
+/**
+ * One of `mountMcpApp`'s own views (pending, cancelled, malformed,
+ * disconnected): its message on a card of its own (`.mcp-app-state` in
+ * `base.css`), with the Apps' card inset, since an App's CSS styles only its
+ * own views and may set `#root`'s padding to 0.
+ *
+ * role="status" (or "alert") rather than <output>: an explicit live region is
+ * announced in every screen reader; <output>'s implicit one isn't.
+ */
+function StateNotice({ text, alert = false }: { readonly text: string; readonly alert?: boolean }) {
+  return (
+    <p role={alert ? 'alert' : 'status'} className="mcp-app-state">
+      {text}
+    </p>
+  )
+}
+
 /** What `last` draws before anything has been drawn. */
 const drawNothing = (): ReactNode => null
 
@@ -113,7 +130,7 @@ const drawNothing = (): ReactNode => null
  * Apps hold no credentials and make no network requests; everything they show
  * comes from the tool result. A result that fails validation, a cancelled call
  * and a lost host connection each get a plain message pointing at the tool's
- * text result, which every host shows.
+ * text result, which every host shows ({@link StateNotice}).
  */
 export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Output>): void {
   const copy = {
@@ -159,10 +176,8 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
   }
   // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- The tool's arguments as the host sent them, replayed unchanged on retry.
   let input: Record<string, unknown> | undefined
-  // role="status" rather than <output>: an explicit live region is announced in every screen reader; <output>'s implicit one isn't.
   const pending = () =>
-    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- See above.
-    draw(() => options.renderPending?.(toolName(), input) ?? <p role="status">{copy.pending}</p>)
+    draw(() => options.renderPending?.(toolName(), input) ?? <StateNotice text={copy.pending} />)
   // The pending view is the only one drawn from the input; a result or error already on screen stays.
   let settled = false
   // A result or error has been drawn: a late cancel or a failed connect doesn't take it off the screen.
@@ -192,7 +207,11 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
     }
     const parsed = options.output.safeParse(result.structuredContent)
     draw(() =>
-      parsed.success ? options.render(parsed.data, mounted) : <p role="alert">{copy.malformed}</p>
+      parsed.success ? (
+        options.render(parsed.data, mounted)
+      ) : (
+        <StateNotice alert text={copy.malformed} />
+      )
     )
   }
 
@@ -217,8 +236,7 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
     }
     // Settled: a late tool-input doesn't bring the pending view back.
     settled = true
-    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An explicit live region, as for the pending message.
-    draw(() => <p role="status">{copy.cancelled}</p>)
+    draw(() => <StateNotice text={copy.cancelled} />)
   }
   app.connect().then(
     // With the host's `toolInfo` now known, `followHost` redraws the pending view for its tool.
@@ -231,7 +249,7 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
     // Only the connect failing: a throw in the redraw above isn't a lost host.
     () => {
       if (!answered) {
-        draw(() => <p role="alert">{copy.disconnected}</p>)
+        draw(() => <StateNotice alert text={copy.disconnected} />)
       }
     }
   )
