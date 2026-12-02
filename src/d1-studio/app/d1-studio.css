@@ -60,12 +60,13 @@
   --font-mono:
     'Paper Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
     'Courier New', monospace;
-  /* Studio's SQL tokens (SQLThemePlugin.tsx on main: Kumo's github-light / vesper), and its table-name pink. */
+  /* Studio's SQL tokens (SQLThemePlugin.tsx on main: Kumo's github-light / vesper), and its table-name pink, darkened
+     in light mode (Studio's #e84393 is 3.7:1 on white) to the same hue at 5.7:1 on the host's background. */
   --sq-k: light-dark(#d73a49, #ffc799);
   --sq-s: light-dark(#032f62, #99ffe4);
   --sq-n: light-dark(#005cc5, #ffc799);
   --sq-o: light-dark(#d73a49, #a0a0a0);
-  --sq-t: light-dark(#e84393, #fd79a8);
+  --sq-t: light-dark(#b8236a, #fd79a8);
   /* Studio's cells (DisplayCell.tsx, TableCell.tsx): blue-700/300 numbers, neutral-500 NULL, neutral-200/800 lines. */
   --cell-num: light-dark(oklch(48.8% 0.243 264.376), oklch(80.9% 0.105 251.813));
   --cell-null: oklch(55.6% 0 0);
