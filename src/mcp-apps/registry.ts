@@ -3,7 +3,6 @@ import { cloudflareTool } from '../forge-tools/cloudflare'
 import type { StaticResource } from '../skills/handlers'
 // App imports, one per line.
 import { usageAlertApp } from '../usage-alert/tool'
-import { spendPolicyApp } from '../spend-policy/tool'
 import { APP_TOOL_CALL_REFUSED } from './define'
 import type { AppContext, AppToolArguments, McpApp } from './define'
 import { withoutAppView } from './capability'
@@ -12,10 +11,10 @@ const apps: Array<McpApp> = []
 // Each App adds its import above and one push here; nothing else in the server
 // changes. One statement per App, on either side of this comment, so Apps in
 // flight at once merge in any order.
-// oxlint-disable unicorn/prefer-single-call -- One push per App keeps concurrent App branches mergeable.
 apps.push(usageAlertApp)
-apps.push(spendPolicyApp)
-// oxlint-enable unicorn/prefer-single-call
+// spend_policy (src/spend-policy/) waits for billable usage to go live (R1-09): import spendPolicyApp and
+// apps.push(spendPolicyApp) serve it again, between
+// `oxlint-disable unicorn/prefer-single-call` / `oxlint-enable` lines, as one push per App needs.
 
 /** Every MCP App this Worker serves, in listing order. */
 export const MCP_APPS: ReadonlyArray<McpApp> = apps

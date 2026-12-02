@@ -17,7 +17,7 @@ import {
 } from '../src/threshold-alert/create'
 import { exactNumber, policyNumber } from '../src/threshold-alert/units'
 import { READ_ONLY_POSTS } from '../src/mcp-apps/api-read'
-import { MCP_APPS } from '../src/mcp-apps/registry'
+import { spendPolicyApp } from '../src/spend-policy/tool'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, modernMcpRequest, parseMcpResult } from './helpers/mcp'
@@ -113,8 +113,9 @@ describe('workers-spend preset', () => {
   })
 
   it('lists the spend policy writes for the App only, and the billable usage query as a read', () => {
-    const app = MCP_APPS.find((a) => a.tool.name === 'spend_policy')
-    expect(app?.appTools.map((t) => t.name).sort()).toEqual([...SPEND_POLICY.tools].sort())
+    expect(spendPolicyApp.appTools.map((t) => t.name).sort()).toEqual(
+      [...SPEND_POLICY.tools].sort()
+    )
     expect(READ_ONLY_POSTS).toEqual(['/accounts/{account_id}/billable/usage'])
   })
 })
@@ -142,7 +143,9 @@ function costDays(from: string, to: string, workers = 1.5): CostRow[] {
   return rows
 }
 
-describe.each([
+// spend_policy isn't served until billable usage is live (R1-09): src/mcp-apps/registry.ts doesn't push it, so the
+// worker has no such tool. Re-enable with apps.push(spendPolicyApp).
+describe.skip.each([
   ['Code Mode', MCP_URL],
   ['direct tools', `${MCP_URL}?codemode=false`]
 ])('spend_policy (%s)', (_mode, url) => {

@@ -21,6 +21,7 @@ import { historyWindows } from '../src/workers-usage-alert/history'
 import { USAGE_ALERT_TOOL_CONFIG, USAGE_METRICS } from '../src/usage-alert/contract'
 import { SPEND_POLICY_TOOL_CONFIG } from '../src/spend-policy/contract'
 import { MCP_APPS } from '../src/mcp-apps/registry'
+import { spendPolicyApp } from '../src/spend-policy/tool'
 import { API_BASE, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, modernMcpRequest, parseMcpResult } from './helpers/mcp'
@@ -167,16 +168,21 @@ describe('presets', () => {
     ).toBeNull()
   })
 
-  it('registers two Apps over the presets, each writing with its presets’ generated tools', () => {
+  it('builds two Apps over the presets, each writing with its presets’ generated tools', () => {
     const tools = [...new Set(Object.values(PRESETS).map((p) => p.toolName))]
     expect(tools.sort()).toEqual(['spend_policy', 'usage_alert'])
     for (const name of tools) {
-      const app = MCP_APPS.find((a) => a.tool.name === name)
+      const app = [...MCP_APPS, spendPolicyApp].find((a) => a.tool.name === name)
       const writes = Object.values(PRESETS)
         .filter((p) => p.toolName === name)
         .flatMap((p) => p.target.tools)
       expect(app?.appTools.map((t) => t.name).sort()).toEqual([...new Set(writes)].sort())
     }
+  })
+
+  it('serves usage_alert only: spend_policy waits for billable usage (R1-09), and nothing points at it', () => {
+    expect(MCP_APPS.map((a) => a.tool.name)).toEqual(['usage_alert'])
+    expect(USAGE_ALERT_TOOL_CONFIG.description).not.toContain('spend_policy')
   })
 
   it('lists usage_alert with a required metric and one output schema per metric', () => {
@@ -220,12 +226,12 @@ describe('routing', () => {
     expect(usage).toMatch(/`r2_storage_billing_period`:[^`]*R2 storage passes 1 TB/)
   })
 
-  it('says usage_alert never blocks or measures dollars, and sends dollar amounts to spend_policy', () => {
+  it('says usage_alert never blocks or measures dollars, and that no tool takes a dollar amount', () => {
     expect(usage).toMatch(/never blocks traffic/)
     expect(usage).toMatch(/not dollar cost/)
     expect(usage).toMatch(/Don’t call it to shut off, pause, cap/)
-    expect(usage).toMatch(/To stop Workers at a dollar amount, use spend_policy/)
-    expect(usage).toMatch(/For a dollar amount, use spend_policy/)
+    expect(usage).toMatch(/No tool stops Workers, at a dollar amount/)
+    expect(usage).toMatch(/For a dollar amount[^.]*no tool applies/)
   })
 
   it('claims “is there a way to get told” questions about spikes, so they don’t go to a web search', () => {
