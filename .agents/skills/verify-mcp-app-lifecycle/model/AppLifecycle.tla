@@ -31,11 +31,13 @@ VARIABLES
 vars == <<connected, toolKnown, serverTools, input, host, drawn, drawnFor, retryShown, retry, retries, retryArgs>>
 
 \* `draw(node)`: records the tool the node was drawn for, and whether its error view offers Try again.
-\* `tk`: whether toolName() is known at that draw. (serverTools never changes.)
-Draw(view, tk) ==
+\* `tk`: whether toolName() is known at that draw; `in`: whether the call's arguments are.
+\* (serverTools never changes.) retryFor needs all three: `name && input && serverTools`.
+DrawWith(view, tk, in) ==
     /\ drawn' = view
     /\ drawnFor' = tk
-    /\ retryShown' = (view = "error" /\ tk /\ serverTools)
+    /\ retryShown' = (view = "error" /\ tk /\ in /\ serverTools)
+Draw(view, tk) == DrawWith(view, tk, input = "args")
 
 Init ==
     /\ connected = "connecting" /\ toolKnown = FALSE /\ serverTools \in BOOLEAN
@@ -51,6 +53,8 @@ Connected ==
          /\ IF tk # drawnFor THEN Draw(drawn, tk) ELSE UNCHANGED <<drawn, drawnFor, retryShown>>
     /\ UNCHANGED <<serverTools, input, host, retry, retries, retryArgs>>
 
+\* connect() rejects: disconnected, unless a result or error is already drawn (`answered`;
+\* none can be here, since the host's messages need the connection).
 ConnectFails ==
     /\ connected = "connecting" /\ connected' = "failed"
     /\ Draw("disconnected", toolKnown)
@@ -62,10 +66,16 @@ ToolInfoArrives ==
     /\ Draw(drawn, TRUE)
     /\ UNCHANGED <<connected, serverTools, input, host, retry, retries, retryArgs>>
 
+\* ontoolinput: keeps the arguments. Settled (a result, error or cancel on screen), it redraws
+\* `last`, so an error offers Try again now; otherwise pending() redraws with the input.
+\* Under NoInput the host sends it only late, after its call ended.
+Settled == drawn \in {"result", "malformed", "error", "cancelled"}
 ToolInput ==
-    /\ connected = "yes" /\ host = "running" /\ input = "none" /\ HostSendsInput
+    /\ connected = "yes" /\ input = "none"
+    /\ IF HostSendsInput THEN host = "running" ELSE host # "running"
     /\ input' = "args"
-    /\ UNCHANGED <<connected, toolKnown, serverTools, host, drawn, drawnFor, retryShown, retry, retries, retryArgs>>
+    /\ IF Settled THEN DrawWith(drawn, toolKnown, TRUE) ELSE DrawWith("pending", toolKnown, TRUE)
+    /\ UNCHANGED <<connected, toolKnown, serverTools, host, retry, retries, retryArgs>>
 
 \* ontoolresult: a result that matches the output schema, or one that doesn't, or a tool error.
 \* ext-apps sends tool-input before the result, when it sends it.
@@ -126,5 +136,10 @@ ViewMatchesTool ==
 \* nobody is waiting on.
 NoPendingWithoutWork ==
     drawn = "pending" => (host = "running" \/ retry # "none")
+
+\* An error view offers Try again whenever it can run: the host calls server tools, named the
+\* tool and sent the call's arguments, whichever of those came last.
+TryAgainWhenItCan ==
+    (drawn = "error" /\ serverTools /\ toolKnown /\ input = "args") => retryShown
 
 =============================================================================

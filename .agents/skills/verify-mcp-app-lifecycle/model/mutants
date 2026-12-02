@@ -1,6 +1,8 @@
 # <cfg>|<rule>|<perl substitution on AppLifecycle.tla>|<the mount.tsx change it stands for>
-Spec|TryAgainOnlyWhenItCanRun|s/\(view = "error" \/\\ tk \/\\ serverTools\)/(view = "error" \/\\ tk)/|retryFor drops the `app.getHostCapabilities()?.serverTools` check
-Spec|TryAgainOnlyWhenItCanRun|s/\(view = "error" \/\\ tk \/\\ serverTools\)/(view = "error" \/\\ serverTools)/|retryFor drops the `name &&` check (Try again before toolInfo is known)
+Spec|TryAgainOnlyWhenItCanRun|s/\(view = "error" \/\\ tk \/\\ in \/\\ serverTools\)/(view = "error" \/\\ tk \/\\ in)/|retryFor drops the `app.getHostCapabilities()?.serverTools` check
+Spec|TryAgainOnlyWhenItCanRun|s/\(view = "error" \/\\ tk \/\\ in \/\\ serverTools\)/(view = "error" \/\\ in \/\\ serverTools)/|retryFor drops the `name &&` check (Try again before toolInfo is known)
+NoInput|TryAgainReplaysTheCall|s/\(view = "error" \/\\ tk \/\\ in \/\\ serverTools\)/(view = "error" \/\\ tk \/\\ serverTools)/|retryFor drops the `input &&` check (Try again before the arguments arrive)
+NoInput|TryAgainWhenItCan|s/IF Settled THEN DrawWith\(drawn, toolKnown, TRUE\)/IF Settled THEN UNCHANGED <<drawn, drawnFor, retryShown>>/|ontoolinput stops redrawing a settled view, so a late input never brings Try again
 Spec|ViewMatchesTool|s/(ToolInfoArrives ==.*?)\/\\ Draw\(drawn, TRUE\)/$1\/\\ UNCHANGED <<drawn, drawnFor, retryShown>>/s|followHost stops redrawing when `toolName() !== drawnFor`
 Spec|NoPendingWithoutWork|s/(ToolInfoArrives ==.*?)Draw\(drawn, TRUE\)/$1Draw("pending", TRUE)/s|followHost draws pending() instead of `last`
 Spec|NoPendingWithoutWork|s/\{"result", "malformed", "error"\} : Draw/{"result", "malformed", "error", "pending"} : Draw/|the retry drops its .catch, so a rejected callServerTool leaves the pending view up

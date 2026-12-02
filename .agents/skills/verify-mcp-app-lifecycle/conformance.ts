@@ -20,26 +20,35 @@ const lines: ReadonlyArray<[string, string, string]> = [
   [
     'Connected / ToolInfoArrives: followHost redraws `last` when the tool name changed',
     mount,
-    'if (relocalised || toolName() !== drawnFor) {'
+    'if (relocalised || redisplayed || toolName() !== drawnFor) {'
   ],
-  ['Connected: connect() then followHost', mount, '.then(followHost)'],
+  ['Connected: connect() then followHost', mount, '    () => {\n      followHost()\n      if (options.measure) {'],
   [
-    'ConnectFails: draws disconnected',
+    'ConnectFails: draws disconnected, unless answered',
     mount,
-    '.catch(() => draw(() => <p role="alert">{copy.disconnected}</p>))'
+    'if (!answered) {\n        draw(() => <p role="alert">{copy.disconnected}</p>)'
   ],
   ['ToolInput: keeps the arguments', mount, 'input = params.arguments'],
+  [
+    'ToolInput: redraws `last` when settled (Try again now), else pending()',
+    mount,
+    'if (settled) {\n      root.render(last())\n    } else {\n      pending()\n    }'
+  ],
   ['ToolResult: followHost then show', mount, 'followHost()\n    show(result)'],
   [
     'ToolResult: malformed when the output schema rejects it',
     mount,
     'const parsed = options.output.safeParse(result.structuredContent)'
   ],
-  ['ToolCancelled: draws cancelled', mount, 'app.ontoolcancelled = () => draw('],
   [
-    'Draw(error): Try again only with a tool name and serverTools, decided at each draw',
+    'ToolCancelled: draws cancelled, unless answered',
     mount,
-    'name && app.getHostCapabilities()?.serverTools'
+    'app.ontoolcancelled = () => {\n    if (answered) {\n      return\n    }'
+  ],
+  [
+    'DrawWith(error): Try again only with a tool name, the input and serverTools, decided at each draw',
+    mount,
+    'name && input && app.getHostCapabilities()?.serverTools'
   ],
   [
     'Draw(error): retryFor re-evaluated at each draw',
@@ -61,7 +70,11 @@ const lines: ReadonlyArray<[string, string, string]> = [
     view,
     'renderPending: (toolName) => ('
   ],
-  ['the threshold view shows Try again only when mount gives a retry', view, '{pending.retry && (']
+  [
+    'the threshold view shows Try again only when mount gives a retry (and not on a refusal)',
+    view,
+    '{pending.retry && !pending.failure.refused && ('
+  ]
 ]
 
 let failed = 0

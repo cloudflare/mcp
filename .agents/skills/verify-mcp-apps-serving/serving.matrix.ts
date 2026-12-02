@@ -121,12 +121,11 @@ const viaHost =
 /**
  * Rules known to break, by id. A cell for one runs as `it.fails`: it passes
  * while the code still breaks the rule, and fails once it's fixed, so the
- * finding is removed here on purpose.
- *   S5: the write guard's refusal (registerAppGeneratedTools) isn't a
- *   "Cloudflare API error:" line, so create.ts reads it as `unknown` and the
- *   card says the setting may have been created, though nothing was sent.
+ * finding is removed here on purpose. None today: S5 (the write guard's
+ * refusal read as "may have been created") was fixed by marking every
+ * not-sent tool error with NOT_SENT_META.
  */
-const FINDINGS = new Set(['S5'])
+const FINDINGS = new Set<string>()
 
 /** Record what reaches Cloudflare's create endpoint. */
 function capture(): Array<unknown> {

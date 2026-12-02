@@ -46,7 +46,7 @@ A failing cell names the mode, the client and the rule. `[known finding]` cells 
 
 ## Findings (at the sync commit)
 
-- **S5 breaks in Code Mode for an Apps host.** `registerAppGeneratedTools` refuses a foreign body with a tool error ("… is served here only for the MCP App views …"), which doesn't start with `Cloudflare API error:`. So `create.ts` `write` classifies it as `unknown`, and a card that got this answer would say "May have saved … Create anyway", though nothing was sent. A card's own body is never refused today (S4), so a user hits this only if the guard and a card's body ever disagree (see `verify-threshold-write-guard`).
+Every rule holds. **S5 is fixed:** it broke in Code Mode for an Apps host, where `registerAppGeneratedTools` refused a foreign body with a tool error that `create.ts` read as `unknown` ("May have saved"). Every tool error for a call the server never sent now carries `_meta["cloudflare.com/notSent"]` (`notSentError` in `src/tools/tool-error.ts`), and `create.ts` reads it as `refused`.
 
 ## Coverage record
 
@@ -54,13 +54,13 @@ A failing cell names the mode, the client and the rule. `[known finding]` cells 
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | S1, S2 | `src/mcp-apps/capability.ts` (`declaresMcpApps`, `withoutAppView`), `src/mcp-apps/registry.ts` (`registerMcpApps`, `MCP_APP_TOOLS`, `MCP_APP_TEXT_TOOLS`, `MCP_APP_GENERATED_TOOLS`, `appOnly`), `src/server.ts` (`createServer`), `src/tools/forge-tools.ts` (`localDirectTools`, `registerForgeTools`), `src/tools/tool-list-response.ts`, `src/mcp-handler.ts` (`parsedBodyOf`, `handleAuthenticatedMcpRequest`) |
 | S3     | `src/skills/handlers.ts` (`registerSkills`, `listStatic`), `src/mcp-apps/define.ts` (`resource`)                                                                                                                                                                                                                                                                                                                    |
-| S4, S5 | `src/tools/forge-tools.ts` (`registerAppGeneratedTools`), `src/mcp-apps/registry.ts` (`appToolCallAllowed`), `src/threshold-alert/create.ts` (`write`, `notFound`)                                                                                                                                                                                                                                                  |
+| S4, S5 | `src/tools/forge-tools.ts` (`registerAppGeneratedTools`), `src/mcp-apps/registry.ts` (`appToolCallAllowed`), `src/threshold-alert/create.ts` (`write`, `notFound`, `NOT_SENT_META`), `src/tools/tool-error.ts` (`notSentError`)                                                                                                                                                                                                                                                  |
 | S6     | `src/server.ts` (`registerCapabilities`)                                                                                                                                                                                                                                                                                                                                                                            |
 
-**Sync commit: `a3301dc0`.** Check for drift with:
+**Sync commit: `2cabb44d`.** Check for drift with:
 
 ```sh
-git diff --stat a3301dc0 -- src/mcp-apps src/server.ts src/mcp-handler.ts src/tools/forge-tools.ts src/tools/tool-list-response.ts src/skills/handlers.ts src/threshold-alert/create.ts
+git diff --stat 2cabb44d -- src/mcp-apps src/server.ts src/mcp-handler.ts src/tools/forge-tools.ts src/tools/tool-list-response.ts src/skills/handlers.ts src/threshold-alert/create.ts
 ```
 
 Move the sync commit forward only after you've read those changes, confirmed that the table still states what they promise, and `check.sh` passes.

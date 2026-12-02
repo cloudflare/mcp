@@ -14,6 +14,7 @@ INVARIANTs in `model/AppLifecycle.tla`:
 | Rule                       | The view promises                                                              | Harm when broken                                                                                        |
 | -------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
 | `TryAgainOnlyWhenItCanRun` | Try again appears only when the host calls server tools and has named the tool | A button that does nothing, or calls no tool                                                            |
+| `TryAgainWhenItCan`        | An error offers Try again as soon as the tool name, input and server tools are all known, in any order | An outage the user could retry shows no way to retry                                          |
 | `TryAgainReplaysTheCall`   | Try again runs the tool with the call's own arguments                          | The retry reads another account (the session's default) or a different limit, and the card writes to it |
 | `ViewMatchesTool`          | Once the host names the tool, the pending and error views are drawn for it     | A spend card loading with the requests alert's copy                                                     |
 | `NoPendingWithoutWork`     | A pending view shows only while the host's call or a retry is running          | A card stuck on "Reading usage…" forever                                                                |
@@ -54,22 +55,21 @@ Read every TLC result with the pstack `/statechart` skill: it gives a counterexa
 
 ## Findings (at the sync commit)
 
-- Under `Spec.cfg` every rule holds.
-- Under `NoInput.cfg`, **`TryAgainReplaysTheCall` breaks**: the tool fails → Try again → `callServerTool({ name, arguments: input ?? {} })` sends `{}`, because no `ontoolinput` came. The retry then reads the session's default account with no `limit`. This is outside the ext-apps docs, so it's a hardening note, not a bug: mount could hide Try again until the input has arrived.
+Every rule holds under both configs. The hardening the first run suggested is in `mount.tsx`: Try again needs the call's input (`name && input && serverTools`), and a late `ontoolinput` redraws a settled error so Try again appears then. A late cancel or a failed connect no longer replaces a result already drawn (`answered`).
 
 ## Coverage record
 
 | Model part                                              | Code (`src/mcp-apps/app-shell/mount.tsx` unless noted)                                                                        |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `Draw`, `drawnFor`                                      | `draw`, `last`, `drawnFor`                                                                                                    |
-| `Connected`, `ConnectFails`, `ToolInfoArrives`          | `app.connect().then(followHost).catch(…)`, `onhostcontextchanged`, `followHost`                                               |
-| `ToolInput`, `ToolResult`, `ToolError`, `ToolCancelled` | `ontoolinput`, `ontoolresult` → `show`, `ontoolcancelled`                                                                     |
+| `Connected`, `ConnectFails`, `ToolInfoArrives`          | `app.connect().then(…, …)`, `onhostcontextchanged`, `followHost`                                                              |
+| `ToolInput`, `ToolResult`, `ToolError`, `ToolCancelled` | `ontoolinput` (`settled`), `ontoolresult` → `show`, `ontoolcancelled` (`answered`)                                            |
 | `retryShown`, `YouClickTryAgain`, `RetryAnswers`        | `retryFor` in `show`; `renderPending`, `renderError` and `pending.retry` in `src/workers-usage-alert/app/usage-alert-app.tsx` |
 
-**Sync commit: `a3301dc0`.** Check for drift with:
+**Sync commit: `2cabb44d`.** Check for drift with:
 
 ```sh
-git diff --stat a3301dc0 -- src/mcp-apps/app-shell/mount.tsx src/workers-usage-alert/app/usage-alert-app.tsx
+git diff --stat 2cabb44d -- src/mcp-apps/app-shell/mount.tsx src/workers-usage-alert/app/usage-alert-app.tsx
 ```
 
 Move the sync commit forward only after you've read those changes, confirmed that the model still describes them (or changed it), and `check.sh` passes.
