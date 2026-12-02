@@ -1923,6 +1923,15 @@ button.dq-diff {
   color: var(--text-color-kumo-default);
   pointer-events: none;
 }
+/* One ring, on the editor: the textarea is a transparent layer over the SQL, so its own ring (.dq :focus-visible)
+   would be a second box inside this one. Read-only and Tabbed to, the editor takes the focus ring. */
+.dq .cx-edinput:focus-visible {
+  outline: none;
+}
+.cx-ed:has(.cx-edinput:focus-visible) {
+  outline: 2px solid var(--color-kumo-focus);
+  outline-offset: -2px;
+}
 .cx-ed:has(.cx-edinput:not([readonly]):focus) {
   outline: 2px solid var(--color-kumo-brand);
   outline-offset: -2px;
