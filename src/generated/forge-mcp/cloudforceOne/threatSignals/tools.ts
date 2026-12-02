@@ -30,13 +30,28 @@ export const tools: readonly Tool[] = [
           "additionalProperties": false,
           "properties": {
             "feed_id": {
-              "description": "Optional feed UUID that restricts results to articles from that feed.",
-              "format": "uuid",
-              "type": "string"
+              "description": "Optional repeatable feed UUID filter, up to 40 feeds. Results come only from articles in the selected feeds.",
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 40,
+              "minItems": 1,
+              "type": "array"
             },
             "max_results": {
-              "description": "Maximum search matches to request, an integer from 1 to 50. Defaults to 20 when omitted or empty; multiple matches from one article can produce fewer returned articles.",
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "enum": [
+                    ""
+                  ],
+                  "type": "string"
+                }
+              ],
+              "description": "Maximum search matches to request, an integer from 1 to 50. Defaults to 20 when omitted or empty; multiple matches from one article can produce fewer returned articles."
             },
             "query": {
               "description": "Keyword and semantic article-search text, from 1 to 1000 characters.",
@@ -169,6 +184,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {

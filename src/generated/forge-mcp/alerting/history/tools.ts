@@ -100,11 +100,22 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
+          "Observability Write",
+          "Observability Read",
           "Zero Trust: PII Read",
           "Notifications Write",
           "Notifications Read",
           "Account Settings Write",
           "Account Settings Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "notifications.read",
+          "notifications.write",
+          "teams-pii.read",
+          "observability.read",
+          "account-settings.read",
+          "observability.write",
+          "account-settings.write"
         ]
       },
       responses: {

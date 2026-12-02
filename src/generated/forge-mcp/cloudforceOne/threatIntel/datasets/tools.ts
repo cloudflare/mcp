@@ -89,6 +89,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -210,6 +214,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -260,6 +267,157 @@ export const tools: readonly Tool[] = [
             "type": "object"
           },
           "404": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "result": {
+                "type": "object"
+              },
+              "success": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "result",
+              "success"
+            ],
+            "type": "object"
+          }
+        },
+      },
+    },
+  },
+  {
+    name: "cloudforceOne_threatIntel_datasets_edit",
+    title: "Update a dataset",
+    description: "Updates a dataset's `name` and `isPublic` setting. Both fields are required.\n\nPATCH /accounts/{account_id}/cloudforce-one/events/dataset/{dataset_id}",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "body": {
+          "properties": {
+            "isPublic": {
+              "description": "If true, then anyone can search the dataset. If false, then its limited to the account.",
+              "type": "boolean"
+            },
+            "name": {
+              "description": "Used to describe the dataset within the account context.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "isPublic",
+            "name"
+          ],
+          "type": "object"
+        },
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Account ID.",
+              "type": "string"
+            },
+            "dataset_id": {
+              "description": "Dataset ID.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "dataset_id"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path"
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      "properties": {
+        "isAnalytics": {
+          "type": "boolean"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "uuid": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "isAnalytics",
+        "isPublic",
+        "name",
+        "uuid"
+      ],
+      "type": "object",
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Update a dataset"
+    },
+    [OPERATION]: {
+      method: "PATCH",
+      path: "/accounts/{account_id}/cloudforce-one/events/dataset/{dataset_id}",
+      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/events/dataset/${"dataset_id"}`,
+      body: { mediaTypes: ["application/json"] },
+      extensions: {
+        "x-api-token-group": [
+          "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "properties": {
+              "isAnalytics": {
+                "type": "boolean"
+              },
+              "isPublic": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "uuid": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "isAnalytics",
+              "isPublic",
+              "name",
+              "uuid"
+            ],
+            "type": "object"
+          },
+          "400": {
             "properties": {
               "errors": {
                 "items": {
@@ -363,6 +521,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -546,6 +708,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -1186,6 +1352,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -1710,154 +1880,6 @@ export const tools: readonly Tool[] = [
             "required": [
               "properties",
               "type"
-            ],
-            "type": "object"
-          },
-          "400": {
-            "properties": {
-              "errors": {
-                "items": {
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "message"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "result": {
-                "type": "object"
-              },
-              "success": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "errors",
-              "result",
-              "success"
-            ],
-            "type": "object"
-          }
-        },
-      },
-    },
-  },
-  {
-    name: "cloudforceOne_threatIntel_datasets_update",
-    title: "Update a dataset",
-    description: "Updates a dataset's `name` and `isPublic` setting. Both fields are required.\n\nPATCH /accounts/{account_id}/cloudforce-one/events/dataset/{dataset_id}",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "body": {
-          "properties": {
-            "isPublic": {
-              "description": "If true, then anyone can search the dataset. If false, then its limited to the account.",
-              "type": "boolean"
-            },
-            "name": {
-              "description": "Used to describe the dataset within the account context.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "isPublic",
-            "name"
-          ],
-          "type": "object"
-        },
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "description": "Account ID.",
-              "type": "string"
-            },
-            "dataset_id": {
-              "description": "Dataset ID.",
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id",
-            "dataset_id"
-          ],
-          "type": "object"
-        }
-      },
-      required: [
-        "path"
-      ],
-      additionalProperties: false,
-    },
-    outputSchema: {
-      "properties": {
-        "isAnalytics": {
-          "type": "boolean"
-        },
-        "isPublic": {
-          "type": "boolean"
-        },
-        "name": {
-          "type": "string"
-        },
-        "uuid": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "isAnalytics",
-        "isPublic",
-        "name",
-        "uuid"
-      ],
-      "type": "object",
-    },
-    annotations: {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Update a dataset"
-    },
-    [OPERATION]: {
-      method: "PATCH",
-      path: "/accounts/{account_id}/cloudforce-one/events/dataset/{dataset_id}",
-      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/events/dataset/${"dataset_id"}`,
-      body: { mediaTypes: ["application/json"] },
-      extensions: {
-        "x-api-token-group": [
-          "Cloudforce One Write"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "properties": {
-              "isAnalytics": {
-                "type": "boolean"
-              },
-              "isPublic": {
-                "type": "boolean"
-              },
-              "name": {
-                "type": "string"
-              },
-              "uuid": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "isAnalytics",
-              "isPublic",
-              "name",
-              "uuid"
             ],
             "type": "object"
           },

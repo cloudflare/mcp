@@ -10,7 +10,7 @@ export const tools: readonly Tool[] = [
   {
     name: "cloudforceOne_threatSignals_skills_create",
     title: "Create Threat Signals skill",
-    description: "Creates a Custom Skill for the account. Free Threat Signals accounts cannot create Custom Skills.\n\nPOST /accounts/{account_id}/cloudforce-one/v2/threat-signals/skills",
+    description: "Creates an active Custom Skill for the account. Free Threat Signals accounts cannot create Custom Skills. When the account is at its active Custom Skill limit (`cfone.threat.threat_signals_skills`), returns 403 with `errors[0].reason` `threat_signals_skill_limit`, and `errors[0].custom_skill_limit` and `errors[0].custom_skill_count` give the limit and current count. Managed Default Skills do not count.\n\nPOST /accounts/{account_id}/cloudforce-one/v2/threat-signals/skills",
     inputSchema: {
       type: "object",
       properties: {
@@ -85,12 +85,6 @@ export const tools: readonly Tool[] = [
               "code": {
                 "type": "number"
               },
-              "custom_feed_count": {
-                "type": "integer"
-              },
-              "custom_feed_limit": {
-                "type": "integer"
-              },
               "expected": {
                 "type": "string"
               },
@@ -102,18 +96,6 @@ export const tools: readonly Tool[] = [
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "reason": {
-                "enum": [
-                  "threat_signals_feed_limit",
-                  "free_custom_skills_disabled",
-                  "free_skill_run_disabled",
-                  "free_tier_reconciliation_in_progress",
-                  "free_tier_reconciliation_failed",
-                  "raw_content_expired",
-                  "curated_visibility_changed"
-                ],
-                "type": "string"
               }
             },
             "required": [
@@ -218,6 +200,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -244,12 +229,6 @@ export const tools: readonly Tool[] = [
                     "code": {
                       "type": "number"
                     },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
                     "expected": {
                       "type": "string"
                     },
@@ -261,18 +240,6 @@ export const tools: readonly Tool[] = [
                         "type": "string"
                       },
                       "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -362,6 +329,91 @@ export const tools: readonly Tool[] = [
             ],
             "type": "object"
           },
+          "403": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "number"
+                    },
+                    "custom_skill_count": {
+                      "type": "integer"
+                    },
+                    "custom_skill_limit": {
+                      "type": "integer"
+                    },
+                    "expected": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "reason": {
+                      "enum": [
+                        "free_custom_skills_disabled",
+                        "threat_signals_skill_limit"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "number"
+                    },
+                    "expected": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "result": {
+                "type": "object"
+              },
+              "success": {
+                "enum": [
+                  false
+                ],
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "messages",
+              "result",
+              "success"
+            ],
+            "type": "object"
+          },
           "4XX": null
         },
       },
@@ -419,12 +471,6 @@ export const tools: readonly Tool[] = [
               "code": {
                 "type": "number"
               },
-              "custom_feed_count": {
-                "type": "integer"
-              },
-              "custom_feed_limit": {
-                "type": "integer"
-              },
               "expected": {
                 "type": "string"
               },
@@ -436,18 +482,6 @@ export const tools: readonly Tool[] = [
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "reason": {
-                "enum": [
-                  "threat_signals_feed_limit",
-                  "free_custom_skills_disabled",
-                  "free_skill_run_disabled",
-                  "free_tier_reconciliation_in_progress",
-                  "free_tier_reconciliation_failed",
-                  "raw_content_expired",
-                  "curated_visibility_changed"
-                ],
-                "type": "string"
               }
             },
             "required": [
@@ -551,6 +585,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -577,12 +614,6 @@ export const tools: readonly Tool[] = [
                     "code": {
                       "type": "number"
                     },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
                     "expected": {
                       "type": "string"
                     },
@@ -594,18 +625,6 @@ export const tools: readonly Tool[] = [
                         "type": "string"
                       },
                       "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -695,6 +714,505 @@ export const tools: readonly Tool[] = [
             ],
             "type": "object"
           },
+          "403": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "number"
+                    },
+                    "expected": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "reason": {
+                      "enum": [
+                        "free_custom_skills_disabled"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "number"
+                    },
+                    "expected": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "result": {
+                "type": "object"
+              },
+              "success": {
+                "enum": [
+                  false
+                ],
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "messages",
+              "result",
+              "success"
+            ],
+            "type": "object"
+          },
+          "4XX": null
+        },
+      },
+    },
+  },
+  {
+    name: "cloudforceOne_threatSignals_skills_edit",
+    title: "Update Threat Signals skill",
+    description: "Updates a Custom Skill. Managed Default Skills cannot be updated. Free Threat Signals accounts cannot update Custom Skills. Activating an inactive skill (`is_active` true) returns 403 with `errors[0].reason` `threat_signals_skill_limit` when the account is at its active Custom Skill limit, or `threat_signals_feed_skill_limit` (with `errors[0].feed_id`, `errors[0].feed_custom_skill_limit`, and `errors[0].feed_custom_skill_count`) when a feed it is assigned to is at its per-feed limit.\n\nPATCH /accounts/{account_id}/cloudforce-one/v2/threat-signals/skills/{skill_id}",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "body": {
+          "properties": {
+            "config": {
+              "description": "Optional skill configuration (stored but not currently interpreted).",
+              "type": "string"
+            },
+            "is_active": {
+              "description": "Whether the skill is active and eligible for feed assignment.",
+              "type": "boolean"
+            },
+            "name": {
+              "description": "Custom Skill name (1–100 characters).",
+              "type": "string"
+            },
+            "output_schema": {
+              "description": "JSON Schema serialized as a string (max 4096 characters).",
+              "type": "string"
+            },
+            "prompt": {
+              "description": "AI prompt (1–4000 characters) defining the skill's instructions.",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "type": "string"
+            },
+            "skill_id": {
+              "description": "Custom Skill UUID or a Managed Default Skill ID",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "skill_id"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path"
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      "properties": {
+        "errors": {
+          "items": {
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "messages": {
+          "items": {
+            "properties": {
+              "code": {
+                "type": "number"
+              },
+              "expected": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "path": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "result": {
+          "properties": {
+            "config": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "created_at": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "is_active": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            },
+            "output_schema": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prompt": {
+              "type": "string"
+            },
+            "source": {
+              "enum": [
+                "default",
+                "custom"
+              ],
+              "type": "string"
+            },
+            "type": {
+              "type": "string"
+            },
+            "updated_at": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "config",
+            "created_at",
+            "id",
+            "is_active",
+            "name",
+            "output_schema",
+            "prompt",
+            "source",
+            "type",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "success": {
+          "enum": [
+            true
+          ],
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "errors",
+        "messages",
+        "result",
+        "success"
+      ],
+      "type": "object",
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Update Threat Signals skill"
+    },
+    [OPERATION]: {
+      method: "PATCH",
+      path: "/accounts/{account_id}/cloudforce-one/v2/threat-signals/skills/{skill_id}",
+      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/v2/threat-signals/skills/${"skill_id"}`,
+      body: { mediaTypes: ["application/json"] },
+      extensions: {
+        "x-api-token-group": [
+          "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "number"
+                    },
+                    "expected": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "result": {
+                "properties": {
+                  "config": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "created_at": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "is_active": {
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "output_schema": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "prompt": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "enum": [
+                      "default",
+                      "custom"
+                    ],
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "updated_at": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "config",
+                  "created_at",
+                  "id",
+                  "is_active",
+                  "name",
+                  "output_schema",
+                  "prompt",
+                  "source",
+                  "type",
+                  "updated_at"
+                ],
+                "type": "object"
+              },
+              "success": {
+                "enum": [
+                  true
+                ],
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "messages",
+              "result",
+              "success"
+            ],
+            "type": "object"
+          },
+          "403": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "number"
+                    },
+                    "custom_skill_count": {
+                      "type": "integer"
+                    },
+                    "custom_skill_limit": {
+                      "type": "integer"
+                    },
+                    "expected": {
+                      "type": "string"
+                    },
+                    "feed_custom_skill_count": {
+                      "type": "integer"
+                    },
+                    "feed_custom_skill_limit": {
+                      "type": "integer"
+                    },
+                    "feed_id": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "reason": {
+                      "enum": [
+                        "free_custom_skills_disabled",
+                        "threat_signals_skill_limit",
+                        "threat_signals_feed_skill_limit"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "number"
+                    },
+                    "expected": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "result": {
+                "type": "object"
+              },
+              "success": {
+                "enum": [
+                  false
+                ],
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "messages",
+              "result",
+              "success"
+            ],
+            "type": "object"
+          },
           "4XX": null
         },
       },
@@ -752,12 +1270,6 @@ export const tools: readonly Tool[] = [
               "code": {
                 "type": "number"
               },
-              "custom_feed_count": {
-                "type": "integer"
-              },
-              "custom_feed_limit": {
-                "type": "integer"
-              },
               "expected": {
                 "type": "string"
               },
@@ -769,18 +1281,6 @@ export const tools: readonly Tool[] = [
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "reason": {
-                "enum": [
-                  "threat_signals_feed_limit",
-                  "free_custom_skills_disabled",
-                  "free_skill_run_disabled",
-                  "free_tier_reconciliation_in_progress",
-                  "free_tier_reconciliation_failed",
-                  "raw_content_expired",
-                  "curated_visibility_changed"
-                ],
-                "type": "string"
               }
             },
             "required": [
@@ -885,6 +1385,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -911,12 +1415,6 @@ export const tools: readonly Tool[] = [
                     "code": {
                       "type": "number"
                     },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
                     "expected": {
                       "type": "string"
                     },
@@ -928,18 +1426,6 @@ export const tools: readonly Tool[] = [
                         "type": "string"
                       },
                       "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -1029,6 +1515,84 @@ export const tools: readonly Tool[] = [
             ],
             "type": "object"
           },
+          "403": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "number"
+                    },
+                    "expected": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "reason": {
+                      "enum": [
+                        "free_custom_skills_disabled"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "number"
+                    },
+                    "expected": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "result": {
+                "type": "object"
+              },
+              "success": {
+                "enum": [
+                  false
+                ],
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "messages",
+              "result",
+              "success"
+            ],
+            "type": "object"
+          },
           "4XX": null
         },
       },
@@ -1097,12 +1661,6 @@ export const tools: readonly Tool[] = [
               "code": {
                 "type": "number"
               },
-              "custom_feed_count": {
-                "type": "integer"
-              },
-              "custom_feed_limit": {
-                "type": "integer"
-              },
               "expected": {
                 "type": "string"
               },
@@ -1114,18 +1672,6 @@ export const tools: readonly Tool[] = [
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "reason": {
-                "enum": [
-                  "threat_signals_feed_limit",
-                  "free_custom_skills_disabled",
-                  "free_skill_run_disabled",
-                  "free_tier_reconciliation_in_progress",
-                  "free_tier_reconciliation_failed",
-                  "raw_content_expired",
-                  "curated_visibility_changed"
-                ],
-                "type": "string"
               }
             },
             "required": [
@@ -1265,6 +1811,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -1291,12 +1841,6 @@ export const tools: readonly Tool[] = [
                     "code": {
                       "type": "number"
                     },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
                     "expected": {
                       "type": "string"
                     },
@@ -1308,18 +1852,6 @@ export const tools: readonly Tool[] = [
                         "type": "string"
                       },
                       "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -1422,365 +1954,6 @@ export const tools: readonly Tool[] = [
                   "per_page",
                   "skills",
                   "total_count"
-                ],
-                "type": "object"
-              },
-              "success": {
-                "enum": [
-                  true
-                ],
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "errors",
-              "messages",
-              "result",
-              "success"
-            ],
-            "type": "object"
-          },
-          "4XX": null
-        },
-      },
-    },
-  },
-  {
-    name: "cloudforceOne_threatSignals_skills_update",
-    title: "Update Threat Signals skill",
-    description: "Updates a Custom Skill. Managed Default Skills cannot be updated. Free Threat Signals accounts cannot update Custom Skills.\n\nPATCH /accounts/{account_id}/cloudforce-one/v2/threat-signals/skills/{skill_id}",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "body": {
-          "properties": {
-            "config": {
-              "description": "Optional skill configuration (stored but not currently interpreted).",
-              "type": "string"
-            },
-            "is_active": {
-              "description": "Whether the skill is active and eligible for feed assignment.",
-              "type": "boolean"
-            },
-            "name": {
-              "description": "Custom Skill name (1–100 characters).",
-              "type": "string"
-            },
-            "output_schema": {
-              "description": "JSON Schema serialized as a string (max 4096 characters).",
-              "type": "string"
-            },
-            "prompt": {
-              "description": "AI prompt (1–4000 characters) defining the skill's instructions.",
-              "type": "string"
-            }
-          },
-          "type": "object"
-        },
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "type": "string"
-            },
-            "skill_id": {
-              "description": "Custom Skill UUID or a Managed Default Skill ID",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id",
-            "skill_id"
-          ],
-          "type": "object"
-        }
-      },
-      required: [
-        "path"
-      ],
-      additionalProperties: false,
-    },
-    outputSchema: {
-      "properties": {
-        "errors": {
-          "items": {
-            "properties": {
-              "message": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "message"
-            ],
-            "type": "object"
-          },
-          "type": "array"
-        },
-        "messages": {
-          "items": {
-            "properties": {
-              "code": {
-                "type": "number"
-              },
-              "custom_feed_count": {
-                "type": "integer"
-              },
-              "custom_feed_limit": {
-                "type": "integer"
-              },
-              "expected": {
-                "type": "string"
-              },
-              "message": {
-                "type": "string"
-              },
-              "path": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "reason": {
-                "enum": [
-                  "threat_signals_feed_limit",
-                  "free_custom_skills_disabled",
-                  "free_skill_run_disabled",
-                  "free_tier_reconciliation_in_progress",
-                  "free_tier_reconciliation_failed",
-                  "raw_content_expired",
-                  "curated_visibility_changed"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "message"
-            ],
-            "type": "object"
-          },
-          "type": "array"
-        },
-        "result": {
-          "properties": {
-            "config": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "created_at": {
-              "type": "string"
-            },
-            "id": {
-              "type": "string"
-            },
-            "is_active": {
-              "type": "integer"
-            },
-            "name": {
-              "type": "string"
-            },
-            "output_schema": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "prompt": {
-              "type": "string"
-            },
-            "source": {
-              "enum": [
-                "default",
-                "custom"
-              ],
-              "type": "string"
-            },
-            "type": {
-              "type": "string"
-            },
-            "updated_at": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "config",
-            "created_at",
-            "id",
-            "is_active",
-            "name",
-            "output_schema",
-            "prompt",
-            "source",
-            "type",
-            "updated_at"
-          ],
-          "type": "object"
-        },
-        "success": {
-          "enum": [
-            true
-          ],
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "errors",
-        "messages",
-        "result",
-        "success"
-      ],
-      "type": "object",
-    },
-    annotations: {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Update Threat Signals skill"
-    },
-    [OPERATION]: {
-      method: "PATCH",
-      path: "/accounts/{account_id}/cloudforce-one/v2/threat-signals/skills/{skill_id}",
-      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/v2/threat-signals/skills/${"skill_id"}`,
-      body: { mediaTypes: ["application/json"] },
-      extensions: {
-        "x-api-token-group": [
-          "Cloudforce One Write"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "properties": {
-              "errors": {
-                "items": {
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "message"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "messages": {
-                "items": {
-                  "properties": {
-                    "code": {
-                      "type": "number"
-                    },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
-                    "expected": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "path": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "message"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "result": {
-                "properties": {
-                  "config": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "created_at": {
-                    "type": "string"
-                  },
-                  "id": {
-                    "type": "string"
-                  },
-                  "is_active": {
-                    "type": "integer"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "output_schema": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "prompt": {
-                    "type": "string"
-                  },
-                  "source": {
-                    "enum": [
-                      "default",
-                      "custom"
-                    ],
-                    "type": "string"
-                  },
-                  "type": {
-                    "type": "string"
-                  },
-                  "updated_at": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "config",
-                  "created_at",
-                  "id",
-                  "is_active",
-                  "name",
-                  "output_schema",
-                  "prompt",
-                  "source",
-                  "type",
-                  "updated_at"
                 ],
                 "type": "object"
               },

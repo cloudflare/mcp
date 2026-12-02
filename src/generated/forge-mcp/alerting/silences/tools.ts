@@ -78,8 +78,14 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
+          "Observability Write",
           "Notifications Write",
           "Account Settings Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "notifications.write",
+          "observability.write",
+          "account-settings.write"
         ]
       },
       responses: {
@@ -159,8 +165,14 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/alerting/v3/silences/${"silence_id"}`,
       extensions: {
         "x-api-token-group": [
+          "Observability Write",
           "Notifications Write",
           "Account Settings Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "notifications.write",
+          "observability.write",
+          "account-settings.write"
         ]
       },
       responses: {
@@ -242,11 +254,22 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/alerting/v3/silences/${"silence_id"}`,
       extensions: {
         "x-api-token-group": [
+          "Observability Write",
+          "Observability Read",
           "Zero Trust: PII Read",
           "Notifications Write",
           "Notifications Read",
           "Account Settings Write",
           "Account Settings Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "notifications.read",
+          "notifications.write",
+          "teams-pii.read",
+          "observability.read",
+          "account-settings.read",
+          "observability.write",
+          "account-settings.write"
         ]
       },
       responses: {
@@ -323,11 +346,22 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/alerting/v3/silences`,
       extensions: {
         "x-api-token-group": [
+          "Observability Write",
+          "Observability Read",
           "Zero Trust: PII Read",
           "Notifications Write",
           "Notifications Read",
           "Account Settings Write",
           "Account Settings Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "notifications.read",
+          "notifications.write",
+          "teams-pii.read",
+          "observability.read",
+          "account-settings.read",
+          "observability.write",
+          "account-settings.write"
         ]
       },
       responses: {
@@ -415,8 +449,14 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
+          "Observability Write",
           "Notifications Write",
           "Account Settings Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "notifications.write",
+          "observability.write",
+          "account-settings.write"
         ]
       },
       responses: {

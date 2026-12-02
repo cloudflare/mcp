@@ -114,6 +114,9 @@ export const d1_database$$response: JSONObject = {
       "format": "date-time",
       "type": "string"
     },
+    "file_size": {
+      "type": "number"
+    },
     "jurisdiction": {
       "oneOf": [
         {
@@ -131,6 +134,12 @@ export const d1_database$$response: JSONObject = {
     },
     "name": {
       "type": "string"
+    },
+    "num_tables": {
+      "type": "number"
+    },
+    "recommendation_count": {
+      "type": "integer"
     },
     "uuid": {
       "type": "string"

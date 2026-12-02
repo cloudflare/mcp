@@ -4,9 +4,9 @@
 import type { JSONObject } from "@modelcontextprotocol/server";
 
 /**
- * The schema of `tunnel_tunnel_hostname` in responses.
+ * The schema of `tunnel_hostname_record` in responses.
  */
-export const tunnel_tunnel_hostname: JSONObject = {
+export const tunnel_hostname_record: JSONObject = {
   "properties": {
     "canonical": {
       "type": "boolean"
@@ -38,9 +38,9 @@ export const tunnel_tunnel_hostname: JSONObject = {
 };
 
 /**
- * The schema of `tunnel_tunnel_hostname_response_collection` in responses.
+ * The schema of `tunnel_hostname_record_response_collection` in responses.
  */
-export const tunnel_tunnel_hostname_response_collection: JSONObject = {
+export const tunnel_hostname_record_response_collection: JSONObject = {
   "allOf": [
     {
       "$ref": "#/$defs/tunnel_api-response-common"
@@ -49,7 +49,7 @@ export const tunnel_tunnel_hostname_response_collection: JSONObject = {
       "properties": {
         "result": {
           "items": {
-            "$ref": "#/$defs/tunnel_tunnel_hostname"
+            "$ref": "#/$defs/tunnel_hostname_record"
           },
           "type": "array"
         },
@@ -63,9 +63,9 @@ export const tunnel_tunnel_hostname_response_collection: JSONObject = {
 };
 
 /**
- * The schema of `tunnel_tunnel_hostname_response_single` in responses.
+ * The schema of `tunnel_hostname_record_response_single` in responses.
  */
-export const tunnel_tunnel_hostname_response_single: JSONObject = {
+export const tunnel_hostname_record_response_single: JSONObject = {
   "allOf": [
     {
       "$ref": "#/$defs/tunnel_api-response-common"
@@ -73,7 +73,7 @@ export const tunnel_tunnel_hostname_response_single: JSONObject = {
     {
       "properties": {
         "result": {
-          "$ref": "#/$defs/tunnel_tunnel_hostname"
+          "$ref": "#/$defs/tunnel_hostname_record"
         }
       },
       "type": "object"

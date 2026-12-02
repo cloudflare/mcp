@@ -4,8 +4,10 @@
 import { OPERATION, type Tool, encodePath } from "../../../_/tool.js";
 import {
   cws_DeletedResult,
+  cws_ErrorDetails,
   cws_ErrorResponse,
   cws_MessageSource,
+  cws_ResourceReference,
   cws_ResponseDeletedResult,
   cws_ResponseMessage,
   cws_ResultInfo,
@@ -60,7 +62,9 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/cws_ResponseTenantStructure",
       $defs: {
+        "cws_ErrorDetails": cws_ErrorDetails,
         "cws_MessageSource": cws_MessageSource,
+        "cws_ResourceReference": cws_ResourceReference,
         "cws_ResponseMessage": cws_ResponseMessage,
         "cws_ResponseTenantStructure": cws_ResponseTenantStructure,
         "cws_TenantStructure": cws_TenantStructure,
@@ -94,8 +98,10 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "cws_ErrorDetails": cws_ErrorDetails,
           "cws_ErrorResponse": cws_ErrorResponse,
           "cws_MessageSource": cws_MessageSource,
+          "cws_ResourceReference": cws_ResourceReference,
           "cws_ResponseMessage": cws_ResponseMessage,
           "cws_ResponseTenantStructure": cws_ResponseTenantStructure,
           "cws_TenantStructure": cws_TenantStructure,
@@ -139,7 +145,9 @@ export const tools: readonly Tool[] = [
       "$ref": "#/$defs/cws_ResponseDeletedResult",
       $defs: {
         "cws_DeletedResult": cws_DeletedResult,
+        "cws_ErrorDetails": cws_ErrorDetails,
         "cws_MessageSource": cws_MessageSource,
+        "cws_ResourceReference": cws_ResourceReference,
         "cws_ResponseDeletedResult": cws_ResponseDeletedResult,
         "cws_ResponseMessage": cws_ResponseMessage,
       },
@@ -172,8 +180,10 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "cws_DeletedResult": cws_DeletedResult,
+          "cws_ErrorDetails": cws_ErrorDetails,
           "cws_ErrorResponse": cws_ErrorResponse,
           "cws_MessageSource": cws_MessageSource,
+          "cws_ResourceReference": cws_ResourceReference,
           "cws_ResponseDeletedResult": cws_ResponseDeletedResult,
           "cws_ResponseMessage": cws_ResponseMessage,
         },
@@ -215,7 +225,9 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/cws_ResponseTenantStructure",
       $defs: {
+        "cws_ErrorDetails": cws_ErrorDetails,
         "cws_MessageSource": cws_MessageSource,
+        "cws_ResourceReference": cws_ResourceReference,
         "cws_ResponseMessage": cws_ResponseMessage,
         "cws_ResponseTenantStructure": cws_ResponseTenantStructure,
         "cws_TenantStructure": cws_TenantStructure,
@@ -248,8 +260,10 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "cws_ErrorDetails": cws_ErrorDetails,
           "cws_ErrorResponse": cws_ErrorResponse,
           "cws_MessageSource": cws_MessageSource,
+          "cws_ResourceReference": cws_ResourceReference,
           "cws_ResponseMessage": cws_ResponseMessage,
           "cws_ResponseTenantStructure": cws_ResponseTenantStructure,
           "cws_TenantStructure": cws_TenantStructure,
@@ -328,8 +342,10 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/cws_PageResponseTenantStructure",
       $defs: {
+        "cws_ErrorDetails": cws_ErrorDetails,
         "cws_MessageSource": cws_MessageSource,
         "cws_PageResponseTenantStructure": cws_PageResponseTenantStructure,
+        "cws_ResourceReference": cws_ResourceReference,
         "cws_ResponseMessage": cws_ResponseMessage,
         "cws_ResultInfo": cws_ResultInfo,
         "cws_TenantStructure": cws_TenantStructure,
@@ -370,9 +386,11 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "cws_ErrorDetails": cws_ErrorDetails,
           "cws_ErrorResponse": cws_ErrorResponse,
           "cws_MessageSource": cws_MessageSource,
           "cws_PageResponseTenantStructure": cws_PageResponseTenantStructure,
+          "cws_ResourceReference": cws_ResourceReference,
           "cws_ResponseMessage": cws_ResponseMessage,
           "cws_ResultInfo": cws_ResultInfo,
           "cws_TenantStructure": cws_TenantStructure,
@@ -422,7 +440,9 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/cws_ResponseTenantStructure",
       $defs: {
+        "cws_ErrorDetails": cws_ErrorDetails,
         "cws_MessageSource": cws_MessageSource,
+        "cws_ResourceReference": cws_ResourceReference,
         "cws_ResponseMessage": cws_ResponseMessage,
         "cws_ResponseTenantStructure": cws_ResponseTenantStructure,
         "cws_TenantStructure": cws_TenantStructure,
@@ -456,8 +476,10 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "cws_ErrorDetails": cws_ErrorDetails,
           "cws_ErrorResponse": cws_ErrorResponse,
           "cws_MessageSource": cws_MessageSource,
+          "cws_ResourceReference": cws_ResourceReference,
           "cws_ResponseMessage": cws_ResponseMessage,
           "cws_ResponseTenantStructure": cws_ResponseTenantStructure,
           "cws_TenantStructure": cws_TenantStructure,
