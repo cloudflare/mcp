@@ -101,6 +101,15 @@ export interface Step {
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
+/**
+ * A refused write's reason in the card's words (H4-02): a refusal of the
+ * credential (401/403, or the refusal explanation) is the plain sentence, not
+ * Cloudflare's "Authentication error"; anything else is Cloudflare's message.
+ */
+export function writeFailureReason(text: string): string {
+  return readFailure(text).refused ? 'this sign-in can’t change notifications' : failureReason(text)
+}
+
 /** Cloudflare's reason for a refused write, short enough for one line: its message, not the whole tool error. */
 export function failureReason(text: string): string {
   const message = /"message"\s*:\s*"([^"]+)"/.exec(text)?.[1]
@@ -239,12 +248,14 @@ export function afterUndo(result: WriteResult, made: SettingRef, c: WriteContext
   const failed =
     result.status === 'unavailable'
       ? `this connection can’t delete the ${noun}`
-      : failureReason(result.error)
+      : unconfirmed
+        ? failureReason(result.error)
+        : writeFailureReason(result.error)
   return {
     phase: { kind: 'created', undo: { failed, unconfirmed } },
     tell: unconfirmed
       ? `The user clicked Undo in the ${c.preset.toolName} App, but Cloudflare didn't answer (${failed}): ${noun} ${made.id} on account ${c.account} may still exist. Check before saying it's gone.`
-      : `The user clicked Undo in the ${c.preset.toolName} App, but Cloudflare didn't delete ${noun} ${made.id} (${failed}): it still exists on account ${c.account} and still ${c.does} when ${c.what}.`
+      : `The user clicked Undo in the ${c.preset.toolName} App, but Cloudflare didn't delete ${noun} ${made.id} (${result.status === 'refused' ? failureReason(result.error) : failed}): it still exists on account ${c.account} and still ${c.does} when ${c.what}.`
   }
 }
 

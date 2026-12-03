@@ -811,13 +811,16 @@ body {
 .retry {
   min-block-size: var(--tap, 0);
 }
+/* The form and the done line share one cell and crossfade. The cell keeps the form's height, and grows when the
+   done line needs more, such as a failed Undo's reason wrapping (H4-02). */
 .foot {
   position: relative;
-  height: calc(max(var(--tap, 0px), 36px) + 32px);
+  display: grid;
+  min-height: calc(max(var(--tap, 0px), 36px) + 32px);
 }
 .f-layer {
-  position: absolute;
-  inset: 0;
+  grid-area: 1 / 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -1006,7 +1009,7 @@ body {
   /* The address needs the width: the footer stacks, the field (with its "To") over the button, each the card's
      width, so a whole address shows. Created: the outcome over Undo and Edit, which keep the end edge. */
   .foot {
-    height: calc(var(--tap) * 2 + 8px + 32px);
+    min-height: calc(var(--tap) * 2 + 8px + 32px);
   }
   .f-layer {
     flex-direction: column;
@@ -1097,8 +1100,11 @@ body {
   height: 12px;
   color: inherit;
 }
+/* A failed Undo says why in full (H4-02): it wraps rather than ending in an ellipsis only a hover could open. */
 .done-2[data-tone='bad'] {
   color: var(--text-color-kumo-danger);
+  white-space: normal;
+  text-wrap: pretty;
 }
 /* Edit is a ghost button: its label, not its padding, sits on the content edge. The hover fill overhangs into the card padding. */
 

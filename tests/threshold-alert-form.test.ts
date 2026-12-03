@@ -139,18 +139,36 @@ describe('the card after Undo', () => {
     expect(step.tell).toContain('deleted on account Usage Co')
   })
 
-  it('refused: shows Cloudflare’s reason, and tells the model the alert still exists', () => {
+  it('refused by the credential: says so in plain words, and tells the model Cloudflare’s reason (H4-02)', () => {
     const step = afterUndo(REFUSED, made, context())
     expect(step.made).toBeUndefined()
     expect(step.phase).toEqual({
       kind: 'created',
-      undo: { failed: 'Forbidden', unconfirmed: false }
+      undo: { failed: 'this sign-in can’t change notifications', unconfirmed: false }
     })
-    expect(step.tell).toContain('it still exists on account Usage Co')
+    expect(step.tell).toContain('(Forbidden): it still exists on account Usage Co')
     if (step.phase.kind !== 'created' || typeof step.phase.undo !== 'object')
       throw new Error('no failure')
     expect(undoFailureLine(step.phase.undo, 'alert')).toBe(
-      'Didn’t delete: Forbidden. The alert is still on.'
+      'Didn’t delete: this sign-in can’t change notifications. The alert is still on.'
+    )
+  })
+
+  it('refused for another reason: shows Cloudflare’s message', () => {
+    const step = afterUndo(
+      {
+        status: 'refused',
+        error:
+          'Cloudflare API error: DELETE … returned HTTP 400\n{"errors":[{"message":"Policy is locked"}]}',
+        httpStatus: 400
+      },
+      made,
+      context()
+    )
+    if (step.phase.kind !== 'created' || typeof step.phase.undo !== 'object')
+      throw new Error('no failure')
+    expect(undoFailureLine(step.phase.undo, 'alert')).toBe(
+      'Didn’t delete: Policy is locked. The alert is still on.'
     )
   })
 
