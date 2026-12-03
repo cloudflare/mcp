@@ -2,14 +2,11 @@ import { z } from 'zod'
 import { env } from 'cloudflare:workers'
 import type { CallToolResult } from '@modelcontextprotocol/server'
 import type { AuthProps } from '../auth/types'
-import { acceptedPermissions } from '../api-permissions'
 import type { Connection } from '../api-permissions'
 import type { CallPlan } from '../forge-tools/plan'
-import { PERMISSIONS_EXTENSION } from '../forge-tools/policy'
-import { USER_AGENT } from '../constants'
-import { apiCallResult } from '../tools/api-call-result'
+import { ApiReadError, apiReader } from '../mcp-apps/api-read'
 import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
-import type { ScopeChallenge } from '../scope-challenge'
+import { ScopeChallenge } from '../scope-challenge'
 import { DIAGRAM_ERRORS, WorkerDiagramSchema } from './contract'
 import type { DiagramInput, WorkerDiagram } from './contract'
 import { projectConfiguration } from './project'
@@ -90,6 +87,12 @@ class Challenge extends Error {
     super('authorization')
   }
 }
+/** Cloudflare's rate limit held a read longer than a retry waits: the run ends, saying how long. */
+class RateLimited extends Error {
+  constructor(readonly result: CallToolResult) {
+    super('rateLimited')
+  }
+}
 class ReadFailure extends Error {
   constructor(
     readonly denied = false,
@@ -106,14 +109,56 @@ const isStop = (error: unknown): error is Stop => error instanceof Stop
 const isChallenge = (error: unknown): error is Challenge => error instanceof Challenge
 // oxlint-disable-next-line @nkzw/no-instanceof -- Thrown only by this module, never across a realm.
 const isReadFailure = (error: unknown): error is ReadFailure => error instanceof ReadFailure
+// oxlint-disable-next-line @nkzw/no-instanceof -- Thrown only by this module, never across a realm.
+const isRateLimited = (error: unknown): error is RateLimited => error instanceof RateLimited
+/** A step-up challenge or a long rate limit: either ends the whole run with its own tool error. */
+const endsRun = (error: unknown) => isChallenge(error) || isRateLimited(error)
+/** Which failure a lane reports when several fail: a challenge, then a rate limit, then the first. */
+const rank = (error: unknown) => (isChallenge(error) ? 2 : isRateLimited(error) ? 1 : 0)
+const isApiReadError = (error: unknown): error is ApiReadError => error instanceof ApiReadError
+/** What the collector reads with: the request's credential, connection and step-up challenge. */
+type CollectorContext = {
+  readonly props: AuthProps
+  readonly connection: Connection
+  readonly scopeChallenge: ScopeChallenge
+}
+/** Names the App in fetchWithRetry's logs. */
+const CALLER = 'workers_diagram'
+
+/** A tool error's text without the response body paragraph apiCallResult puts after its status line. */
+function withoutBody(text: string): string {
+  const paragraphs = text.split('\n\n')
+  if (/^Cloudflare API error: .* returned HTTP \d+\.$/.test(paragraphs[0] ?? '')) {
+    paragraphs.splice(1, 1, 'Response omitted for Worker diagram collection.')
+  }
+  return paragraphs.join('\n\n').slice(0, 2048)
+}
+
+/**
+ * A refused or rate-limited read's tool error, kept for its explanation, wait and step-up `_meta`
+ * but never Cloudflare's response body: apiCallResult puts the body in the paragraph after the
+ * status line (pretty JSON has no blank lines), so that paragraph is replaced. Cut to 2 KB.
+ */
+function capped(result: CallToolResult): CallToolResult {
+  return {
+    ...result,
+    content: result.content.map((content) => ({
+      type: 'text' as const,
+      text:
+        content.type === 'text'
+          ? withoutBody(content.text)
+          : 'Worker diagram authorization required.'
+    }))
+  }
+}
 function failure(text: string): CallToolResult {
   return { isError: true, content: [{ type: 'text', text }] }
 }
 
 /**
  * Runs `run` over `items`, at most `limit` at a time, and rethrows the first failure after all
- * settle. A step-up Challenge wins over an earlier failure, so a Stop from one lane can't hide
- * another lane's missing scope from the client.
+ * settle. A step-up Challenge wins over an earlier failure, and a rate limit over any other, so a
+ * Stop from one lane can't hide another lane's missing scope, or how long to wait, from the client.
  */
 async function inParallel<T>(items: Array<T>, limit: number, run: (item: T) => Promise<void>) {
   let next = 0
@@ -125,7 +170,7 @@ async function inParallel<T>(items: Array<T>, limit: number, run: (item: T) => P
       try {
         await run(item)
       } catch (error) {
-        if (!failed || (isChallenge(error) && !isChallenge(failure))) {
+        if (!failed || rank(error) > rank(failure)) {
           failure = error
         }
         failed = true
@@ -140,14 +185,17 @@ async function inParallel<T>(items: Array<T>, limit: number, run: (item: T) => P
 
 /**
  * The account that has this Worker, when the caller did not name one. Probes the Worker's settings
- * in each account the sign-in can read, in parallel, and keeps only the status. These probes are
- * not part of the collection's read budget.
+ * in each account the sign-in can read, in parallel, through the App reader, outside the
+ * collection's read budget. Only a 200 says the Worker is there and only a 404 that it isn't: a
+ * refusal steps up or is the root refusal, a long 429 says how long to wait, and anything else is
+ * the root failure, never "not found" (sandmich's and sam-huckaby's review of #454).
  */
 async function findWorkerAccount(
   scriptName: string,
-  props: AuthProps,
+  context: CollectorContext,
   signal: AbortSignal
 ): Promise<string | CallToolResult> {
+  const { props, scopeChallenge } = context
   if (props.type === 'account_token') {
     return props.account.id
   }
@@ -156,50 +204,64 @@ async function findWorkerAccount(
     // The grant keeps no list for a sign-in with too many accounts, only their count.
     return failure(props.accountCount ? DIAGRAM_ERRORS.tooManyAccounts : DIAGRAM_ERRORS.noAccounts)
   }
-  const bounded = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
-  const base = env.CLOUDFLARE_API_BASE.replace(/\/$/, '')
+  const reader = apiReader(context, AbortSignal.any([signal, AbortSignal.timeout(10_000)]), CALLER)
   const probes = await Promise.all(
     accounts.map(async (account) => {
       try {
-        const response = await fetch(
-          `${base}/accounts/${account.id}/workers/scripts/${encodeURIComponent(scriptName)}/settings`,
-          {
-            method: 'GET',
-            redirect: 'manual',
-            signal: bounded,
-            headers: { authorization: `Bearer ${props.accessToken}`, 'user-agent': USER_AGENT }
-          }
+        await reader.get(
+          `/accounts/${account.id}/workers/scripts/${encodeURIComponent(scriptName)}/settings`,
+          z.unknown()
         )
-        void response.body?.cancel().catch(() => {})
-        return response.status === 200 ? account : undefined
-      } catch {
-        return undefined
+        return { account, found: true as const }
+      } catch (error) {
+        return { account, found: false as const, error }
       }
     })
   )
   if (signal.aborted) {
     return failure(DIAGRAM_ERRORS.cancelled)
   }
-  const matches = probes.filter((account) => account !== undefined)
+  const matches = probes.flatMap((probe) => (probe.found ? [probe.account] : []))
+  if (matches.length > 1) {
+    return failure(
+      DIAGRAM_ERRORS.ambiguous(
+        matches.map((account) => `${account.name} (${account.id})`).join(', ')
+      )
+    )
+  }
   if (matches.length === 1) {
     return matches[0].id
   }
-  if (!matches.length) {
-    const names = await workerNamesIn(
-      accounts.map((account) => account.id),
-      props,
-      signal
-    )
-    if (signal.aborted) {
-      return failure(DIAGRAM_ERRORS.cancelled)
+  const unproven = probes.flatMap((probe) =>
+    !probe.found && !(isApiReadError(probe.error) && probe.error.status === 404)
+      ? [probe.error]
+      : []
+  )
+  if (unproven.length) {
+    const refused = unproven.filter(isApiReadError)
+    const challenge = refused.find((error) => error.result._meta?.[WWW_AUTHENTICATE_META_KEY])
+    if (challenge || scopeChallenge.response) {
+      return capped((challenge ?? refused[0]).result)
+    }
+    const limited = refused.find((error) => error.status === 429)
+    if (limited) {
+      return capped(limited.result)
     }
     return failure(
-      DIAGRAM_ERRORS.notFoundIn(accounts.length, closestWorkerNames(scriptName, names))
+      refused.some((error) => error.status === 401 || error.status === 403)
+        ? DIAGRAM_ERRORS.rootDenied
+        : DIAGRAM_ERRORS.rootFailed
     )
   }
-  return failure(
-    DIAGRAM_ERRORS.ambiguous(matches.map((account) => `${account.name} (${account.id})`).join(', '))
+  const names = await workerNamesIn(
+    accounts.map((account) => account.id),
+    context,
+    signal
   )
+  if (signal.aborted) {
+    return failure(DIAGRAM_ERRORS.cancelled)
+  }
+  return failure(DIAGRAM_ERRORS.notFoundIn(accounts.length, closestWorkerNames(scriptName, names)))
 }
 
 /** Levenshtein distance, with a swap of two neighbours counted once ("companoin"). */
@@ -220,15 +282,27 @@ function editDistance(a: string, b: string): number {
   return rows[a.length][b.length]
 }
 
+/** The longest Worker name Cloudflare accepts. */
+const WORKER_NAME_MAX = 63
+
 /**
  * The Worker names closest to a misspelt one, nearest first, at most three: within two edits, or
  * a quarter of the name's length for a long one. Case is ignored.
  */
 export function closestWorkerNames(target: string, names: ReadonlyArray<string>): Array<string> {
   const wanted = target.toLowerCase()
+  // A Worker name is a DNS label, at most 63 characters: a longer one names no Worker, and the
+  // cap keeps the work to 10,000 names of 63² cells at most.
+  if (wanted.length > WORKER_NAME_MAX) {
+    return []
+  }
   const limit = Math.max(2, Math.floor(wanted.length / 4))
   return [...new Set(names)]
     .flatMap((name) => {
+      // Lengths further apart than the limit are further apart in edits too: skip the matrix.
+      if (Math.abs(name.length - wanted.length) > limit) {
+        return []
+      }
       const distance = editDistance(wanted, name.toLowerCase())
       return name !== target && distance <= limit ? [{ name, distance }] : []
     })
@@ -243,35 +317,27 @@ const ScriptNames = z.object({
 
 /**
  * The names of the Workers in these accounts, to suggest one for a name that wasn't found. One
- * list read per account, in parallel, outside the collection's read budget; an account that
- * refuses or fails adds no names.
+ * list read per account through the App reader (at most 1 MB each), in parallel, outside the
+ * collection's read budget; an account that refuses or fails adds no names, and records no
+ * step-up: the suggestion is optional.
  */
 async function workerNamesIn(
   accountIds: ReadonlyArray<string>,
-  props: AuthProps,
+  context: CollectorContext,
   signal: AbortSignal
 ): Promise<Array<string>> {
-  const bounded = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
-  const base = env.CLOUDFLARE_API_BASE.replace(/\/$/, '')
+  const reader = apiReader(
+    { ...context, scopeChallenge: new ScopeChallenge(undefined) },
+    AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+    CALLER
+  )
   const lists = await Promise.all(
-    accountIds.map(async (accountId) => {
-      try {
-        const response = await fetch(`${base}/accounts/${accountId}/workers/scripts`, {
-          method: 'GET',
-          redirect: 'manual',
-          signal: bounded,
-          headers: { authorization: `Bearer ${props.accessToken}`, 'user-agent': USER_AGENT }
-        })
-        if (response.status !== 200) {
-          void response.body?.cancel().catch(() => {})
-          return []
-        }
-        const parsed = ScriptNames.safeParse(await response.json())
-        return parsed.success ? parsed.data.result.map((script) => script.id) : []
-      } catch {
-        return []
-      }
-    })
+    accountIds.map((accountId) =>
+      reader
+        .get(`/accounts/${accountId}/workers/scripts`, ScriptNames)
+        .then((body) => body.result.map((script) => script.id))
+        .catch(() => [])
+    )
   )
   return lists.flat()
 }
@@ -349,20 +415,11 @@ const WORKER_INVENTORY_PAGE_LIMIT = 5
 /** Request-local bounds only. An external admission gate must enforce any run-wide approval. */
 export async function collectWorkerDiagram(
   requested: DiagramInput,
-  {
-    props,
-    connection,
-    scopeChallenge,
-    signal
-  }: {
-    props: AuthProps
-    connection: Connection
-    scopeChallenge: ScopeChallenge
-    signal: AbortSignal
-  }
+  { signal, ...context }: CollectorContext & { signal: AbortSignal }
 ): Promise<CallToolResult> {
+  const { props, connection, scopeChallenge } = context
   const account =
-    requested.account_id ?? (await findWorkerAccount(requested.script_name, props, signal))
+    requested.account_id ?? (await findWorkerAccount(requested.script_name, context, signal))
   if (typeof account !== 'string') {
     return account
   }
@@ -376,6 +433,13 @@ export async function collectWorkerDiagram(
   const abort = () => controller.abort()
   signal.addEventListener('abort', abort, { once: true })
   const timer = setTimeout(abort, 45_000)
+  const rootReader = apiReader({ props, connection, scopeChallenge }, controller.signal, CALLER)
+  // A scratch challenge: a refused secondary read explains itself but records no step-up.
+  const reader = apiReader(
+    { props, connection, scopeChallenge: new ScopeChallenge(undefined) },
+    controller.signal,
+    CALLER
+  )
   let attempts = 0
   let rootEstablished = false
   let rootMissing = false
@@ -442,10 +506,16 @@ export async function collectWorkerDiagram(
     relationships.push(safe)
   }
 
+  /**
+   * One budgeted GET. A refusal of a `root` read (the account, the Worker's settings) steps up
+   * when the connection lacks a scope, since nothing can be drawn without it; any other read's
+   * refusal is its category's `denied`, which names the scope, and keeps the rest of the map.
+   */
   async function read(
     op: Operation,
     path: Record<string, string> = {},
-    query?: Record<string, string | number>
+    query?: Record<string, string | number>,
+    { root = false }: { root?: boolean } = {}
   ) {
     check()
     const [name, template] = operations[op]
@@ -487,62 +557,9 @@ export async function collectWorkerDiagram(
     }
     check()
     attempts++
-    let response: Response | undefined
-    let body: unknown
+    let envelope: z.infer<typeof Envelope>
     try {
-      response = await wait(
-        fetch(url.toString(), {
-          method: 'GET',
-          redirect: 'manual',
-          signal: controller.signal,
-          headers: { authorization: `Bearer ${props.accessToken}`, 'user-agent': USER_AGENT }
-        })
-      )
-      if (response.status >= 300 && response.status < 400) {
-        void response.body?.cancel().catch(() => {})
-        throw new ReadFailure()
-      }
-      const length = Number(response.headers.get('content-length'))
-      if (length > 1_048_576) {
-        void response.body?.cancel().catch(() => {})
-        throw new ReadFailure()
-      }
-      const reader: ReadableStreamDefaultReader<Uint8Array> | undefined = response.body?.getReader()
-      const chunks: Array<Uint8Array> = []
-      let size = 0
-      if (reader) {
-        try {
-          for (;;) {
-            if (signal.aborted) {
-              throw new Stop('cancelled')
-            }
-            if (controller.signal.aborted || Date.now() >= deadlineAt) {
-              throw new Stop('deadline')
-            }
-            const chunk = await wait(reader.read())
-            if (chunk.done) {
-              break
-            }
-            size += chunk.value.byteLength
-            if (size > 1_048_576) {
-              throw new ReadFailure()
-            }
-            chunks.push(chunk.value)
-          }
-        } catch (error) {
-          void reader.cancel().catch(() => {})
-          throw error
-        } finally {
-          reader.releaseLock()
-        }
-      }
-      const bytes = new Uint8Array(size)
-      let offset = 0
-      for (const chunk of chunks) {
-        bytes.set(chunk, offset)
-        offset += chunk.byteLength
-      }
-      body = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes))
+      envelope = await wait((root ? rootReader : reader).get(expectedPath + url.search, Envelope))
     } catch (error) {
       if (signal.aborted) {
         throw new Stop('cancelled')
@@ -553,16 +570,18 @@ export async function collectWorkerDiagram(
       if (isStop(error)) {
         throw error
       }
-      // A refused response still needs scope review when its body is unavailable or oversized.
-      if (response?.status === 401 || response?.status === 403) {
-        // oxlint-disable-next-line quality/no-known-value-widening -- body is the unparsed JSON; null means none was read.
-        body = null
-      } else {
+      if (!isApiReadError(error)) {
+        // Too large, not JSON, or not an envelope.
         throw new ReadFailure()
       }
-    }
-    if (!response) {
-      throw new ReadFailure()
+      if (root && (scopeChallenge.response || error.result._meta?.[WWW_AUTHENTICATE_META_KEY])) {
+        throw new Challenge(capped(error.result))
+      }
+      if (error.status === 429) {
+        // fetchWithRetry already waited out a short hold; a longer one ends the run with its wait.
+        throw new RateLimited(capped(error.result))
+      }
+      throw new ReadFailure(error.status === 401 || error.status === 403, error.status)
     }
     if (signal.aborted) {
       throw new Stop('cancelled')
@@ -570,43 +589,6 @@ export async function collectWorkerDiagram(
     if (controller.signal.aborted || Date.now() >= deadlineAt) {
       throw new Stop('deadline')
     }
-    const result = apiCallResult(
-      {
-        method: 'GET',
-        path: expectedPath,
-        template,
-        permissions: acceptedPermissions({ [PERMISSIONS_EXTENSION]: plan.permissions }),
-        status: response.status,
-        body
-      },
-      [],
-      {
-        connection,
-        scopeChallenge,
-        formatResult: () => 'Response omitted for Worker diagram collection.'
-      }
-    )
-    if (scopeChallenge.response || result._meta?.[WWW_AUTHENTICATE_META_KEY]) {
-      // Keep scope guidance and challenge metadata, never API bodies or a partial graph.
-      const safe = {
-        ...result,
-        content: result.content.map((content) => ({
-          type: 'text' as const,
-          text:
-            content.type === 'text'
-              ? content.text.slice(0, 2048)
-              : 'Worker diagram authorization required.'
-        }))
-      }
-      throw new Challenge(safe)
-    }
-    if (result.isError) {
-      throw new ReadFailure(
-        response.status === 401 || response.status === 403 || response.status === 200,
-        response.status
-      )
-    }
-    const envelope = Envelope.parse(body)
     if (envelope.success === false) {
       throw new ReadFailure()
     }
@@ -687,7 +669,7 @@ export async function collectWorkerDiagram(
           : { state: 'complete', reads: attempts - start }
       }
     } catch (error) {
-      if (isChallenge(error) || (isStop(error) && error.reason === 'cancelled')) {
+      if (endsRun(error) || (isStop(error) && error.reason === 'cancelled')) {
         throw error
       }
       for (const key of keys) {
@@ -757,13 +739,13 @@ export async function collectWorkerDiagram(
   try {
     if (props.type === 'user_token') {
       z.object({ id: z.literal(input.account_id) }).parse(
-        (await read('account', accountPath)).result
+        (await read('account', accountPath, undefined, { root: true })).result
       )
     }
     const rootStart = attempts
     const root = Settings.parse(
       (
-        await read('settings', scriptPath).catch((error: unknown) => {
+        await read('settings', scriptPath, undefined, { root: true }).catch((error: unknown) => {
           if (isReadFailure(error) && error.status === 404) {
             rootMissing = true
           }
@@ -832,7 +814,7 @@ export async function collectWorkerDiagram(
               active.length > 1 ? version : undefined
             )
           } catch (error) {
-            if (isStop(error) || isChallenge(error)) {
+            if (isStop(error) || endsRun(error)) {
               throw error
             }
             partial('readFailure')
@@ -1041,7 +1023,7 @@ export async function collectWorkerDiagram(
               }
             }
           } catch (error) {
-            if (isStop(error) || isChallenge(error)) {
+            if (isStop(error) || endsRun(error)) {
               throw error
             }
             partial('readFailure')
@@ -1179,7 +1161,7 @@ export async function collectWorkerDiagram(
     await category(['incomingServices', 'incomingTails'], async (partial) => {
       const start = attempts
       const inventory = await readIncomingWorkerInventory().catch((error: unknown) => {
-        if (isStop(error) || isChallenge(error)) {
+        if (isStop(error) || endsRun(error)) {
           throw error
         }
         return undefined
@@ -1285,7 +1267,7 @@ export async function collectWorkerDiagram(
             partial('unprovenEnumeration')
           }
         } catch (error) {
-          if (isStop(error) || isChallenge(error)) {
+          if (isStop(error) || endsRun(error)) {
             throw error
           }
           partial('readFailure')
@@ -1295,14 +1277,14 @@ export async function collectWorkerDiagram(
       })
     })
   } catch (error) {
-    if (isChallenge(error)) {
+    if (endsRun(error)) {
       return error.result
     }
     if (signal.aborted || (isStop(error) && error.reason === 'cancelled')) {
       return failure(DIAGRAM_ERRORS.cancelled)
     }
     if (rootMissing) {
-      const names = await workerNamesIn([input.account_id], props, signal)
+      const names = await workerNamesIn([input.account_id], context, signal)
       if (signal.aborted) {
         return failure(DIAGRAM_ERRORS.cancelled)
       }

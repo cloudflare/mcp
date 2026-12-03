@@ -22,7 +22,8 @@ import {
   parseMcpResult
 } from '../helpers/mcp'
 import { connectWithOAuth } from '../helpers/oauth'
-import { clearSpec, seedSpec } from '../helpers/spec'
+import { clearSpec } from '../helpers/spec'
+import { setSpecArtifacts } from '../../src/isolate-cache'
 import { server } from '../setup/msw'
 
 const ACCOUNT = '00000000000000000000000000000001'
@@ -83,7 +84,12 @@ function configured(result: {
   )
 }
 
-async function call(token = TOKEN, args = input, suffix = '', url = DIRECT_URL) {
+async function call(
+  token = TOKEN,
+  args: { account_id?: string; script_name: string } = input,
+  suffix = '',
+  url = DIRECT_URL
+) {
   return parseMcpResult(
     await exports.default.fetch(
       new Request(url + suffix, mcpToolCallRequest(token, 'workers_diagram', args))
@@ -114,7 +120,8 @@ function observed(result: { structuredContent?: unknown }) {
 
 beforeEach(async () => {
   requests = []
-  await seedSpec({})
+  // The bundled permissions.json, as production reviews a refused read against it.
+  setSpecArtifacts()
   mockIdentityProbe({ accounts: [{ id: ACCOUNT, name: 'Synthetic' }] })
   await exports.default.fetch(new Request(DIRECT_URL, mcpToolListRequest(TOKEN)))
   server.use(
@@ -756,14 +763,16 @@ describe('Worker diagram collector through the real Worker', () => {
   })
 
   it.each([403, 404, 429, 500])(
-    'requires a readable root and does not retry HTTP %i',
+    'requires a readable root and does not retry HTTP %i when Cloudflare asks for a long wait',
     async (status) => {
       let roots = 0
       server.use(
         http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`, () => {
           roots++
+          // A wait longer than a retry holds for, so the one answer is the last.
           return HttpResponse.json(cfError([{ code: 10000, message: 'secret-error-body' }]), {
-            status
+            status,
+            headers: status === 429 ? { 'retry-after': '30' } : {}
           })
         })
       )
@@ -772,6 +781,10 @@ describe('Worker diagram collector through the real Worker', () => {
       expect(result.structuredContent).toBeUndefined()
       expect(JSON.stringify(result)).not.toContain('secret-error-body')
       expect(roots).toBe(1)
+      if (status === 429) {
+        // The run ends and says how long Cloudflare asks to wait.
+        expect(JSON.stringify(result)).toContain('asks to wait 30 seconds')
+      }
       // A missing Worker reads the account's Worker names once, to suggest the closest.
       expect(
         requests.map((request) => `${request.method} ${new URL(request.url).pathname}`)
@@ -867,7 +880,7 @@ describe('Worker diagram collector through the real Worker', () => {
       [DIRECT_URL, MCP_URL].map((url) => [delivery, bodyKind, status, url] as const)
     )
   )(
-    'discards earlier edges on a late actionable %s %s HTTP %i challenge at %s',
+    'keeps the map when a late secondary read is refused (%s %s HTTP %i) at %s',
     async (delivery, bodyKind, status, url) => {
       const token = await connectWithOAuth(
         ['user:read', 'account:read', 'workers-scripts.read', 'zone.read'],
@@ -914,12 +927,53 @@ describe('Worker diagram collector through the real Worker', () => {
           mcpToolCallRequest(token, 'workers_diagram', input)
         )
       )
+      // Only a root read steps up (sandmich's review): a refused route list is the routes
+      // category's denial, and the rest of the map still reaches the client.
+      expect(response.status).toBe(200)
+      expect(response.headers.get('WWW-Authenticate')).toBeNull()
+      const result = (await parseMcpResult(response)).result!
+      expect(result._meta?.['mcp/www_authenticate']).toBeUndefined()
+      const diagram = WorkerDiagramSchema.parse(result.structuredContent)
+      // The zone list was read, so a refused zone leaves routes partial, not denied.
+      expect(diagram.coverage.routes).toEqual({
+        state: 'partial',
+        reads: 2,
+        reasons: ['readFailure']
+      })
+      expect(diagram.coverage.workerSettings.state).toBe('complete')
+      expect(JSON.stringify(result)).not.toContain('secret-error-body')
+    }
+  )
+
+  it.each(
+    (['http', 'tool'] as const).flatMap((delivery) =>
+      [DIRECT_URL, MCP_URL].map((url) => [delivery, url] as const)
+    )
+  )(
+    'steps up when the root settings read is refused for a scope (%s) at %s',
+    async (delivery, url) => {
+      const token = await connectWithOAuth(['user:read', 'account:read'], {
+        id: ACCOUNT,
+        name: 'Synthetic'
+      })
+      server.use(
+        http.get(`${API_BASE}/accounts/${ACCOUNT}`, () => json({ id: ACCOUNT })),
+        http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`, () =>
+          HttpResponse.json(cfError([{ code: 10000, message: 'secret-error-body' }]), {
+            status: 403
+          })
+        )
+      )
+      const response = await exports.default.fetch(
+        new Request(
+          url + `${url.includes('?') ? '&' : '?'}scopeChallenge=${delivery}`,
+          mcpToolCallRequest(token, 'workers_diagram', input)
+        )
+      )
       if (delivery === 'http') {
         expect(response.status).toBe(403)
         expect(response.headers.get('WWW-Authenticate')).toContain('insufficient_scope')
-        const text = await response.text()
-        expect(text).not.toContain('structuredContent')
-        expect(text).not.toContain('secret-error-body')
+        expect(await response.text()).not.toContain('secret-error-body')
       } else {
         const result = (await parseMcpResult(response)).result!
         expect(result.isError).toBe(true)
@@ -929,11 +983,6 @@ describe('Worker diagram collector through the real Worker', () => {
         expect(result.structuredContent).toBeUndefined()
         expect(JSON.stringify(result)).not.toContain('secret-error-body')
       }
-      expect(
-        requests.some((request) =>
-          /\/(queues|workers\/scripts)$/.test(new URL(request.url).pathname)
-        )
-      ).toBe(false)
     }
   )
 
@@ -1455,6 +1504,13 @@ describe('the Worker names suggested for a misspelt one', () => {
     expect(closestWorkerNames('Storefront', names)).toEqual(['storefront'])
     expect(closestWorkerNames('checkout', names)).toEqual([])
   })
+
+  it('compares only names close in length, and nothing for a name no Worker can have', () => {
+    const near = 'a'.repeat(60)
+    const names = [...Array.from({ length: 10_000 }, (_, i) => `w${i}`), `${near}b`, 'b'.repeat(63)]
+    expect(closestWorkerNames(near, names)).toEqual([`${near}b`])
+    expect(closestWorkerNames('a'.repeat(64), ['a'.repeat(63)])).toEqual([])
+  })
 })
 
 describe('finding the account that has the Worker, with account_id left out', () => {
@@ -1486,6 +1542,83 @@ describe('finding the account that has the Worker, with account_id left out', ()
   it('says a sign-in that reads no account has none, not that it reads too many', async () => {
     expect(text(await find([]))).toBe(DIAGRAM_ERRORS.noAccounts)
     expect(text(await find([], { accountCount: 250 }))).toBe(DIAGRAM_ERRORS.tooManyAccounts)
+  })
+
+  it.each([DIRECT_URL, MCP_URL])(
+    'steps up a Minimal connection, not "not found", when the probe is refused at %s',
+    async (url) => {
+      const token = await connectWithOAuth(['user:read', 'account:read'], {
+        id: ACCOUNT,
+        name: 'Synthetic'
+      })
+      server.use(
+        http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`, () =>
+          HttpResponse.json(cfError([{ code: 10000, message: 'secret-error-body' }]), {
+            status: 403
+          })
+        )
+      )
+      const result = (
+        await call(
+          token,
+          { script_name: TARGET },
+          `${url.includes('?') ? '&' : '?'}scopeChallenge=tool`,
+          url
+        )
+      ).result!
+      expect(result.isError).toBe(true)
+      expect(result._meta?.['mcp/www_authenticate']).toEqual([
+        expect.stringContaining('insufficient_scope')
+      ])
+      expect(JSON.stringify(result)).not.toMatch(/No Worker with that name|secret-error-body/)
+    }
+  )
+
+  it('says how long to wait, not "not found", when the probe is rate limited', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/:account/workers/scripts/:name/settings`, () =>
+        HttpResponse.json(cfError([{ code: 971, message: 'secret-error-body' }]), {
+          status: 429,
+          headers: { 'retry-after': '30' }
+        })
+      )
+    )
+    const result = await find([{ id: ACCOUNT, name: 'One' }])
+    expect(text(result)).toContain('asks to wait 30 seconds')
+    expect(JSON.stringify(result)).not.toMatch(/No Worker with that name|secret-error-body/)
+  })
+
+  it.each([500, 0])(
+    'says the Worker could not be read, not that it is missing, when a probe fails (%i)',
+    async (status) => {
+      const second = '00000000000000000000000000000002'
+      server.use(
+        http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts/:name/settings`, () =>
+          HttpResponse.json(cfError([{ code: 10007, message: 'This Worker does not exist' }]), {
+            status: 404
+          })
+        ),
+        http.get(`${API_BASE}/accounts/${second}/workers/scripts/:name/settings`, () =>
+          status ? HttpResponse.json(cfError([]), { status }) : HttpResponse.error()
+        )
+      )
+      const result = await find([
+        { id: ACCOUNT, name: 'One' },
+        { id: second, name: 'Two' }
+      ])
+      expect(text(result)).toBe(DIAGRAM_ERRORS.rootFailed)
+    }
+  )
+
+  it('says a direct token was refused, not that the Worker is missing', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/:account/workers/scripts/:name/settings`, () =>
+        HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+          status: 403
+        })
+      )
+    )
+    expect(text(await find([{ id: ACCOUNT, name: 'One' }]))).toBe(DIAGRAM_ERRORS.rootDenied)
   })
 
   it('names one account in the singular when the Worker is in neither', async () => {
