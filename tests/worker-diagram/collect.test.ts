@@ -348,7 +348,15 @@ describe('Worker diagram collector through the real Worker', () => {
       ),
       http.get(`${API_BASE}/accounts/${ACCOUNT}/queues`, () =>
         json([], { page: 1, per_page: 100, count: 0, total_count: 0, total_pages: 0 })
-      )
+      ),
+      // A direct token's empty zone list proves nothing, so the account has a zone with no routes.
+      http.get(`${API_BASE}/zones`, () =>
+        json([{ id: 'synthetic-owned-zone', account: { id: ACCOUNT } }], {
+          ...page,
+          total_count: 1
+        })
+      ),
+      http.get(`${API_BASE}/zones/synthetic-owned-zone/workers/routes`, () => json([]))
     )
     const result = (await call()).result!
     const diagram = WorkerDiagramSchema.parse(result.structuredContent)
@@ -1264,6 +1272,16 @@ describe('Worker diagram collector through the real Worker', () => {
       requests.filter((request) => new URL(request.url).pathname === '/client/v4/zones')
     ).toHaveLength(5)
     expect(diagram.coverage.routes).toMatchObject({ state: 'partial', reasons: ['pageLimit'] })
+  })
+
+  it('calls a direct token’s empty zone list unproven, since Cloudflare filters it silently', async () => {
+    server.use(http.get(`${API_BASE}/zones`, () => json([], { ...page, total_count: 0 })))
+    const diagram = WorkerDiagramSchema.parse((await call()).result?.structuredContent)
+    expect(diagram.coverage.routes).toEqual({
+      state: 'partial',
+      reads: 1,
+      reasons: ['unprovenEnumeration']
+    })
   })
 
   it('rejects contradictory zone pagination rather than claiming complete routes', async () => {

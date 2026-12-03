@@ -971,6 +971,12 @@ export async function collectWorkerDiagram(
         const zones = z
           .array(z.object({ id: Label, account: z.object({ id: Label }).optional() }))
           .parse(body.result)
+        // Cloudflare filters /zones to what the credential may see and says nothing. An OAuth
+        // connection's emptied list comes back refused (refusalFor); a direct token's can't be
+        // told apart from an account with no zones, so "no routes" is unproven.
+        if (page === 1 && !zones.length && connection.kind === 'direct') {
+          partial('unprovenEnumeration')
+        }
         const info = Page.safeParse(body.result_info)
         if (
           info.success &&
