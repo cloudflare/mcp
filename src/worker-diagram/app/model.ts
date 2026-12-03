@@ -542,10 +542,13 @@ function resourceDashboardUrl(
   endpoint: Extract<Relationship, { kind: 'resourceBinding' }>['endpoint']
 ): DashboardLink {
   const acct = enc(accountId)
+  // D1, KV and Durable Objects are named from the account's list. Named, the ID is in the account;
+  // unnamed, it may not be (a deleted resource's detail page is a 404), so the link is the list.
+  const listed = Boolean(endpoint.id && endpoint.name)
   switch (endpoint.resourceType) {
     case 'd1':
       // pages/d1/routes.ts: routes.studio / routes.root
-      return endpoint.id
+      return listed && endpoint.id
         ? {
             url: `${DASH}/${acct}/workers/d1/databases/${enc(endpoint.id)}/studio`,
             label: 'Open D1 Studio'
@@ -553,7 +556,7 @@ function resourceDashboardUrl(
         : { url: `${DASH}/${acct}/workers/d1`, label: 'Open D1' }
     case 'kv':
       // routes/zoneless-workers/index.ts: routes.kvNamespace / routes.kvStore
-      return endpoint.id
+      return listed && endpoint.id
         ? { url: `${DASH}/${acct}/workers/kv/namespaces/${enc(endpoint.id)}`, label: 'Open KV' }
         : { url: `${DASH}/${acct}/workers/kv/namespaces`, label: 'Open KV' }
     case 'r2':
@@ -567,7 +570,7 @@ function resourceDashboardUrl(
         : { url: `${DASH}/${acct}/r2/overview`, label: 'Open R2' }
     case 'durableObject':
       // pages/durable-objects/routes.ts: routes.durableObjectDetails / routes.root
-      return endpoint.id
+      return listed && endpoint.id
         ? {
             url: `${DASH}/${acct}/workers/durable-objects/view/${enc(endpoint.id)}`,
             label: 'Open Durable Object'

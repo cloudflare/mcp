@@ -357,4 +357,43 @@ describe('a resource binding’s dashboard link, from what the collector sends',
     expect(openWorker('STAGE')).toBeUndefined()
     expect(items.find((item) => item.bindingName === 'STAGE')?.secondaryText).toBe('staging')
   })
+
+  it('links a Durable Object’s page only when the namespace list named it', async () => {
+    const diagram = await fullyReadDiagram()
+    const namespace = (bindingName: string, name?: string) => ({
+      kind: 'resourceBinding' as const,
+      endpoint: {
+        kind: 'resource' as const,
+        resourceType: 'durableObject' as const,
+        id: `${bindingName.toLowerCase()}-ns`,
+        ...(name && { name })
+      },
+      bindingName
+    })
+    // A partial version read leaves the name list unproven, as for a Worker with a failed read.
+    const withNamespaces = {
+      ...diagram,
+      relationships: [namespace('NAMED', 'Rooms'), namespace('UNNAMED')],
+      coverage: {
+        ...diagram.coverage,
+        durableObjectNames: {
+          state: 'partial' as const,
+          reads: 1,
+          reasons: ['unprovenEnumeration' as const]
+        }
+      }
+    }
+
+    const items = buildCompactModel(withNamespaces).bindings.items
+    const link = (name: string) => items.find((item) => item.bindingName === name)?.actions[0]
+
+    expect(link('NAMED')).toMatchObject({
+      label: 'Open Durable Object',
+      url: `https://dash.cloudflare.com/${ACCOUNT}/workers/durable-objects/view/named-ns`
+    })
+    expect(link('UNNAMED')).toMatchObject({
+      label: 'Open Durable Objects',
+      url: `https://dash.cloudflare.com/${ACCOUNT}/workers/durable-objects`
+    })
+  })
 })
