@@ -54,6 +54,16 @@
   --wd-r-lg: var(--border-radius-lg, 10px);
   --wd-r-xl: var(--border-radius-xl, 12px);
   --wd-r-full: var(--border-radius-full, 9999px);
+  /*
+   * Nested corners are concentric: a rounded box inset in another has the outer radius less the
+   * inset (Stratus's ServiceArchitecture: rounded-xl p-1 around rounded-lg, 12 = 8 + 4). The outer
+   * radii are pinned to the dashboard's, not the host's xl (Claude sends 16 px, which left the 8 px
+   * headers too tight inside), and every inner one is derived from them.
+   */
+  --wd-node-r: 12px;
+  --wd-node-pad: 4px;
+  --wd-node-inner-r: max(0px, calc(var(--wd-node-r) - var(--wd-node-pad)));
+  --wd-card-r: 12px;
   --wd-bw: max(var(--border-width-regular, 1px), 0.5px);
   /* Cloudflare's accent: the rollout bar and the Worker node's dot. */
   --wd-accent: light-dark(#0b5cff, #3d8bff);
@@ -1010,8 +1020,8 @@ body {
 
 .wd-fs-shell,
 .wd-service-shell {
-  padding: 4px;
-  border-radius: var(--wd-r-xl);
+  padding: var(--wd-node-pad);
+  border-radius: var(--wd-node-r);
   background: var(--tray);
   box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-node-line);
   min-width: 0;
@@ -1029,7 +1039,7 @@ body {
   box-sizing: border-box;
   min-height: 40px;
   padding: 4px 6px 4px 10px;
-  border-radius: var(--wd-r-md);
+  border-radius: var(--wd-node-inner-r);
   background: var(--bg);
   box-shadow:
     inset 0 0 0 var(--wd-bw) var(--wd-node-line),
@@ -1045,7 +1055,8 @@ body {
   color: var(--wd-fg);
   padding: 2px 4px;
   margin-left: -4px;
-  border-radius: var(--wd-r-sm);
+  /* Concentric with the count badge at its end: the badge's radius plus its 4 px inset. */
+  border-radius: calc(var(--wd-r-xs) + 4px);
   min-width: 0;
 }
 
@@ -1166,7 +1177,7 @@ body {
 
 /* Fullscreen Worker ServiceCard */
 .wd-service-card {
-  border-radius: var(--wd-r-md);
+  border-radius: var(--wd-node-inner-r);
   background: var(--bg);
   box-shadow:
     inset 0 0 0 var(--wd-bw) var(--wd-node-line),
@@ -1595,8 +1606,8 @@ body {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding: 4px 4px 10px;
-  border-radius: var(--wd-r-xl);
+  padding: var(--wd-node-pad) var(--wd-node-pad) 10px;
+  border-radius: var(--wd-node-r);
   background: var(--tray);
   box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-node-line);
 }
@@ -1626,7 +1637,7 @@ body {
   align-items: center;
   height: 36px;
   padding: 0 10px;
-  border-radius: var(--wd-r-md);
+  border-radius: var(--wd-node-inner-r);
   background: var(--bg);
   box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-node-line);
 }
@@ -2318,7 +2329,7 @@ body {
  */
 .wd:not(.wd-fs-root) {
   --wd-frame-line: var(--color-kumo-line, light-dark(oklch(14.5% 0 0 / 0.1), oklch(32% 0 0)));
-  border-radius: 12px;
+  border-radius: var(--wd-card-r);
   background: var(--tray);
 }
 
@@ -2345,11 +2356,15 @@ body {
 .wd:not(.wd-fs-root) > :is(.wd-layer, .wd-receipt-body, .wd-skel-flow) {
   position: relative;
   background: var(--bg);
-  border-radius: 11px 11px var(--wd-r-md) var(--wd-r-md);
+  border-radius: calc(var(--wd-card-r) - 1px) calc(var(--wd-card-r) - 1px) var(--wd-r-md)
+    var(--wd-r-md);
   box-shadow: inset 0 -1px 0 var(--wd-frame-line);
 }
 
 .wd:not(.wd-fs-root) > .wd-footer {
+  /* Its last button sits in the card's corner, inset by the card's radius less the button's. */
+  min-height: calc(26px + 2 * (var(--wd-card-r) - var(--wd-r-sm)));
+  padding-inline-end: calc(var(--wd-card-r) - var(--wd-r-sm));
   border-top: 0;
   background: transparent;
 }
