@@ -91,6 +91,10 @@
   position: relative;
   z-index: 1;
 }
+/* One corner in every App: Kumo's rounded-md is 0.375rem, 5.25 px under D1's 14 px root and 6 px under usage's 16. */
+.mcp-app-state .mcp-ss-action {
+  border-radius: 6px;
+}
 /* 44 px taps on a coarse pointer or a narrow card, as the Apps' own buttons. */
 @media (pointer: coarse) {
   .mcp-ss-action {
