@@ -5,7 +5,7 @@ import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
 type VarStyle = CSSProperties & { readonly [name: `--${string}`]: string | number }
 /** A style for an element whose bar height or delay the stylesheet reads from custom properties. */
 const varStyle = (style: VarStyle): CSSProperties => style
-import { Button, Checkbox, Collapsible, LayerCard, Radio } from '@cloudflare/kumo'
+import { Button, Checkbox, CloudflareLogo, Collapsible, LayerCard, Radio } from '@cloudflare/kumo'
 import type { App } from '@modelcontextprotocol/ext-apps'
 import { mountMcpApp } from '../../mcp-apps/app-shell/mount'
 import { WorkersThresholdPreviewSchema } from '../contract'
@@ -257,6 +257,12 @@ function UsageAlertCard({
   // Before the result there is no host to ask (the pending card has no `app`): the button, disabled
   // until the chart is ready, names the card's own action rather than guessing "Show request".
   const handoff = app ? handoffOf(app.getHostCapabilities()) : 'server'
+  // Where a created alert lives in the dashboard: the account's Notifications list. Offered only when the host
+  // opens links (L-09), and only for a notification policy: spend policies have no dashboard page.
+  const dashboardUrl =
+    app?.getHostCapabilities()?.openLinks && preset.target.kind === 'alerting_policy'
+      ? `https://dash.cloudflare.com/${p.accountId}/notifications`
+      : undefined
   const ids = { title: useId(), sub: useId(), err: useId(), hint: useId() }
 
   const plotEl = useRef<HTMLFieldSetElement>(null)
@@ -1105,6 +1111,22 @@ function UsageAlertCard({
               </span>
             </div>
             <div className="done-acts">
+              {phase.kind === 'created' && dashboardUrl && (
+                <Button
+                  variant="ghost"
+                  className="view"
+                  aria-label={`View this ${noun} in the Cloudflare dashboard`}
+                  onClick={() => void app?.openLink({ url: dashboardUrl }).catch(() => undefined)}
+                >
+                  <CloudflareLogo
+                    variant="glyph"
+                    color="black"
+                    aria-hidden="true"
+                    className="view-mark"
+                  />
+                  View in Cloudflare
+                </Button>
+              )}
               {phase.kind === 'created' && policyId && (
                 <Button
                   variant="ghost"

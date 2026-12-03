@@ -789,6 +789,7 @@ body {
 .create,
 .undo,
 .edit,
+.view,
 .retry,
 .act [data-kumo-part='item-label'] {
   min-block-size: var(--tap, 0);
@@ -1007,6 +1008,10 @@ body {
   .done-acts {
     align-self: flex-end;
   }
+  /* Three actions share the row: the mark gives way, as the diagram's does at this width. */
+  .view-mark {
+    display: none;
+  }
 }
 
 /* Kumo's LayerCard paints the surfaces; the design's spacing wins.
@@ -1068,6 +1073,12 @@ body {
 }
 .undo {
   min-width: 64px;
+}
+/* The dashboard's mark in the button's own colour, as a link icon, never in brand colours (docs/mcp-apps.md). */
+.view-mark {
+  width: calc(12px * 49 / 22);
+  height: 12px;
+  color: inherit;
 }
 .done-2[data-tone='bad'] {
   color: var(--text-color-kumo-danger);
