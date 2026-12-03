@@ -471,6 +471,16 @@ function Main({
         }
         edExtra={edExtra}
         dispatch={dispatch}
+        onPage={
+          total > CONSOLE_PAGE_ROWS
+            ? (d) => {
+                const to = page + d
+                if (to >= 0 && to < pages && !paging && !sorting) {
+                  goTo(to)
+                }
+              }
+            : undefined
+        }
       />
       {state.fetch.status === 'failed' && (
         <p className="dq-errtext cx-fetcherr" role="alert">
@@ -1004,7 +1014,8 @@ function Result({
   onFix,
   onSpare,
   edExtra,
-  dispatch
+  dispatch,
+  onPage
 }: {
   state: CardState
   outcome: D1Outcome
@@ -1018,6 +1029,8 @@ function Result({
   onSpare: (px: number, shownExtra: number) => void
   edExtra: number
   dispatch: Dispatch<CardEvent>
+  /** Page Down / Page Up, when the result has more than one page. */
+  onPage?: (d: 1 | -1) => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const extra = useRef(edExtra)
@@ -1138,6 +1151,8 @@ function Result({
         padPx={lay.pad}
         label={`Rows ${count(offset + 1)}–${count(offset + rows.length)} of ${count(outcome.rowCount)}`}
         onSort={(column) => dispatch({ type: 'sort', column })}
+        // Page Down and Page Up turn the console's pages, as the table's name says.
+        onPage={onPage}
       />
     </div>
   )

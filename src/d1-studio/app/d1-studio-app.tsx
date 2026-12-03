@@ -833,7 +833,7 @@ export function PagerPos({ p }: { p: PagerState }) {
           className="a17-rowfield"
           inputMode="numeric"
           aria-label={`Go to row, 1 to ${count(p.total)}. Showing rows ${count(p.from)}${to}`}
-          title={`Go to row (Enter). Home: first ${PAGE_ROWS}, End: last`}
+          title="Go to row (Enter). Home: first page, End: last"
           data-typing={draft !== undefined ? '' : undefined}
           value={draft ?? count(p.from)}
           onFocus={(e) => e.currentTarget.select()}
