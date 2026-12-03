@@ -1,11 +1,6 @@
 import { Fragment, useLayoutEffect, useRef, useState } from 'react'
-import {
-  ArrowRightIcon,
-  CaretDownIcon,
-  CornersOutIcon,
-  WarningCircleIcon
-} from '@phosphor-icons/react'
-import { CountBadge, OpenInCloudflare, StatusPill, WorkerDot, WorkerIcon } from './badges'
+import { ArrowRightIcon, CaretDownIcon, CornersOutIcon } from '@phosphor-icons/react'
+import { CountBadge, GapIcon, OpenInCloudflare, StatusPill, WorkerDot, WorkerIcon } from './badges'
 import { formatBadgeCount } from './model'
 import type { CompactItem, CompactWorkerModel } from './model'
 import type { HostBridge } from './Diagram'
@@ -672,6 +667,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
       className="wd wd-fl-card"
       data-display="inline"
       data-incomplete={coverage.hasGaps ? '' : undefined}
+      data-gap-tone={coverage.tone ?? undefined}
       aria-label={`Worker architecture: ${model.workerName}`}
     >
       {/* Kumo LayerCard: the diagram is the Primary layer, the footer the Secondary one below it. */}
@@ -679,12 +675,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
         {coverage.hasGaps ? (
           <div className="wd-warn-block wd-fl-warn" data-coverage-banner="">
             <div className="wd-warn-row">
-              <WarningCircleIcon
-                size={13}
-                weight="bold"
-                className="wd-warn-ico"
-                aria-hidden="true"
-              />
+              <GapIcon tone={coverage.tone} className="wd-warn-ico" />
               <span className="wd-warn-text" role="status">
                 {coverage.bannerText}
               </span>

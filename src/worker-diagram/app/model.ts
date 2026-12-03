@@ -166,6 +166,8 @@ export interface CompactWorkerModel {
     readonly unsupported: ReadonlyArray<CoverageItem>
     readonly hasGaps: boolean
     readonly bannerText: string | null
+    /** `notice` when every gap is a limit retrying can't change (no access, a list limit); `warn` when a read failed or the scan stopped early. */
+    readonly tone: CoverageTone | null
     readonly footerPrimary: string
     readonly footerNarrow: string
   }
@@ -335,6 +337,24 @@ const GAP_NAMES: Record<CoverageKey, string> = {
 }
 
 type GapCause = 'denied' | 'failed' | 'readFailure' | 'stopped' | 'partial'
+
+export type CoverageTone = 'notice' | 'warn'
+
+const WARM_CAUSES: ReadonlySet<GapCause> = new Set(['failed', 'readFailure', 'stopped'])
+
+/**
+ * How loudly the card shows its gaps. A refusal or a list limit is a fact about the sign-in or
+ * the API, shown calmly; a failed read or an early stop could go away, so it stays warm.
+ */
+export function coverageTone(graph: WorkerDiagram): CoverageTone | null {
+  const causes = Object.values(graph.coverage).flatMap((entry) =>
+    isCoverageGap(entry) ? [gapCause(entry)] : []
+  )
+  if (causes.length === 0) {
+    return null
+  }
+  return causes.some((cause) => WARM_CAUSES.has(cause)) ? 'warn' : 'notice'
+}
 
 function gapCause(entry: CoverageEntry): GapCause {
   switch (entry.state) {
@@ -1371,6 +1391,7 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
       unsupported,
       hasGaps: gaps.length > 0,
       bannerText,
+      tone: coverageTone(graph),
       footerPrimary,
       footerNarrow
     },

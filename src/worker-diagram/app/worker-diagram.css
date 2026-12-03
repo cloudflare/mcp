@@ -136,6 +136,19 @@ body {
   line-height: var(--wd-lh-body);
 }
 
+/*
+ * A card whose gaps are all limits retrying can't change (no access, a list limit) shows them as
+ * a calm notice: every warm colour becomes the secondary text and line colour, so the banner,
+ * the affected rows, their borders, ? badges and Unknown pills read as information, not alarm.
+ * A failed read or an early stop keeps the warm colours.
+ */
+.wd[data-gap-tone='notice'] {
+  --wd-warn: var(--wd-fg2);
+  --warn-ink: var(--wd-fg2);
+  --warn-bg: var(--wd-bg2);
+  --warn-border: var(--wd-line2);
+}
+
 .wd p,
 .wd h1,
 .wd h2,

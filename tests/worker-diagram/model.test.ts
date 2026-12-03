@@ -2,7 +2,11 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it } from 'vitest'
 import { collectWorkerDiagram } from '../../src/worker-diagram/collect'
 import { WorkerDiagramSchema } from '../../src/worker-diagram/contract'
-import { buildCompactModel, formatBadgeCount } from '../../src/worker-diagram/app/model'
+import {
+  buildCompactModel,
+  coverageTone,
+  formatBadgeCount
+} from '../../src/worker-diagram/app/model'
 import { ScopeChallenge } from '../../src/scope-challenge'
 import { server } from '../setup/msw'
 import { API_BASE, cfSuccess } from '../helpers/cloudflare-api'
@@ -196,5 +200,37 @@ describe('the coverage banner and gap notes', () => {
     const diagram = await fullyReadDiagram()
 
     expect(buildCompactModel(diagram).coverage.bannerText).toBeNull()
+  })
+})
+
+describe('how loudly the card shows its gaps', () => {
+  it('is a calm notice for limits retrying cannot change, and warm for failed or stopped reads', async () => {
+    const diagram = await fullyReadDiagram()
+    const withGap = (
+      key: keyof typeof diagram.coverage,
+      entry: (typeof diagram.coverage)[typeof key]
+    ) => coverageTone({ ...diagram, coverage: { ...diagram.coverage, [key]: entry } })
+
+    expect(coverageTone(diagram)).toBeNull()
+    expect(withGap('queues', { state: 'denied', reads: 1 })).toBe('notice')
+    expect(withGap('logs', { state: 'partial', reads: 1, reasons: ['unprovenEnumeration'] })).toBe(
+      'notice'
+    )
+    expect(withGap('queues', { state: 'failed', reads: 1 })).toBe('warn')
+    expect(
+      withGap('deployedBindings', { state: 'partial', reads: 2, reasons: ['readFailure'] })
+    ).toBe('warn')
+    expect(withGap('routes', { state: 'notAttempted', reads: 0, reason: 'deadline' })).toBe('warn')
+  })
+
+  it('stays warm when a refusal and a failed read are on the same card', async () => {
+    const diagram = await fullyReadDiagram()
+    const coverage = {
+      ...diagram.coverage,
+      queues: { state: 'denied' as const, reads: 1 },
+      routes: { state: 'failed' as const, reads: 1 }
+    }
+
+    expect(coverageTone({ ...diagram, coverage })).toBe('warn')
   })
 })

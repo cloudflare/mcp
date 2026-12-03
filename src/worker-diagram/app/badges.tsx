@@ -1,4 +1,6 @@
 import { CloudflareLogo } from '@cloudflare/kumo'
+import { InfoIcon, WarningCircleIcon } from '@phosphor-icons/react'
+import type { CoverageTone } from './model'
 
 /*
  * The card's small pieces, drawn with host colours: an On/Off pill with a status dot, the
@@ -95,4 +97,10 @@ export function OpenInCloudflare({
       </span>
     </button>
   )
+}
+
+/** The coverage banner's icon: information for a calm notice, a warning for a failed read. */
+export function GapIcon({ tone, className }: { tone: CoverageTone | null; className?: string }) {
+  const Icon = tone === 'notice' ? InfoIcon : WarningCircleIcon
+  return <Icon size={13} weight="bold" className={className} aria-hidden="true" />
 }

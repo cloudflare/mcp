@@ -11,7 +11,7 @@ import {
   WarningCircleIcon,
   XIcon
 } from '@phosphor-icons/react'
-import { CountBadge, OpenInCloudflare, StatusPill, WorkerDot, WorkerIcon } from './badges'
+import { CountBadge, GapIcon, OpenInCloudflare, StatusPill, WorkerDot, WorkerIcon } from './badges'
 import { buildCompactModel, formatBadgeCount, safeText } from './model'
 import type {
   CompactItem,
@@ -270,18 +270,14 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
       className="wd wd-shelled"
       data-display="inline"
       data-incomplete={coverage.hasGaps ? '' : undefined}
+      data-gap-tone={coverage.tone ?? undefined}
       aria-label={`Worker architecture receipt: ${model.workerName}`}
     >
       <div className="wd-receipt-body">
         {coverage.hasGaps ? (
           <div className="wd-warn-block" data-coverage-banner="">
             <div className="wd-warn-row">
-              <WarningCircleIcon
-                size={13}
-                weight="bold"
-                className="wd-warn-ico"
-                aria-hidden="true"
-              />
+              <GapIcon tone={coverage.tone} className="wd-warn-ico" />
               <span className="wd-warn-text" role="status">
                 {coverage.bannerText}
               </span>
@@ -1002,7 +998,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
 
         {incomplete && coverageNote ? (
           <p className="wd-sb-warn" role="status">
-            <WarningCircleIcon size={13} weight="bold" aria-hidden="true" />
+            <GapIcon tone={model.coverage.tone} />
             <span>{coverageNote}. Missing entries do not mean none.</span>
           </p>
         ) : null}
@@ -1104,6 +1100,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
       className="wd wd-fs-root"
       data-display="fullscreen"
       data-incomplete={model.coverage.hasGaps ? '' : undefined}
+      data-gap-tone={model.coverage.tone ?? undefined}
       aria-label={`Worker architecture map: ${model.workerName}`}
     >
       <header className="wd-head">
@@ -1148,7 +1145,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
 
       {model.coverage.hasGaps && model.coverage.bannerText ? (
         <div className="wd-warn-strip" role="status" data-coverage-banner="">
-          <WarningCircleIcon size={13} weight="bold" className="wd-warn-ico" aria-hidden="true" />
+          <GapIcon tone={model.coverage.tone} className="wd-warn-ico" />
           <span className="wd-warn-text">{model.coverage.bannerText}</span>
         </div>
       ) : null}
