@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import type { RefObject } from 'react'
 import { Button } from '@cloudflare/kumo'
 import { WarningCircleIcon } from '@phosphor-icons/react'
 
@@ -42,8 +44,16 @@ export function ShortState({
   body,
   action
 }: ShortStateProps) {
+  const card = useRef<HTMLElement>(null)
+  const below = useArtBelow(card)
   return (
-    <section className="mcp-app-state" data-state={state} data-tone={tone}>
+    <section
+      ref={card}
+      className="mcp-app-state"
+      data-state={state}
+      data-tone={tone}
+      data-art={below ? 'below' : undefined}
+    >
       <div className="mcp-ss-copy" role={live}>
         <h2 className="mcp-ss-title">
           {tone === 'danger' && (
@@ -73,6 +83,59 @@ export function ShortState({
       </div>
     </section>
   )
+}
+
+/**
+ * Whether the copy (and its action) would reach the drawing where the
+ * drawing stands in the card's bottom end corner: then it goes under the
+ * copy instead. Measured from what doesn't move between the two layouts (the
+ * copy's size, the drawing's size, the card's width and minimum height), so
+ * the answer can't flip back and forth; again whenever the card resizes.
+ */
+function useArtBelow(card: RefObject<HTMLElement | null>): boolean {
+  const [below, setBelow] = useState(false)
+  useLayoutEffect(() => {
+    const el = card.current
+    if (!el) {
+      return
+    }
+    const measure = () => {
+      const art = el.querySelector('.mcp-ss-art')
+      if (!art) {
+        return
+      }
+      const box = el.getBoundingClientRect()
+      const artBox = art.getBoundingClientRect()
+      const rtl = getComputedStyle(el).direction === 'rtl'
+      // The copy's extent, from the card's top and its start edge: every child but the stage is copy.
+      let bottom = 0
+      let reach = 0
+      for (const child of Array.from(el.children)) {
+        if (child.classList.contains('mcp-ss-stage')) {
+          continue
+        }
+        const r = child.getBoundingClientRect()
+        bottom = Math.max(bottom, r.bottom - box.top)
+        reach = Math.max(reach, rtl ? box.right - r.left : r.right - box.left)
+      }
+      // The drawing's visible width from the end edge (it may run past it) and, in the corner, its top.
+      const visible = rtl
+        ? Math.min(artBox.right, box.right) - box.left
+        : box.right - Math.max(artBox.left, box.left)
+      const minHeight = Number.parseFloat(getComputedStyle(el).minHeight) || 0
+      const cornerHeight = Math.max(minHeight, bottom + 16)
+      const artTop = cornerHeight - artBox.height
+      setBelow(bottom > artTop && reach > box.width - visible)
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    for (const child of Array.from(el.children)) {
+      ro.observe(child)
+    }
+    return () => ro.disconnect()
+  }, [card])
+  return below
 }
 
 /**
