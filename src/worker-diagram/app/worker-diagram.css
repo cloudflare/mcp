@@ -1652,7 +1652,8 @@ body {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: 'urls' 'triggers' 'worker' 'bindings';
     gap: 12px;
-    padding: 10px;
+    /* As the narrow receipt: clear of the frame's 11 px corner (H7-02). */
+    padding: 12px;
   }
 }
 
@@ -1759,8 +1760,9 @@ body {
     display: none;
   }
 
+  /* Inset at least the frame's 11 px corner, so no nested corner sits in its curve (H7-02). */
   .wd-receipt-body {
-    padding: 10px 10px 8px 10px;
+    padding: 12px 12px 8px;
     gap: 6px;
   }
 
@@ -1829,6 +1831,11 @@ body {
 
   .wd-footer-acts > .wd-tap-target {
     flex: 1 1 0;
+  }
+
+  /* The inline card's corner button sits 6 px in from its 12 px corner, so it takes 6 px (H7-02). */
+  .wd:not(.wd-fs-root) > .wd-footer .wd-tap-target {
+    border-radius: var(--wd-r-sm);
   }
 }
 
@@ -2222,18 +2229,25 @@ body {
   position: relative;
 }
 
+/* The Worker node is one face, with the shells' 12 px outline so the column matches. */
+.wd-shelled .wd-health-strip {
+  border-radius: var(--wd-node-r);
+}
+
+/* The narrow list's shells are the wide diagram's: 12 px around a concentric 8 px face (H7-02). */
 .wd-shelled .wd-section {
-  padding: 3px 3px 5px;
+  padding: var(--wd-node-pad);
+  border-radius: var(--wd-node-r);
 }
 
 .wd-shelled .wd-section > :not(.wd-sec-head) {
-  margin-inline: 6px;
+  margin-inline: calc(9px - var(--wd-node-pad));
 }
 
 .wd-shelled .wd-sec-head {
   min-height: 28px;
   padding: 2px 4px 2px 8px;
-  border-radius: var(--wd-r-md);
+  border-radius: var(--wd-node-inner-r);
   background: var(--bg);
   box-shadow:
     inset 0 0 0 var(--wd-bw) var(--wd-line2),
@@ -2316,7 +2330,7 @@ body {
 }
 
 .wd-shelled .wd-section {
-  padding-bottom: 3px;
+  padding-bottom: var(--wd-node-pad);
 }
 
 /*
