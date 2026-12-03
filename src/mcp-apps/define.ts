@@ -165,10 +165,21 @@ export function compactJsonSchema<T>(schema: T): T {
   return out as T
 }
 
-/** A tool's input or output schema as clients list it: always a JSON Schema object. */
+/**
+ * A tool's input or output schema as clients list it: always a JSON Schema
+ * object. An output that is a union of objects (one per result `kind`) lists
+ * as `anyOf` with no root `type`, which MCP requires to be `object`, so it is
+ * added: every branch is an object, so it narrows nothing.
+ */
 function listedJsonSchema(schema: z.ZodType): Tool['inputSchema'] {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- An App's input and output are zod objects, so their JSON Schema is an object schema.
-  return compactJsonSchema(z.toJSONSchema(schema) as Tool['inputSchema'])
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- An App's input and output are zod objects or unions of them, so their JSON Schema is an object schema.
+  return asListed(z.toJSONSchema(schema) as Tool['inputSchema'])
+}
+
+/** {@link compactJsonSchema}, with the root `type: object` a union of objects leaves out. */
+function asListed<T extends { readonly type?: unknown }>(json: T): T {
+  const listed = compactJsonSchema(json)
+  return listed.type ? listed : { ...listed, type: 'object' }
 }
 
 /**
@@ -228,8 +239,8 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
     resource,
     appTools: definition.appTools ?? [],
     appToolCallRefusal: definition.appToolCallRefusal ?? (() => undefined),
-    inputSchema: withCachedJsonSchema(definition.input, compactJsonSchema),
-    outputSchema: withCachedJsonSchema(definition.output, compactJsonSchema),
+    inputSchema: withCachedJsonSchema(definition.input, asListed),
+    outputSchema: withCachedJsonSchema(definition.output, asListed),
     async call(args, context, ctx) {
       const parsed = definition.input.safeParse(args)
       if (!parsed.success) {

@@ -40,12 +40,16 @@ export interface MountOptions<Output extends z.ZodType> {
   /**
    * Render a tool error (`isError`), with its text. `retry` calls the tool
    * again with the same arguments, through the host, and renders what it
-   * returns; it is absent when the host can't call server tools.
+   * returns; it is absent when the host can't call server tools. `toolName`
+   * and `input` are as for `renderPending`, for an App whose error view
+   * depends on which call failed.
    */
   readonly renderError?: (
     text: string,
     retry: (() => void) | undefined,
-    toolName: string | undefined
+    toolName: string | undefined,
+    // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- The tool's arguments as the host sent them.
+    input: Record<string, unknown> | undefined
   ) => ReactNode
   /**
    * Copy for the states no tool result describes ({@link ShortState}): a
@@ -269,7 +273,7 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
     const { renderError } = options
     if (result.isError && renderError) {
       const text = result.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('\n')
-      return draw(() => renderError(text, retryFor(toolName()), toolName()))
+      return draw(() => renderError(text, retryFor(toolName()), toolName(), input))
     }
     const parsed = options.output.safeParse(result.structuredContent)
     draw(() => (parsed.success ? options.render(parsed.data, mounted) : state('malformed')))
