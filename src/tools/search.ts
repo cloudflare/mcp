@@ -6,7 +6,7 @@ import { SPEC_TYPES } from '../openapi'
 import { getProducts } from '../isolate-cache'
 import { formatterFor, TRUNCATE_ARGUMENT_DESCRIPTION } from '../truncate'
 import { formatError } from '../utils/errors'
-import { classified, isCodeSyntaxError } from '../tool-errors'
+import { isCodeSyntaxError } from '../tool-errors'
 
 /** The search code threw: an error of the agent's code, not of this server. */
 class SearchCodeError extends Error {}
@@ -104,7 +104,7 @@ export function registerSearchTool(server: McpServer, truncateByDefault: boolean
         // Code that doesn't parse stops the sandbox starting, so the service call
         // rejects; any other rejection is the service failing.
         const codeFailed = error instanceof SearchCodeError || isCodeSyntaxError(error)
-        return classified(formatError(error), codeFailed ? 'code_error' : 'internal')
+        return formatError(error, codeFailed ? 'code_error' : 'internal')
       }
     }
   )

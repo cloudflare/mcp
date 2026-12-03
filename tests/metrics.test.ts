@@ -8,6 +8,7 @@ import {
   MetricsTracker,
   ResponseSchemaMismatch,
   ToolCall,
+  protocolVersionHeader,
   toolCallClient,
   userAgentProduct
 } from '../src/metrics'
@@ -162,6 +163,20 @@ describe('userAgentProduct', () => {
   })
 })
 
+describe('protocolVersionHeader', () => {
+  it('keeps a protocol version the SDK supports', () => {
+    expect(protocolVersionHeader('2025-06-18')).toBe('2025-06-18')
+    expect(protocolVersionHeader(' 2025-03-26 ')).toBe('2025-03-26')
+  })
+
+  it('drops a missing, blank or unsupported version', () => {
+    expect(protocolVersionHeader(null)).toBeUndefined()
+    expect(protocolVersionHeader('')).toBeUndefined()
+    expect(protocolVersionHeader('1999-01-01')).toBeUndefined()
+    expect(protocolVersionHeader('x'.repeat(500))).toBeUndefined()
+  })
+})
+
 describe('toolCallClient', () => {
   const request = {
     mode: 'codemode',
@@ -201,6 +216,13 @@ describe('toolCallClient', () => {
       version: '22.1.0',
       protocol: '2025'
     })
+  })
+
+  it("records a 2025-era call's MCP-Protocol-Version, and prefers the envelope's", () => {
+    const legacy = { ...request, protocolVersion: '2025-06-18' }
+    expect(toolCallClient(legacy, contextWith(undefined)).protocol).toBe('2025-06-18')
+    const ctx = contextWith({ 'io.modelcontextprotocol/protocolVersion': '2026-07-28' })
+    expect(toolCallClient(legacy, ctx).protocol).toBe('2026-07-28')
   })
 
   it('tolerates a missing context and a non-string clientInfo', () => {
@@ -444,6 +466,19 @@ describe('tool_call emission via the real worker', () => {
     ])
   })
 
+  it("records a 2025-era client's MCP-Protocol-Version header", async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    const writeSpy = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    const base = mcpToolCallRequest(API_TOKEN, 'accounts_list', {})
+    base.headers.set('MCP-Protocol-Version', '2025-06-18')
+
+    await parseMcpResult(
+      await exports.default.fetch(new Request(`${MCP_URL}?codemode=false`, base))
+    )
+
+    expect(findToolCall(writeSpy)!.blobs?.[7]).toBe('2025-06-18') // blob8 = protocol
+  })
+
   it('names a 2026-07-28 client by its envelope clientInfo', async () => {
     mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
     const writeSpy = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
@@ -521,6 +556,42 @@ describe('tool_call emission via the real worker', () => {
     const dp = findToolCall(writeSpy)!
     expect(dp.blobs?.[10]).toBe('refused_other')
     expect(dp.doubles?.[1]).toBe(403)
+  })
+
+  it('records a GraphQL refusal, which Cloudflare sends as a 200, as a 403', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    server.use(
+      http.post(`${API_BASE}/graphql`, () =>
+        HttpResponse.json({ data: null, errors: [{ message: 'authorization denied' }] })
+      )
+    )
+    const writeSpy = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+
+    await callTool(API_TOKEN, 'execute', {
+      code: `async () => cloudflare.request({ method: "POST", path: "/graphql", body: { query: "{ viewer { __typename } }" } })`
+    })
+
+    const dp = findToolCall(writeSpy)!
+    expect(dp.blobs?.[10]).toBe('refused_other') // a directly resolved token
+    expect(dp.doubles?.[1]).toBe(403)
+  })
+
+  it('records a failed GraphQL query that is not a refusal with its own status', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    server.use(
+      http.post(`${API_BASE}/graphql`, () =>
+        HttpResponse.json({ data: null, errors: [{ message: 'totally broken' }] })
+      )
+    )
+    const writeSpy = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+
+    await callTool(API_TOKEN, 'execute', {
+      code: `async () => cloudflare.request({ method: "POST", path: "/graphql", body: { query: "{ viewer { __typename } }" } })`
+    })
+
+    const dp = findToolCall(writeSpy)!
+    expect(dp.blobs?.[10]).toBe('api_other')
+    expect(dp.doubles?.[1]).toBe(200)
   })
 
   it('records a request this server refused as policy_refused', async () => {

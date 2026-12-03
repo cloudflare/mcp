@@ -647,7 +647,8 @@ export default class CodeExecutor extends WorkerEntrypoint {
           if (graphqlErrors.length > 0 && (data.data === null || data.data === undefined)) {
             const error = new Error("GraphQL error: " + graphqlErrors.map(e => e.message).join(", "));
             error.graphqlRefusal = graphqlRefusal(graphqlErrors);
-            error.apiStatus = response.status;
+            // A refusal comes as a 200; record it as the 403 the host explains it as.
+            error.apiStatus = error.graphqlRefusal ? 403 : response.status;
             throw error;
           }
           return data;
@@ -841,7 +842,7 @@ export function registerExecuteTool(
         // A retry carries the user's answer about the subscription the code creates.
         const answered = answeredSubscription(ctx)
         if (answered?.confirmation === 'declined') {
-          return classified(formatError(DECLINED_HINT), 'declined')
+          return formatError(DECLINED_HINT, 'declined')
         }
         const confirmed = answered?.confirmation === 'confirmed' ? answered.subscription : undefined
 
@@ -875,7 +876,7 @@ export function registerExecuteTool(
         }
 
         const kind = executionErrorKind(execution, connection)
-        const failure = classified(formatError(execution.message), kind, execution.apiStatus)
+        const failure = formatError(execution.message, kind, execution.apiStatus)
         const pathAccount = account_id ? undefined : refusedAccountId(execution.message)
         const hint = account_id
           ? unknownAccountHint(props, account_id)
@@ -926,7 +927,7 @@ export function registerExecuteTool(
       } catch (error) {
         // Code that doesn't parse fails here, before the sandbox can catch it.
         const kind = isCodeSyntaxError(error) ? 'code_error' : 'internal'
-        const failure = classified(formatError(error), kind)
+        const failure = formatError(error, kind)
         const hint = account_id ? unknownAccountHint(props, account_id) : ''
         if (hint) {
           failure.content[0].text += `\n\n${hint}`

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DIRECT_CONNECTION } from '../src/api-permissions'
 import type { Connection } from '../src/api-permissions'
 import { executionErrorKind } from '../src/tools/execute'
+import { formatError } from '../src/utils/errors'
 import {
   apiFailureKind,
   classified,
@@ -22,6 +23,13 @@ describe('toolErrorOf', () => {
     expect(toolErrorOf({ content: [], isError: true })).toEqual({ kind: 'other' })
     expect(toolErrorOf(classified({ content: [] }, 'internal'))).toBeUndefined()
     expect(toolErrorOf(undefined)).toBeUndefined()
+  })
+
+  it('tags every error formatError builds with the kind it was given', () => {
+    expect(toolErrorOf(formatError(new Error('boom'), 'internal'))).toEqual({ kind: 'internal' })
+    const result = formatError('refused', 'api_4xx', 404)
+    expect(toolErrorOf(result)).toEqual({ kind: 'api_4xx', status: 404 })
+    expect(result.content[0].text).toBe('Error: refused')
   })
 
   it('keeps the tag off the result itself, so it never reaches the client', () => {

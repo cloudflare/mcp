@@ -20,12 +20,18 @@
  *             User-Agent's product name
  *   blob6   = client version, from the same source as blob5
  *   blob7   = User-Agent's first product token (`claude-code/2.1.0`)
- *   blob8   = protocol: the 2026-07-28 envelope's protocol version, else `2025`
+ *   blob8   = protocol version: the 2026-07-28 envelope's, else the 2025-era
+ *             `MCP-Protocol-Version` header's (`2025-06-18`), else `2025`.
+ *             Upstream's `mcp_request` event records an era instead
+ *             (`legacy` | `modern`); a cross-server query maps the two.
  *   blob9   = tool mode (`codemode` | `direct`)
  *   blob10  = connection kind (`oauth` | `direct`)
  * A failed call also says why (see `src/tool-errors.ts`):
  *   blob11  = error kind (`refused_missing_scope`, `api_5xx`, `code_error`, …)
- *   double2 = HTTP status of the Cloudflare API answer that failed it, else 0
+ *   double2 = HTTP status of the Cloudflare API answer that failed it, else 0.
+ *             A refusal Cloudflare sent as a 200 (a list emptied by
+ *             permission, a GraphQL `data: null`) is recorded as the 403 this
+ *             server reports it as.
  * A successful call leaves both out. Events written before these fields
  * existed leave them empty. The OAuth client ID is left out: a registered one
  * is a stable per-installation ID, and blob5–blob7 already name the client.
@@ -60,7 +66,11 @@
  */
 
 import { env } from 'cloudflare:workers'
-import { CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/server'
+import {
+  CLIENT_INFO_META_KEY,
+  PROTOCOL_VERSION_META_KEY,
+  SUPPORTED_PROTOCOL_VERSIONS
+} from '@modelcontextprotocol/server'
 import type { McpServer, ServerContext } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import type { AuthProps } from './auth/types'
@@ -344,9 +354,21 @@ export interface RequestClient {
   readonly connection: ToolCallClient['connection']
   /** The User-Agent's first product token, from {@link userAgentProduct}. */
   readonly userAgent?: string
+  /** The `MCP-Protocol-Version` header, from {@link protocolVersionHeader}. */
+  readonly protocolVersion?: string
 }
 
 const MAX_CLIENT_FIELD = 128
+
+/**
+ * The protocol version a 2025-era request names in its `MCP-Protocol-Version`
+ * header, which clients send on every request after `initialize` since
+ * 2025-06-18. Only a version the SDK supports is kept: it refuses any other.
+ */
+export function protocolVersionHeader(value: string | null | undefined): string | undefined {
+  const version = value?.trim()
+  return version && SUPPORTED_PROTOCOL_VERSIONS.includes(version) ? version : undefined
+}
 
 // Loose on purpose: clientField() drops anything that isn't a usable string.
 // Optional, since Zod 4 requires a key typed z.unknown() to be present.
@@ -390,14 +412,17 @@ function userAgentNameAndVersion(
 /**
  * Who made one tool call. A 2026-07-28 request names its client and protocol
  * in its `_meta` envelope. A 2025-era request names its client only in
- * `initialize`, which is a request of its own here, so its User-Agent stands in.
+ * `initialize`, which is a request of its own here, so its User-Agent stands
+ * in, and its protocol in the `MCP-Protocol-Version` header. A request with
+ * neither is recorded as `2025`.
  */
 export function toolCallClient(request: RequestClient, ctx?: ServerContext): ToolCallClient {
   // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- The SDK envelope type omits the client info and protocol keys read below.
   const envelope: Record<string, unknown> | undefined = ctx?.mcpReq?.envelope
   const parsedInfo = ClientInfo.safeParse(envelope?.[CLIENT_INFO_META_KEY])
   const info = parsedInfo.success ? parsedInfo.data : undefined
-  const protocol = clientField(envelope?.[PROTOCOL_VERSION_META_KEY]) ?? '2025'
+  const protocol =
+    clientField(envelope?.[PROTOCOL_VERSION_META_KEY]) ?? request.protocolVersion ?? '2025'
   const name = clientField(info?.name)
   const ua = userAgentNameAndVersion(request.userAgent)
   return {
