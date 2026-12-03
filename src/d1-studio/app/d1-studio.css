@@ -984,8 +984,10 @@ button.dq-glyph {
     grid-template-areas: 'glyph title meta';
     grid-template-rows: 26px;
   }
+  /* The editor too: its textarea has to wrap where the highlighted mirror under it does. */
   .dq-short,
   .dq-pre,
+  .dq-editor,
   .dq-cell {
     --sql: 11px;
     --sql-lh: 15px;
