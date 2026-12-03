@@ -1274,7 +1274,10 @@ mountMcpApp({
   ),
   copy: {
     pending: 'Reading usage…',
-    cancelled: 'Usage check cancelled.',
-    malformed: 'Usage could not be displayed. Check the tool’s text result.'
+    cancelled: 'Usage check cancelled',
+    malformed: {
+      title: 'Usage couldn’t be displayed',
+      body: 'The assistant still has the details.'
+    }
   }
 })
