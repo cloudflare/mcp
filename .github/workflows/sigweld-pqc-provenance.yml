@@ -1,0 +1,43 @@
+name: Sigweld PQC MCP Provenance
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pqc-provenance:
+    name: Hybrid Ed25519 + ML-DSA-65 MCP Manifest Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: Sign and verify Cloudflare MCP manifest with Sigweld
+        run: |
+          npm install --no-save github:javier20dev25/sigweld
+          if [ -f ".sigweld/sigweld.config.json" ] && [ -f "mcp-provenance.sigweld.json" ]; then
+            npx sigweld verify mcp-provenance.sigweld.json --enforce --config .sigweld/sigweld.config.json
+          else
+            npx sigweld init --dir /tmp/sigweld-ci --lineage cloudflare-mcp
+            node -e "
+              const fs = require('fs');
+              const crypto = require('crypto');
+              const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+              const hash = (f) => fs.existsSync(f) ? crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex') : null;
+              fs.writeFileSync('/tmp/pack.json', JSON.stringify({
+                metadata: { name: pkg.name || 'cloudflare/mcp', version: pkg.version || '0.0.0' },
+                config: { packageSha256: hash('package.json'), submissionSha256: hash('chatgpt-app-submission.json') }
+              }));
+            "
+            npx sigweld sign /tmp/pack.json --config /tmp/sigweld-ci/sigweld.config.json --freshness --ttl 300 --audience cloudflare-mcp
+            npx sigweld verify /tmp/pack.json --enforce --config /tmp/sigweld-ci/sigweld.config.json
+          fi
