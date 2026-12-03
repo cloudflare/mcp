@@ -1,4 +1,5 @@
 import type { App } from '@modelcontextprotocol/ext-apps'
+import { readBlocks } from './blocks'
 import { MAX_ROWS } from '../contract'
 import type { D1Cell, D1Outcome, D1StudioResult } from '../contract'
 import type { Sort } from './machines'
@@ -227,19 +228,7 @@ export async function readRows(
   { sort, offset, limit }: { sort: Sort; offset: number; limit: number },
   signal?: AbortSignal
 ): Promise<ReadonlyArray<ReadonlyArray<D1Cell>>> {
-  const out: Array<ReadonlyArray<D1Cell>> = []
-  for (let at = offset; at < offset + limit; at += MAX_ROWS) {
-    const rows = await readSlice(
-      app,
-      database,
-      sql,
-      { sort, offset: at, limit: Math.min(MAX_ROWS, offset + limit - at) },
-      signal
-    )
-    out.push(...rows)
-    if (rows.length < Math.min(MAX_ROWS, offset + limit - at)) {
-      break
-    }
-  }
-  return out
+  return readBlocks(offset, offset + limit, MAX_ROWS, (at, n) =>
+    readSlice(app, database, sql, { sort, offset: at, limit: n }, signal)
+  )
 }

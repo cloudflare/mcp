@@ -17,6 +17,7 @@ import { createPortal } from 'react-dom'
 import { CheckIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import { MAX_ROWS } from '../contract'
 import type { D1Cell } from '../contract'
+import { readBlocks } from './blocks'
 import { FORMAT_LABEL, count, serializeRows } from './format'
 import type { CopyFormat } from './machines'
 
@@ -199,13 +200,16 @@ export async function copyAllRows({
     takenOver.set(copy, onTakenOver)
   }
   const text = (async () => {
-    for (let off = out.length; off < want; off += MAX_ROWS) {
-      if (!isLatest(copy)) {
-        throw new Superseded()
-      }
-      onProgress?.(off)
-      // copyScope reads past the held rows only with readRest.
-      out.push(...((await readRest?.(off, Math.min(MAX_ROWS, want - off))) ?? []))
+    // copyScope reads past the held rows only with readRest.
+    if (readRest) {
+      out.push(
+        ...(await readBlocks(out.length, want, MAX_ROWS, readRest, (off) => {
+          if (!isLatest(copy)) {
+            throw new Superseded()
+          }
+          onProgress?.(off)
+        }))
+      )
     }
     if (!isLatest(copy)) {
       throw new Superseded()
@@ -286,14 +290,17 @@ export function copyRows({
         busy: true,
         inside
       })
+      const out = [...rows]
       const text = (async () => {
-        const out = [...rows]
-        for (let off = rows.length; off < total; off += COPY_BLOCK) {
-          if (!isLatest(copyAll)) {
-            throw new Superseded()
-          }
-          // Copy all is offered only with readRest.
-          out.push(...((await readRest?.(off, Math.min(COPY_BLOCK, total - off))) ?? []))
+        // Copy all is offered only with readRest.
+        if (readRest) {
+          out.push(
+            ...(await readBlocks(rows.length, total, COPY_BLOCK, readRest, () => {
+              if (!isLatest(copyAll)) {
+                throw new Superseded()
+              }
+            }))
+          )
         }
         if (!isLatest(copyAll)) {
           throw new Superseded()
@@ -314,7 +321,7 @@ export function copyRows({
           show({ text: 'The host blocked the clipboard', inside, failed: true })
         } else {
           show({
-            text: `Copied all ${count(total)} rows as ${label}`,
+            text: `Copied all ${count(out.length)} rows as ${label}`,
             inside,
             done: { format, from }
           })
