@@ -44,6 +44,8 @@ export interface Collected {
   readonly model: Model
   /** The input `limit` (raised to the line's lowest step, never lowered to the chart), or the model's suggestion. `null` with no typical period and no input. */
   readonly suggestedLimit: number | null
+  /** Whether `suggestedLimit` is exactly the input `limit`, unmoved. */
+  readonly limitNamed: boolean
   readonly alertAvailable: boolean | null
   readonly existingAlerts: Array<ExistingAlert> | null
   readonly otherPolicies: Record<string, number>
@@ -314,6 +316,7 @@ export function defineThresholdAlertApp<Input extends z.ZodObject, Output extend
         days,
         model,
         suggestedLimit: model.typical === null && !named ? null : suggested,
+        limitNamed: clamped !== null && clamped === limit,
         alertAvailable,
         existingAlerts,
         otherPolicies,

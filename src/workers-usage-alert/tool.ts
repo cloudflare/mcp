@@ -20,7 +20,8 @@ const common = (c: Collected) => ({
   accountName: c.accountName,
   userEmail: c.userEmail,
   today: c.today,
-  days: c.days
+  days: c.days,
+  limitNamed: c.limitNamed
 })
 const round = (n: number | null) => (n === null ? null : Math.round(n))
 

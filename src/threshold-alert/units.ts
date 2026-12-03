@@ -42,3 +42,17 @@ export function exactNumber(value: number, format: UnitFormat): string {
   }
   return `${exact} bytes (${policyNumber(value, format)})`
 }
+
+/** At most three decimals: what the card's `fmt` (three fraction digits) shows whole. */
+const threeDecimals = (x: number) => Math.abs(Math.round(x * 1000) - x * 1000) < 1e-11
+
+/**
+ * Whether the card shows `v` exactly in its unit (compact thousands, millions…
+ * for a count; KB, GB, TB… for bytes), so it needs no "about" sign.
+ */
+export function shownExactly(v: number, format: UnitFormat): boolean {
+  if (format === 'bytes') {
+    return threeDecimals(byteScale(v)[0])
+  }
+  return threeDecimals(v / 10 ** (v >= 1000 ? Math.floor(Math.log10(v) / 3) * 3 : 0))
+}

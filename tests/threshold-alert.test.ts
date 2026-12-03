@@ -369,7 +369,17 @@ describe.each([
 
   it('starts the threshold at a number the user named', async () => {
     const result = await call({ as_of: AS_OF, limit: 50_000_000 })
-    expect(result?.structuredContent).toMatchObject({ summary: { suggestedLimit: 50_000_000 } })
+    expect(result?.structuredContent).toMatchObject({
+      limitNamed: true,
+      summary: { suggestedLimit: 50_000_000 }
+    })
+  })
+
+  it('marks only a line at exactly the named number as named, so only it loses the card’s “~” (R-13)', async () => {
+    expect((await call({ as_of: AS_OF }))?.structuredContent).toMatchObject({ limitNamed: false })
+    expect((await call({ as_of: AS_OF, limit: 10_000 }))?.structuredContent).toMatchObject({
+      limitNamed: false
+    })
   })
 
   it('keeps a named number below the busiest month, such as the included requests, and says it would email', async () => {

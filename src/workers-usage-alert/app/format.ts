@@ -1,5 +1,5 @@
 import { appLocale } from '../../mcp-apps/app-shell/apply-locale'
-import { byteScale, policyNumber } from '../../threshold-alert/units'
+import { byteScale, policyNumber, shownExactly } from '../../threshold-alert/units'
 import type { UnitFormat } from '../../threshold-alert/units'
 
 /**
@@ -79,9 +79,18 @@ export interface Formats {
   readonly approx: (v: number, n?: number) => string
   readonly words: (v: number) => string
   readonly policy: (v: number) => string
+  /** Whether `fmt` shows `v` exactly, so it needs no "about": at most three decimals in its unit. */
+  readonly exact: (v: number) => boolean
 }
 
-const COUNT: Formats = { fmt, sig, approx, words, policy: fmtPolicy }
+const COUNT: Formats = {
+  fmt,
+  sig,
+  approx,
+  words,
+  policy: fmtPolicy,
+  exact: (v) => shownExactly(v, 'count')
+}
 const BYTES: Formats = {
   fmt: (v) => bytes(v, 'fmt', { maximumFractionDigits: 3 }).format(byteScale(v)[0]),
   sig: (v, n = 2) => bytes(v, `sig${n}`, { maximumSignificantDigits: n }).format(byteScale(v)[0]),
@@ -94,7 +103,8 @@ const BYTES: Formats = {
     ).formatRange(x, x)
   },
   words: (v) => bytes(v, 'words', { maximumFractionDigits: 3 }, 'long').format(byteScale(v)[0]),
-  policy: (v) => policyNumber(v, 'bytes')
+  policy: (v) => policyNumber(v, 'bytes'),
+  exact: (v) => shownExactly(v, 'bytes')
 }
 
 export const formatsFor = (format: UnitFormat): Formats => (format === 'bytes' ? BYTES : COUNT)

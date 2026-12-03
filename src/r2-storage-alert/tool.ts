@@ -32,6 +32,7 @@ export const r2StorageBillingPeriod: ThresholdVariant<UsageAlertInput, UsageAler
     userEmail: c.userEmail,
     today: c.today,
     days: c.days,
+    limitNamed: c.limitNamed,
     summary: {
       typicalMonth: round(c.model.typical),
       thisMonth: Math.round(c.model.current),

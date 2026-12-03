@@ -69,7 +69,13 @@ export const previewHead = {
    * Complete UTC days, oldest first, from the first day with data to
    * yesterday, in the preset's unit per day.
    */
-  days: z.array(DaySchema)
+  days: z.array(DaySchema),
+  /**
+   * Whether the line starts at exactly the `limit` the call named, so the card
+   * shows it as the user said it, without "about". Optional: a host can redraw
+   * a result stored before this field with today's view; absent is not named.
+   */
+  limitNamed: z.boolean().optional()
 }
 
 /** And ends with, after its summary and whether its alert type is available. */

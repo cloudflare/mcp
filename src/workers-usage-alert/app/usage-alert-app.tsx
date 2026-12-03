@@ -208,7 +208,7 @@ function UsageAlertCard({
 }) {
   const preset = presetOf(p)
   const copy = preset.copy
-  const { fmt, sig, approx, words, policy: fmtPolicy } = formatsFor(preset.unit.format)
+  const { fmt, sig, approx, words, policy: fmtPolicy, exact } = formatsFor(preset.unit.format)
   const m = useMemo(
     () => deriveModel(p.days, p.today, preset.cadence),
     [p.days, p.today, preset.cadence]
@@ -242,6 +242,8 @@ function UsageAlertCard({
   )
   const [limit, setLimitState] = useState(start)
   const offScale = limit > m.maxLimit
+  // The number the user named, where the line still is, is theirs: no "~" (R-13). A suggested or dragged line keeps it.
+  const named = p.limitNamed === true && limit === start && exact(limit)
   const [entered, setEntered] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [tip, setTip] = useState<number | null>(null)
@@ -863,7 +865,7 @@ function UsageAlertCard({
                 aria-valuemin={m.minLimit}
                 aria-valuemax={ceiling}
                 aria-valuenow={limit}
-                aria-valuetext={`About ${words(limit)} ${preset.unit.noun} ${copy.per}${offScale ? ', above the chart' : ''}.${facts ? ` ${plain(facts[0][1])}. ${plain(facts[1][1])}.` : ''}`}
+                aria-valuetext={`${named ? '' : 'About '}${words(limit)} ${preset.unit.noun} ${copy.per}${offScale ? ', above the chart' : ''}.${facts ? ` ${plain(facts[0][1])}. ${plain(facts[1][1])}.` : ''}`}
                 onKeyDown={onKeyDown}
               >
                 <span aria-hidden="true">
@@ -885,7 +887,7 @@ function UsageAlertCard({
                       />
                     </svg>
                   )}
-                  {approx(limit)}
+                  {named ? fmt(limit) : approx(limit)}
                 </span>
               </div>
             </div>
@@ -1242,6 +1244,7 @@ function placeholder(
     accountId: '',
     today: new Date().toISOString().slice(0, 10),
     days: [],
+    limitNamed: false,
     alertAvailable: null,
     existingAlerts: null,
     otherPolicies: {},
