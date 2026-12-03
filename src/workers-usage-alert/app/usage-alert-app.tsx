@@ -64,7 +64,9 @@ function outcome(
   m: Model,
   limit: number,
   preset: ThresholdAlertPreset,
-  action: PresetAction
+  action: PresetAction,
+  /** Storage held now, for a card whose "so far" is a month's average (R2): both, each named, as the model has them. */
+  stored?: number
 ): [Fact, Fact] {
   const { bucket, current } = preset.copy
   const { alreadyOver } = action
@@ -93,7 +95,16 @@ function outcome(
           ? ['', [`${none}; `, { b: `${ratio(limit / m.peak)}×` }, ` the busiest ${bucket}`]]
           : ['', [`${none}; busiest ${bucket} `, { b: sig(m.peak) }]]
   const now: Fact =
-    m.current >= limit ? ['warn', [alreadyOver]] : ['now', [`${current}: `, { b: sig(m.current) }]]
+    m.current >= limit
+      ? ['warn', [alreadyOver]]
+      : [
+          'now',
+          [
+            `${current}: `,
+            { b: sig(m.current) },
+            ...(stored === undefined ? [] : ['; stored now ', { b: sig(stored) }])
+          ]
+        ]
   return [past, now]
 }
 
@@ -297,7 +308,13 @@ function UsageAlertCard({
           ['', ['\u00a0']]
         ]
       : view === 'chart'
-        ? outcome(m, limit, preset, action)
+        ? outcome(
+            m,
+            limit,
+            preset,
+            action,
+            p.kind === 'usage_alert:r2_storage_billing_period' ? p.summary.storedNow : undefined
+          )
         : null
 
   // ── Drawing: positions only, with transforms; runs every frame while moving ──

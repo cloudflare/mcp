@@ -190,6 +190,13 @@ describe.each([
     expect(suggestedLimit).toBeGreaterThanOrEqual(930e9 * 1.1)
   })
 
+  it('tells the model the card’s name for each amount, so its reply and the card agree (R-13)', async () => {
+    const result = await call({ as_of: AS_OF })
+    const nextStep = result?.structuredContent?.nextStep as string
+    expect(nextStep).toContain('summary.thisMonth is “billed so far”')
+    expect(nextStep).toContain('summary.storedNow is “stored now”')
+  })
+
   it('names a replaced amount in bytes and TB for the model', async () => {
     const result = await call({ as_of: AS_OF, limit: 1 })
     expect(JSON.stringify(result?.structuredContent?.limitations)).toContain(

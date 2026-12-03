@@ -102,6 +102,10 @@ body {
   display: block;
   min-width: 0;
 }
+/* A number and its unit ("1.8 MB") wrap as one. */
+.sub-i b {
+  white-space: nowrap;
+}
 .sub-i i {
   flex: none;
   margin-top: 6.5px;
