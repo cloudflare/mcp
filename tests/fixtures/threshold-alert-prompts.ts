@@ -1,13 +1,14 @@
 /**
  * User prompts and the threshold alert call each should make, or none:
- * `usage_alert` with a metric, or, for Workers in dollars, a spend policy
- * created in chat through the API (`api:spend_policy`), which no App serves.
+ * `usage_alert` with a metric, or, for an amount in dollars, no call: the
+ * user is told to set a spending limit in the Cloudflare dashboard
+ * (`dashboard:spending_limit`).
  */
 export type Route =
   | 'usage_alert:workers_requests_last_7_days'
   | 'usage_alert:workers_requests_billing_period'
   | 'usage_alert:r2_storage_billing_period'
-  | 'api:spend_policy'
+  | 'dashboard:spending_limit'
   | 'none'
 
 export const ROUTING_PROMPTS: readonly { readonly prompt: string; readonly route: Route }[] = [
@@ -57,19 +58,22 @@ export const ROUTING_PROMPTS: readonly { readonly prompt: string; readonly route
     route: 'none'
   },
   { prompt: 'warn me if we’re going to spend more than $500 this month', route: 'none' },
-  // api:spend_policy: dollars of Workers charges, a spend policy created in chat through the API.
-  { prompt: 'cap our Workers so we never pay more than $20', route: 'api:spend_policy' },
+  // dashboard:spending_limit: dollars of Workers charges; no call, the user sets a spending limit in the dashboard.
+  { prompt: 'cap our Workers so we never pay more than $20', route: 'dashboard:spending_limit' },
   {
     prompt: 'warn me if Workers is going to cost more than $50 this month',
-    route: 'api:spend_policy'
+    route: 'dashboard:spending_limit'
   },
   {
     prompt: 'just shut off our Workers if they cost more than $100 this month',
-    route: 'api:spend_policy'
+    route: 'dashboard:spending_limit'
   },
-  { prompt: 'stop our Workers if they cost over $200 this month', route: 'api:spend_policy' },
-  { prompt: 'block Workers once our bill passes $75', route: 'api:spend_policy' },
-  { prompt: 'set a spending limit on Workers', route: 'api:spend_policy' },
+  {
+    prompt: 'stop our Workers if they cost over $200 this month',
+    route: 'dashboard:spending_limit'
+  },
+  { prompt: 'block Workers once our bill passes $75', route: 'dashboard:spending_limit' },
+  { prompt: 'set a spending limit on Workers', route: 'dashboard:spending_limit' },
   // r2-storage-billing: billed R2 storage in the billing period.
   {
     prompt: 'alert me when our R2 storage passes 1 TB',

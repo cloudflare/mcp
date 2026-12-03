@@ -220,7 +220,7 @@ describe('routing', () => {
       ).toBeGreaterThanOrEqual(3)
     }
     expect(
-      ROUTING_PROMPTS.filter((p) => p.route === 'api:spend_policy').length
+      ROUTING_PROMPTS.filter((p) => p.route === 'dashboard:spending_limit').length
     ).toBeGreaterThanOrEqual(3)
     expect(ROUTING_PROMPTS.filter((p) => p.route === 'none').length).toBeGreaterThanOrEqual(2)
   })
@@ -231,23 +231,22 @@ describe('routing', () => {
     expect(usage).toMatch(/`r2_storage_billing_period`:[^`]*R2 storage passes 1 TB/)
   })
 
-  it('says usage_alert never blocks or measures dollars, and sends dollar amounts to a spend policy through the API', () => {
+  it('says usage_alert never blocks or measures dollars, and sends dollar limits to the dashboard (R1-09c)', () => {
     expect(usage).toMatch(/never blocks traffic/)
     expect(usage).toMatch(/not dollar cost/)
     expect(usage).toContain(
       'Don’t offer it for a bill, budget or charges without a request count or storage amount.'
     )
     expect(usage).toMatch(/Don’t call it to shut off, pause, cap/)
-    expect(usage).toMatch(/To warn or stop Workers at a dollar amount, create a spend policy/)
-    expect(usage).toContain('It isn’t for dollar amounts')
-    expect(usage).toContain('For Workers or Durable Objects in dollars, ask in chat')
-    expect(usage).toMatch(
-      /Spend policies cover only Workers and Durable Objects: for R2 in dollars \(“alert me if R2 costs more than \$20”\)[^.]*no tool applies/
+    expect(usage).toContain(
+      'Nothing stops Workers at a request count or an amount of storage, so say that instead.'
     )
+    expect(usage).toContain('the alert is for request counts and storage, not dollars')
     expect(usage).toContain('don’t turn one into requests or storage')
-    expect(usage).toContain('/accounts/{account_id}/billing/spend-policies')
-    expect(usage).toContain('billing_spendPolicies_create')
-    expect(usage).not.toContain('spend_policy')
+    expect(usage).toContain(
+      'For a dollar limit, tell the user to set a spending limit in the Cloudflare dashboard.'
+    )
+    expect(usage).not.toMatch(/spend.policies|spendPolicies|spend_policy/i)
   })
 
   it('claims “is there a way to get told” questions about spikes, so they don’t go to a web search', () => {
