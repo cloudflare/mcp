@@ -145,7 +145,7 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
       return
     }
     checkedShort.current = true
-    const height = sectionRef.current?.getBoundingClientRect().height ?? 0
+    const height = cardHeight(sectionRef.current)
     if (height > 0 && height < SHORT_CARD_PX && answer[0].rows === 'closed') {
       // The card's default, not something the user did: it opens without the 220 ms slide.
       const root = document.documentElement
@@ -165,7 +165,7 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
     const next = nextPeek(
       peek,
       peekable(answer[0]),
-      sectionRef.current?.getBoundingClientRect().height ?? 0
+      cardHeight(sectionRef.current)
     )
     if (next !== peek) {
       setPeek(next)
@@ -235,6 +235,21 @@ function useDisplayMode(): string {
     return () => mo.disconnect()
   }, [])
   return mode
+}
+
+/**
+ * The card's own height, without the frame's least height (`--mcp-app-min-height`, 200 px in ChatGPT) that
+ * `data-measuring` turns off: what the short-card rule asks is how tall the card is, not the frame.
+ */
+function cardHeight(el: HTMLElement | null): number {
+  if (!el) {
+    return 0
+  }
+  const root = document.documentElement
+  root.setAttribute('data-measuring', '')
+  const h = el.getBoundingClientRect().height
+  root.removeAttribute('data-measuring')
+  return h
 }
 
 /**

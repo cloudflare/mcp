@@ -1582,6 +1582,23 @@ button.dq-diff {
 .s5-ico {
   height: 18px;
 }
+/* Never a thin strip in ChatGPT (H2-07): the inline card is at least the foundation's --mcp-app-min-height (200 px
+   there, 0 elsewhere and in fullscreen). The receipt takes the extra height, so the band stays the card's foot; the
+   tool's error, which has no band, sits in the middle of it. */
+.dq:not(.cx) {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-height: var(--mcp-app-min-height, 0px);
+}
+.dq:not(.cx) > .dq-receipt {
+  flex: 1 0 auto;
+}
+.dq-toolerror > .dq-receipt {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
 :root[data-measuring] .dq {
   min-height: 0 !important;
 }
