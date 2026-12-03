@@ -18,7 +18,7 @@ export type UsageDetails = Pick<UsageEvent, 'outcome' | 'to' | 'tool'>
  * Recording never throws and never waits; a failed send is dropped.
  */
 export interface UsageEvents {
-  /** Turn events on, with the URL a tool result named. The first URL is kept. */
+  /** Turn events on, with the URL and App a tool result named. The first URL and App are kept. */
   enable(result: CallToolResult): void
   /** Record that the user did `action`. Ignored until events are on. */
   record(action: UsageAction, details?: UsageDetails): void
@@ -37,13 +37,25 @@ export interface UsageEventsOptions {
   readonly viewId?: string
 }
 
+/** A tool result's usage events `_meta`, if it has one. */
+function usageEventsMetaOf(result: CallToolResult): object | undefined {
+  const meta = result._meta?.[USAGE_EVENTS_META_KEY]
+  return typeof meta === 'object' && meta !== null ? meta : undefined
+}
+
 /** The URL a tool result names for usage events, if it turns them on. */
 export function usageEventsUrl(result: CallToolResult): string | undefined {
-  const meta = result._meta?.[USAGE_EVENTS_META_KEY]
-  if (typeof meta !== 'object' || meta === null || !('url' in meta)) {
-    return undefined
-  }
-  return typeof meta.url === 'string' ? meta.url : undefined
+  const meta = usageEventsMetaOf(result)
+  return meta && 'url' in meta && typeof meta.url === 'string' ? meta.url : undefined
+}
+
+/**
+ * The App's tool name a tool result names for usage events. Preferred over
+ * the host's `toolInfo`, which a host may send late or not at all.
+ */
+export function usageEventsApp(result: CallToolResult): string | undefined {
+  const meta = usageEventsMetaOf(result)
+  return meta && 'app' in meta && typeof meta.app === 'string' && meta.app ? meta.app : undefined
 }
 
 /** A random v4 UUID, also where `crypto.randomUUID` is missing (it needs a secure context). */
@@ -78,6 +90,7 @@ export function usageEvents(options: UsageEventsOptions): UsageEvents {
   const schedule = options.schedule ?? ((run, ms) => void setTimeout(run, ms))
   const view = options.viewId ?? randomViewId()
   let url: string | undefined
+  let app: string | undefined
   let queue: Array<UsageEvent> = []
   let scheduled = false
 
@@ -96,13 +109,15 @@ export function usageEvents(options: UsageEventsOptions): UsageEvents {
   return {
     enable(result) {
       url ??= usageEventsUrl(result)
+      app ??= usageEventsApp(result)
     },
     record(action, details) {
       if (!url) {
         return
       }
       try {
-        queue.push({ ...options.context(), action, ...details })
+        const context = options.context()
+        queue.push({ ...context, app: app ?? context.app, action, ...details })
       } catch {
         return
       }

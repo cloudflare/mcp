@@ -333,7 +333,7 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
         toolSignal(ctx)
       )
       // A view that renders the result may send anonymous usage events, when they are on.
-      const events = context.view ? usageEventsMeta() : undefined
+      const events = context.view ? usageEventsMeta(definition.name) : undefined
       const merged = outcome.meta || events ? { ...outcome.meta, ...events } : undefined
       const meta = merged ? { _meta: merged } : {}
       if (!outcome.ok) {

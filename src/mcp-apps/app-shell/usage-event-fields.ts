@@ -6,7 +6,7 @@
  * conversation. See "MCP Apps usage events" in `docs/mcp-apps.md`.
  */
 
-/** The `_meta` key of an App tool result that turns usage events on, with the URL to send them to. */
+/** The `_meta` key of an App tool result that turns usage events on: `{ url, app }`, where to send them and the App's tool name. */
 export const USAGE_EVENTS_META_KEY = 'cloudflare/appEvents'
 
 /** The path the Worker receives usage events on. */

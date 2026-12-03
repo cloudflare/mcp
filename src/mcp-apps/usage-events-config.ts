@@ -44,14 +44,17 @@ export function workerOrigin(): string {
 /**
  * The `_meta` that turns usage events on for one App result's view, or
  * `undefined`: when they are off, or the call isn't sampled in. Only a client
- * that renders the view gets it.
+ * that renders the view gets it. It names the App's tool too, since a host
+ * needn't send the view its `toolInfo`, and without the name the Worker drops
+ * every event.
  */
 export function usageEventsMeta(
+  app: string,
   random: () => number = Math.random
 ): CallToolResult['_meta'] | undefined {
   const config = usageEventsConfig()
   if (!config || random() >= config.sampleRate) {
     return undefined
   }
-  return { [USAGE_EVENTS_META_KEY]: { url: `${workerOrigin()}${USAGE_EVENTS_PATH}` } }
+  return { [USAGE_EVENTS_META_KEY]: { url: `${workerOrigin()}${USAGE_EVENTS_PATH}`, app } }
 }

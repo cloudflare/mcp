@@ -240,7 +240,7 @@ describe('usage events on App results', () => {
     Object.assign(env, { SPARROW_SOURCE_KEY: 'test-source-key' })
     const viewed = await fixture.call({}, { ...context(), view: true }, ctx)
     expect(viewed._meta).toEqual({
-      'cloudflare/appEvents': { url: 'https://mcp.cloudflare.com/apps/events' }
+      'cloudflare/appEvents': { url: 'https://mcp.cloudflare.com/apps/events', app: 'fixture_app' }
     })
     // A client without the view has no card to record anything in.
     expect((await fixture.call({}, context(), ctx))._meta).toBeUndefined()
@@ -255,7 +255,7 @@ describe('usage events on App results', () => {
     const result = await app.call({}, { ...context(), view: true }, ctx)
     expect(result._meta).toEqual({
       'mcp/www_authenticate': ['x'],
-      'cloudflare/appEvents': { url: 'https://mcp.cloudflare.com/apps/events' }
+      'cloudflare/appEvents': { url: 'https://mcp.cloudflare.com/apps/events', app: 'fixture_app' }
     })
   })
 })

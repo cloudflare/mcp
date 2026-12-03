@@ -18,6 +18,7 @@ import {
   randomViewId,
   recordHostCalls,
   usageEvents,
+  usageEventsApp,
   usageEventsUrl
 } from '../src/mcp-apps/app-shell/usage-events'
 import {
@@ -46,6 +47,10 @@ const EVENT: UsageEvent = {
   language: 'en'
 }
 const ON: CallToolResult = { content: [], _meta: { [USAGE_EVENTS_META_KEY]: { url: URL_ON } } }
+const ON_FOR_APP: CallToolResult = {
+  content: [],
+  _meta: { [USAGE_EVENTS_META_KEY]: { url: URL_ON, app: 'workers_diagram' } }
+}
 
 function turnOn(extra: Record<string, string> = {}) {
   Object.assign(env, { SPARROW_SOURCE_KEY: 'test-source-key', ...extra })
@@ -161,6 +166,22 @@ describe('a view’s usage events', () => {
     expect(() => events.record('open_link')).not.toThrow()
     events.flush()
     expect(sent).toEqual([])
+  })
+
+  it('names the App the result names, when the host sent no toolInfo', () => {
+    const { events, sent } = recorder(() => ({ ...EVENT, app: '' }))
+    events.enable(ON_FOR_APP)
+    events.record('view', { outcome: 'result' })
+    events.flush()
+    expect(sent[0]![1].events).toEqual([{ ...EVENT, action: 'view', outcome: 'result' }])
+  })
+
+  it('reads the App only from the usage events _meta', () => {
+    expect(usageEventsApp(ON_FOR_APP)).toBe('workers_diagram')
+    expect(usageEventsApp(ON)).toBeUndefined()
+    expect(
+      usageEventsApp({ content: [], _meta: { [USAGE_EVENTS_META_KEY]: { url: URL_ON, app: '' } } })
+    ).toBeUndefined()
   })
 
   it('reads the URL only from the usage events _meta', () => {
@@ -371,14 +392,16 @@ describe('handleUsageEvents', () => {
 
 describe('usageEventsMeta', () => {
   it('turns events on with this Worker’s URL only when Sparrow has a key', () => {
-    expect(usageEventsMeta()).toBeUndefined()
+    expect(usageEventsMeta('workers_diagram')).toBeUndefined()
     turnOn()
-    expect(usageEventsMeta()).toEqual({ [USAGE_EVENTS_META_KEY]: { url: URL_ON } })
+    expect(usageEventsMeta('workers_diagram')).toEqual({
+      [USAGE_EVENTS_META_KEY]: { url: URL_ON, app: 'workers_diagram' }
+    })
   })
 
   it('turns events on for the sampled share of results', () => {
     turnOn({ APP_EVENTS_SAMPLE_RATE: '0.25' })
-    expect(usageEventsMeta(() => 0.2)).toBeDefined()
-    expect(usageEventsMeta(() => 0.3)).toBeUndefined()
+    expect(usageEventsMeta('workers_diagram', () => 0.2)).toBeDefined()
+    expect(usageEventsMeta('workers_diagram', () => 0.3)).toBeUndefined()
   })
 })
