@@ -185,10 +185,10 @@ Apps are served only to a client that declares them (`src/mcp-apps/capability.ts
 
 The server declares `io.modelcontextprotocol/ui` in its capabilities to every client. A 1% sample of 2026-07-28 `tools/list` and `tools/call` requests logs `mcp_apps <method>: declared=<bool> client="<clientInfo.name>"` (plus `tool=` for calls), to check that the hosts that render Apps declare them on both, including the view's own write calls.
 
-
 #### MCP Apps usage events
 
 The Apps send anonymous usage counts (`view`, `retry`, `open_link`, `send_message`, `display_mode`, `call_tool`; app, host family, display, theme, width band, language) to this Worker's `POST /apps/events` (`src/mcp-apps/usage-events.ts`), which checks each against the fixed vocabulary in `src/mcp-apps/app-shell/usage-event-fields.ts` and forwards it to Sparrow → Amplitude and Town Lake. No user, account or conversation data, by decision: user IDs need a consent flow first. Off until `SPARROW_SOURCE_KEY` (secret) is set; `SPARROW_API_URL` (var), `APP_EVENTS_SAMPLE_RATE` (optional var, 0-1) and `APP_EVENTS_LIMITER` (rate limit binding) configure it. A result turns them on for its view with `_meta["cloudflare/appEvents"]`, so the CSP's only connect domain is this Worker's origin. See "Usage events" in `docs/mcp-apps.md`.
+
 ### Worker Loader API
 
 Code execution uses Cloudflare's Worker Loader API to dynamically create isolated worker instances. The API token is passed via props (never enters user code isolate). A `globalOutbound` service restricts network access.

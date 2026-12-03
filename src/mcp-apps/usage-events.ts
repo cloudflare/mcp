@@ -119,7 +119,6 @@ export function checkedUsageEvents(
   })
 }
 
-/** The events as Sparrow's `/api/v1/batch` bodies, five to a request. */
 /** One event as Sparrow's `/api/v1/batch` takes it. */
 export interface SparrowBatchEvent {
   readonly eventType: 'event'
@@ -129,6 +128,7 @@ export interface SparrowBatchEvent {
   readonly userAgent: string
 }
 
+/** The events as Sparrow's `/api/v1/batch` bodies, five to a request. */
 export function sparrowBatches(
   view: string,
   events: ReadonlyArray<CheckedUsageEvent>
