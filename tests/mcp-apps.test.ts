@@ -8,6 +8,7 @@ import { AUTH_PROPS_VERSION, type AuthProps } from '../src/auth/types'
 import { DIRECT_CONNECTION, type Connection } from '../src/api-permissions'
 import { ScopeChallenge } from '../src/scope-challenge'
 import { stringifyResponse, truncateResponse } from '../src/truncate'
+import { NOT_SENT_META } from '../src/tools/tool-error'
 import {
   APP_TOOL_CALL_REFUSED,
   compactJsonSchema,
@@ -285,6 +286,7 @@ describe('registerAppGeneratedTools', () => {
     expect(result.content).toEqual([
       { type: 'text', text: 'Reads only: send one statement as body.sql.' }
     ])
+    expect(result._meta?.[NOT_SENT_META]).toBe(true)
     expect(sent).toBe(0)
   })
 
@@ -332,6 +334,7 @@ describe('registerAppGeneratedTools', () => {
 
       const refused = await client.callTool({ name: 'd1_raw', arguments: args })
       expect(refused.content).toEqual([{ type: 'text', text: 'Only the scratch database.' }])
+      expect(refused._meta?.[NOT_SENT_META]).toBe(true)
       expect(writes.sent).toBe(0)
 
       name = 'scratch'
@@ -355,6 +358,20 @@ describe('registerAppGeneratedTools', () => {
       expect(JSON.stringify(result.content)).toContain(
         `GET /accounts/${ACCOUNT_ID}/d1/database/db-1 returned HTTP 403`
       )
+      expect(result._meta?.[NOT_SENT_META]).toBe(true)
+      expect(writes.sent).toBe(0)
+    })
+
+    it.each([
+      ['a 503', () => HttpResponse.json(cfError([{ code: 1, message: 'down' }]), { status: 503 })],
+      ['a network failure', () => HttpResponse.error()]
+    ])('marks the refused write as never sent when the read fails with %s', async (_, answer) => {
+      server.use(http.get(database, answer))
+      const writes = countWrites()
+      const client = await viewClient(scratchOnly)
+      const result = await client.callTool({ name: 'd1_raw', arguments: args })
+      expect(result.isError).toBe(true)
+      expect(result._meta?.[NOT_SENT_META]).toBe(true)
       expect(writes.sent).toBe(0)
     })
 
@@ -365,6 +382,7 @@ describe('registerAppGeneratedTools', () => {
       const result = await client.callTool({ name: 'd1_raw', arguments: args })
       expect(result.isError).toBe(true)
       expect(JSON.stringify(result.content)).toContain('Checking this call failed')
+      expect(result._meta?.[NOT_SENT_META]).toBe(true)
       expect(writes.sent).toBe(0)
     })
   })
