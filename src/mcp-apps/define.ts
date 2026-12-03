@@ -100,8 +100,10 @@ export interface McpAppDefinition<Input extends z.ZodObject, Output extends z.Zo
    * model, or `undefined` to serve it. App-only visibility hides the tools
    * from the model but doesn't limit them, so an App whose view writes only a
    * few shapes says which: anything else is refused, with this reason, before
-   * it is planned. Defaults to serving every call. The direct tools list every
-   * generated tool anyway, so they don't ask.
+   * it is planned. Defaults to refusing every call
+   * ({@link APP_TOOL_CALL_REFUSED}): serving them all takes a deliberate
+   * `() => undefined`. The direct tools list every generated tool anyway, so
+   * they don't ask.
    */
   readonly appToolCallRefusal?: (name: string, args: AppToolArguments) => string | undefined
   /**
@@ -238,7 +240,9 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
     tool,
     resource,
     appTools: definition.appTools ?? [],
-    appToolCallRefusal: definition.appToolCallRefusal ?? (() => undefined),
+    // Refuse by default: an App that writes and names no refusal serves nothing, so serving every call takes a
+    // deliberate `() => undefined`, and one App's missing guard can't open a tool another App guards.
+    appToolCallRefusal: definition.appToolCallRefusal ?? ((name) => APP_TOOL_CALL_REFUSED(name)),
     inputSchema: withCachedJsonSchema(definition.input, asListed),
     outputSchema: withCachedJsonSchema(definition.output, asListed),
     async call(args, context, ctx) {

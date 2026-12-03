@@ -223,7 +223,13 @@ describe('appToolCallRefusal', () => {
         ? undefined
         : 'Reads only: send one statement as body.sql.'
   })
-  const anything = defineMcpApp({ ...fixtureDefinition, name: 'anything', appTools: raw })
+  const anything = defineMcpApp({
+    ...fixtureDefinition,
+    name: 'anything',
+    appTools: raw,
+    appToolCallRefusal: () => undefined
+  })
+  const unguarded = defineMcpApp({ ...fixtureDefinition, name: 'unguarded', appTools: raw })
 
   it("serves a call one App's view would send", () => {
     expect(appToolCallRefusal('d1_raw', { body: { sql: 'SELECT 1' } }, [readsOnly])).toBeUndefined()
@@ -235,7 +241,19 @@ describe('appToolCallRefusal', () => {
     )
   })
 
-  it('serves a call any App that writes with the tool allows', () => {
+  it('refuses every call of an App that writes and names no refusal', () => {
+    expect(appToolCallRefusal('d1_raw', { body: { sql: 'SELECT 1' } }, [unguarded])).toBe(
+      APP_TOOL_CALL_REFUSED('d1_raw')
+    )
+  })
+
+  it("keeps another App's guard when one App names no refusal", () => {
+    expect(appToolCallRefusal('d1_raw', { body: { batch: [] } }, [readsOnly, unguarded])).toBe(
+      'Reads only: send one statement as body.sql.'
+    )
+  })
+
+  it('serves a call any App that writes with the tool deliberately allows', () => {
     expect(
       appToolCallRefusal('d1_raw', { body: { batch: [] } }, [readsOnly, anything])
     ).toBeUndefined()
