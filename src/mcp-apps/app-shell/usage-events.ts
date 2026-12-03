@@ -1,7 +1,7 @@
 import type { App } from '@modelcontextprotocol/ext-apps'
 import type { CallToolResult } from '@modelcontextprotocol/client'
 import { MOST_USAGE_EVENTS_PER_REQUEST, USAGE_EVENTS_META_KEY } from './usage-event-fields'
-import type { UsageAction, UsageEvent, UsageEventBatch } from './usage-event-fields'
+import type { UsageAction, UsageEvent, UsageEventBatch, UsageEventsTag } from './usage-event-fields'
 
 /** How long a recorded event waits for others before it is sent, in ms. */
 const FLUSH_AFTER_MS = 5000
@@ -14,11 +14,16 @@ export type UsageDetails = Pick<UsageEvent, 'outcome' | 'to' | 'tool'>
 
 /**
  * A view's anonymous usage events, queued and sent in batches. Nothing is
- * recorded or sent until a tool result turns them on ({@link UsageEvents.enable}).
+ * recorded or sent unless the App's HTML carries the usage events tag (read
+ * once, at mount, and sampled once per view) or, for HTML without the tag, a
+ * tool result turns them on ({@link UsageEvents.enable}).
  * Recording never throws and never waits; a failed send is dropped.
  */
 export interface UsageEvents {
-  /** Turn events on, with the URL and App a tool result named. The first URL and App are kept. */
+  /**
+   * Turn events on, with the URL and App a tool result named, for HTML
+   * without the tag. The first URL and App are kept.
+   */
   enable(result: CallToolResult): void
   /** Record that the user did `action`. Ignored until events are on. */
   record(action: UsageAction, details?: UsageDetails): void
@@ -35,6 +40,33 @@ export interface UsageEventsOptions {
   readonly schedule?: (run: () => void, ms: number) => void
   /** The view's ID. Defaults to a random UUID. */
   readonly viewId?: string
+  /**
+   * The usage events tag's content: the page's `<meta name="cloudflare-app-events">`
+   * (`mountMcpApp` reads it). Absent, only a result's `_meta` turns events on.
+   */
+  readonly tag?: () => string | null | undefined
+  /** For sampling. Defaults to `Math.random`. */
+  readonly random?: () => number
+}
+
+/** The usage events tag's content, read; `undefined` when it is absent or not what the server writes. */
+export function usageEventsTag(content: string | null | undefined): UsageEventsTag | undefined {
+  if (!content) {
+    return undefined
+  }
+  let tag: unknown
+  try {
+    tag = JSON.parse(content)
+  } catch {
+    return undefined
+  }
+  if (typeof tag !== 'object' || tag === null) {
+    return undefined
+  }
+  const url = 'url' in tag && typeof tag.url === 'string' ? tag.url : undefined
+  const app = 'app' in tag && typeof tag.app === 'string' ? tag.app : undefined
+  const rate = 'rate' in tag && typeof tag.rate === 'number' ? tag.rate : undefined
+  return url && app && rate !== undefined && rate >= 0 && rate <= 1 ? { url, app, rate } : undefined
 }
 
 /** A tool result's usage events `_meta`, if it has one. */
@@ -91,6 +123,20 @@ export function usageEvents(options: UsageEventsOptions): UsageEvents {
   const view = options.viewId ?? randomViewId()
   let url: string | undefined
   let app: string | undefined
+  // The tag, when the HTML has one, decides alone, sampled once: a result's `_meta` then changes nothing.
+  let decided = false
+  try {
+    const tag = usageEventsTag(options.tag?.())
+    if (tag) {
+      decided = true
+      if ((options.random ?? Math.random)() < tag.rate) {
+        url = tag.url
+        app = tag.app
+      }
+    }
+  } catch {
+    // Events stay off.
+  }
   let queue: Array<UsageEvent> = []
   let scheduled = false
 
@@ -108,6 +154,9 @@ export function usageEvents(options: UsageEventsOptions): UsageEvents {
 
   return {
     enable(result) {
+      if (decided) {
+        return
+      }
       url ??= usageEventsUrl(result)
       app ??= usageEventsApp(result)
     },

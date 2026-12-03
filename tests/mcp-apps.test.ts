@@ -246,6 +246,31 @@ describe('usage events on App results', () => {
     expect((await fixture.call({}, context(), ctx))._meta).toBeUndefined()
   })
 
+  it('serves the HTML exactly as built without a key, and with the tag first in <head> with one', () => {
+    const text = (app: { resource: { content: object } }) =>
+      'text' in app.resource.content ? app.resource.content.text : undefined
+    expect(text(fixture)).toBe('<p>fixture</p>')
+    const app = defineMcpApp({
+      ...fixtureDefinition,
+      resource: {
+        ...fixtureDefinition.resource,
+        html: '<html><head><title>x</title></head></html>'
+      }
+    })
+    expect(text(app)).toBe('<html><head><title>x</title></head></html>')
+    Object.assign(env, { SPARROW_SOURCE_KEY: 'test-source-key' })
+    const html = String(text(app))
+    const tags = html.match(/<meta name="cloudflare-app-events" content="([^"]*)" \/>/g) ?? []
+    expect(tags).toHaveLength(1)
+    expect(html.startsWith('<html><head><meta name="cloudflare-app-events"')).toBe(true)
+    const content = /content="([^"]*)"/.exec(tags[0]!)![1]!.replaceAll('&quot;', '"')
+    expect(JSON.parse(content)).toEqual({
+      url: 'https://mcp.cloudflare.com/apps/events',
+      app: 'fixture_app',
+      rate: 1
+    })
+  })
+
   it("keeps the App's own _meta next to them", async () => {
     Object.assign(env, { SPARROW_SOURCE_KEY: 'test-source-key' })
     const app = defineMcpApp({

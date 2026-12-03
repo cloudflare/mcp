@@ -19,6 +19,7 @@ import {
   recordHostCalls,
   usageEvents,
   usageEventsApp,
+  usageEventsTag,
   usageEventsUrl
 } from '../src/mcp-apps/app-shell/usage-events'
 import {
@@ -166,6 +167,66 @@ describe('a view’s usage events', () => {
     expect(() => events.record('open_link')).not.toThrow()
     events.flush()
     expect(sent).toEqual([])
+  })
+
+  function tagged(tag: string, random = 0.5) {
+    const sent: Array<[string, UsageEventBatch]> = []
+    const events = usageEvents({
+      context: () => ({ ...EVENT, app: '' }),
+      viewId: VIEW,
+      send: (url, batch) => sent.push([url, batch]),
+      schedule: () => undefined,
+      tag: () => tag,
+      random: () => random
+    })
+    return { events, sent }
+  }
+  const TAG = JSON.stringify({ url: URL_ON, app: 'workers_diagram', rate: 1 })
+
+  it('is on from mount when the HTML carries the tag, with no result _meta', () => {
+    const { events, sent } = tagged(TAG)
+    events.record('view', { outcome: 'result' })
+    events.flush()
+    expect(sent).toEqual([
+      [URL_ON, { view: VIEW, events: [{ ...EVENT, action: 'view', outcome: 'result' }] }]
+    ])
+  })
+
+  it('samples the tag once per view, and a result’s _meta then changes nothing', () => {
+    const out = tagged(JSON.stringify({ url: URL_ON, app: 'workers_diagram', rate: 0.25 }), 0.3)
+    out.events.enable(ON)
+    out.events.record('view', { outcome: 'result' })
+    out.events.flush()
+    expect(out.sent).toEqual([])
+    const never = tagged(JSON.stringify({ url: URL_ON, app: 'workers_diagram', rate: 0 }), 0)
+    never.events.record('open_link')
+    never.events.flush()
+    expect(never.sent).toEqual([])
+  })
+
+  it('sends to one URL, once, when both the tag and a result’s _meta turn them on', () => {
+    const { events, sent } = tagged(TAG)
+    events.enable({
+      content: [],
+      _meta: { [USAGE_EVENTS_META_KEY]: { url: 'https://elsewhere', app: 'd1_studio' } }
+    })
+    events.record('open_link')
+    events.flush()
+    events.flush()
+    expect(sent).toEqual([[URL_ON, { view: VIEW, events: [{ ...EVENT, action: 'open_link' }] }]])
+  })
+
+  it('reads only a whole tag', () => {
+    expect(usageEventsTag(TAG)).toEqual({ url: URL_ON, app: 'workers_diagram', rate: 1 })
+    for (const bad of [
+      null,
+      '',
+      'not json',
+      '{"url":"x","app":"y"}',
+      '{"url":"x","app":"y","rate":2}'
+    ]) {
+      expect(usageEventsTag(bad)).toBeUndefined()
+    }
   })
 
   it('names the App the result names, when the host sent no toolInfo', () => {

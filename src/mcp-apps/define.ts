@@ -14,7 +14,7 @@ import type { FormatToolResult } from '../truncate'
 import type { ApiReader } from './api-read'
 import { withCachedJsonSchema } from '../lib/isolate-json-schema'
 import type { Tool as GeneratedTool } from '../generated/forge-mcp/_/tool'
-import { usageEventsMeta, workerOrigin } from './usage-events-config'
+import { usageEventsMeta, withUsageEventsTag, workerOrigin } from './usage-events-config'
 
 /** The MIME type MCP Apps hosts render as an App. */
 export const MCP_APP_MIME = 'text/html;profile=mcp-app'
@@ -268,8 +268,9 @@ export function toolSignal(ctx: ServerContext): AbortSignal {
  *
  * Call it once at module scope. The App's HTML holds no account data or
  * credentials, and everything it shows comes from the tool result. Its CSP
- * allows one connection, to this Worker, for anonymous usage events, which a
- * result turns on with `_meta` (`./usage-events-config.ts`).
+ * allows one connection, to this Worker, for anonymous usage events, which the
+ * Worker turns on with a `<meta>` tag in the HTML it serves and a result's
+ * `_meta` (`./usage-events-config.ts`).
  *
  * @param definition - The tool's contract, its HTML and its collector.
  * @returns The App, for `MCP_APPS` in `src/mcp-apps/registry.ts`.
@@ -292,14 +293,17 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
   }
   const resource: StaticResource = {
     descriptor: { uri, name: resourceName, mimeType: MCP_APP_MIME },
-    content: {
-      uri,
-      mimeType: MCP_APP_MIME,
-      text: html,
-      _meta: {
-        ui: {
-          csp: { connectDomains: [workerOrigin()], resourceDomains: [] },
-          ...(prefersBorder !== undefined && { prefersBorder })
+    // Read per request: the usage events tag follows the Worker's configuration.
+    get content() {
+      return {
+        uri,
+        mimeType: MCP_APP_MIME,
+        text: withUsageEventsTag(html, definition.name),
+        _meta: {
+          ui: {
+            csp: { connectDomains: [workerOrigin()], resourceDomains: [] },
+            ...(prefersBorder !== undefined && { prefersBorder })
+          }
         }
       }
     }

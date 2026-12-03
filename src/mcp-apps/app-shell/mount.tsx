@@ -10,7 +10,7 @@ import { isChatGptHost } from './host-name'
 import { ShortState } from './short-state'
 import type { ShortStateAction } from './short-state'
 import { resolveLocale } from './locale'
-import { usageHost, usageLanguage, usageWidth } from './usage-event-fields'
+import { USAGE_EVENTS_TAG_NAME, usageHost, usageLanguage, usageWidth } from './usage-event-fields'
 import { recordHostCalls, usageEvents } from './usage-events'
 import { followTheme } from './theme'
 
@@ -185,7 +185,7 @@ const drawNothing = (): ReactNode => null
  *
  * Apps hold no credentials, and everything they show comes from the tool
  * result. Their only network requests are anonymous usage events to this
- * Worker, when a result turns them on (`./usage-events.ts`): what the user did
+ * Worker, when the Worker turns them on (`./usage-events.ts`): what the user did
  * with the card, never what it shows. A result that fails validation, a cancelled call
  * and a lost host connection each get a plain message pointing at the tool's
  * text result, which every host shows ({@link ShortState}).
@@ -207,9 +207,11 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
     { autoResize: !options.measure }
   )
   const mounted: MountedApp = { app }
-  // Anonymous usage events: off until a tool result turns them on. Recorded from the host calls the view makes
+  // Anonymous usage events: off unless the HTML's tag or a tool result turns them on. Recorded from the host calls the view makes
   // and from what mount draws; recording never throws, waits or redraws.
   const events = usageEvents({
+    tag: () =>
+      document.querySelector(`meta[name="${USAGE_EVENTS_TAG_NAME}"]`)?.getAttribute('content'),
     context: () => {
       const context = app.getHostContext()
       return {

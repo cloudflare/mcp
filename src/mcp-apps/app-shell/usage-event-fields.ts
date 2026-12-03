@@ -9,6 +9,21 @@
 /** The `_meta` key of an App tool result that turns usage events on: `{ url, app }`, where to send them and the App's tool name. */
 export const USAGE_EVENTS_META_KEY = 'cloudflare/appEvents'
 
+/**
+ * The `name` of the `<meta>` tag the App's HTML carries when usage events are
+ * on: its `content` is JSON, {@link UsageEventsTag}. Hosts needn't forward a
+ * result's `_meta` to the view, but every view has its HTML.
+ */
+export const USAGE_EVENTS_TAG_NAME = 'cloudflare-app-events'
+
+/** What the usage events `<meta>` tag says: where to send, the App's tool name, and the share of views that send. */
+export interface UsageEventsTag {
+  readonly url: string
+  readonly app: string
+  /** 0–1. */
+  readonly rate: number
+}
+
 /** The path the Worker receives usage events on. */
 export const USAGE_EVENTS_PATH = '/apps/events'
 

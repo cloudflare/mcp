@@ -1,12 +1,17 @@
 import { env } from 'cloudflare:workers'
 import { z } from 'zod'
 import type { CallToolResult } from '@modelcontextprotocol/server'
-import { USAGE_EVENTS_META_KEY, USAGE_EVENTS_PATH } from './app-shell/usage-event-fields'
+import {
+  USAGE_EVENTS_META_KEY,
+  USAGE_EVENTS_PATH,
+  USAGE_EVENTS_TAG_NAME
+} from './app-shell/usage-event-fields'
+import type { UsageEventsTag } from './app-shell/usage-event-fields'
 
 /**
  * Where the MCP Apps' anonymous usage events go, read from the Worker's
- * environment. Absent `SPARROW_SOURCE_KEY` (a secret), they are off: no tool
- * result turns them on and `/apps/events` sends nothing. See "MCP Apps usage
+ * environment. Absent `SPARROW_SOURCE_KEY` (a secret), they are off: the HTML
+ * carries no tag, no tool result turns them on, and `/apps/events` sends nothing. See "MCP Apps usage
  * events" in `docs/mcp-apps.md`.
  */
 const UsageEventsEnv = z.object({
@@ -57,4 +62,33 @@ export function usageEventsMeta(
     return undefined
   }
   return { [USAGE_EVENTS_META_KEY]: { url: `${workerOrigin()}${USAGE_EVENTS_PATH}`, app } }
+}
+
+/** An HTML attribute value, quoted with `"`. */
+function attribute(value: string): string {
+  return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
+}
+
+/**
+ * An App's HTML as `resources/read` serves it: when usage events are on, with
+ * the usage events `<meta>` tag first in `<head>`, which turns them on for
+ * the share of views `APP_EVENTS_SAMPLE_RATE` says. Hosts needn't forward a
+ * result's `_meta` to the view, so the tag is what works everywhere. When they
+ * are off, the HTML exactly as built.
+ */
+export function withUsageEventsTag(html: string, app: string): string {
+  const config = usageEventsConfig()
+  if (!config) {
+    return html
+  }
+  const tag: UsageEventsTag = {
+    url: `${workerOrigin()}${USAGE_EVENTS_PATH}`,
+    app,
+    rate: config.sampleRate
+  }
+  const meta = `<meta name="${USAGE_EVENTS_TAG_NAME}" content="${attribute(JSON.stringify(tag))}" />`
+  const head = html.indexOf('<head>')
+  return head === -1
+    ? meta + html
+    : `${html.slice(0, head + '<head>'.length)}${meta}${html.slice(head + '<head>'.length)}`
 }
