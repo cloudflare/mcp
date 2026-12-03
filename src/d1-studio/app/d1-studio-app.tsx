@@ -2148,7 +2148,8 @@ function Cell({ value }: { value: D1Cell | undefined }) {
   }
   const br = value.indexOf('\n')
   return (
-    <span className="dq-textv" title={value.length > 32 || br !== -1 ? value : undefined}>
+    // Its tooltip is Grid's: the whole value, set once layout shows it is cut off (or has more lines).
+    <span className="dq-textv" data-full={value} data-multiline={br !== -1 ? '' : undefined}>
       {br === -1 ? value : value.slice(0, br)}
       {br !== -1 && <span className="dq-nl"> ⏎</span>}
     </span>
@@ -2247,6 +2248,28 @@ export function Grid({
     return () => ro.disconnect()
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `fit` is a new object each render; whether there is one, and its max, are fixed for the table's life.
   }, [cells, digits, flex, fitting])
+  // A text value cut off with "…" carries its whole value as its tooltip; one that fits needs none.
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) {
+      return undefined
+    }
+    const titleCut = () => {
+      for (const v of Array.from(el.querySelectorAll<HTMLElement>('.dq-textv'))) {
+        const full = v.dataset.full ?? ''
+        const cut = v.scrollWidth > v.clientWidth + 1
+        if (cut || v.dataset.multiline !== undefined) {
+          v.title = full
+        } else {
+          v.removeAttribute('title')
+        }
+      }
+    }
+    titleCut()
+    const ro = new ResizeObserver(titleCut)
+    ro.observe(el)
+    return () => ro.disconnect()
+  })
   const hiddenCols = fit ? columns.length - fitted : 0
   const onHidden = fit?.onHidden
   useEffect(() => onHidden?.(hiddenCols), [hiddenCols, onHidden])
