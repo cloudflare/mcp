@@ -682,6 +682,31 @@ describe('apiReader', () => {
     expect((error as ApiReadError).text).toContain('failed before Cloudflare answered')
   })
 
+  it.each([
+    ['as plain text', () => new HttpResponse('denied', { status: 403 })],
+    ['over the read limit', () => new HttpResponse('x'.repeat(1024 * 1024 + 1), { status: 403 })]
+  ])('reviews a refusal whose body is %s, naming the scope to grant', async (_, answer) => {
+    server.use(http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, answer))
+    const error = await apiReader(context({ kind: 'oauth', scopes: [] }), signal, 'test')
+      .get(`/accounts/${ACCOUNT_ID}/workers/scripts`, z.unknown())
+      .catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ApiReadError)
+    expect((error as ApiReadError).status).toBe(403)
+    expect((error as ApiReadError).text).toContain('workers-scripts.read')
+  })
+
+  it('still refuses a successful answer that is not JSON', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () => new HttpResponse('ok'))
+    )
+    await expect(
+      apiReader(context(), signal, 'test').get(
+        `/accounts/${ACCOUNT_ID}/workers/scripts`,
+        z.unknown()
+      )
+    ).rejects.toBeInstanceOf(ApiReadUnsupported)
+  })
+
   it('refuses a body over the read limit', async () => {
     server.use(
       http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () =>
