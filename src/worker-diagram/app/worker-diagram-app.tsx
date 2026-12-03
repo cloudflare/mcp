@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App, applyHostFonts, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps'
 import type { McpUiHostContext } from '@modelcontextprotocol/ext-apps'
+import { isChatGptHost } from '../../mcp-apps/app-shell/host-name'
 import { DIAGRAM_TOOL_NAME } from '../contract'
 import type { WorkerDiagram } from '../contract'
 import { Diagram, ErrorCard, PendingCard } from './Diagram'
@@ -53,6 +54,18 @@ function applyHostStyles(ctx: McpUiHostContext | undefined) {
   }
 }
 
+/**
+ * `data-host="chatgpt"` for CSS, as mountMcpApp sets it: ChatGPT sizes an inline frame to its
+ * content however short, so the error card takes `--mcp-app-min-height` there.
+ */
+function applyHost(hostName: string | undefined, userAgent: string | undefined) {
+  if (isChatGptHost(hostName, userAgent)) {
+    document.documentElement.dataset.host = 'chatgpt'
+  } else {
+    delete document.documentElement.dataset.host
+  }
+}
+
 function applyDisplay(mode: string | undefined): 'inline' | 'fullscreen' {
   const next = mode === 'fullscreen' ? 'fullscreen' : 'inline'
   document.documentElement.dataset.display = next
@@ -73,6 +86,7 @@ function WorkerDiagramApp() {
 
     const syncHost = () => {
       const ctx = app.getHostContext()
+      applyHost(app.getHostVersion()?.name, ctx?.userAgent)
       applyTheme(ctx?.theme)
       applyHostStyles(ctx)
       setDisplayMode(applyDisplay(ctx?.displayMode))

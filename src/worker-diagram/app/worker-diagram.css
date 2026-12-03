@@ -1685,6 +1685,34 @@ body {
   }
 }
 
+/*
+ * The shared foundation's minimum for a short inline view (src/mcp-apps/app-shell/base.css, which
+ * this App doesn't load): 200 px in ChatGPT, which sizes an inline frame to its content however
+ * short, and nothing elsewhere or in fullscreen.
+ */
+:root {
+  --mcp-app-min-height: 0px;
+}
+:root[data-host='chatgpt']:not([data-display='fullscreen'], [data-display='pip']) {
+  --mcp-app-min-height: 200px;
+}
+
+/* The error card takes that height: its message fills the space above the footer, centred in it. */
+.wd-err-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-height: var(--mcp-app-min-height);
+}
+
+.wd-err-card > .wd-err-body {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  column-gap: 8px;
+}
+
 .wd-err-body {
   display: flex;
   align-items: flex-start;

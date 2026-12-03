@@ -1713,7 +1713,11 @@ export function ErrorCard({
   }
 
   return (
-    <section ref={cardRef} className="wd wd-state" aria-label="Worker architecture error">
+    <section
+      ref={cardRef}
+      className="wd wd-state wd-err-card"
+      aria-label="Worker architecture error"
+    >
       <div className="wd-err-body" role="alert">
         <WarningCircleIcon
           size={16}
