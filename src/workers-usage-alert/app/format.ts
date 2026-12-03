@@ -109,4 +109,4 @@ const BYTES: Formats = {
 
 export const formatsFor = (format: UnitFormat): Formats => (format === 'bytes' ? BYTES : COUNT)
 
-export const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+export { EMAIL } from '../../threshold-alert/form'

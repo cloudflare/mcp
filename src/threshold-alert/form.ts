@@ -54,6 +54,9 @@ export interface UndoFailure {
   readonly unconfirmed: boolean
 }
 
+/** An email address, as the card's To field and the write guard accept one. */
+export const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+
 export const EDITING: Phase = { kind: 'editing' }
 
 /**

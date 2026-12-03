@@ -44,9 +44,9 @@ export const LIMIT_TEXT_MAX = 1e15
 /**
  * Digits with either decimal mark: "1,5" and "1.5" are one and a half,
  * "1,500" and "1.500.000" are thousands (a group of exactly three digits
- * after the only kind of mark there is). Spaces and underscores group too.
+ * after the only kind of mark there is, with no unit after it). Spaces and underscores group too.
  */
-function readNumber(raw: string): number | null {
+function readNumber(raw: string, scaled: boolean): number | null {
   const s = raw.replaceAll(/[\s_\u00a0\u202f']/g, '')
   if (!/^\d[\d.,]*$|^[.,]\d+$/.test(s)) {
     return null
@@ -61,8 +61,9 @@ function readNumber(raw: string): number | null {
   } else if (dots + commas > 0) {
     const mark = dots ? '.' : ','
     const parts = s.split(mark)
+    // With a unit after it ("18.274K", "1,5 TB") one mark is the decimal mark; bare, "1.500" is thousands.
     const grouped =
-      parts.length > 2 || (parts[1]?.length === 3 && parts[0] !== '0' && parts[0] !== '')
+      parts.length > 2 || (!scaled && parts[1]?.length === 3 && parts[0] !== '0' && parts[0] !== '')
     t = grouped ? parts.join('') : parts.join('.')
   }
   const n = Number(t)
@@ -82,8 +83,8 @@ export function parseLimitText(text: string, format: UnitFormat, bareUnit = 1): 
   if (!m) {
     return null
   }
-  const n = readNumber(m[1])
   const suffix = m[2].toLowerCase()
+  const n = readNumber(m[1], suffix !== '')
   const scale =
     format === 'bytes'
       ? suffix === ''

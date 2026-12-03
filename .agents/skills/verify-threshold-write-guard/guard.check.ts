@@ -8,8 +8,10 @@
  *    every preset, limit the card can hold and address it can send.
  * G2 sound: a call is accepted only if it is a delete by id, or a create or
  *    update whose body equals preset.policy(account, limit, email) for
- *    some limit > 0 and email. The oracle searches the
- *    body's own numbers and strings for such a pair.
+ *    some limit > 0 and email ADDRESS, except that its name may render the
+ *    number as another host's Intl would ("1,5 TB", "1.5TB", a no-break
+ *    space). The oracle searches the body's own numbers and strings for such
+ *    a pair and lists those renderings itself.
  * G3 recognised: a card's body, as listed back from Cloudflare, is recognised
  *    by its own preset with the card's threshold and the right kind, and by no
  *    preset of another unit among the App's related presets.
@@ -106,6 +108,19 @@ function leaves(
   return out
 }
 
+/** An email address: one @, no spaces, a dot in the domain. */
+const isAddress = (s: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s)
+
+/** The names a card could send for this policy: its own, and its number as other ICU data writes it. */
+function namesFor(preset: ThresholdAlertPreset, own: string): Set<string> {
+  const out = new Set([own])
+  const [head, tail] = preset.name('\u0000').split('\u0000')
+  const label = own.slice(head.length, own.length - tail.length)
+  for (const l of [label, label.replace('.', ',')])
+    for (const space of [' ', '', '\u00a0', '\u202f']) out.add(head + l.replace(' ', space) + tail)
+  return out
+}
+
 /** G2's oracle: is this call one the preset's card could have made? */
 function oracle(preset: ThresholdAlertPreset, call: ToolCall): boolean {
   const [create, update, remove] = preset.target.tools
@@ -126,11 +141,21 @@ function oracle(preset: ThresholdAlertPreset, call: ToolCall): boolean {
   if (args.headers !== undefined) return false
   if (call.name === remove) return args.body === undefined
   const { nums, strs } = leaves(args.body)
-  const want = canonical(args.body)
+  const body = args.body as Record<string, unknown> | undefined
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false
+  const { name, ...rest } = body
+  const wantRest = canonical(rest)
   for (const limit of nums) {
     if (!(limit > 0) || !Number.isFinite(limit)) continue
-    for (const email of strs)
-      if (canonical(preset.policy(path.account_id, limit, email)) === want) return true
+    for (const email of strs) {
+      if (!isAddress(email)) continue
+      const { name: built, ...builtRest } = preset.policy(path.account_id, limit, email) as Record<
+        string,
+        unknown
+      >
+      if (canonical(builtRest) !== wantRest) continue
+      if (typeof name === 'string' && namesFor(preset, String(built)).has(name)) return true
+    }
   }
   return false
 }

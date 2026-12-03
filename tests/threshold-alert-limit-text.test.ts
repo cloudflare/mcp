@@ -21,7 +21,9 @@ describe('parseLimitText: a threshold as the user types it', () => {
     ['50.000.000', 50e6],
     ['1 250 000', 1_250_000],
     ['25000', 25_000],
-    ['0.5M', 500_000]
+    ['0.5M', 500_000],
+    ['18.274K', 18_274],
+    ['1.500', 1500]
   ])('count %s → %d', (text, want) => {
     expect(parseLimitText(text, 'count')).toBe(want)
   })
