@@ -5,8 +5,10 @@ import { operation, tools as generatedTools } from '../src/generated/forge-mcp'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { clearSpec, seedSpec } from './helpers/spec'
+import { replaceLoneSurrogates } from '../src/lone-surrogates'
 import {
   MCP_URL,
+  type McpToolResult,
   mcpToolCallRequest,
   mcpToolListRequest,
   modernMcpRequest,
@@ -141,6 +143,31 @@ describe('generated direct tools (?codemode=false)', () => {
     expect(called?.searchParams.get('name')).toBe('prod')
     expect(called?.searchParams.get('per_page')).toBe('5')
     expect(auth).toBe(`Bearer ${ACCOUNT_TOKEN}`)
+  })
+
+  it('sends a lone surrogate from the API as U+FFFD, not an escape strict JSON parsers refuse', async () => {
+    server.use(
+      http.get(
+        `${API_BASE}/accounts/${ACCOUNT_ID}/d1/database`,
+        () =>
+          // The API's own JSON can carry half of a surrogate pair.
+          new HttpResponse(
+            `{"success":true,"errors":[],"messages":[],"result":[{"name":"db \\ud83d"}]}`,
+            {
+              headers: { 'Content-Type': 'application/json' }
+            }
+          )
+      )
+    )
+
+    const req = new Request(FORGE_URL, mcpToolCallRequest(ACCOUNT_TOKEN, 'd1_list', {}))
+    const message: unknown = JSON.parse(await (await exports.default.fetch(req)).text())
+    const text = toolText(message as McpToolResult)
+
+    // Neither the message nor the JSON in its text holds a lone surrogate.
+    expect(replaceLoneSurrogates(message)).toBe(message)
+    expect(text).toContain('db \uFFFD')
+    expect(text).not.toMatch(/\\ud[89ab]/i)
   })
 
   it('sends a body in the media type its value fits: text as it is, an object as multipart', async () => {

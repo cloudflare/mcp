@@ -16,6 +16,8 @@
  * instead of cutting every record down to a few fields.
  */
 
+import { replaceLoneSurrogates } from './lone-surrogates'
+
 const CHARS_PER_TOKEN = 4
 const MAX_TOKENS = 6000
 const MAX_CHARS = MAX_TOKENS * CHARS_PER_TOKEN
@@ -60,7 +62,8 @@ export function stringifyResponse(content: unknown): string {
   if (typeof content === 'string') {
     return content
   }
-  return JSON.stringify(content, null, 2) ?? String(content)
+  // A lone surrogate would be written as an escape strict JSON parsers refuse.
+  return JSON.stringify(replaceLoneSurrogates(content), null, 2) ?? String(content)
 }
 
 /**
@@ -72,15 +75,17 @@ export function stringifyResponse(content: unknown): string {
  * JSON that fits. Other oversized text is sliced and followed by a notice with
  * the original size, so the agent knows to narrow its request.
  */
-export function truncateResponse(content: unknown): string {
-  if (typeof content === 'string') {
-    if (content.length <= MAX_CHARS) {
-      return content
+export function truncateResponse(value: unknown): string {
+  if (typeof value === 'string') {
+    if (value.length <= MAX_CHARS) {
+      return value
     }
-    const json = parseJsonContainer(content)
-    return json === undefined ? truncateText(content) : shrinkToText(json)
+    const json = parseJsonContainer(value)
+    return json === undefined ? truncateText(value) : shrinkToText(replaceLoneSurrogates(json))
   }
 
+  // A lone surrogate would be written as an escape strict JSON parsers refuse.
+  const content = replaceLoneSurrogates(value)
   const compact: string | undefined = JSON.stringify(content)
   if (compact === undefined) {
     return String(content)
@@ -95,9 +100,31 @@ export function truncateResponse(content: unknown): string {
   return pretty.length <= MAX_CHARS ? pretty : compact
 }
 
+/**
+ * The first `end` UTF-16 code units of `text`, one fewer when the cut would
+ * split a surrogate pair, so an emoji is kept or dropped whole rather than
+ * leaving half of it behind (see `src/lone-surrogates.ts`).
+ */
+function sliceWholeCharacters(text: string, end: number): string {
+  const splitsPair =
+    end > 0 &&
+    end < text.length &&
+    isHighSurrogate(text.charCodeAt(end - 1)) &&
+    isLowSurrogate(text.charCodeAt(end))
+  return text.slice(0, splitsPair ? end - 1 : end)
+}
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff
+}
+
 function truncateText(text: string): string {
   const estimatedTokens = Math.ceil(text.length / CHARS_PER_TOKEN)
-  return `${text.slice(0, MAX_CHARS)}\n\n${TRUNCATION_MARKER}\nResponse was ~${estimatedTokens.toLocaleString()} tokens (limit: ${MAX_TOKENS.toLocaleString()}). Use more specific queries to reduce response size.`
+  return `${sliceWholeCharacters(text, MAX_CHARS)}\n\n${TRUNCATION_MARKER}\nResponse was ~${estimatedTokens.toLocaleString()} tokens (limit: ${MAX_TOKENS.toLocaleString()}). Use more specific queries to reduce response size.`
 }
 
 /** Parse text holding a JSON object or array. Anything else is plain text. */
@@ -195,11 +222,11 @@ function shrink(value: Json, maxChars: number): Json {
 function shrinkString(value: string, maxChars: number): string {
   const suffix = ` ${TRUNCATION_MARKER} ${value.length.toLocaleString()} chars`
   let keep = Math.max(0, maxChars - suffix.length - 2)
-  let out = value.slice(0, keep) + suffix
+  let out = sliceWholeCharacters(value, keep) + suffix
   // Escapes inflate the serialized form; back off until it fits.
   while (keep > 0 && size(out) > maxChars) {
     keep = Math.max(0, keep - (size(out) - maxChars))
-    out = value.slice(0, keep) + suffix
+    out = sliceWholeCharacters(value, keep) + suffix
   }
   // No room for a prefix and the size note: keep as much of the marker as fits.
   return size(out) <= maxChars ? out : TRUNCATION_MARKER.slice(0, Math.max(0, maxChars - 2))
