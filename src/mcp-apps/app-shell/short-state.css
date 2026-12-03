@@ -104,6 +104,17 @@
   display: flex;
   pointer-events: none;
 }
+/*
+ * Copy long enough to reach the drawing (a Worker's refusal: H4-01) puts the drawing under it instead, standing
+ * on the card's floor, and the card grows: text is never over the drawing. ShortState measures and sets
+ * data-art="below".
+ */
+.mcp-app-state[data-art='below'] .mcp-ss-stage {
+  position: static;
+  align-self: flex-end;
+  margin-block: -4px -16px;
+  margin-inline-end: -16px;
+}
 /* Ink enough to read as a drawing, faint enough that copy over its edge stays the thing you read. */
 .mcp-ss-art {
   display: block;
@@ -148,6 +159,9 @@
   }
   .mcp-ss-stage {
     inset-inline-end: -56px;
+  }
+  .mcp-app-state[data-art='below'] .mcp-ss-stage {
+    margin-inline-end: -72px;
   }
   .mcp-ss-art {
     height: 96px;
