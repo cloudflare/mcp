@@ -162,11 +162,7 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
     if (!peek || peek.settled) {
       return
     }
-    const next = nextPeek(
-      peek,
-      peekable(answer[0]),
-      cardHeight(sectionRef.current)
-    )
+    const next = nextPeek(peek, peekable(answer[0]), cardHeight(sectionRef.current))
     if (next !== peek) {
       setPeek(next)
     }
