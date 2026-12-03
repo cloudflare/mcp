@@ -10,7 +10,7 @@ import { MCP_APP_RESOURCES, registerMcpApps } from './mcp-apps/registry'
 import { MCP_APPS_EXTENSION_ID } from './mcp-apps/capability'
 import { attachMetrics } from './metrics'
 import { SERVER_INFO } from './constants'
-import { stringifyResponse, truncateResponse } from './truncate'
+import { formatterFor, stringifyResponse, truncateResponse } from './truncate'
 import type { AuthProps } from './auth/types'
 import { registerEventMethods } from './events/methods'
 import type { EventEnvironment } from './events/state'
@@ -122,7 +122,17 @@ export function createServer(
   // Without MCP Apps, the Apps' tools are plain tools whose JSON text result is
   // the text-only fallback, and the writes only their views make aren't
   // registered: about 25 KB of `tools/list` the model must not call.
-  registerMcpApps(server, { props, connection, scopeChallenge }, undefined, { view: mcpApps })
+  registerMcpApps(
+    server,
+    {
+      props,
+      connection,
+      scopeChallenge,
+      formatResult: formatterFor(undefined, truncateToolResult)
+    },
+    undefined,
+    { view: mcpApps }
+  )
   if (mcpApps) {
     registerAppGeneratedTools(server, { props, connection, scopeChallenge })
   }

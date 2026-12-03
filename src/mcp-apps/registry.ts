@@ -4,7 +4,7 @@ import type { StaticResource } from '../skills/handlers'
 // App imports, one per line.
 import { usageAlertApp } from '../usage-alert/tool'
 import { APP_TOOL_CALL_REFUSED } from './define'
-import type { AppContext, AppToolArguments, McpApp } from './define'
+import type { AppContext, AppToolArguments, AppToolCallCheck, McpApp } from './define'
 import { withoutAppView } from './capability'
 
 const apps: Array<McpApp> = []
@@ -46,17 +46,28 @@ export const MCP_APP_GENERATED_TOOLS: ReadonlyArray<Tool> = [
  * can share one tool (every notification-policy preset writes with
  * `alerting_policies_create`), so any of them is enough. Refused, the first
  * such App's reason is given, else {@link APP_TOOL_CALL_REFUSED}.
+ *
+ * @throws the first writer's error, such as an `ApiReadError` for a read it
+ *   needed, when no writer serves the call.
  */
-export function appToolCallRefusal(
+export async function appToolCallRefusal(
   name: string,
   args: AppToolArguments,
+  check: AppToolCallCheck,
   apps: ReadonlyArray<McpApp> = MCP_APPS
-): string | undefined {
+): Promise<string | undefined> {
   const writers = apps.filter((app) => app.appTools.some((tool) => tool.name === name))
-  const reasons = writers.map((app) => app.appToolCallRefusal(name, args))
-  if (reasons.includes(undefined)) {
+  const settled = await Promise.allSettled(
+    writers.map((app) => app.appToolCallRefusal(name, args, check))
+  )
+  if (settled.some((answer) => answer.status === 'fulfilled' && answer.value === undefined)) {
     return undefined
   }
+  const failed = settled.find((answer) => answer.status === 'rejected')
+  if (failed) {
+    throw failed.reason
+  }
+  const reasons = settled.flatMap((answer) => (answer.status === 'fulfilled' ? [answer.value] : []))
   return reasons[0] ?? APP_TOOL_CALL_REFUSED(name)
 }
 
