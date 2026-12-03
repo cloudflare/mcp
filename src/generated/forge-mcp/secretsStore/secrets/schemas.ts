@@ -91,7 +91,8 @@ export const secrets$$store_inheritable_scopes: JSONObject = {
           "dex",
           "access",
           "containers",
-          "websearch"
+          "websearch",
+          "agents"
         ],
         "type": "string"
       },
@@ -136,7 +137,8 @@ export const secrets$$store_scopes: JSONObject = {
       "dex",
       "access",
       "containers",
-      "websearch"
+      "websearch",
+      "agents"
     ],
     "type": "string"
   },

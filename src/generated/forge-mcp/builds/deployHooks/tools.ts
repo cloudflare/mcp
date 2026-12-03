@@ -93,6 +93,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Workers CI Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-ci.write"
         ]
       },
       responses: {
@@ -207,6 +210,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Workers CI Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-ci.write"
         ]
       },
       responses: {
@@ -314,8 +320,14 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/builds/workers/${"script_name"}/deploy_hooks/${"deploy_hook_uuid"}`,
       extensions: {
         "x-api-token-group": [
+          "Workers Metadata Read-Only",
           "Workers CI Write",
           "Workers CI Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-ci.read",
+          "workers-ci.write",
+          "workers-scripts.metadata_read"
         ]
       },
       responses: {
@@ -420,8 +432,14 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/builds/workers/${"script_name"}/deploy_hooks`,
       extensions: {
         "x-api-token-group": [
+          "Workers Metadata Read-Only",
           "Workers CI Write",
           "Workers CI Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-ci.read",
+          "workers-ci.write",
+          "workers-scripts.metadata_read"
         ]
       },
       responses: {
@@ -452,6 +470,131 @@ export const tools: readonly Tool[] = [
           "builds_APIResponse": builds_APIResponse,
           "builds_ApiError": builds_ApiError,
           "builds_DetailedDeployHookResponse": builds_DetailedDeployHookResponse,
+          "builds_ErrorResponse": builds_ErrorResponse,
+          "builds_PaginationInfo": builds_PaginationInfo,
+        },
+      },
+    },
+  },
+  {
+    name: "builds_deployHooks_replace",
+    title: "Update a deploy hook",
+    description: "Replace the name and target branch for a deploy hook.\n\nPUT /accounts/{account_id}/builds/workers/{script_name}/deploy_hooks/{deploy_hook_uuid}",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "body": {
+          "$ref": "#/$defs/builds_CreateDeployHookRequest"
+        },
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Account identifier.",
+              "type": "string"
+            },
+            "deploy_hook_uuid": {
+              "description": "UUID of the deploy hook, as returned by deploy-hooks list.",
+              "format": "uuid",
+              "type": "string"
+            },
+            "script_name": {
+              "description": "Name or script tag of the Worker.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "script_name",
+            "deploy_hook_uuid"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path",
+        "body"
+      ],
+      additionalProperties: false,
+      $defs: {
+        "builds_CreateDeployHookRequest": builds_CreateDeployHookRequest,
+      },
+    },
+    outputSchema: {
+      "allOf": [
+        {
+          "$ref": "#/$defs/builds_APIResponse"
+        },
+        {
+          "properties": {
+            "result": {
+              "$ref": "#/$defs/builds_DeployHookResponse"
+            }
+          },
+          "type": "object"
+        }
+      ],
+      $defs: {
+        "builds_APIResponse": builds_APIResponse,
+        "builds_ApiError": builds_ApiError,
+        "builds_DeployHookResponse": builds_DeployHookResponse,
+        "builds_PaginationInfo": builds_PaginationInfo,
+      },
+    },
+    annotations: {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Update a deploy hook"
+    },
+    [OPERATION]: {
+      method: "PUT",
+      path: "/accounts/{account_id}/builds/workers/{script_name}/deploy_hooks/{deploy_hook_uuid}",
+      pathOf: encodePath`/accounts/${"account_id"}/builds/workers/${"script_name"}/deploy_hooks/${"deploy_hook_uuid"}`,
+      body: { mediaTypes: ["application/json"] },
+      extensions: {
+        "x-api-token-group": [
+          "Workers CI Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-ci.write"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/builds_APIResponse"
+              },
+              {
+                "properties": {
+                  "result": {
+                    "$ref": "#/$defs/builds_DeployHookResponse"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "400": {
+            "$ref": "#/$defs/builds_ErrorResponse"
+          },
+          "401": {
+            "$ref": "#/$defs/builds_ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/$defs/builds_ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/$defs/builds_ErrorResponse"
+          }
+        },
+        $defs: {
+          "builds_APIResponse": builds_APIResponse,
+          "builds_ApiError": builds_ApiError,
+          "builds_DeployHookResponse": builds_DeployHookResponse,
           "builds_ErrorResponse": builds_ErrorResponse,
           "builds_PaginationInfo": builds_PaginationInfo,
         },
@@ -552,128 +695,6 @@ export const tools: readonly Tool[] = [
           "builds_ErrorResponse": builds_ErrorResponse,
           "builds_PaginationInfo": builds_PaginationInfo,
           "builds_TriggerDeployHookResponse": builds_TriggerDeployHookResponse,
-        },
-      },
-    },
-  },
-  {
-    name: "builds_deployHooks_update",
-    title: "Update a deploy hook",
-    description: "Replace the name and target branch for a deploy hook.\n\nPUT /accounts/{account_id}/builds/workers/{script_name}/deploy_hooks/{deploy_hook_uuid}",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "body": {
-          "$ref": "#/$defs/builds_CreateDeployHookRequest"
-        },
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "description": "Account identifier.",
-              "type": "string"
-            },
-            "deploy_hook_uuid": {
-              "description": "UUID of the deploy hook, as returned by deploy-hooks list.",
-              "format": "uuid",
-              "type": "string"
-            },
-            "script_name": {
-              "description": "Name or script tag of the Worker.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id",
-            "script_name",
-            "deploy_hook_uuid"
-          ],
-          "type": "object"
-        }
-      },
-      required: [
-        "path",
-        "body"
-      ],
-      additionalProperties: false,
-      $defs: {
-        "builds_CreateDeployHookRequest": builds_CreateDeployHookRequest,
-      },
-    },
-    outputSchema: {
-      "allOf": [
-        {
-          "$ref": "#/$defs/builds_APIResponse"
-        },
-        {
-          "properties": {
-            "result": {
-              "$ref": "#/$defs/builds_DeployHookResponse"
-            }
-          },
-          "type": "object"
-        }
-      ],
-      $defs: {
-        "builds_APIResponse": builds_APIResponse,
-        "builds_ApiError": builds_ApiError,
-        "builds_DeployHookResponse": builds_DeployHookResponse,
-        "builds_PaginationInfo": builds_PaginationInfo,
-      },
-    },
-    annotations: {
-      "destructiveHint": true,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Update a deploy hook"
-    },
-    [OPERATION]: {
-      method: "PUT",
-      path: "/accounts/{account_id}/builds/workers/{script_name}/deploy_hooks/{deploy_hook_uuid}",
-      pathOf: encodePath`/accounts/${"account_id"}/builds/workers/${"script_name"}/deploy_hooks/${"deploy_hook_uuid"}`,
-      body: { mediaTypes: ["application/json"] },
-      extensions: {
-        "x-api-token-group": [
-          "Workers CI Write"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/builds_APIResponse"
-              },
-              {
-                "properties": {
-                  "result": {
-                    "$ref": "#/$defs/builds_DeployHookResponse"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          },
-          "400": {
-            "$ref": "#/$defs/builds_ErrorResponse"
-          },
-          "401": {
-            "$ref": "#/$defs/builds_ErrorResponse"
-          },
-          "404": {
-            "$ref": "#/$defs/builds_ErrorResponse"
-          },
-          "409": {
-            "$ref": "#/$defs/builds_ErrorResponse"
-          }
-        },
-        $defs: {
-          "builds_APIResponse": builds_APIResponse,
-          "builds_ApiError": builds_ApiError,
-          "builds_DeployHookResponse": builds_DeployHookResponse,
-          "builds_ErrorResponse": builds_ErrorResponse,
-          "builds_PaginationInfo": builds_PaginationInfo,
         },
       },
     },

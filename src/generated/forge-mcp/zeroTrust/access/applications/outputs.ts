@@ -1424,6 +1424,14 @@ export const access_mcp_props: JSONObject = {
  */
 export const access_oauth_configuration: JSONObject = {
   "properties": {
+    "device_authorization": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "dynamic_client_registration": {
       "properties": {
         "allow_any_on_localhost": {

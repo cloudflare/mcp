@@ -126,12 +126,6 @@ export const tools: readonly Tool[] = [
               "code": {
                 "type": "number"
               },
-              "custom_feed_count": {
-                "type": "integer"
-              },
-              "custom_feed_limit": {
-                "type": "integer"
-              },
               "expected": {
                 "type": "string"
               },
@@ -143,18 +137,6 @@ export const tools: readonly Tool[] = [
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "reason": {
-                "enum": [
-                  "threat_signals_feed_limit",
-                  "free_custom_skills_disabled",
-                  "free_skill_run_disabled",
-                  "free_tier_reconciliation_in_progress",
-                  "free_tier_reconciliation_failed",
-                  "raw_content_expired",
-                  "curated_visibility_changed"
-                ],
-                "type": "string"
               }
             },
             "required": [
@@ -315,6 +297,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -341,12 +326,6 @@ export const tools: readonly Tool[] = [
                     "code": {
                       "type": "number"
                     },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
                     "expected": {
                       "type": "string"
                     },
@@ -358,18 +337,6 @@ export const tools: readonly Tool[] = [
                         "type": "string"
                       },
                       "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -543,13 +510,7 @@ export const tools: readonly Tool[] = [
                     },
                     "reason": {
                       "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
+                        "threat_signals_feed_limit"
                       ],
                       "type": "string"
                     }
@@ -567,12 +528,6 @@ export const tools: readonly Tool[] = [
                     "code": {
                       "type": "number"
                     },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
                     "expected": {
                       "type": "string"
                     },
@@ -584,18 +539,6 @@ export const tools: readonly Tool[] = [
                         "type": "string"
                       },
                       "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -631,12 +574,6 @@ export const tools: readonly Tool[] = [
                     "code": {
                       "type": "number"
                     },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
                     "expected": {
                       "type": "string"
                     },
@@ -648,18 +585,6 @@ export const tools: readonly Tool[] = [
                         "type": "string"
                       },
                       "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -675,12 +600,6 @@ export const tools: readonly Tool[] = [
                     "code": {
                       "type": "number"
                     },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
                     "expected": {
                       "type": "string"
                     },
@@ -692,18 +611,6 @@ export const tools: readonly Tool[] = [
                         "type": "string"
                       },
                       "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -739,12 +646,6 @@ export const tools: readonly Tool[] = [
                     "code": {
                       "type": "number"
                     },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
                     "expected": {
                       "type": "string"
                     },
@@ -756,18 +657,6 @@ export const tools: readonly Tool[] = [
                         "type": "string"
                       },
                       "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -783,12 +672,6 @@ export const tools: readonly Tool[] = [
                     "code": {
                       "type": "number"
                     },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
                     "expected": {
                       "type": "string"
                     },
@@ -800,18 +683,6 @@ export const tools: readonly Tool[] = [
                         "type": "string"
                       },
                       "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -896,12 +767,6 @@ export const tools: readonly Tool[] = [
               "code": {
                 "type": "number"
               },
-              "custom_feed_count": {
-                "type": "integer"
-              },
-              "custom_feed_limit": {
-                "type": "integer"
-              },
               "expected": {
                 "type": "string"
               },
@@ -913,18 +778,6 @@ export const tools: readonly Tool[] = [
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "reason": {
-                "enum": [
-                  "threat_signals_feed_limit",
-                  "free_custom_skills_disabled",
-                  "free_skill_run_disabled",
-                  "free_tier_reconciliation_in_progress",
-                  "free_tier_reconciliation_failed",
-                  "raw_content_expired",
-                  "curated_visibility_changed"
-                ],
-                "type": "string"
               }
             },
             "required": [
@@ -1084,6 +937,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -1110,11 +966,479 @@ export const tools: readonly Tool[] = [
                     "code": {
                       "type": "number"
                     },
-                    "custom_feed_count": {
-                      "type": "integer"
+                    "expected": {
+                      "type": "string"
                     },
-                    "custom_feed_limit": {
-                      "type": "integer"
+                    "message": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "result": {
+                "properties": {
+                  "category_id": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "category_name": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "created_at": {
+                    "type": "string"
+                  },
+                  "curated_feed_id": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "display_name": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "last_polled_at": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "poll_interval_s": {
+                    "type": "integer"
+                  },
+                  "source_type": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "subscribed_at": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "tagging_enabled": {
+                    "type": "boolean"
+                  },
+                  "title": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "updated_at": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "category_id",
+                  "category_name",
+                  "created_at",
+                  "curated_feed_id",
+                  "display_name",
+                  "enabled",
+                  "id",
+                  "last_polled_at",
+                  "poll_interval_s",
+                  "source_type",
+                  "status",
+                  "subscribed_at",
+                  "tagging_enabled",
+                  "title",
+                  "updated_at",
+                  "url"
+                ],
+                "type": "object"
+              },
+              "success": {
+                "enum": [
+                  true
+                ],
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "messages",
+              "result",
+              "success"
+            ],
+            "type": "object"
+          },
+          "4XX": null
+        },
+      },
+    },
+  },
+  {
+    name: "cloudforceOne_threatSignals_feeds_edit",
+    title: "Update Threat Signals feed",
+    description: "Updates a Threat Signals feed subscription.\n\nPATCH /accounts/{account_id}/cloudforce-one/v2/threat-signals/feeds/{feed_id}",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "body": {
+          "properties": {
+            "category_id": {
+              "description": "One of the predefined Threat Signals feed categories; see GET /:account_id/v2/threat-signals/categories.",
+              "oneOf": [
+                {
+                  "enum": [
+                    "b12a0fd6-f7b9-5393-9ef3-f888d506c550",
+                    "d5b70eaa-626f-5761-b55b-6d9590df49fb",
+                    "3b572d2b-890d-5286-9433-f18c85079030",
+                    "17f90d3b-37d3-5241-8ad4-7d6abbc2006c",
+                    "c68f28e9-7e8f-5d4b-853b-f3076893a9ee",
+                    "bb0e4a94-38ab-5c14-80a7-28cee9f4b139",
+                    "b1ef66d9-a73c-58dc-b269-22d34dfd11f4",
+                    "ab02a976-0a20-5c76-a553-7f6325afacfe"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "display_name": {
+              "description": "Override the feed's display name. Null clears it; omit to keep existing or derived value.",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "enabled": {
+              "description": "Whether to actively poll the feed. Omit to keep current value.",
+              "type": "boolean"
+            },
+            "poll_interval_s": {
+              "description": "New polling interval in seconds (60-86400). Omit to keep current value.",
+              "type": "integer"
+            },
+            "tagging_enabled": {
+              "description": "When enabled, new articles from this feed are tagged automatically by AI. Changes apply to articles processed afterwards. Omit to keep current value.",
+              "type": "boolean"
+            },
+            "title": {
+              "description": "Override the feed's title. Null clears it; omit to keep existing or derived value.",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "type": "string"
+            },
+            "feed_id": {
+              "description": "UUID of the Threat Signals feed",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "feed_id"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path"
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      "properties": {
+        "errors": {
+          "items": {
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "messages": {
+          "items": {
+            "properties": {
+              "code": {
+                "type": "number"
+              },
+              "expected": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "path": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "result": {
+          "properties": {
+            "category_id": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "category_name": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "created_at": {
+              "type": "string"
+            },
+            "curated_feed_id": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "display_name": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "last_polled_at": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "poll_interval_s": {
+              "type": "integer"
+            },
+            "source_type": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string"
+            },
+            "subscribed_at": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "tagging_enabled": {
+              "type": "boolean"
+            },
+            "title": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "updated_at": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "category_id",
+            "category_name",
+            "created_at",
+            "curated_feed_id",
+            "display_name",
+            "enabled",
+            "id",
+            "last_polled_at",
+            "poll_interval_s",
+            "source_type",
+            "status",
+            "subscribed_at",
+            "tagging_enabled",
+            "title",
+            "updated_at",
+            "url"
+          ],
+          "type": "object"
+        },
+        "success": {
+          "enum": [
+            true
+          ],
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "errors",
+        "messages",
+        "result",
+        "success"
+      ],
+      "type": "object",
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Update Threat Signals feed"
+    },
+    [OPERATION]: {
+      method: "PATCH",
+      path: "/accounts/{account_id}/cloudforce-one/v2/threat-signals/feeds/{feed_id}",
+      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/v2/threat-signals/feeds/${"feed_id"}`,
+      body: { mediaTypes: ["application/json"] },
+      extensions: {
+        "x-api-token-group": [
+          "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "number"
                     },
                     "expected": {
                       "type": "string"
@@ -1127,18 +1451,6 @@ export const tools: readonly Tool[] = [
                         "type": "string"
                       },
                       "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -1351,6 +1663,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -1453,12 +1769,6 @@ export const tools: readonly Tool[] = [
               "code": {
                 "type": "number"
               },
-              "custom_feed_count": {
-                "type": "integer"
-              },
-              "custom_feed_limit": {
-                "type": "integer"
-              },
               "expected": {
                 "type": "string"
               },
@@ -1470,18 +1780,6 @@ export const tools: readonly Tool[] = [
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "reason": {
-                "enum": [
-                  "threat_signals_feed_limit",
-                  "free_custom_skills_disabled",
-                  "free_skill_run_disabled",
-                  "free_tier_reconciliation_in_progress",
-                  "free_tier_reconciliation_failed",
-                  "raw_content_expired",
-                  "curated_visibility_changed"
-                ],
-                "type": "string"
               }
             },
             "required": [
@@ -1687,6 +1985,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -1713,12 +2015,6 @@ export const tools: readonly Tool[] = [
                     "code": {
                       "type": "number"
                     },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
                     "expected": {
                       "type": "string"
                     },
@@ -1730,18 +2026,6 @@ export const tools: readonly Tool[] = [
                         "type": "string"
                       },
                       "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -1931,12 +2215,6 @@ export const tools: readonly Tool[] = [
                     "code": {
                       "type": "number"
                     },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
                     "expected": {
                       "type": "string"
                     },
@@ -1948,18 +2226,6 @@ export const tools: readonly Tool[] = [
                         "type": "string"
                       },
                       "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -1975,12 +2241,6 @@ export const tools: readonly Tool[] = [
                     "code": {
                       "type": "number"
                     },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
                     "expected": {
                       "type": "string"
                     },
@@ -1992,18 +2252,6 @@ export const tools: readonly Tool[] = [
                         "type": "string"
                       },
                       "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -2174,6 +2422,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -2249,513 +2500,6 @@ export const tools: readonly Tool[] = [
             },
             "required": [
               "errors",
-              "result",
-              "success"
-            ],
-            "type": "object"
-          },
-          "4XX": null
-        },
-      },
-    },
-  },
-  {
-    name: "cloudforceOne_threatSignals_feeds_update",
-    title: "Update Threat Signals feed",
-    description: "Updates a Threat Signals feed subscription.\n\nPATCH /accounts/{account_id}/cloudforce-one/v2/threat-signals/feeds/{feed_id}",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "body": {
-          "properties": {
-            "category_id": {
-              "description": "One of the predefined Threat Signals feed categories; see GET /:account_id/v2/threat-signals/categories.",
-              "oneOf": [
-                {
-                  "enum": [
-                    "b12a0fd6-f7b9-5393-9ef3-f888d506c550",
-                    "d5b70eaa-626f-5761-b55b-6d9590df49fb",
-                    "3b572d2b-890d-5286-9433-f18c85079030",
-                    "17f90d3b-37d3-5241-8ad4-7d6abbc2006c",
-                    "c68f28e9-7e8f-5d4b-853b-f3076893a9ee",
-                    "bb0e4a94-38ab-5c14-80a7-28cee9f4b139",
-                    "b1ef66d9-a73c-58dc-b269-22d34dfd11f4",
-                    "ab02a976-0a20-5c76-a553-7f6325afacfe"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "display_name": {
-              "description": "Override the feed's display name. Null clears it; omit to keep existing or derived value.",
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "enabled": {
-              "description": "Whether to actively poll the feed. Omit to keep current value.",
-              "type": "boolean"
-            },
-            "poll_interval_s": {
-              "description": "New polling interval in seconds (60-86400). Omit to keep current value.",
-              "type": "integer"
-            },
-            "tagging_enabled": {
-              "description": "When enabled, new articles from this feed are tagged automatically by AI. Changes apply to articles processed afterwards. Omit to keep current value.",
-              "type": "boolean"
-            },
-            "title": {
-              "description": "Override the feed's title. Null clears it; omit to keep existing or derived value.",
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          "type": "object"
-        },
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "type": "string"
-            },
-            "feed_id": {
-              "description": "UUID of the Threat Signals feed",
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id",
-            "feed_id"
-          ],
-          "type": "object"
-        }
-      },
-      required: [
-        "path"
-      ],
-      additionalProperties: false,
-    },
-    outputSchema: {
-      "properties": {
-        "errors": {
-          "items": {
-            "properties": {
-              "message": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "message"
-            ],
-            "type": "object"
-          },
-          "type": "array"
-        },
-        "messages": {
-          "items": {
-            "properties": {
-              "code": {
-                "type": "number"
-              },
-              "custom_feed_count": {
-                "type": "integer"
-              },
-              "custom_feed_limit": {
-                "type": "integer"
-              },
-              "expected": {
-                "type": "string"
-              },
-              "message": {
-                "type": "string"
-              },
-              "path": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "reason": {
-                "enum": [
-                  "threat_signals_feed_limit",
-                  "free_custom_skills_disabled",
-                  "free_skill_run_disabled",
-                  "free_tier_reconciliation_in_progress",
-                  "free_tier_reconciliation_failed",
-                  "raw_content_expired",
-                  "curated_visibility_changed"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "message"
-            ],
-            "type": "object"
-          },
-          "type": "array"
-        },
-        "result": {
-          "properties": {
-            "category_id": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "category_name": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "created_at": {
-              "type": "string"
-            },
-            "curated_feed_id": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "display_name": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "enabled": {
-              "type": "boolean"
-            },
-            "id": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "last_polled_at": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "poll_interval_s": {
-              "type": "integer"
-            },
-            "source_type": {
-              "type": "string"
-            },
-            "status": {
-              "type": "string"
-            },
-            "subscribed_at": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "tagging_enabled": {
-              "type": "boolean"
-            },
-            "title": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "updated_at": {
-              "type": "string"
-            },
-            "url": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "category_id",
-            "category_name",
-            "created_at",
-            "curated_feed_id",
-            "display_name",
-            "enabled",
-            "id",
-            "last_polled_at",
-            "poll_interval_s",
-            "source_type",
-            "status",
-            "subscribed_at",
-            "tagging_enabled",
-            "title",
-            "updated_at",
-            "url"
-          ],
-          "type": "object"
-        },
-        "success": {
-          "enum": [
-            true
-          ],
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "errors",
-        "messages",
-        "result",
-        "success"
-      ],
-      "type": "object",
-    },
-    annotations: {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Update Threat Signals feed"
-    },
-    [OPERATION]: {
-      method: "PATCH",
-      path: "/accounts/{account_id}/cloudforce-one/v2/threat-signals/feeds/{feed_id}",
-      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/v2/threat-signals/feeds/${"feed_id"}`,
-      body: { mediaTypes: ["application/json"] },
-      extensions: {
-        "x-api-token-group": [
-          "Cloudforce One Write"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "properties": {
-              "errors": {
-                "items": {
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "message"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "messages": {
-                "items": {
-                  "properties": {
-                    "code": {
-                      "type": "number"
-                    },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
-                    "expected": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "path": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "message"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "result": {
-                "properties": {
-                  "category_id": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "category_name": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "created_at": {
-                    "type": "string"
-                  },
-                  "curated_feed_id": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "display_name": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "enabled": {
-                    "type": "boolean"
-                  },
-                  "id": {
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "last_polled_at": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "poll_interval_s": {
-                    "type": "integer"
-                  },
-                  "source_type": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "type": "string"
-                  },
-                  "subscribed_at": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "tagging_enabled": {
-                    "type": "boolean"
-                  },
-                  "title": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "updated_at": {
-                    "type": "string"
-                  },
-                  "url": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "category_id",
-                  "category_name",
-                  "created_at",
-                  "curated_feed_id",
-                  "display_name",
-                  "enabled",
-                  "id",
-                  "last_polled_at",
-                  "poll_interval_s",
-                  "source_type",
-                  "status",
-                  "subscribed_at",
-                  "tagging_enabled",
-                  "title",
-                  "updated_at",
-                  "url"
-                ],
-                "type": "object"
-              },
-              "success": {
-                "enum": [
-                  true
-                ],
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "errors",
-              "messages",
               "result",
               "success"
             ],

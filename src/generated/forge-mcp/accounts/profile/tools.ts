@@ -3,11 +3,11 @@
 
 import { OPERATION, type Tool, encodePath } from "../../_/tool.js";
 import {
-  organizations$$api_Profile,
-  organizations$$api_V4ErrorResponse,
-  organizations$$api_V4Message,
+  organizations_Profile,
+  organizations_V4ErrorResponse,
+  organizations_V4Message,
 } from "../../outputs.js";
-import { organizations$$api_ModifyProfileRequest } from "../../schemas.js";
+import { organizations_ModifyProfileRequest } from "../../schemas.js";
 
 /**
  * The tools of `accounts.profile`.
@@ -50,12 +50,12 @@ export const tools: readonly Tool[] = [
         },
         "messages": {
           "items": {
-            "$ref": "#/$defs/organizations-api_V4Message"
+            "$ref": "#/$defs/organizations_V4Message"
           },
           "type": "array"
         },
         "result": {
-          "$ref": "#/$defs/organizations-api_Profile"
+          "$ref": "#/$defs/organizations_Profile"
         },
         "success": {
           "enum": [
@@ -72,8 +72,8 @@ export const tools: readonly Tool[] = [
       ],
       "type": "object",
       $defs: {
-        "organizations-api_Profile": organizations$$api_Profile,
-        "organizations-api_V4Message": organizations$$api_V4Message,
+        "organizations_Profile": organizations_Profile,
+        "organizations_V4Message": organizations_V4Message,
       },
     },
     annotations: {
@@ -90,6 +90,49 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Account Settings Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-r2.metadata_read",
+          "account-firewall-access-rules.read",
+          "account-security-center-partner-integrations.read",
+          "dns-view.read",
+          "load-balancers-account.read",
+          "workers-r2.read",
+          "ddos-botnet-feed.read",
+          "account-security-center-partner-integrations.write",
+          "dns-firewall.read",
+          "fraud-detection-pii.read",
+          "account-firewall-access-rules.write",
+          "ddos-botnet-feed.write",
+          "dns-view.write",
+          "load-balancers-account.write",
+          "ddos-protection.read",
+          "workers-kv-storage.read",
+          "workers-r2.write",
+          "dns-firewall.write",
+          "teams-pii.read",
+          "account-security-center-insights.read",
+          "scim-provisioning.write",
+          "load-balancing-monitors-and-pools.read",
+          "trust-and-safety.read",
+          "workers-tail.read",
+          "workers-kv-storage.write",
+          "ddos-protection.write",
+          "account-security-center-insights.write",
+          "trust-and-safety.write",
+          "observability.read",
+          "account-settings.read",
+          "load-balancing-monitors-and-pools.write",
+          "workers-scripts.read",
+          "ai-search.index",
+          "rag.run",
+          "observability.write",
+          "account-settings.write",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -105,12 +148,12 @@ export const tools: readonly Tool[] = [
               },
               "messages": {
                 "items": {
-                  "$ref": "#/$defs/organizations-api_V4Message"
+                  "$ref": "#/$defs/organizations_V4Message"
                 },
                 "type": "array"
               },
               "result": {
-                "$ref": "#/$defs/organizations-api_Profile"
+                "$ref": "#/$defs/organizations_Profile"
               },
               "success": {
                 "enum": [
@@ -128,16 +171,16 @@ export const tools: readonly Tool[] = [
             "type": "object"
           },
           "4XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           },
           "5XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           }
         },
         $defs: {
-          "organizations-api_Profile": organizations$$api_Profile,
-          "organizations-api_V4ErrorResponse": organizations$$api_V4ErrorResponse,
-          "organizations-api_V4Message": organizations$$api_V4Message,
+          "organizations_Profile": organizations_Profile,
+          "organizations_V4ErrorResponse": organizations_V4ErrorResponse,
+          "organizations_V4Message": organizations_V4Message,
         },
       },
     },
@@ -150,7 +193,7 @@ export const tools: readonly Tool[] = [
       type: "object",
       properties: {
         "body": {
-          "$ref": "#/$defs/organizations-api_ModifyProfileRequest"
+          "$ref": "#/$defs/organizations_ModifyProfileRequest"
         },
         "path": {
           "additionalProperties": false,
@@ -172,7 +215,7 @@ export const tools: readonly Tool[] = [
       ],
       additionalProperties: false,
       $defs: {
-        "organizations-api_ModifyProfileRequest": organizations$$api_ModifyProfileRequest,
+        "organizations_ModifyProfileRequest": organizations_ModifyProfileRequest,
       },
     },
     annotations: {
@@ -190,21 +233,24 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Account Settings Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "account-settings.write"
         ]
       },
       responses: {
         schemas: {
           "204": null,
           "4XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           },
           "5XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           }
         },
         $defs: {
-          "organizations-api_V4ErrorResponse": organizations$$api_V4ErrorResponse,
-          "organizations-api_V4Message": organizations$$api_V4Message,
+          "organizations_V4ErrorResponse": organizations_V4ErrorResponse,
+          "organizations_V4Message": organizations_V4Message,
         },
       },
     },

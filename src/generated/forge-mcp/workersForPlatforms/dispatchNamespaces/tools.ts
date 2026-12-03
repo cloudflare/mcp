@@ -82,7 +82,14 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
-          "Workers Scripts Write"
+          "Workers Scripts Write",
+          "Workers Admin",
+          "Workers Editor"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -156,7 +163,13 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/workers/dispatch/namespaces/${"dispatch_namespace"}`,
       extensions: {
         "x-api-token-group": [
-          "Workers Scripts Write"
+          "Workers Scripts Write",
+          "Workers Admin",
+          "Workers Namespace Admin"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -187,7 +200,7 @@ export const tools: readonly Tool[] = [
         "body": {
           "properties": {
             "name": {
-              "description": "The name of the dispatch namespace.",
+              "description": "The name of the dispatch namespace. If set, must match the namespace's current name. Dispatch namespaces cannot be renamed.",
               "type": "string"
             },
             "trusted_workers": {
@@ -246,10 +259,18 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
-          "Workers Scripts Write"
+          "Workers Scripts Write",
+          "Workers Admin",
+          "Workers Editor",
+          "Workers Namespace Admin"
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -326,7 +347,21 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Workers Tail Read",
           "Workers Scripts Write",
-          "Workers Scripts Read"
+          "Workers Scripts Read",
+          "Workers Admin",
+          "Workers Editor",
+          "Workers Content Read-Only",
+          "Workers Metadata Read-Only",
+          "Workers Namespace Admin"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-tail.read",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -398,7 +433,20 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Workers Tail Read",
           "Workers Scripts Write",
-          "Workers Scripts Read"
+          "Workers Scripts Read",
+          "Workers Admin",
+          "Workers Editor",
+          "Workers Content Read-Only",
+          "Workers Metadata Read-Only"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-tail.read",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -430,7 +478,7 @@ export const tools: readonly Tool[] = [
         "body": {
           "properties": {
             "name": {
-              "description": "The name of the dispatch namespace.",
+              "description": "The name of the dispatch namespace. Must match the namespace's current name. Dispatch namespaces cannot be renamed.",
               "type": "string"
             },
             "trusted_workers": {
@@ -489,10 +537,18 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
-          "Workers Scripts Write"
+          "Workers Scripts Write",
+          "Workers Admin",
+          "Workers Editor",
+          "Workers Namespace Admin"
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {

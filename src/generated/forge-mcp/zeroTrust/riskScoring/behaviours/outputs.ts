@@ -4,9 +4,9 @@
 import type { JSONObject } from "@modelcontextprotocol/server";
 
 /**
- * The schema of `dlp_Behavior` in responses.
+ * The schema of `risk-scoring_Behavior` in responses.
  */
-export const dlp_Behavior: JSONObject = {
+export const risk$$scoring_Behavior: JSONObject = {
   "properties": {
     "description": {
       "type": "string"
@@ -16,6 +16,9 @@ export const dlp_Behavior: JSONObject = {
     },
     "name": {
       "type": "string"
+    },
+    "points": {
+      "type": "integer"
     },
     "risk_level": {
       "enum": [
@@ -31,19 +34,20 @@ export const dlp_Behavior: JSONObject = {
     "description",
     "enabled",
     "name",
+    "points",
     "risk_level"
   ],
   "type": "object"
 };
 
 /**
- * The schema of `dlp_Behaviors` in responses.
+ * The schema of `risk-scoring_Behaviors` in responses.
  */
-export const dlp_Behaviors: JSONObject = {
+export const risk$$scoring_Behaviors: JSONObject = {
   "properties": {
     "behaviors": {
       "additionalProperties": {
-        "$ref": "#/$defs/dlp_Behavior"
+        "$ref": "#/$defs/risk-scoring_Behavior"
       },
       "type": "object"
     }
@@ -55,44 +59,20 @@ export const dlp_Behaviors: JSONObject = {
 };
 
 /**
- * The schema of `dlp_UpdateBehavior` in responses.
+ * The schema of `risk-scoring_BehaviorsResponse` in responses.
  */
-export const dlp_UpdateBehavior: JSONObject = {
-  "properties": {
-    "enabled": {
-      "type": "boolean"
+export const risk$$scoring_BehaviorsResponse: JSONObject = {
+  "allOf": [
+    {
+      "$ref": "#/$defs/risk-scoring_api-response-single"
     },
-    "risk_level": {
-      "enum": [
-        "info",
-        "low",
-        "medium",
-        "high"
-      ],
-      "type": "string"
-    }
-  },
-  "required": [
-    "enabled",
-    "risk_level"
-  ],
-  "type": "object"
-};
-
-/**
- * The schema of `dlp_UpdateBehaviors` in responses.
- */
-export const dlp_UpdateBehaviors: JSONObject = {
-  "properties": {
-    "behaviors": {
-      "additionalProperties": {
-        "$ref": "#/$defs/dlp_UpdateBehavior"
+    {
+      "properties": {
+        "result": {
+          "$ref": "#/$defs/risk-scoring_Behaviors"
+        }
       },
       "type": "object"
     }
-  },
-  "required": [
-    "behaviors"
-  ],
-  "type": "object"
+  ]
 };

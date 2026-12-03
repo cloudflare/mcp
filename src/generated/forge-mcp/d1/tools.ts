@@ -129,7 +129,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "D1 Write"
         ],
-        "x-forge-epilogue": "This command acts on remote D1 Databases."
+        "x-forge-epilogue": "This command acts on remote D1 Databases.",
+        "x-forge-oauth-scopes": [
+          "d1.write"
+        ]
       },
       responses: {
         schemas: {
@@ -227,7 +230,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "D1 Write"
         ],
-        "x-forge-epilogue": "This command acts on remote D1 Databases."
+        "x-forge-epilogue": "This command acts on remote D1 Databases.",
+        "x-forge-oauth-scopes": [
+          "d1.write"
+        ]
       },
       responses: {
         schemas: {
@@ -333,6 +339,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "D1 Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "d1.write"
         ]
       },
       responses: {
@@ -466,10 +475,18 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
+          "D1 Metadata Read",
+          "AI Search Index Engine",
           "D1 Read",
           "D1 Write"
         ],
-        "x-forge-epilogue": "This command acts on remote D1 Databases."
+        "x-forge-epilogue": "This command acts on remote D1 Databases.",
+        "x-forge-oauth-scopes": [
+          "d1.metadata_read",
+          "d1.read",
+          "d1.write",
+          "ai-search.index"
+        ]
       },
       responses: {
         schemas: {
@@ -525,6 +542,23 @@ export const tools: readonly Tool[] = [
         "query": {
           "additionalProperties": false,
           "properties": {
+            "fields": {
+              "description": "Comma-separated list of fields to include for each database. When omitted, every field except `recommendation_count` is returned.",
+              "items": {
+                "enum": [
+                  "uuid",
+                  "name",
+                  "created_at",
+                  "version",
+                  "jurisdiction",
+                  "num_tables",
+                  "file_size",
+                  "recommendation_count"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
             "name": {
               "description": "a database name to search for.",
               "type": "string"
@@ -603,13 +637,22 @@ export const tools: readonly Tool[] = [
         { name: "name", explode: true },
         { name: "page", explode: true },
         { name: "per_page", explode: true },
+        { name: "fields", explode: false },
       ],
       extensions: {
         "x-api-token-group": [
+          "D1 Metadata Read",
+          "AI Search Index Engine",
           "D1 Read",
           "D1 Write"
         ],
-        "x-forge-epilogue": "This command acts on remote D1 Databases."
+        "x-forge-epilogue": "This command acts on remote D1 Databases.",
+        "x-forge-oauth-scopes": [
+          "d1.metadata_read",
+          "d1.read",
+          "d1.write",
+          "ai-search.index"
+        ]
       },
       responses: {
         schemas: {
@@ -739,10 +782,18 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
+          "D1 Metadata Read",
+          "AI Search Index Engine",
           "D1 Read",
           "D1 Write"
         ],
-        "x-forge-epilogue": "This command acts on remote D1 Databases."
+        "x-forge-epilogue": "This command acts on remote D1 Databases.",
+        "x-forge-oauth-scopes": [
+          "d1.metadata_read",
+          "d1.read",
+          "d1.write",
+          "ai-search.index"
+        ]
       },
       responses: {
         schemas: {
@@ -856,10 +907,18 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
+          "D1 Metadata Read",
+          "AI Search Index Engine",
           "D1 Read",
           "D1 Write"
         ],
-        "x-forge-epilogue": "This command acts on remote D1 Databases."
+        "x-forge-epilogue": "This command acts on remote D1 Databases.",
+        "x-forge-oauth-scopes": [
+          "d1.metadata_read",
+          "d1.read",
+          "d1.write",
+          "ai-search.index"
+        ]
       },
       responses: {
         schemas: {

@@ -4,9 +4,9 @@
 import type { JSONObject } from "@modelcontextprotocol/server";
 
 /**
- * The schema of `organizations-api_OrganizationInviteMember` in responses.
+ * The schema of `organizations_OrganizationInviteMember` in responses.
  */
-export const organizations$$api_OrganizationInviteMember: JSONObject = {
+export const organizations_OrganizationInviteMember: JSONObject = {
   "properties": {
     "create_time": {
       "format": "date-time",
@@ -42,7 +42,7 @@ export const organizations$$api_OrganizationInviteMember: JSONObject = {
       "type": "string"
     },
     "user": {
-      "$ref": "#/$defs/organizations-api_MemberSubjectUser"
+      "$ref": "#/$defs/organizations_MemberSubjectUser"
     }
   },
   "required": [
