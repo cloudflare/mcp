@@ -6,7 +6,6 @@ import {
   previewTail
 } from '../threshold-alert/contract'
 import { R2StorageAlertPreviewSchema } from '../r2-storage-alert/contract'
-import { WorkersSpendPreviewSchema } from '../spend-policy/contract'
 import { HISTORY_DAYS } from './history'
 
 export { HISTORY_DAYS }
@@ -70,7 +69,6 @@ export type WorkersMonthPreview = z.infer<typeof WorkersMonthPreviewSchema>
 export const WorkersThresholdPreviewSchema = z.discriminatedUnion('kind', [
   WorkersWeekPreviewSchema,
   WorkersMonthPreviewSchema,
-  R2StorageAlertPreviewSchema,
-  WorkersSpendPreviewSchema
+  R2StorageAlertPreviewSchema
 ])
 export type WorkersThresholdPreview = z.infer<typeof WorkersThresholdPreviewSchema>

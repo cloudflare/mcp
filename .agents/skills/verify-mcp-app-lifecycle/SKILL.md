@@ -16,7 +16,7 @@ INVARIANTs in `model/AppLifecycle.tla`:
 | `TryAgainOnlyWhenItCanRun` | Try again appears only when the host calls server tools and has named the tool | A button that does nothing, or calls no tool                                                            |
 | `TryAgainWhenItCan`        | An error offers Try again as soon as the tool name, input and server tools are all known, in any order | An outage the user could retry shows no way to retry                                          |
 | `TryAgainReplaysTheCall`   | Try again runs the tool with the call's own arguments                          | The retry reads another account (the session's default) or a different limit, and the card writes to it |
-| `ViewMatchesTool`          | Once the host names the tool, the pending and error views are drawn for it     | A spend card loading with the requests alert's copy                                                     |
+| `ViewMatchesTool`          | Once the host names the tool, the pending and error views are drawn for it     | An R2 card loading with the requests alert's copy                                                       |
 | `NoPendingWithoutWork`     | A pending view shows only while the host's call or a retry is running          | A card stuck on "Reading usage…" forever                                                                |
 | `NoTryAgainThatCantHelp`   | Try again appears only on an error another try can change (not a refusal)      | A button that gives the same refusal again, and a user who keeps pressing it                            |
 

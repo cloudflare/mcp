@@ -19,9 +19,7 @@ import {
 import { createPolicy, type CallTool } from '../src/threshold-alert/create'
 import { historyWindows } from '../src/workers-usage-alert/history'
 import { USAGE_ALERT_TOOL_CONFIG, USAGE_METRICS } from '../src/usage-alert/contract'
-import { SPEND_POLICY_TOOL_CONFIG } from '../src/spend-policy/contract'
 import { MCP_APPS } from '../src/mcp-apps/registry'
-import { spendPolicyApp } from '../src/spend-policy/tool'
 import { API_BASE, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, modernMcpRequest, parseMcpResult } from './helpers/mcp'
@@ -168,20 +166,16 @@ describe('presets', () => {
     ).toBeNull()
   })
 
-  it('builds two Apps over the presets, each writing with its presets’ generated tools', () => {
+  it('builds one App over the presets, writing with its presets’ generated tools', () => {
     const tools = [...new Set(Object.values(PRESETS).map((p) => p.toolName))]
-    expect(tools.sort()).toEqual(['spend_policy', 'usage_alert'])
-    for (const name of tools) {
-      const app = [...MCP_APPS, spendPolicyApp].find((a) => a.tool.name === name)
-      const writes = Object.values(PRESETS)
-        .filter((p) => p.toolName === name)
-        .flatMap((p) => p.target.tools)
-      expect(app?.appTools.map((t) => t.name).sort()).toEqual([...new Set(writes)].sort())
-    }
+    expect(tools).toEqual(['usage_alert'])
+    const app = MCP_APPS.find((a) => a.tool.name === 'usage_alert')
+    const writes = Object.values(PRESETS).flatMap((p) => p.target.tools)
+    expect(app?.appTools.map((t) => t.name).sort()).toEqual([...new Set(writes)].sort())
   })
 
-  it('serves usage_alert only: spend_policy waits for billable usage (R1-09), and nothing points at it', () => {
-    // Other Apps (the Worker diagram, D1 Studio) share the registry once merged: name only these two.
+  it('serves usage_alert and no spend_policy App, and nothing points at one (R1-09b)', () => {
+    // Other Apps (the Worker diagram, D1 Studio) share the registry once merged: name only these.
     const names = MCP_APPS.map((a) => a.tool.name)
     expect(names).toContain('usage_alert')
     expect(names).not.toContain('spend_policy')
@@ -207,7 +201,6 @@ describe('presets', () => {
 
 describe('routing', () => {
   const usage = USAGE_ALERT_TOOL_CONFIG.description
-  const spend = SPEND_POLICY_TOOL_CONFIG.description
 
   it('has prompts that should and shouldn’t reach each tool and argument', () => {
     for (const metric of USAGE_METRICS) {
@@ -215,11 +208,9 @@ describe('routing', () => {
         ROUTING_PROMPTS.filter((p) => p.route === `usage_alert:${metric}`).length
       ).toBeGreaterThanOrEqual(3)
     }
-    for (const action of ['email', 'stop']) {
-      expect(
-        ROUTING_PROMPTS.filter((p) => p.route === `spend_policy:${action}`).length
-      ).toBeGreaterThanOrEqual(3)
-    }
+    expect(
+      ROUTING_PROMPTS.filter((p) => p.route === 'api:spend_policy').length
+    ).toBeGreaterThanOrEqual(3)
     expect(ROUTING_PROMPTS.filter((p) => p.route === 'none').length).toBeGreaterThanOrEqual(2)
   })
 
@@ -251,15 +242,6 @@ describe('routing', () => {
   it('claims “is there a way to get told” questions about spikes, so they don’t go to a web search', () => {
     expect(usage).toContain('is there a way to get told')
     expect(usage).toContain('rather than searching the web')
-  })
-
-  it('has spend_policy stop only when asked to, and send counts and storage to usage_alert', () => {
-    expect(spend).toMatch(
-      /Pass `action: stop` only when the user explicitly asked to stop, shut off or block/
-    )
-    expect(spend).toMatch(/“cap” or “never pay more than” say the card can switch to Stop Workers/)
-    expect(spend).toMatch(/doesn’t guarantee a maximum invoice/)
-    expect(spend).toContain('use usage_alert')
   })
 })
 

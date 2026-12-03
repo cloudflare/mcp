@@ -1,13 +1,13 @@
 /**
  * `defineThresholdAlertApp()`: an MCP App that charts the history of one
- * number, previews a setting on it (an alert, or a spending limit) and lets
+ * number, previews an alert on it and lets
  * the user create it from the card. One tool serves several numbers, its
  * variants, and its input picks one (`usage_alert`'s `metric`). Each
  * variant's preset (`presets.ts`) says what the setting is and where it is
  * written; the variant says how to read its history and how to name its output.
  *
  * The collector only reads: the history and the settings already on the
- * account (notification policies and `available_alerts`, or spend policies).
+ * account (notification policies and `available_alerts`).
  * The view's Create, Save and Undo call the generated tools of the preset's
  * target (`create.ts`), so no App adds a write tool.
  */
@@ -21,7 +21,6 @@ import type { ApiReader } from '../mcp-apps/api-read'
 import { APP_TOOL_CALL_REFUSED, defineMcpApp } from '../mcp-apps/define'
 import type { AppContext, AppOutcome, McpApp } from '../mcp-apps/define'
 import { tools as alertingPolicyTools } from '../generated/forge-mcp/alerting/policies/tools'
-import { tools as spendPolicyTools } from '../generated/forge-mcp/billing/spendPolicies/tools'
 import { isPresetWrite } from './write-guard'
 import { deriveModel } from './model'
 import type { Day, Model } from './model'
@@ -117,19 +116,6 @@ const Policies = z.object({
   )
 })
 
-const SpendPolicies = z.object({
-  result: z.array(
-    z.object({
-      id: z.string(),
-      name: z.string(),
-      enabled: z.boolean(),
-      product_id: z.string(),
-      action: z.string(),
-      threshold_cents: z.number()
-    })
-  )
-})
-
 /** A setting on the account, with what every kind has in common. */
 type Listed = ListedSetting & {
   readonly id: string
@@ -138,7 +124,7 @@ type Listed = ListedSetting & {
 }
 
 /** The generated tools each target's writes use, which Code Mode lists for the App only. */
-const TARGET_TOOLS = { alerting_policy: alertingPolicyTools, spend_policy: spendPolicyTools }
+const TARGET_TOOLS = { alerting_policy: alertingPolicyTools }
 
 /**
  * The result as the model reads it: everything but the daily series, which
@@ -184,9 +170,7 @@ export function defineThresholdAlertApp<Input extends z.ZodObject, Output extend
   ): Promise<AppOutcome<z.output<Output>>> {
     const variant = definition.variantFor(input)
     const { preset } = variant
-    const { account_id, limit: namedLimit, as_of } = input as ThresholdAlertInput
-    // The model names an amount in its own unit (dollars); the chart and the policy count the preset's (cents).
-    const limit = namedLimit === undefined ? undefined : namedLimit * (preset.unit.modelScale ?? 1)
+    const { account_id, limit, as_of } = input as ThresholdAlertInput
     const accountId = account_id ?? autoResolvedAccountId(context.props)
     if (!accountId) {
       return { ok: false, text: missingAccountMessage(context.props, 'Use GET /accounts.') }
@@ -235,35 +219,23 @@ export function defineThresholdAlertApp<Input extends z.ZodObject, Output extend
       }
     }
     const prefix = `/accounts/${accountId}`
-    const alerting: Promise<[boolean | null, Array<Listed> | null]> =
-      preset.target.kind === 'spend_policy'
-        ? optional(
-            () => contextReader.get(`${prefix}/billing/spend-policies`, SpendPolicies),
-            'Existing spend policies'
-          ).then((spend) => [
-            // A spend policy needs no `available_alerts` type: an account that lists its
-            // policies can have them. One that can't read them is not known either way.
-            spend ? true : null,
-            spend?.result.map((policy): Listed => ({ target: 'spend_policy', ...policy })) ?? null
-          ])
-        : Promise.all([
-            optional(
-              () => contextReader.get(`${prefix}/alerting/v3/available_alerts`, AvailableAlerts),
-              'Available alert types'
-            ),
-            optional(
-              () => contextReader.get(`${prefix}/alerting/v3/policies`, Policies),
-              'Existing notification policies'
-            )
-          ]).then(([available, policies]) => [
-            available
-              ? Object.values(available.result).some((types) =>
-                  types.some((type) => type.type === preset.alertType)
-                )
-              : null,
-            policies?.result.map((policy): Listed => ({ target: 'alerting_policy', ...policy })) ??
-              null
-          ])
+    const alerting: Promise<[boolean | null, Array<Listed> | null]> = Promise.all([
+      optional(
+        () => contextReader.get(`${prefix}/alerting/v3/available_alerts`, AvailableAlerts),
+        'Available alert types'
+      ),
+      optional(
+        () => contextReader.get(`${prefix}/alerting/v3/policies`, Policies),
+        'Existing notification policies'
+      )
+    ]).then(([available, policies]) => [
+      available
+        ? Object.values(available.result).some((types) =>
+            types.some((type) => type.type === preset.alertType)
+          )
+        : null,
+      policies?.result.map((policy): Listed => ({ target: 'alerting_policy', ...policy })) ?? null
+    ])
     // Handled now, so an early return below leaves no rejection unhandled; the await rethrows.
     alerting.catch(() => {})
     const history = await variant
@@ -284,12 +256,8 @@ export function defineThresholdAlertApp<Input extends z.ZodObject, Output extend
       ? settings.flatMap((setting): Array<ExistingAlert> => {
           const watch = recogniseAmong(variant.related, setting)
           if (!watch) {
-            // Other settings are only counted: a notification policy by type, a spend policy by product.
-            const type =
-              setting.target === 'spend_policy'
-                ? `spend_policy:${setting.product_id}`
-                : setting.alert_type
-            otherPolicies[type] = (otherPolicies[type] ?? 0) + 1
+            // Other notification policies are only counted, by type.
+            otherPolicies[setting.alert_type] = (otherPolicies[setting.alert_type] ?? 0) + 1
             return []
           }
           const existing: ExistingAlert = {

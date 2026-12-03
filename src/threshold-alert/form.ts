@@ -146,8 +146,7 @@ export function readFailure(text: string): ReadFailure {
   return cloudflare ? { refused, cloudflare } : { refused }
 }
 
-const listOf = (c: WriteContext) =>
-  c.preset.target.kind === 'spend_policy' ? 'spend policies' : 'notification policies'
+const listOf = (_c: WriteContext) => 'notification policies'
 
 /** What the model is told is left after the card's setting is deleted: none, or maybe one an unanswered Create made. */
 const leftAfterDelete = (c: WriteContext) =>

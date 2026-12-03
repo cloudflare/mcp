@@ -22,7 +22,6 @@ import {
   R2_STORAGE_BILLING,
   WORKERS_REQUESTS_BILLING,
   WORKERS_REQUESTS_MONITOR,
-  WORKERS_SPEND,
   recogniseAmong
 } from '../../../src/threshold-alert/presets'
 import type {
@@ -64,24 +63,20 @@ const ALL = Object.values(PRESETS)
 const RELATED: ReadonlyMap<ThresholdAlertPreset, ReadonlyArray<ThresholdAlertPreset>> = new Map([
   [WORKERS_REQUESTS_MONITOR, [WORKERS_REQUESTS_MONITOR, WORKERS_REQUESTS_BILLING]],
   [WORKERS_REQUESTS_BILLING, [WORKERS_REQUESTS_MONITOR, WORKERS_REQUESTS_BILLING]],
-  [R2_STORAGE_BILLING, [R2_STORAGE_BILLING]],
-  [WORKERS_SPEND, [WORKERS_SPEND]]
+  [R2_STORAGE_BILLING, [R2_STORAGE_BILLING]]
 ])
 
 /**
  * A limit the card can hold (usage-alert-app.tsx): the opening value,
- * `summary.suggestedLimit × unit.modelScale` (dollars × 100 carries float
- * noise), or a value the slider snapped (`snapTo(v, stepOf(top))`), clamped
- * to the chart.
+ * `summary.suggestedLimit`, or a value the slider snapped
+ * (`snapTo(v, stepOf(top))`), clamped to the chart.
  */
 function cardLimit(preset: ThresholdAlertPreset): number {
-  const scale = preset.unit.modelScale ?? 1
   const magnitude = 10 ** Math.floor(rand() * (preset.unit.format === 'bytes' ? 15 : 11))
   const raw = Math.max(1, Math.round(rand() * 9 * magnitude))
   switch (Math.floor(rand() * 3)) {
     case 0:
-      // The opening line: the summary rounds cents to dollars, the card multiplies back.
-      return (Math.round(raw) / scale) * scale
+      return Math.round(raw)
     case 1: {
       const top = raw * (1 + rand())
       return clamp(snapTo(raw, stepOf(top)), stepOf(10), Number.MAX_SAFE_INTEGER)
@@ -127,17 +122,8 @@ function oracle(preset: ThresholdAlertPreset, call: ToolCall): boolean {
     return false
   if (![create, update, remove].includes(call.name)) return false
   if ((call.name === create) !== (path.policy_id === undefined)) return false
-  if (args.headers !== undefined) {
-    const h = args.headers
-    const ok =
-      preset.target.kind === 'spend_policy' &&
-      call.name !== create &&
-      h &&
-      typeof h === 'object' &&
-      Object.keys(h).length === 1 &&
-      typeof h['if-match'] === 'string'
-    if (!ok) return false
-  }
+  // No card's write sends headers.
+  if (args.headers !== undefined) return false
   if (call.name === remove) return args.body === undefined
   const { nums, strs } = leaves(args.body)
   const want = canonical(args.body)
@@ -200,10 +186,7 @@ for (let n = 0; n < CASES; n++) {
   const email = pick(EMAILS).trim() // the card sends `email.trim()`
   const limit = cardLimit(preset)
   const body: PolicyBody = preset.policy(account, limit, email, action.id)
-  const ref =
-    preset.target.kind === 'spend_policy'
-      ? { id: 'p'.repeat(32), version: 1 + Math.floor(rand() * 9) }
-      : { id: 'p'.repeat(32) }
+  const ref = { id: 'p'.repeat(32) }
   const calls = {
     create: preset.target.create(account, body),
     update: preset.target.update(account, ref, body),
@@ -217,22 +200,10 @@ for (let n = 0; n < CASES; n++) {
   }
 
   // G3: listed back, the body is recognised by its preset with the card's threshold and kind.
-  const listed = (
-    preset.target.kind === 'spend_policy'
-      ? { target: 'spend_policy', ...body }
-      : { target: 'alerting_policy', ...body }
-  ) as ListedSetting
+  const listed: ListedSetting = { target: 'alerting_policy', ...body }
   const own = preset.recognise(listed)
-  const expectedLimit = preset.target.kind === 'spend_policy' ? Math.round(limit) : limit
-  const kind =
-    preset.target.kind === 'spend_policy'
-      ? action.id === 'usage_block'
-        ? 'spend_limit'
-        : 'spend_alert'
-      : preset.alertType === 'custom_analytics'
-        ? 'monitor'
-        : 'billing'
-  if (!own || own.limit !== expectedLimit || own.kind !== kind)
+  const kind = preset.alertType === 'custom_analytics' ? 'monitor' : 'billing'
+  if (!own || own.limit !== limit || own.kind !== kind)
     fail('G3', `${preset.id} ${action.id} at ${limit} recognised as ${JSON.stringify(own)}`)
   const among = recogniseAmong(RELATED.get(preset)!, listed)
   if (!among || among.kind !== kind)
@@ -257,10 +228,8 @@ for (let n = 0; n < CASES; n++) {
     { name: removeTool, arguments: { ...a(calls.remove), headers: { 'if-match': '1' } } },
     { name: removeTool, arguments: { path: { account_id: account } } },
     { name: updateTool, arguments: { ...a(calls.update), extra: true } },
-    {
-      name: pick(ALL.filter((p) => p.target !== preset.target)).target.tools[0],
-      arguments: a(calls.create)
-    }
+    // Another product's write tool, with the card's arguments.
+    { name: 'billing_spendPolicies_create', arguments: a(calls.create) }
   ]
   for (const call of shapes) {
     const got = isPresetWrite(preset, call)

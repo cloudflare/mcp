@@ -12,9 +12,6 @@ const apps: Array<McpApp> = []
 // changes. One statement per App, on either side of this comment, so Apps in
 // flight at once merge in any order.
 apps.push(usageAlertApp)
-// spend_policy (src/spend-policy/) waits for billable usage to go live (R1-09): import spendPolicyApp and
-// apps.push(spendPolicyApp) serve it again, between
-// `oxlint-disable unicorn/prefer-single-call` / `oxlint-enable` lines, as one push per App needs.
 
 /** Every MCP App this Worker serves, in listing order. */
 export const MCP_APPS: ReadonlyArray<McpApp> = apps

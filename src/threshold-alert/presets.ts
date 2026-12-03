@@ -4,15 +4,15 @@
  * Pure (no reads, no DOM), so the App's view imports it too.
  *
  * A preset says what the number is (its unit and cadence), what is written
- * when the user clicks (its {@link WriteTarget}: a notification policy or a
- * spend policy, made with the generated tools), and what can happen at the
- * line (its {@link PresetAction}s: email, or stop the product). The server
+ * when the user clicks (its {@link WriteTarget}: a notification policy, made
+ * with the generated tools), and what happens at the line (its
+ * {@link PresetAction}s: an email). The server
  * half (the history reader) is in each App's `tool.ts`; see
  * `defineThresholdAlertApp`.
  */
 import { CALENDAR_MONTH, ROLLING_7_DAYS } from './model'
 import type { Cadence } from './model'
-import { exactNumber, policyNumber } from './units'
+import { policyNumber } from './units'
 import type { UnitFormat } from './units'
 
 /** Every registered preset. */
@@ -20,14 +20,9 @@ export type PresetId =
   | 'workers-requests-monitor'
   | 'workers-requests-billing'
   | 'r2-storage-billing'
-  | 'workers-spend'
 
-/**
- * How an existing setting is reported: by the preset and action that would
- * have created it. `spend_alert` and `spend_limit` are spend policies whose
- * action is `notification` and `usage_block`.
- */
-export type ExistingKind = 'monitor' | 'billing' | 'spend_alert' | 'spend_limit'
+/** How an existing setting is reported: by the preset that would have created it. */
+export type ExistingKind = 'monitor' | 'billing'
 
 /** A policy as `GET …/alerting/v3/policies` lists it, as far as recognising one needs. */
 export interface ListedPolicy {
@@ -35,17 +30,8 @@ export interface ListedPolicy {
   readonly filters?: Readonly<Record<string, ReadonlyArray<string>>>
 }
 
-/** A spend policy as `GET …/billing/spend-policies` lists it, as far as recognising one needs. */
-export interface ListedSpendPolicy {
-  readonly product_id: string
-  readonly action: string
-  readonly threshold_cents: number
-}
-
-/** A setting already on the account, of either kind, as presets recognise it. */
-export type ListedSetting =
-  | ({ readonly target: 'alerting_policy' } & ListedPolicy)
-  | ({ readonly target: 'spend_policy' } & ListedSpendPolicy)
+/** A setting already on the account, as presets recognise it. */
+export type ListedSetting = { readonly target: 'alerting_policy' } & ListedPolicy
 
 /** The notification policy body `alerting_policies_create` sends, exactly as the App shows it. */
 export interface AlertingPolicyBody {
@@ -57,18 +43,8 @@ export interface AlertingPolicyBody {
   readonly mechanisms: { readonly email: ReadonlyArray<{ readonly id: string }> }
 }
 
-/** The spend policy body `billing_spendPolicies_create` sends: every field, as create and update take it. */
-export interface SpendPolicyBody {
-  readonly name: string
-  readonly product_id: SpendProduct
-  readonly enabled: true
-  readonly threshold_cents: number
-  readonly action: SpendAction
-  readonly notification_email: string
-}
-
-/** What Create sends: a notification policy or a spend policy, by the preset's target. */
-export type PolicyBody = AlertingPolicyBody | SpendPolicyBody
+/** What Create sends. */
+export type PolicyBody = AlertingPolicyBody
 
 /** What a write needs to change the setting it made: its id and, for a spend policy, its version. */
 export interface SettingRef {
@@ -119,44 +95,12 @@ export const ALERTING_POLICY: WriteTarget = {
     `POST /accounts/${accountId}/alerting/v3/policies\n${JSON.stringify(body, null, 2)}`
 }
 
-/** `If-Match` takes the version the change is based on; a create returns it. */
-const ifMatch = (ref: SettingRef) => ({ 'if-match': String(ref.version ?? '') })
-
-export const SPEND_POLICY: WriteTarget = {
-  kind: 'spend_policy',
-  tools: [
-    'billing_spendPolicies_create',
-    'billing_spendPolicies_update',
-    'billing_spendPolicies_delete'
-  ],
-  create: (accountId, body) => ({
-    name: 'billing_spendPolicies_create',
-    arguments: { path: { account_id: accountId }, body }
-  }),
-  update: (accountId, ref, body) => ({
-    name: 'billing_spendPolicies_update',
-    arguments: { path: { account_id: accountId, policy_id: ref.id }, headers: ifMatch(ref), body }
-  }),
-  remove: (accountId, ref) => ({
-    name: 'billing_spendPolicies_delete',
-    arguments: { path: { account_id: accountId, policy_id: ref.id }, headers: ifMatch(ref) }
-  }),
-  request: (accountId, body) =>
-    `POST /accounts/${accountId}/billing/spend-policies\n${JSON.stringify(body, null, 2)}`
-}
-
 /** What the threshold counts, for the slider and the sentences that name it. */
 export interface Unit {
   /** `'requests'`. Shown after a number: "about 800 million requests". */
   readonly noun: string
-  /** How a value is written: a count ("1.35B"), bytes ("1.5 TB") or cents ("$50"). */
+  /** How a value is written: a count ("1.35B") or bytes ("1.5 TB"). */
   readonly format: UnitFormat
-  /**
-   * How many of the unit one of the model's is, when the model names amounts in
-   * a bigger one: the tool's `limit` and its summary are in dollars, 100 cents
-   * each, so "$50" is `50`, never 50 cents. Omitted: the model uses the unit.
-   */
-  readonly modelScale?: number
 }
 
 /**
@@ -219,8 +163,8 @@ export interface ThresholdAlertPreset {
   readonly toolName: string
   /** Where Create writes, and with which generated tools. */
   readonly target: WriteTarget
-  /** A notification policy's `alert_type`, which `available_alerts` must list; `null` for a spend policy. */
-  readonly alertType: string | null
+  /** The notification policy's `alert_type`, which `available_alerts` must list. */
+  readonly alertType: string
   readonly cadence: Cadence
   readonly unit: Unit
   readonly copy: PresetCopy
@@ -465,106 +409,11 @@ export const R2_STORAGE_BILLING: ThresholdAlertPreset = {
   recognise: billingUsageOn(R2_STORAGE_PRODUCT)
 }
 
-// ── workers-spend: a spend policy on Workers, an email alert or a spending limit ──
-
-/** The products a spend policy takes. */
-export type SpendProduct = 'workers' | 'durable_objects'
-/** A spend policy's `action`: email at 80% and 100%, or also block the product at 100%. */
-export type SpendAction = 'notification' | 'usage_block'
-
-const DOLLARS: Unit = { noun: 'in Workers charges', format: 'cents', modelScale: 100 }
-
-const spendName = (limit: string, action: string) =>
-  action === 'usage_block' ? `Workers spending limit ${limit}` : `Workers spend over ${limit}`
-
-/**
- * A spend policy on Workers: requests and CPU time charged in the current
- * billing period, after included usage, in US cents. The chart is the
- * billable usage cost of the Workers product family by day, so a month's bar
- * is what the policy counts. `notification` emails at 80% and 100%;
- * `usage_block` also stops new Worker invocations at 100% until the next
- * billing period or until the limit changes.
- */
-export const WORKERS_SPEND: ThresholdAlertPreset = {
-  id: 'workers-spend',
-  toolName: 'spend_policy',
-  target: SPEND_POLICY,
-  alertType: null,
-  cadence: CALENDAR_MONTH,
-  unit: DOLLARS,
-  copy: {
-    label: 'Workers spend policy',
-    chartLabel: 'Workers usage charges by month, with the spend threshold',
-    sliderLabel: 'Spend threshold, Workers usage charges in a billing period',
-    per: 'in a billing period',
-    bucket: 'month',
-    current: 'This month',
-    source: 'Workers billable usage',
-    unavailable: {
-      title: 'Spend limits aren’t on this account',
-      body: 'Spending limits and alerts are for pay-as-you-go accounts on Workers Paid, so there’s nothing to set up here.'
-    },
-    noHistory:
-      'Monthly charges show up here once your Workers go past the included usage. Until then, tell me an amount in chat.'
-  },
-  actions: [
-    {
-      id: 'notification',
-      label: 'Email me',
-      hint: 'Workers keep running',
-      title: 'Email me when Workers charges pass the line',
-      create: 'Create alert',
-      save: 'Save alert',
-      done: 'Alert on',
-      noun: 'spend alert',
-      alreadyOver: 'Already over: emails once billing counts it',
-      does: (email) => `emails ${email} at 80% and 100%`
-    },
-    {
-      id: 'usage_block',
-      label: 'Stop Workers',
-      hint: 'Blocks new requests',
-      title: 'Stop Workers when charges pass the line',
-      create: 'Set limit',
-      save: 'Save limit',
-      done: 'Limit on',
-      noun: 'spending limit',
-      alreadyOver: 'Already over: Workers stop once evaluated',
-      caution: (account) =>
-        `At the line, every Worker on ${account} stops taking new requests until the next billing period.`,
-      does: (email) =>
-        `stops new Worker invocations on the account at 100% and emails ${email} at 80% and 100%`
-    }
-  ],
-  policy: (_accountId, limit, email, action) => {
-    const spend: SpendAction = action === 'usage_block' ? 'usage_block' : 'notification'
-    return {
-      name: spendName(policyNumber(limit, 'cents'), spend),
-      product_id: 'workers',
-      enabled: true,
-      threshold_cents: Math.round(limit),
-      action: spend,
-      notification_email: email
-    }
-  },
-  name: spendName,
-  passes: (limit) =>
-    `Workers usage charges pass ${exactNumber(limit, 'cents')} in a billing period`,
-  recognise: (setting) =>
-    setting.target === 'spend_policy' && setting.product_id === 'workers'
-      ? {
-          kind: setting.action === 'usage_block' ? 'spend_limit' : 'spend_alert',
-          limit: setting.threshold_cents
-        }
-      : null
-}
-
 /** Every registered preset, by id. */
 export const PRESETS: Readonly<Record<PresetId, ThresholdAlertPreset>> = {
   'workers-requests-monitor': WORKERS_REQUESTS_MONITOR,
   'workers-requests-billing': WORKERS_REQUESTS_BILLING,
-  'r2-storage-billing': R2_STORAGE_BILLING,
-  'workers-spend': WORKERS_SPEND
+  'r2-storage-billing': R2_STORAGE_BILLING
 }
 
 /** Which preset's setting a listed one is, if any, among `presets`. */

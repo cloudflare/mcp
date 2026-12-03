@@ -39,12 +39,10 @@ export const ExistingAlertSchema = z.object({
   enabled: z.boolean(),
   /**
    * `monitor`: a `custom_analytics` policy on `events.workersInvocations`.
-   * `billing`: a `billing_usage_alert` on the same product. `spend_alert` and
-   * `spend_limit`: a spend policy on the same product that emails, or that
-   * also stops the product (`usage_block`).
+   * `billing`: a `billing_usage_alert` on the same product.
    */
-  kind: z.enum(['monitor', 'billing', 'spend_alert', 'spend_limit']),
-  /** Its threshold, when it has one, as the policy stores it: requests, bytes, or a spend policy's US cents. */
+  kind: z.enum(['monitor', 'billing']),
+  /** Its threshold, when it has one, as the policy stores it: requests or bytes. */
   limit: z.number().optional()
 })
 export type ExistingAlert = z.infer<typeof ExistingAlertSchema>

@@ -1,11 +1,10 @@
 import type { PolicyBody, SettingRef, ToolCall, WriteTarget } from './presets'
-import { ALERTING_POLICY, SPEND_POLICY } from './presets'
+import { ALERTING_POLICY } from './presets'
 import { NOT_SENT_META } from '../tools/tool-error'
 
 /**
  * The writes the App's buttons make, with the generated tools of the preset's
- * {@link WriteTarget}. Create: `POST …/alerting/v3/policies` or
- * `POST …/billing/spend-policies`. Save, on a setting the click just made:
+ * {@link WriteTarget}. Create: `POST …/alerting/v3/policies`. Save, on a setting the click just made:
  * the target's update. Undo: its delete. The direct tools list them for
  * everyone; Code Mode lists them for these Apps only (`appTools` in
  * `define.ts`), so no tool is added for the writes.
@@ -14,8 +13,6 @@ export const CREATE_POLICY_TOOL = ALERTING_POLICY.tools[0]
 export const UPDATE_POLICY_TOOL = ALERTING_POLICY.tools[1]
 export const DELETE_POLICY_TOOL = ALERTING_POLICY.tools[2]
 export const POLICY_WRITE_TOOLS: ReadonlyArray<string> = ALERTING_POLICY.tools
-/** The spend policy writes, for the spend presets' `appTools`. */
-export const SPEND_POLICY_WRITE_TOOLS: ReadonlyArray<string> = SPEND_POLICY.tools
 
 type ToolResult = {
   isError?: boolean
@@ -28,8 +25,8 @@ export type CallTool = (call: ToolCall) => Promise<ToolResult>
 
 /**
  * What a write did. `done`, with the setting it made or changed (its id and,
- * for a spend policy, its new version); `refused` with Cloudflare's reason and
- * its HTTP status (`404`: no such setting; `412`: a spend policy's `If-Match`
+ * for a versioned target, its new version); `refused` with Cloudflare's reason and
+ * its HTTP status (`404`: no such setting; `412`: a versioned target's `If-Match`
  * is out of date); `unavailable` when the connection lists no such tool.
  */
 export type WriteResult =

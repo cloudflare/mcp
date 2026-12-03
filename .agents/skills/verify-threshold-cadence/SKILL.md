@@ -35,10 +35,7 @@ Run it on every change to the covered code. A failure prints the rule, the day a
 ## Assumptions and open questions (not verified here)
 
 - **A1, Cloudflare's `alert_interval`:** the monitor policy sets `alert_interval: '168h'`, and the replay starts a new 7-day cycle after any dip under the line. If Cloudflare treats `alert_interval` as a cooldown that a dip doesn't reset, the real alert emails less often. On generated histories the email count would differ on about half of all series (1,497 of 3,000 at the default seed). Settle it against Cloudflare's notification docs or a live test before trusting "N past emails" on the Workers monitor.
-- **Spend policies email at 80% and at 100%** (`WORKERS_SPEND` `does`); the replay counts only the line (100%).
-- **A spend limit that stops Workers** is replayed as emails too. The card's legend then says "N past emails" where, at the line, Workers would have stopped.
 - Days are UTC calendar days. The monitor runs hourly over a 168-hour window, so its real first email can come hours before the day the replay names.
-- A spend policy's billing period can start on another day than the 1st. The limitations the tool returns say so.
 
 ## Coverage record
 

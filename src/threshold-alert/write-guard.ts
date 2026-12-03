@@ -17,7 +17,7 @@ function canonical(value: unknown): string {
   )
 }
 
-/** The arguments every write takes: the account, the policy for update and delete, If-Match for a spend policy. */
+/** The arguments every write takes: the account, the policy for update and delete, and headers, which none sends. */
 const WriteArgs = z.strictObject({
   path: z.strictObject({ account_id: z.string(), policy_id: z.string().optional() }),
   headers: z.strictObject({ 'if-match': z.string() }).optional(),
@@ -31,28 +31,8 @@ const AlertingBody = z.object({
   mechanisms: z.object({ email: z.array(z.object({ id: z.string() })).min(1) })
 })
 
-/** A spend policy body, as far as recognising it and finding its recipient need. */
-const SpendBody = z.object({
-  product_id: z.string(),
-  action: z.string(),
-  threshold_cents: z.number(),
-  notification_email: z.string()
-})
-
 /** The setting a body would be, as `recognise` reads it, and its recipient. */
-function settingOf(
-  preset: ThresholdAlertPreset,
-  body: unknown
-): { setting: ListedSetting; email: string } | null {
-  if (preset.target.kind === 'spend_policy') {
-    const spend = SpendBody.safeParse(body)
-    return spend.success
-      ? {
-          setting: { target: 'spend_policy', ...spend.data },
-          email: spend.data.notification_email
-        }
-      : null
-  }
+function settingOf(body: unknown): { setting: ListedSetting; email: string } | null {
   const alerting = AlertingBody.safeParse(body)
   return alerting.success
     ? {
@@ -78,14 +58,14 @@ export function isPresetWrite(preset: ThresholdAlertPreset, call: ToolCall): boo
   if ((call.name === create) !== (path.policy_id === undefined)) {
     return false
   }
-  // If-Match is a spend policy's, on its update and delete.
-  if (headers && (preset.target.kind !== 'spend_policy' || call.name === create)) {
+  // No notification policy write sends headers.
+  if (headers) {
     return false
   }
   if (call.name === remove) {
     return body === undefined
   }
-  const found = settingOf(preset, body)
+  const found = settingOf(body)
   const limit = found ? preset.recognise(found.setting)?.limit : undefined
   if (!found || limit === undefined || !Number.isFinite(limit) || limit <= 0) {
     return false

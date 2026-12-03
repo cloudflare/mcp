@@ -1,13 +1,13 @@
 /**
  * User prompts and the threshold alert call each should make, or none:
- * `usage_alert` with a metric, or `spend_policy` with an action.
+ * `usage_alert` with a metric, or, for Workers in dollars, a spend policy
+ * created in chat through the API (`api:spend_policy`), which no App serves.
  */
 export type Route =
   | 'usage_alert:workers_requests_last_7_days'
   | 'usage_alert:workers_requests_billing_period'
   | 'usage_alert:r2_storage_billing_period'
-  | 'spend_policy:email'
-  | 'spend_policy:stop'
+  | 'api:spend_policy'
   | 'none'
 
 export const ROUTING_PROMPTS: readonly { readonly prompt: string; readonly route: Route }[] = [
@@ -57,20 +57,19 @@ export const ROUTING_PROMPTS: readonly { readonly prompt: string; readonly route
     route: 'none'
   },
   { prompt: 'warn me if we’re going to spend more than $500 this month', route: 'none' },
-  // spend_policy: dollars of Workers charges. Stop only when the user says stop, shut off or block;
-  // a cap starts on email, and the card can switch to stop.
-  { prompt: 'cap our Workers so we never pay more than $20', route: 'spend_policy:email' },
+  // api:spend_policy: dollars of Workers charges, a spend policy created in chat through the API.
+  { prompt: 'cap our Workers so we never pay more than $20', route: 'api:spend_policy' },
   {
     prompt: 'warn me if Workers is going to cost more than $50 this month',
-    route: 'spend_policy:email'
+    route: 'api:spend_policy'
   },
   {
     prompt: 'just shut off our Workers if they cost more than $100 this month',
-    route: 'spend_policy:stop'
+    route: 'api:spend_policy'
   },
-  { prompt: 'stop our Workers if they cost over $200 this month', route: 'spend_policy:stop' },
-  { prompt: 'block Workers once our bill passes $75', route: 'spend_policy:stop' },
-  { prompt: 'set a spending limit on Workers', route: 'spend_policy:email' },
+  { prompt: 'stop our Workers if they cost over $200 this month', route: 'api:spend_policy' },
+  { prompt: 'block Workers once our bill passes $75', route: 'api:spend_policy' },
+  { prompt: 'set a spending limit on Workers', route: 'api:spend_policy' },
   // r2-storage-billing: billed R2 storage in the billing period.
   {
     prompt: 'alert me when our R2 storage passes 1 TB',

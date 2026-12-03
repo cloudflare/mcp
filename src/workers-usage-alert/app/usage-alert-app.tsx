@@ -24,7 +24,6 @@ import {
   R2_STORAGE_BILLING,
   WORKERS_REQUESTS_BILLING,
   WORKERS_REQUESTS_MONITOR,
-  WORKERS_SPEND,
   actionOf
 } from '../../threshold-alert/presets'
 import type { PresetAction, SettingRef, ThresholdAlertPreset } from '../../threshold-alert/presets'
@@ -223,13 +222,7 @@ function UsageAlertCard({
   // Where the line starts. A number the user named above the line's range is kept (R1-03): the line then waits
   // above the chart, pinned to its top edge with an arrow, over an axis fitted to the bars, until the user moves it.
   const [start] = useState(() =>
-    Math.max(
-      // The summary is in the model's unit (a spend policy's dollars); the chart counts the preset's.
-      p.summary.suggestedLimit === null
-        ? (m.suggested ?? m.minLimit)
-        : p.summary.suggestedLimit * (preset.unit.modelScale ?? 1),
-      m.minLimit
-    )
+    Math.max(p.summary.suggestedLimit ?? m.suggested ?? m.minLimit, m.minLimit)
   )
   /** The most the slider holds: the line's range, or the named number above it. */
   const ceiling = Math.max(m.maxLimit, start)
@@ -246,7 +239,7 @@ function UsageAlertCard({
   const [phase, setPhase] = useState<Phase>(EDITING)
   const [email, setEmail] = useState(p.userEmail ?? '')
   // What happens at the line: the result's starting choice, or the preset's one action.
-  const [actionId, setActionId] = useState(() => actionOf(preset, startAction(p)).id)
+  const [actionId, setActionId] = useState(() => actionOf(preset).id)
   const action = actionOf(preset, actionId)
   const [touched, setTouched] = useState(false)
   // A setting that stops something is confirmed with a tick naming the account, not only the button.
@@ -258,11 +251,10 @@ function UsageAlertCard({
   // until the chart is ready, names the card's own action rather than guessing "Show request".
   const handoff = app ? handoffOf(app.getHostCapabilities()) : 'server'
   // Where a created alert lives in the dashboard: the account's Notifications list. Offered only when the host
-  // opens links (L-09), and only for a notification policy: spend policies have no dashboard page.
-  const dashboardUrl =
-    app?.getHostCapabilities()?.openLinks && preset.target.kind === 'alerting_policy'
-      ? `https://dash.cloudflare.com/${p.accountId}/notifications`
-      : undefined
+  // opens links (L-09).
+  const dashboardUrl = app?.getHostCapabilities()?.openLinks
+    ? `https://dash.cloudflare.com/${p.accountId}/notifications`
+    : undefined
   const ids = { title: useId(), sub: useId(), err: useId(), hint: useId() }
 
   const plotEl = useRef<HTMLFieldSetElement>(null)
@@ -1256,21 +1248,11 @@ function EmptyArt() {
 
 /** Which preset a result is, by its `kind`. */
 const presetOf = (p: WorkersThresholdPreview) =>
-  p.kind === 'spend_policy:workers'
-    ? WORKERS_SPEND
-    : p.kind === 'usage_alert:r2_storage_billing_period'
-      ? R2_STORAGE_BILLING
-      : p.kind === 'usage_alert:workers_requests_billing_period'
-        ? WORKERS_REQUESTS_BILLING
-        : WORKERS_REQUESTS_MONITOR
-
-/** The preset's action a result starts on, when its preset has a choice: `stop` is `usage_block`. */
-const startAction = (p: WorkersThresholdPreview) =>
-  p.kind === 'spend_policy:workers'
-    ? p.action === 'stop'
-      ? 'usage_block'
-      : 'notification'
-    : undefined
+  p.kind === 'usage_alert:r2_storage_billing_period'
+    ? R2_STORAGE_BILLING
+    : p.kind === 'usage_alert:workers_requests_billing_period'
+      ? WORKERS_REQUESTS_BILLING
+      : WORKERS_REQUESTS_MONITOR
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
@@ -1295,14 +1277,6 @@ function placeholder(
     existingAlerts: null,
     otherPolicies: {},
     limitations: []
-  }
-  if (toolName === WORKERS_SPEND.toolName) {
-    return {
-      kind: 'spend_policy:workers',
-      ...common,
-      action: input?.action === 'stop' ? 'stop' : 'email',
-      summary: { typicalMonth: null, thisMonth: 0, busiestMonth: 0, suggestedLimit: null }
-    }
   }
   const monthly = { typicalMonth: null, thisMonth: 0, busiestMonth: 0, suggestedLimit: null }
   switch (input?.metric) {

@@ -17,7 +17,6 @@ import {
   R2_STORAGE_BILLING,
   WORKERS_REQUESTS_BILLING,
   WORKERS_REQUESTS_MONITOR,
-  WORKERS_SPEND,
   actionOf,
   monitorPolicy
 } from '../src/threshold-alert/presets'
@@ -98,15 +97,11 @@ describe('the card after Create', () => {
 })
 
 describe('the card after Save, on the alert it made', () => {
-  const made = { id: POLICY, version: 1 }
+  const made = { id: POLICY }
 
-  it('saved: keeps the new version for the next write', () => {
-    const step = afterSave(
-      { status: 'done', ref: { id: POLICY, version: 2 } },
-      made,
-      context(WORKERS_SPEND)
-    )
-    expect(step).toMatchObject({ phase: { kind: 'created' }, made: { id: POLICY, version: 2 } })
+  it('saved: keeps it on', () => {
+    const step = afterSave({ status: 'done', ref: { id: POLICY } }, made, context())
+    expect(step).toMatchObject({ phase: { kind: 'created' }, made: { id: POLICY } })
     expect(step.tell).toContain(`${POLICY} updated on account Usage Co`)
   })
 
@@ -175,19 +170,14 @@ const GONE = {
   error: 'Cloudflare API error: DELETE … returned HTTP 404.',
   httpStatus: 404
 } as const
-const STALE = {
-  status: 'refused',
-  error: 'Cloudflare API error: PUT … returned HTTP 412.',
-  httpStatus: 412
-} as const
 
 describe('answers that say what happened to the setting', () => {
-  const spend = context(WORKERS_SPEND, actionOf(WORKERS_SPEND, 'usage_block'))
-  const noun = spend.action.noun
-  const made = { id: POLICY, version: 1 }
+  const alert = context()
+  const noun = alert.action.noun
+  const made = { id: POLICY }
 
   it('Undo answered 404: it is already deleted, not still on', () => {
-    const step = afterUndo(GONE, made, spend)
+    const step = afterUndo(GONE, made, alert)
 
     expect(step).toMatchObject({ phase: { kind: 'editing', deleted: true }, made: null })
     expect(step.tell).toContain(`${POLICY} was already deleted on account Usage Co`)
@@ -195,38 +185,16 @@ describe('answers that say what happened to the setting', () => {
   })
 
   it('Save answered 404: says it is already deleted, forgets it, and offers Create', () => {
-    const step = afterSave(GONE, made, spend)
+    const step = afterSave(GONE, made, alert)
 
     expect(step).toMatchObject({ phase: { kind: 'editing', gone: true }, made: null })
     expect(hintFor({ phase: step.phase, noun, invalid: false, address: 'a@b.co' })).toMatchObject({
       text: 'Already deleted'
     })
     expect(
-      buttonLabel({ phase: step.phase, action: spend.action, saving: false, handoff: 'server' })
-    ).toBe(spend.action.create)
+      buttonLabel({ phase: step.phase, action: alert.action, saving: false, handoff: 'server' })
+    ).toBe(alert.action.create)
     expect(step.tell).toContain('already deleted')
-  })
-
-  it('Save answered 412: out of date, with no Try again that can only be refused', () => {
-    const step = afterSave(STALE, made, spend)
-
-    expect(step.phase).toMatchObject({ kind: 'failed', write: 'save', conflict: true })
-    expect(step.made).toBeUndefined()
-    const hint = hintFor({ phase: step.phase, noun, invalid: false, address: 'a@b.co' })
-    expect(hint?.text).toBe('Out of date')
-    expect(hint?.say).not.toContain('Try again')
-    expect(hint?.say).not.toContain('wasn’t changed')
-    expect(
-      buttonLabel({ phase: step.phase, action: spend.action, saving: true, handoff: 'server' })
-    ).toBe(spend.action.save)
-    expect(step.tell).toContain('It still exists')
-  })
-
-  it('Undo answered 412: still on, since Cloudflare kept it', () => {
-    const step = afterUndo(STALE, made, spend)
-
-    expect(step.phase).toMatchObject({ kind: 'created', undo: { unconfirmed: false } })
-    expect(step.tell).toContain('it still exists')
   })
 })
 
@@ -271,22 +239,6 @@ describe('the button, by what the host can do', () => {
     expect(label({ message: {} })).toBe('Send to chat')
     expect(label({})).toBe('Show request')
     expect(label(undefined)).toBe('Show request')
-  })
-})
-
-describe('a spending limit, which stops every Worker', () => {
-  it('names the account, and asks for the tick when the user clicked without it', () => {
-    const caution = actionOf(WORKERS_SPEND, 'usage_block').caution?.('Spend Co')
-    expect(caution).toContain('every Worker on Spend Co')
-    expect(
-      hintFor({
-        phase: { kind: 'editing' },
-        noun: 'spending limit',
-        invalid: false,
-        address: 'a@b.co',
-        unconfirmedCaution: caution
-      })
-    ).toMatchObject({ tone: 'bad', text: 'Confirm first' })
   })
 })
 
@@ -338,12 +290,7 @@ describe('a history read that failed', () => {
 
 describe('existing settings the server couldn’t read', () => {
   it('warns that one may already be set, for every preset', () => {
-    for (const preset of [
-      WORKERS_REQUESTS_MONITOR,
-      WORKERS_REQUESTS_BILLING,
-      R2_STORAGE_BILLING,
-      WORKERS_SPEND
-    ]) {
+    for (const preset of [WORKERS_REQUESTS_MONITOR, WORKERS_REQUESTS_BILLING, R2_STORAGE_BILLING]) {
       const note = unreadExistingNote(null, preset.copy.label)
 
       expect(note).toBe(
@@ -353,7 +300,7 @@ describe('existing settings the server couldn’t read', () => {
   })
 
   it('says nothing when they were read, none or some', () => {
-    const label = WORKERS_SPEND.copy.label
+    const label = R2_STORAGE_BILLING.copy.label
 
     expect(unreadExistingNote([], label)).toBeNull()
     expect(unreadExistingNote([{ id: 'sp_1' }], label)).toBeNull()
@@ -383,10 +330,6 @@ describe('the app-only writes Code Mode serves', () => {
     expect(
       create(R2_STORAGE_BILLING, R2_STORAGE_BILLING.policy(ACCOUNT, 1.5e12, 'a@b.co', 'alert'))
     ).toBe(true)
-    for (const action of ['notification', 'usage_block'])
-      expect(create(WORKERS_SPEND, WORKERS_SPEND.policy(ACCOUNT, 5000, 'a@b.co', action))).toBe(
-        true
-      )
     // Key order doesn't matter, only values.
     const body = WORKERS_REQUESTS_BILLING.policy(ACCOUNT, 5e7, 'a@b.co', 'alert')
     expect(
@@ -426,12 +369,6 @@ describe('the app-only writes Code Mode serves', () => {
       })
     ).toBe(false)
     expect(
-      create(WORKERS_SPEND, {
-        ...WORKERS_SPEND.policy(ACCOUNT, 5000, 'a@b.co', 'notification'),
-        product_id: 'durable_objects'
-      })
-    ).toBe(false)
-    expect(
       create(WORKERS_REQUESTS_BILLING, {
         alert_type: 'billing_budget_alert',
         name: 'x',
@@ -442,7 +379,7 @@ describe('the app-only writes Code Mode serves', () => {
     ).toBe(false)
   })
 
-  it('takes a delete or update only by policy id, with If-Match only on a spend policy', () => {
+  it('takes a delete or update only by policy id, and no headers', () => {
     const [, update, remove] = WORKERS_REQUESTS_MONITOR.target.tools
     const path = { account_id: ACCOUNT, policy_id: POLICY }
     const body = WORKERS_REQUESTS_MONITOR.policy(ACCOUNT, 7_000_000, 'a@b.co', 'alert')
@@ -463,16 +400,6 @@ describe('the app-only writes Code Mode serves', () => {
         name: remove,
         arguments: { path, headers: { 'if-match': '1' } }
       })
-    ).toBe(false)
-    const spend = WORKERS_SPEND.target.tools
-    expect(
-      isPresetWrite(WORKERS_SPEND, {
-        name: spend[2],
-        arguments: { path, headers: { 'if-match': '3' } }
-      })
-    ).toBe(true)
-    expect(
-      isPresetWrite(WORKERS_SPEND, { name: 'alerting_policies_delete', arguments: { path } })
     ).toBe(false)
   })
 })
