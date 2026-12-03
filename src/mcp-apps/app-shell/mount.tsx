@@ -7,6 +7,8 @@ import type { z } from 'zod'
 import { appCapabilities } from './app-capabilities'
 import { applyLocale } from './apply-locale'
 import { isChatGptHost } from './host-name'
+import { ShortState } from './short-state'
+import type { ShortStateAction } from './short-state'
 import { resolveLocale } from './locale'
 
 /** How the host's state reaches the App's view. */
@@ -45,8 +47,29 @@ export interface MountOptions<Output extends z.ZodType> {
     retry: (() => void) | undefined,
     toolName: string | undefined
   ) => ReactNode
-  /** Copy for the states no tool result describes. Defaults are generic. */
-  readonly copy?: Partial<Record<'pending' | 'cancelled' | 'malformed' | 'disconnected', string>>
+  /**
+   * Copy for the states no tool result describes ({@link ShortState}): a
+   * title, or a title and a sentence under it. Defaults are generic. A
+   * cancelled title alone keeps the default sentence, "Nothing in your
+   * account changed."
+   */
+  readonly copy?: Partial<Record<MountState, StateCopy>>
+  /**
+   * What the call is about, shown under the title of mount's own states (the
+   * Worker, the database), from the host's tool name and the call's
+   * arguments; absent until the arguments arrive.
+   */
+  readonly subject?: (
+    toolName: string | undefined,
+    // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- The tool's arguments as the host sent them.
+    input: Record<string, unknown> | undefined
+  ) => string | undefined
+  /**
+   * Whether the cancelled view offers Try again (when the host calls server
+   * tools and sent the call's arguments). Defaults to true; an App whose call
+   * shouldn't be started again from the card sets it false.
+   */
+  readonly retryCancelled?: boolean
   /**
    * The languages the App's copy is in, the default first. The host's
    * `locale` picks one (and so `lang` and `dir`); its region picks the number
@@ -125,28 +148,33 @@ function applyDisplayMode(mode: string | undefined): boolean {
   return true
 }
 
-/**
- * One of `mountMcpApp`'s own views (pending, cancelled, malformed,
- * disconnected): its message on a card of its own (`.mcp-app-state` in
- * `base.css`), with the Apps' card inset, since an App's CSS styles only its
- * own views and may set `#root`'s padding to 0.
- *
- * role="status" (or "alert") rather than <output>: an explicit live region is
- * announced in every screen reader; <output>'s implicit one isn't.
- */
-function StateNotice({
-  state,
-  text
-}: {
-  readonly state: 'pending' | 'cancelled' | 'malformed' | 'disconnected'
-  readonly text: string
-}) {
-  const alert = state === 'malformed' || state === 'disconnected'
-  return (
-    <p role={alert ? 'alert' : 'status'} className="mcp-app-state" data-state={state}>
-      {text}
-    </p>
-  )
+/** The states `mountMcpApp` draws itself, when no tool result describes what to show. */
+type MountState = 'pending' | 'cancelled' | 'malformed' | 'disconnected'
+/** A state's title, or its title and the sentence under it. */
+type StateCopy = string | { readonly title: string; readonly body?: string }
+
+const DEFAULT_COPY: Record<MountState, { readonly title: string; readonly body?: string }> = {
+  pending: { title: 'Loading…' },
+  cancelled: { title: 'Cancelled', body: 'Nothing in your account changed.' },
+  malformed: {
+    title: 'This result couldn’t be displayed',
+    body: 'The assistant still has the details.'
+  },
+  disconnected: {
+    title: 'Couldn’t connect to the chat app',
+    body: 'The assistant still has the result.'
+  }
+}
+
+/** The App's copy for a state over the default; a cancelled title alone keeps the default sentence. */
+function stateCopy(state: MountState, given: StateCopy | undefined) {
+  if (given === undefined) {
+    return DEFAULT_COPY[state]
+  }
+  if (typeof given === 'string') {
+    return { title: given, body: state === 'cancelled' ? DEFAULT_COPY.cancelled.body : undefined }
+  }
+  return given
 }
 
 /** What `last` draws before anything has been drawn. */
@@ -159,16 +187,9 @@ const drawNothing = (): ReactNode => null
  * Apps hold no credentials and make no network requests; everything they show
  * comes from the tool result. A result that fails validation, a cancelled call
  * and a lost host connection each get a plain message pointing at the tool's
- * text result, which every host shows ({@link StateNotice}).
+ * text result, which every host shows ({@link ShortState}).
  */
 export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Output>): void {
-  const copy = {
-    pending: 'Loading…',
-    cancelled: 'Cancelled.',
-    malformed: 'This result could not be displayed. Check the tool’s text result.',
-    disconnected: 'Could not connect to the host. The text result remains available.',
-    ...options.copy
-  }
   const container = document.getElementById('root')
   if (!container) {
     throw new Error('MCP App HTML has no #root element')
@@ -206,48 +227,52 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
   }
   // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- The tool's arguments as the host sent them, replayed unchanged on retry.
   let input: Record<string, unknown> | undefined
-  const pending = () =>
-    draw(
-      () =>
-        options.renderPending?.(toolName(), input) ?? (
-          <StateNotice state="pending" text={copy.pending} />
-        )
+  /** One of mount's own views, with the App's copy and the call's subject. */
+  const state = (name: MountState, action?: ShortStateAction) => {
+    const { title, body } = stateCopy(name, options.copy?.[name])
+    return (
+      <ShortState
+        state={name}
+        tone={name === 'malformed' || name === 'disconnected' ? 'danger' : 'neutral'}
+        live={name === 'malformed' || name === 'disconnected' ? 'alert' : 'status'}
+        title={title}
+        subject={options.subject?.(toolName(), input)}
+        body={body}
+        action={action}
+      />
     )
+  }
+  const pending = () => draw(() => options.renderPending?.(toolName(), input) ?? state('pending'))
   // The pending view is the only one drawn from the input; a result or error already on screen stays.
   let settled = false
   // A result or error has been drawn: a late cancel or a failed connect doesn't take it off the screen.
   let answered = false
+  // Try again: call the tool again through the host and draw its answer. Decided at each draw, from the host's
+  // current context: `toolInfo` can arrive after the error. Only with the call's own arguments: a retry without
+  // them would run the tool on nothing.
+  const retryFor = (name: string | undefined) =>
+    name && input && app.getHostCapabilities()?.serverTools
+      ? () => {
+          settled = false
+          pending()
+          app
+            .callServerTool({ name, arguments: input ?? {} })
+            .then(show)
+            .catch((error: unknown) =>
+              show({ isError: true, content: [{ type: 'text', text: String(error) }] })
+            )
+        }
+      : undefined
   const show = (result: CallToolResult) => {
     settled = true
     answered = true
     const { renderError } = options
     if (result.isError && renderError) {
       const text = result.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('\n')
-      // Decided at each draw, from the host's current context: `toolInfo` can arrive after the error.
-      // Only with the call's own arguments: a retry without them would run the tool on nothing.
-      const retryFor = (name: string | undefined) =>
-        name && input && app.getHostCapabilities()?.serverTools
-          ? () => {
-              settled = false
-              pending()
-              app
-                .callServerTool({ name, arguments: input ?? {} })
-                .then(show)
-                .catch((error: unknown) =>
-                  show({ isError: true, content: [{ type: 'text', text: String(error) }] })
-                )
-            }
-          : undefined
       return draw(() => renderError(text, retryFor(toolName()), toolName()))
     }
     const parsed = options.output.safeParse(result.structuredContent)
-    draw(() =>
-      parsed.success ? (
-        options.render(parsed.data, mounted)
-      ) : (
-        <StateNotice state="malformed" text={copy.malformed} />
-      )
-    )
+    draw(() => (parsed.success ? options.render(parsed.data, mounted) : state('malformed')))
   }
 
   pending()
@@ -271,7 +296,10 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
     }
     // Settled: a late tool-input doesn't bring the pending view back.
     settled = true
-    draw(() => <StateNotice state="cancelled" text={copy.cancelled} />)
+    draw(() => {
+      const retry = options.retryCancelled === false ? undefined : retryFor(toolName())
+      return state('cancelled', retry && { label: 'Try again', onClick: retry })
+    })
   }
   app.connect().then(
     // With the host's `toolInfo` now known, `followHost` redraws the pending view for its tool.
@@ -284,7 +312,11 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
     // Only the connect failing: a throw in the redraw above isn't a lost host.
     () => {
       if (!answered) {
-        draw(() => <StateNotice state="disconnected" text={copy.disconnected} />)
+        // No host context, so no theme: the system's, which the host's usually follows, rather than always light.
+        if (!document.documentElement.dataset.mode) {
+          applyTheme(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+        }
+        draw(() => state('disconnected'))
       }
     }
   )
