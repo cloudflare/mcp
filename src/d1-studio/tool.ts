@@ -60,17 +60,19 @@ function refusalOf(label: string, sql: string): string | undefined {
 }
 
 /**
- * The text the model reads when the view shows the result: each query's
- * outcome with at most {@link MODEL_ROWS} rows, so a 200-row result doesn't
- * fill the context on every later turn.
+ * What the card above the reply shows, for the model's text: hosts that render the view get {@link modelText}, so
+ * the user already sees the answer's rows, and without this the model tends to repeat them as its own table. It
+ * also keeps the model from pointing at rows that aren't there: inline the card is the answer only (the steps are
+ * in its full-screen view), and a failed answer is an error, with no rows.
  */
-/**
- * Only hosts that render the view get {@link modelText}, so the user already
- * sees the answer's rows; without this the model tends to repeat them as its
- * own table under the card.
- */
-export const SHOWN_NOTE =
-  'The user sees these rows in an interactive table above your reply. Answer in a sentence or two from them; do not repeat the rows as a table or list.'
+export function shownNote(result: D1StudioResult): string {
+  const steps = result.steps.length
+    ? ' The steps are not on the card, only in its full-screen view: tell the user what they found in words rather than pointing to them.'
+    : ''
+  return result.answer.outcome.status === 'failed'
+    ? `The card above your reply shows only this query's error, no rows.${steps} Say what failed and what you will try next.`
+    : `The user sees the answer's rows in an interactive table above your reply. Answer in a sentence or two from them; do not repeat the rows as a table or list.${steps}`
+}
 
 /** One query as the model reads it: its outcome with at most {@link MODEL_ROWS} rows. */
 function brief(q: D1Query) {
@@ -91,9 +93,14 @@ function brief(q: D1Query) {
   }
 }
 
+/**
+ * The text the model reads when the view shows the result: each query's
+ * outcome with at most {@link MODEL_ROWS} rows, so a 200-row result doesn't
+ * fill the context on every later turn, and what the card shows (shownNote).
+ */
 export function modelText(result: D1StudioResult): string {
   return JSON.stringify({
-    shown: SHOWN_NOTE,
+    shown: shownNote(result),
     database: result.database,
     answer: brief(result.answer),
     ...(result.steps.length && { steps: result.steps.map(brief) })

@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Tool } from '@modelcontextprotocol/server'
 import type { D1StudioResult } from '../src/d1-studio/contract'
-import { d1StudioApp } from '../src/d1-studio/tool'
+import { d1StudioApp, shownNote } from '../src/d1-studio/tool'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, modernMcpRequest, parseMcpResult } from './helpers/mcp'
@@ -75,6 +75,48 @@ beforeEach(async () => {
 afterEach(async () => {
   await clearSpec()
   await clearKv(env.OAUTH_KV)
+})
+
+describe('shownNote', () => {
+  const database = { accountId: 'a', id: 'd', name: 'bench' }
+  const query = (outcome: D1StudioResult['answer']['outcome']) => ({
+    purpose: 'query' as const,
+    title: 'Rows in each table',
+    sql: 'SELECT 1',
+    outcome
+  })
+  const rows = {
+    status: 'rows' as const,
+    columns: ['n'],
+    rows: [[1]],
+    rowCount: 1,
+    meta: { durationMs: null, rowsRead: null, rowsWritten: null }
+  }
+  const failed = { status: 'failed' as const, error: 'too many terms in compound SELECT' }
+
+  it('says a failed answer shows an error, and that steps are only in full screen', () => {
+    const note = shownNote({
+      kind: 'd1_studio',
+      database,
+      tables: [],
+      answer: query(failed),
+      steps: [query(rows)]
+    })
+    expect(note).toContain("only this query's error, no rows")
+    expect(note).toContain('only in its full-screen view')
+  })
+
+  it('says the answer’s rows are on the card, with nothing about steps when there are none', () => {
+    const note = shownNote({
+      kind: 'd1_studio',
+      database,
+      tables: [],
+      answer: query(rows),
+      steps: []
+    })
+    expect(note).toContain('interactive table above your reply')
+    expect(note).not.toContain('full-screen')
+  })
 })
 
 describe('d1_studio', () => {
