@@ -10,6 +10,8 @@ import { CLOUDFLARE_ICONS } from '../constants'
 import type { Connection } from '../api-permissions'
 import type { ScopeChallenge } from '../scope-challenge'
 import type { StaticResource } from '../skills/handlers'
+import type { FormatToolResult } from '../truncate'
+import type { ApiReader } from './api-read'
 import { withCachedJsonSchema } from '../lib/isolate-json-schema'
 import type { Tool as GeneratedTool } from '../generated/forge-mcp/_/tool'
 
@@ -30,11 +32,59 @@ export interface AppContext {
    * ({@link McpAppDefinition.modelText}); a text-only host has nothing else.
    */
   readonly view?: boolean
+  /**
+   * How the connection renders a tool result as text: capped at ~24 KB in
+   * Code Mode by default (`truncateResponse`), whole for the direct tools. The
+   * text a client without the view gets goes through it, as every other Code
+   * Mode tool's result does; `structuredContent` stays whole. Defaults to
+   * compact JSON.
+   */
+  readonly formatResult?: FormatToolResult
+  /**
+   * The read-only POSTs this App's reader may send with `postRead`
+   * ({@link McpAppDefinition.readPosts}). `defineMcpApp` sets it from the
+   * App's definition for its collector; absent, none.
+   */
+  readonly readPosts?: ReadonlyArray<ReadPost>
+}
+
+/** A POST endpoint an App reads with through `postRead`; see {@link McpAppDefinition.readPosts}. */
+export interface ReadPost {
+  /** The endpoint's path template in the spec, such as `/accounts/{account_id}/d1/database/{database_id}/raw`. */
+  readonly template: string
+  /**
+   * The error statuses that are the product's own answer, which the App reads
+   * (D1 answers a SQL error with 400). Any other status that isn't 2xx is a
+   * tool error, explained like the direct tools'. Defaults to none.
+   */
+  readonly answers?: ReadonlyArray<number>
 }
 
 /** Code Mode's refusal of an App-only generated tool call no App's view would send. */
 export const APP_TOOL_CALL_REFUSED = (name: string): string =>
   `${name} is served here only for the MCP App views that write with it, and only with the bodies those views send. Use execute for any other call.`
+
+/** What an App's {@link McpAppDefinition.appToolCallRefusal} may use to decide. */
+export interface AppToolCallCheck {
+  /**
+   * The session's read-only reader, to look at what the call would change
+   * (that a policy is one this App made). It refuses and steps up like any
+   * App read. It has no `readPosts`, so `postRead` throws.
+   */
+  readonly reader: ApiReader
+}
+
+/**
+ * Why Code Mode refuses a call to one of an App's `appTools`, or `undefined` to
+ * serve it. A read that fails refuses the call: a refusal becomes the read's
+ * explained tool error, with its step-up.
+ */
+export type AppToolCallRefusal = (
+  name: string,
+  // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- The generated tool's input schema owns these arguments.
+  args: AppToolArguments,
+  check: AppToolCallCheck
+) => Promise<string | undefined>
 
 /** A call's arguments to one of an App's `appTools`, as the view sent them. */
 // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- The generated tool's input schema owns these arguments.
@@ -54,7 +104,7 @@ export interface McpApp {
   /** The generated tools the App's view calls with `callServerTool`; see {@link McpAppDefinition.appTools}. */
   readonly appTools: ReadonlyArray<GeneratedTool>
   /** Why Code Mode refuses this call to one of the `appTools`, or `undefined` to serve it; see {@link McpAppDefinition.appToolCallRefusal}. */
-  appToolCallRefusal(name: string, args: AppToolArguments): string | undefined
+  readonly appToolCallRefusal: AppToolCallRefusal
   /** The zod schemas Code Mode registers, JSON Schema conversion cached per isolate. */
   readonly inputSchema: z.ZodObject
   readonly outputSchema: z.ZodType
@@ -100,10 +150,28 @@ export interface McpAppDefinition<Input extends z.ZodObject, Output extends z.Zo
    * model, or `undefined` to serve it. App-only visibility hides the tools
    * from the model but doesn't limit them, so an App whose view writes only a
    * few shapes says which: anything else is refused, with this reason, before
-   * it is planned. Defaults to serving every call. The direct tools list every
+   * it is planned. It may read what the call targets with `check.reader`
+   * (a body alone doesn't say which policy an update overwrites). Defaults to
+   * refusing every call ({@link APP_TOOL_CALL_REFUSED}): serving them all
+   * takes a deliberate `async () => undefined`. The direct tools list every
    * generated tool anyway, so they don't ask.
    */
-  readonly appToolCallRefusal?: (name: string, args: AppToolArguments) => string | undefined
+  readonly appToolCallRefusal?: AppToolCallRefusal
+  /**
+   * The POST endpoints that only read with the body this App sends, by their
+   * spec template, and the error statuses that are the product's answer (D1
+   * Studio: `{ template: '/accounts/{account_id}/d1/database/{database_id}/raw', answers: [400] }`,
+   * with a body it has proved is one read). `apiReader`'s `postRead` sends to
+   * these and nothing else, checked before anything is sent. Defaults to none.
+   */
+  readonly readPosts?: ReadonlyArray<ReadPost>
+  /**
+   * The result's text for a client without the view, which has nothing else:
+   * a bounded summary for an App whose whole result can be large (D1's rows).
+   * Defaults to the whole result as JSON. Either way it goes through the
+   * connection's {@link AppContext.formatResult}.
+   */
+  readonly textResult?: (value: z.output<Output>) => string
   /**
    * The result's text for a client that renders the view, which the model
    * reads and re-reads on every later turn. Defaults to the whole result as
@@ -238,7 +306,10 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
     tool,
     resource,
     appTools: definition.appTools ?? [],
-    appToolCallRefusal: definition.appToolCallRefusal ?? (() => undefined),
+    // Refuse by default: an App that writes and names no refusal serves nothing, so serving every call takes a
+    // deliberate `() => undefined`, and one App's missing guard can't open a tool another App guards.
+    appToolCallRefusal:
+      definition.appToolCallRefusal ?? (async (name) => APP_TOOL_CALL_REFUSED(name)),
     inputSchema: withCachedJsonSchema(definition.input, asListed),
     outputSchema: withCachedJsonSchema(definition.output, asListed),
     async call(args, context, ctx) {
@@ -254,7 +325,11 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
           ]
         }
       }
-      const outcome = await definition.run(parsed.data, context, toolSignal(ctx))
+      const outcome = await definition.run(
+        parsed.data,
+        { ...context, readPosts: definition.readPosts ?? [] },
+        toolSignal(ctx)
+      )
       const meta = outcome.meta ? { _meta: outcome.meta } : {}
       if (!outcome.ok) {
         return { isError: true, content: [{ type: 'text', text: outcome.text }], ...meta }
@@ -262,8 +337,11 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
       const output = definition.output.parse(outcome.value)
       // oxlint-disable-next-line quality/no-unsafe-dictionary-type, typescript/no-unsafe-type-assertion -- An App's output schema is a zod object, so its value is one.
       const value = output as Record<string, unknown>
+      const format = context.formatResult ?? ((v: unknown) => JSON.stringify(v))
       const text =
-        context.view && definition.modelText ? definition.modelText(output) : JSON.stringify(value)
+        context.view && definition.modelText
+          ? definition.modelText(output)
+          : format(definition.textResult ? definition.textResult(output) : value)
       return {
         content: [{ type: 'text', text }],
         structuredContent: value,

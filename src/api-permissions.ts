@@ -17,6 +17,18 @@ export type Connection =
 /** A credential whose permissions this server doesn't know. */
 export const DIRECT_CONNECTION: Connection = { kind: 'direct' }
 
+/** The GraphQL Analytics API, which the spec doesn't list, as a request `authorize` reads. */
+export const GRAPHQL_REQUEST = { method: 'POST', path: '/graphql' } as const
+
+/**
+ * The permission each kind of GraphQL Analytics dataset needs: `execute` and
+ * the MCP Apps' readers explain and step up a refused query with these.
+ */
+export const GRAPHQL_PERMISSIONS = {
+  zone: ['Analytics Read'],
+  account: ['Account Analytics Read']
+} as const
+
 // workers-oauth-provider reports a client and scopes only for the tokens it
 // issued; for an externally resolved credential it reports neither.
 const IssuedTokenAuth = z.object({ clientId: z.string().min(1), scope: z.array(z.string()) })

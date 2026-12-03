@@ -1,9 +1,17 @@
 import { z } from 'zod'
 import { env } from 'cloudflare:workers'
 import type { CallToolResult } from '@modelcontextprotocol/server'
-import { acceptedPermissions, authorize, explainRefusal, findOperation } from '../api-permissions'
+import {
+  acceptedPermissions,
+  authorize,
+  explainRefusal,
+  findOperation,
+  GRAPHQL_PERMISSIONS,
+  GRAPHQL_REQUEST
+} from '../api-permissions'
 import { refusalFor } from '../api-refusals'
 import { getPermissionPaths } from '../isolate-cache'
+import { rateLimitHint } from '../rate-limit'
 import { apiCallResult } from '../tools/api-call-result'
 import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
 import { truncateResponse } from '../truncate'
@@ -19,7 +27,16 @@ export const MAX_READ_BYTES = 1024 * 1024
  * errors, an explanation and, for a missing OAuth scope, the step-up `_meta`.
  */
 export class ApiReadError extends Error {
-  constructor(readonly result: CallToolResult) {
+  /**
+   * @param result - The tool error.
+   * @param status - The HTTP status the error reports, so a collector can tell
+   *   a 404 from a refusal (401, 403, also a list emptied by permission) from
+   *   a failure (429, 5xx); 0 when the request failed before Cloudflare answered.
+   */
+  constructor(
+    readonly result: CallToolResult,
+    readonly status: number
+  ) {
     super('Cloudflare API read refused or failed')
   }
   /** The tool error's text. */
@@ -40,12 +57,6 @@ export function isUnsupportedRead(error: unknown): boolean {
   // oxlint-disable-next-line @nkzw/no-instanceof -- Reads report these failures through their error classes.
   return error instanceof ApiReadUnsupported || error instanceof z.ZodError
 }
-
-/** The GraphQL Analytics API, which the spec doesn't list, and the permission each dataset kind needs. */
-const GRAPHQL_PERMISSIONS = {
-  zone: ['Analytics Read'],
-  account: ['Account Analytics Read']
-} as const
 
 /**
  * Whether GraphQL errors say the credential lacks the dataset's analytics
@@ -152,11 +163,14 @@ export interface ApiReader {
   query<S extends z.ZodType>(path: string, body: ReadOnlyQuery, schema: S): Promise<z.output<S>>
   /**
    * POST a JSON body to an endpoint that only reads with it, such as D1's
-   * `/raw` with a statement the caller has proved is a read. Every answer but
-   * a refusal comes back as it is, so the caller reads the product's own
-   * errors (D1 answers a SQL error with 400).
+   * `/raw` with a statement the caller has proved is a read. Only the
+   * endpoints the App declared (the App's `readPosts`): any other
+   * throws before anything is sent. A 2xx answer comes back as it is, and so
+   * does an error status the App declared as the product's own answer (D1
+   * answers a SQL error with 400).
    *
-   * @throws {ApiReadError} for a refusal, explained like the direct tools.
+   * @throws {ApiReadError} for a refusal or any other error status (5xx, 404,
+   *   a 429 with how long to wait), explained like the direct tools.
    * @throws {ApiReadUnsupported} for an oversized or non-JSON body.
    */
   postRead(path: string, body: unknown): Promise<{ status: number; body: unknown }>
@@ -185,6 +199,12 @@ export const READ_ONLY_POSTS: ReadonlyArray<string> = [
   '/accounts/{account_id}/billable/usage'
 ]
 
+/** How long a 429 asks to wait, as the direct tools tell the agent; the wait is in headers it never sees. */
+function rateLimitNotes(response: Response): Array<string> {
+  const hint = rateLimitHint(response.status, response.headers)
+  return hint ? [hint] : []
+}
+
 /**
  * Create the reader for one App call.
  *
@@ -195,21 +215,32 @@ export const READ_ONLY_POSTS: ReadonlyArray<string> = [
 export function apiReader(context: AppContext, signal: AbortSignal, caller: string): ApiReader {
   const base = env.CLOUDFLARE_API_BASE.replace(/\/$/, '')
   const basePath = new URL(base).pathname
-  const send = (path: string, init: ReadRequest) =>
-    fetchWithRetry(
-      base + path,
-      {
-        ...init,
-        redirect: 'manual',
-        signal,
-        headers: {
-          ...init.headers,
-          authorization: `Bearer ${context.props.accessToken}`,
-          accept: 'application/json'
-        }
-      },
-      { caller }
-    )
+  const send = async (path: string, init: ReadRequest & { method: string }) => {
+    try {
+      return await fetchWithRetry(
+        base + path,
+        {
+          ...init,
+          redirect: 'manual',
+          signal,
+          headers: {
+            ...init.headers,
+            authorization: `Bearer ${context.props.accessToken}`,
+            accept: 'application/json'
+          }
+        },
+        { caller }
+      )
+    } catch (error) {
+      // A cancelled call stays cancelled; anything else failed before Cloudflare answered.
+      if (signal.aborted) {
+        throw error
+      }
+      const why = error instanceof Error ? error.message : String(error)
+      const text = `Cloudflare API error: ${init.method} ${new URL(base + path).pathname.slice(basePath.length)} failed before Cloudflare answered: ${why}`
+      throw new ApiReadError({ isError: true, content: [{ type: 'text', text }] }, 0)
+    }
+  }
 
   /** Send one read and parse it, or throw the tool error the direct tools would give. */
   async function read<S extends z.ZodType>(
@@ -225,20 +256,24 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
     }
     const response = await send(path, { ...init, method })
     const body = await readBounded(response)
+    const permissions = acceptedPermissions(match?.operation)
+    const call = { method, path: requestPath }
     const result = apiCallResult(
       {
-        method,
-        path: requestPath,
+        ...call,
         template: match?.template ?? requestPath,
-        permissions: acceptedPermissions(match?.operation),
+        permissions,
         status: response.status,
         body
       },
-      [],
+      rateLimitNotes(response),
       { ...context, formatResult: truncateResponse }
     )
     if (result.isError) {
-      throw new ApiReadError(result)
+      // A list emptied by permission is reported as the refusal it is.
+      const authorization = authorize(context.connection, call, permissions)
+      const refusal = refusalFor(response.status, body, method, authorization, permissions)
+      throw new ApiReadError(result, refusal?.status ?? response.status)
     }
     return schema.parse(body)
   }
@@ -255,31 +290,33 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
       ),
 
     async postRead(path, payload) {
+      const requestPath = new URL(base + path).pathname.slice(basePath.length)
+      const match = findOperation(getPermissionPaths(), 'POST', requestPath)
+      // Before anything is sent: only the endpoints the App declared it reads with.
+      const declared = match && context.readPosts?.find((post) => post.template === match.template)
+      if (!match || !declared) {
+        throw new Error(`POST ${requestPath} is not a read this App declared (readPosts)`)
+      }
       const response = await send(path, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload)
       })
       const body = await readBounded(response)
-      const requestPath = new URL(base + path).pathname.slice(basePath.length)
-      const match = findOperation(getPermissionPaths(), 'POST', requestPath)
-      const permissions = acceptedPermissions(match?.operation)
+      const permissions = acceptedPermissions(match.operation)
       const call = { method: 'POST', path: requestPath }
       const authorization = authorize(context.connection, call, permissions)
-      if (refusalFor(response.status, body, 'POST', authorization, permissions)) {
-        throw new ApiReadError(
-          apiCallResult(
-            {
-              ...call,
-              template: match?.template ?? requestPath,
-              permissions,
-              status: response.status,
-              body
-            },
-            [],
-            { ...context, formatResult: truncateResponse }
-          )
-        )
+      const refused = refusalFor(response.status, body, 'POST', authorization, permissions)
+      if (!refused && declared.answers?.includes(response.status)) {
+        return { status: response.status, body }
+      }
+      const result = apiCallResult(
+        { ...call, template: match.template, permissions, status: response.status, body },
+        rateLimitNotes(response),
+        { ...context, formatResult: truncateResponse }
+      )
+      if (result.isError) {
+        throw new ApiReadError(result, refused?.status ?? response.status)
       }
       return { status: response.status, body }
     },
@@ -304,11 +341,7 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
       // does a quota or a bad query, so only a permission message is a refusal.
       const refused = graphqlRefused(messages, dataset)
       const authorization = refused
-        ? authorize(
-            context.connection,
-            { method: 'POST', path: '/graphql' },
-            GRAPHQL_PERMISSIONS[dataset]
-          )
+        ? authorize(context.connection, GRAPHQL_REQUEST, GRAPHQL_PERMISSIONS[dataset])
         : undefined
       const text = [
         `Cloudflare API error: POST /graphql returned HTTP ${response.status} with ${(body?.data ?? null) === null ? 'no data' : 'partial data'}.`,
@@ -325,7 +358,8 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
       if (challenge) {
         result._meta = { [WWW_AUTHENTICATE_META_KEY]: [challenge] }
       }
-      throw new ApiReadError(result)
+      // GraphQL refuses with 200 and `data: null`: reported as the 403 it explains.
+      throw new ApiReadError(result, refused ? 403 : response.status)
     }
   }
 }
