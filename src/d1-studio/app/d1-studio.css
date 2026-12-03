@@ -142,7 +142,8 @@
   width: 28px;
   height: 28px;
   margin-left: 8px;
-  border-radius: 6px;
+  /* 8 px inside the card's 12 px corner: 12 − 8, so its hover face follows the frame. */
+  border-radius: 4px;
   color: var(--text-color-kumo-subtle);
 }
 @media (hover: hover) and (pointer: fine) {
@@ -242,7 +243,8 @@ button.dq-glyph {
   width: calc(100% - var(--text) - var(--pad-r) + 4px);
   margin: 0 0 0 calc(var(--text) - 4px) !important;
   padding: 2px 0 3px 4px !important;
-  border-radius: 6px;
+  /* 8 px, so the Edit pill 4 px inside its corner keeps 8 − 4 = its own 4 px. */
+  border-radius: 8px;
   transition: background-color 120ms ease;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -315,7 +317,7 @@ button.dq-glyph {
   display: grid;
   margin: -2px 0 0 -4px;
   padding: 2px 0 3px 4px;
-  border-radius: 6px;
+  border-radius: 8px;
   box-shadow: inset 0 0 0 1px var(--color-kumo-line);
   background: var(--tray);
 }
