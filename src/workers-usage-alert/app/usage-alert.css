@@ -165,6 +165,28 @@ body {
 .hc-knob span {
   unicode-bidi: isolate;
 }
+/* The handle's grip (★ Kevin Kipp): solid triangles in the line's colour, ▲ over the pill and ▼ under it,
+   centred on it, so it reads as dragging up and down. Children of the knob, so they move with it. */
+.hc-tri {
+  position: absolute;
+  inset-inline-start: 50%;
+  width: 0;
+  height: 0;
+  translate: -50% 0;
+  border-inline: 3.5px solid transparent;
+  pointer-events: none;
+}
+:dir(rtl) .hc-tri {
+  translate: 50% 0;
+}
+.hc-tri[data-dir='up'] {
+  bottom: calc(100% + 3px);
+  border-bottom: 5px solid var(--c-warn);
+}
+.hc-tri[data-dir='down'] {
+  top: calc(100% + 3px);
+  border-top: 5px solid var(--c-warn);
+}
 .sub b {
   color: var(--text-color-kumo-default);
   font-weight: 500;
@@ -834,9 +856,20 @@ body {
     translate 150ms var(--ease-out),
     filter 150ms var(--ease-out);
 }
+/* The limit field (★ Kevin Kipp): a short field like To, before it in the footer's row, two-way with the line. */
+.to.lim {
+  flex: 0 1 128px;
+  min-width: 104px;
+}
+.lim-in {
+  font-variant-numeric: tabular-nums;
+}
 /* After Undo: the status line over the form's row, which wraps under it. */
 .f-form:has(.f-status) {
   flex-wrap: wrap;
+}
+.f-status[data-tone='bad'] {
+  color: var(--text-color-kumo-danger);
 }
 .f-status {
   flex: 1 0 100%;
@@ -1037,7 +1070,8 @@ body {
   .f-form:has(.f-status) {
     flex-wrap: nowrap;
   }
-  .f-status {
+  .f-status,
+  .to.lim {
     flex: none;
   }
   .to,

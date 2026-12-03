@@ -44,6 +44,7 @@ import {
 import type { Phase, ReadFailure, Step, WriteContext } from '../../threshold-alert/form'
 import { EMAIL, fmtDay, fmtDays, formatsFor, monthShort, sig as ratio } from './format'
 import './usage-alert.css'
+import { parseLimitText, placeTypedLimit, shownByteUnit } from '../../threshold-alert/limit-text'
 
 type Tone = '' | 'hit' | 'now' | 'warn' | 'bad'
 /** Plain text, or a figure shown bold and direction-isolated. */
@@ -234,7 +235,7 @@ function UsageAlertCard({
     Math.max(p.summary.suggestedLimit ?? m.suggested ?? m.minLimit, m.minLimit)
   )
   /** The most the slider holds: the line's range, or the named number above it. */
-  const ceiling = Math.max(m.maxLimit, start)
+  const [ceiling, setCeiling] = useState(() => Math.max(m.maxLimit, start))
   /** The axis for a value: fitted over it, or over the bars and the suggestion when it is above the line's range. */
   const axisFor = useCallback(
     (v: number) => (v > m.maxLimit ? fitTop(m, m.suggested ?? m.dataTop) : fitTop(m, v)),
@@ -243,7 +244,14 @@ function UsageAlertCard({
   const [limit, setLimitState] = useState(start)
   const offScale = limit > m.maxLimit
   // The number the user named, where the line still is, is theirs: no "~" (R-13). A suggested or dragged line keeps it.
-  const named = p.limitNamed === true && limit === start && exact(limit)
+  /** A number the user gave, by name in chat or typed in the limit field: drawn as given while the line is on it. */
+  // "~" marks the card's own suggestion. A number the user gave (named in chat, dragged, keyed or typed) is theirs,
+  // drawn as given in the pill and the field alike (R-13).
+  const [userSet, setUserSet] = useState(p.limitNamed === true)
+  const named = userSet && exact(limit)
+  /** The limit field's text while the user edits it; `null` shows the line's value. */
+  const [limitText, setLimitText] = useState<string | null>(null)
+  const [limitError, setLimitError] = useState<{ say: string } | null>(null)
   const [entered, setEntered] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [tip, setTip] = useState<number | null>(null)
@@ -260,7 +268,14 @@ function UsageAlertCard({
   const dashboardUrl = app?.getHostCapabilities()?.openLinks
     ? `https://dash.cloudflare.com/${p.accountId}/notifications`
     : undefined
-  const ids = { title: useId(), sub: useId(), err: useId(), hint: useId() }
+  const ids = {
+    title: useId(),
+    sub: useId(),
+    err: useId(),
+    hint: useId(),
+    limHint: useId(),
+    limPer: useId()
+  }
 
   const plotEl = useRef<HTMLFieldSetElement>(null)
   const gridEl = useRef<HTMLDivElement>(null)
@@ -396,7 +411,8 @@ function UsageAlertCard({
       }
       const tp = px(v)
       el.style.transform = `translateY(${-tp}px)`
-      el.firstElementChild?.toggleAttribute('data-hidden', Math.abs(tp - p0) < 14)
+      // Clear of the pill and its ▲▼ grip, so a label is never under them.
+      el.firstElementChild?.toggleAttribute('data-hidden', Math.abs(tp - p0) < (locked ? 14 : 22))
     }
     if (m.typical && typEl.current && typLabelEl.current) {
       const tp = px(m.typical)
@@ -410,7 +426,7 @@ function UsageAlertCard({
       )
     }
     placeTip()
-  }, [m, placeTip, fmt])
+  }, [m, placeTip, fmt, locked])
 
   const snap = useCallback(
     (v: number, top: number) => clamp(snapTo(v, stepOf(top)), m.minLimit, m.maxLimit),
@@ -443,6 +459,7 @@ function UsageAlertCard({
       const next = snap(a.line, a.top)
       if (next !== limitRef.current) {
         setLimit(next)
+        setUserSet(true)
       }
     },
     [m, snap]
@@ -570,11 +587,82 @@ function UsageAlertCard({
     const next =
       L > m.maxLimit && v < L ? m.maxLimit : clamp(snapTo(v, s), m.minLimit, Math.max(ceiling, L))
     setLimit(next)
+    setUserSet(true)
     a.line = next
     a.target = axisFor(next)
     draw()
     kick()
   }
+
+  // The limit field: typed text lands on the line as a drag would (snapped, at least the line's lowest), and a number
+  // past the chart waits above it, as a named one does (R1-03). It changes the value only, never the write's phase.
+  /** The line's value as the pill and the field both show it, live while the line moves. */
+  const shownLimit = named ? fmt(limit) : approx(limit)
+  const commitLimit = () => {
+    if (limitText === null) {
+      return
+    }
+    const text = limitText
+    if (text.trim() === shownLimit) {
+      setLimitText(null)
+      return
+    }
+    const placed = placeTypedLimit(
+      parseLimitText(text, preset.unit.format, shownByteUnit(limit)),
+      m
+    )
+    if (!placed.ok) {
+      const example = preset.unit.format === 'bytes' ? '2 TB' : '50M'
+      setLimitError({
+        say:
+          placed.reason === 'low' && placed.bound !== undefined
+            ? `The lowest the line goes is ${fmt(placed.bound)}. Enter that or more.`
+            : placed.reason === 'high'
+              ? `That’s more than an alert holds. Enter a smaller number, like ${example}.`
+              : `That isn’t a number. Enter one like ${example}.`
+      })
+      return
+    }
+    setLimitText(null)
+    setLimitError(null)
+    setCeiling((c) => Math.max(c, placed.value))
+    setUserSet(true)
+    setLimit(placed.value)
+    A.current.target = axisFor(placed.value)
+    kick()
+  }
+  const limitField = (
+    <label className="to lim">
+      <span className="to-l">At</span>
+      <input
+        className="input lim-in"
+        inputMode="decimal"
+        autoComplete="off"
+        spellCheck={false}
+        aria-label={copy.sliderLabel}
+        aria-describedby={`${ids.limHint} ${ids.limPer}`}
+        aria-invalid={limitError !== null}
+        disabled={!ready}
+        readOnly={locked}
+        value={limitText ?? shownLimit}
+        onChange={(e) => {
+          setLimitText(e.target.value)
+          setLimitError(null)
+        }}
+        onBlur={commitLimit}
+        onKeyDown={(e) => {
+          // Enter places the number; it doesn't send the form. Escape puts the line's value back.
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            commitLimit()
+          } else if (e.key === 'Escape') {
+            setLimitText(null)
+            setLimitError(null)
+          }
+        }}
+      />
+    </label>
+  )
 
   // ── Writes: editing → sending → created | failed, or hand-off → sent | review ──
   // The policy's name is stored in Cloudflare and read by everyone on the account: one fixed format.
@@ -892,8 +980,12 @@ function UsageAlertCard({
                       />
                     </svg>
                   )}
-                  {named ? fmt(limit) : approx(limit)}
+                  {shownLimit}
                 </span>
+                {/* The grip (★ Kevin Kipp): ▲ over the pill and ▼ under it, in the line's colour, moving with it.
+                    Pinned above the chart only ▼: the line can only come down from there. */}
+                {!locked && !offScale && <i className="hc-tri" data-dir="up" aria-hidden="true" />}
+                {!locked && <i className="hc-tri" data-dir="down" aria-hidden="true" />}
               </div>
             </div>
           </fieldset>
@@ -965,12 +1057,23 @@ function UsageAlertCard({
       {view !== 'unavailable' && view !== 'error' && (
         <div className="foot">
           <div className="f-layer f-form" inert={done}>
+            {/* A typed limit that can't be placed says why in a whole sentence, as the footer's status line. */}
+            {limitError && (
+              <p className="f-status" data-tone="bad" id={ids.limHint} role="alert">
+                {limitError.say}
+              </p>
+            )}
             {deleted && (
               // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An explicit live region is announced in every screen reader, as `.done`.
               <p className="f-status" role="status">
                 {deleted.say}
               </p>
             )}
+            {/* The limit in the footer's row, before To (★ Kevin Kipp), two-way with the line. */}
+            {limitField}
+            <span className="sr" id={ids.limPer}>
+              {preset.unit.format === 'bytes' ? copy.per : `${preset.unit.noun} ${copy.per}`}
+            </span>
             <label className="to">
               <span className="to-l">To</span>
               <input
