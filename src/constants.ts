@@ -15,12 +15,29 @@ const CLOUDFLARE_GLYPH_SVG =
   '</svg>'
 
 /**
+ * The same glyph as a 128x128 PNG on a transparent background, rendered once
+ * from {@link CLOUDFLARE_GLYPH_SVG} and checked in as base64 (no build step).
+ */
+const CLOUDFLARE_GLYPH_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAAEuElEQVR4nOyd23HbMBBFAcYFxGnA7iRSI06+4kkVlqvIOF+JG5HSid1AnAYiBIAohpL4AEmAAHjv+dCMZ/zUHmCXiyVdCAJNIQg0FAAcCgAOBQCHAoBDAcChAOBQAHAoADgUABwKAA4FAIcCgEMBwKEA4FAAcCgAOBQAHAoADgUAhwKAQwHAoQDgUABwKAA4FAAcCgAOBQCHAoBDAcChAOBQAHAoADgUoAX1+XYlAJACkCq4e7ESUn0USqxaP1mK3eGL5C/74fPLRiwIGAFs0JV6OHzQEXAXjBRaiCXIsHgBqsBPDXor8tG+ZirDYgVQd7cb/fogZiNPERYnQPgV34d8zEmCRQmgPt1s4wX+nDxEWIQA8Vd9G+lLkL0ANvh7tRXJkrYEWQswf6E3En3ZKH++rkWCZCtA+iv/jEQlyLcVnFPwDbo+sUVqYmQpQIpvpBNGApu20iE7AewbmFy1PwT1kNJBU1YCZFP09ZFQ+spsB1hA8EtSSWPZCJBa7pyMqQcSSAUZ7QDLWf0VKv7fFKUPcG6+/PGy6/z8peT+Jgq57vv7QzKbAO79+svWqbq7UWKpRG4QzSLAuFO6gwiLXv1HIu4CQQXIrl0bi4gCBCsC7cpl8N2IWAxeiQBAbNs+idjZDLQDMPhDidUT8L4DlKtfkHGob+9X4p38v4DK+xEs+/1Ofv2zEx7xWgRy6x+PfH61sVDfr7cul8r29f73RkyEt4YlwSGgFqd6wCwyfar4dK3U04eNmIDnHWDBDZuAVKvfBnPsDqr7JiN2BG87AMrNlP6prf5JjNsR/KWAfc5DGqngo34yIrhLwBogMsdzD1v9e0NLYIpJByhAVGrbf1GshE/MvIFJCT1iUYCInJx6mucUhKCQnTuBPwGK8kEKxJGz4i9gO7grHUwWwFT/h1M/FoHuzHy7mE0HzYXh4D5AdbmX5M2YGdAyAOLWAZz8wy96Bc4CpHsHbkZ0TP/YYq0nX3v5Fe7f5Omv1AMD7wmH0a8Yu0BnDVBN9DD4E9Fvusvc31/lqSvYhe4R1C4NWwXgRI8HzNPEzLiXY8FnjnrtFi0DX1HVjpsbUwCPdUdyDJwsj2snzPlVVXvfcwxHcqwFLgSIGnwX8+sDEj7x0MeYa7Dzort30kV0jN1ere2Oc/KNo07x5vV0rRQZdJxsitIvb+tTAaKf5zccjQboMMa8E2cojb3883ODYxt5YKowaaASgHl/IuXjY42wk3K/7QcUq1C5/wSTBqofzGkejwxPZ9Uw6JyX3FoAexm4uFuvo6OvtR3fUxN42wAyXcC5+y16pyn7ANz6/dMvgS3aYgS+BucBgtK+sKYNgHpC1xkFt/+wNA3LJhH8kiLYJAo50DgnkUjK1VctTAEzM/VGDt9c8aRvPlLa+o9IXv+H5XjXj8FM6YqU0H2AIM8HICW1wy2/c/9+MIdBrAFCUj+59D3374ki+PABSZRyZoF9gHDwfwaR5GENAA4FAIcCgEMBwKEA4FAAcCgAOBQAHAoADgUAhwKAQwHAoQDgUABwKAA4FAAcCgAOBQCHAoBDAcChAOBQAHAoADgUABwKAA4FAIcCgEMBwKEA4FAAcCgAOBQAHAoADgUA5x8AAAD//7jpaK4AAAAGSURBVAMAoHrhTe1nYG0AAAAASUVORK5CYII='
+
+/**
  * The Cloudflare mark, declared as the server's icon and each MCP App tool's,
  * so the host draws it in its own chrome: ChatGPT's App guidelines ask for no
  * logo in the response, and Claude draws a declared icon in the App's title
- * bar. A data URI, so no host fetches anything for it.
+ * bar. Data URIs, so no host fetches anything for them.
+ *
+ * The PNG comes first, for Claude: its MCP Apps design guidelines take only an
+ * inline PNG or JPEG of 64 to 128 px under 10 KB, remove SVG entries, and drop
+ * the whole `serverInfo` over about 16,000 characters of JSON. Other clients
+ * can take the SVG after it.
  */
 export const CLOUDFLARE_ICONS: Array<Icon> = [
+  {
+    src: `data:image/png;base64,${CLOUDFLARE_GLYPH_PNG_BASE64}`,
+    mimeType: 'image/png',
+    sizes: ['128x128']
+  },
   {
     src: `data:image/svg+xml;base64,${btoa(CLOUDFLARE_GLYPH_SVG)}`,
     mimeType: 'image/svg+xml',
