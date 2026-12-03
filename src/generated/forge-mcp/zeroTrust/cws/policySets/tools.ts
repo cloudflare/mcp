@@ -4,8 +4,10 @@
 import { OPERATION, type Tool, encodePath } from "../../../_/tool.js";
 import {
   cws_DeletedResult,
+  cws_ErrorDetails,
   cws_ErrorResponse,
   cws_MessageSource,
+  cws_ResourceReference,
   cws_ResponseDeletedResult,
   cws_ResponseMessage,
   cws_ResultInfo,
@@ -63,9 +65,11 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/cws_ResponsePolicySet",
       $defs: {
+        "cws_ErrorDetails": cws_ErrorDetails,
         "cws_MessageSource": cws_MessageSource,
         "cws_PolicySet": cws_PolicySet,
         "cws_PolicySetPolicy": cws_PolicySetPolicy,
+        "cws_ResourceReference": cws_ResourceReference,
         "cws_ResponseMessage": cws_ResponseMessage,
         "cws_ResponsePolicySet": cws_ResponsePolicySet,
       },
@@ -98,10 +102,12 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "cws_ErrorDetails": cws_ErrorDetails,
           "cws_ErrorResponse": cws_ErrorResponse,
           "cws_MessageSource": cws_MessageSource,
           "cws_PolicySet": cws_PolicySet,
           "cws_PolicySetPolicy": cws_PolicySetPolicy,
+          "cws_ResourceReference": cws_ResourceReference,
           "cws_ResponseMessage": cws_ResponseMessage,
           "cws_ResponsePolicySet": cws_ResponsePolicySet,
         },
@@ -111,7 +117,7 @@ export const tools: readonly Tool[] = [
   {
     name: "zeroTrust_cws_policySets_delete",
     title: "Delete a policy set",
-    description: "Deletes the policy set and cascades its deployment attachment and policy and workload membership rows. The referenced deployments, policies, and workloads remain.\n\nThis method is beta.\n\nConfirm with the user before calling this tool. Delete this policy set?\n\nDELETE /accounts/{account_id}/cws/policy-sets/{policy_set_id}",
+    description: "Deletes the policy set if it is not attached to a deployment, then removes its policy and workload membership rows. When deployments still reference it, the error identifies each deployment by ID and name so those relationships can be removed first. Referenced policies and workloads remain.\n\nThis method is beta.\n\nConfirm with the user before calling this tool. Delete this policy set?\n\nDELETE /accounts/{account_id}/cws/policy-sets/{policy_set_id}",
     inputSchema: {
       type: "object",
       properties: {
@@ -144,7 +150,9 @@ export const tools: readonly Tool[] = [
       "$ref": "#/$defs/cws_ResponseDeletedResult",
       $defs: {
         "cws_DeletedResult": cws_DeletedResult,
+        "cws_ErrorDetails": cws_ErrorDetails,
         "cws_MessageSource": cws_MessageSource,
+        "cws_ResourceReference": cws_ResourceReference,
         "cws_ResponseDeletedResult": cws_ResponseDeletedResult,
         "cws_ResponseMessage": cws_ResponseMessage,
       },
@@ -177,8 +185,10 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "cws_DeletedResult": cws_DeletedResult,
+          "cws_ErrorDetails": cws_ErrorDetails,
           "cws_ErrorResponse": cws_ErrorResponse,
           "cws_MessageSource": cws_MessageSource,
+          "cws_ResourceReference": cws_ResourceReference,
           "cws_ResponseDeletedResult": cws_ResponseDeletedResult,
           "cws_ResponseMessage": cws_ResponseMessage,
         },
@@ -220,9 +230,11 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/cws_ResponsePolicySet",
       $defs: {
+        "cws_ErrorDetails": cws_ErrorDetails,
         "cws_MessageSource": cws_MessageSource,
         "cws_PolicySet": cws_PolicySet,
         "cws_PolicySetPolicy": cws_PolicySetPolicy,
+        "cws_ResourceReference": cws_ResourceReference,
         "cws_ResponseMessage": cws_ResponseMessage,
         "cws_ResponsePolicySet": cws_ResponsePolicySet,
       },
@@ -254,10 +266,12 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "cws_ErrorDetails": cws_ErrorDetails,
           "cws_ErrorResponse": cws_ErrorResponse,
           "cws_MessageSource": cws_MessageSource,
           "cws_PolicySet": cws_PolicySet,
           "cws_PolicySetPolicy": cws_PolicySetPolicy,
+          "cws_ResourceReference": cws_ResourceReference,
           "cws_ResponseMessage": cws_ResponseMessage,
           "cws_ResponsePolicySet": cws_ResponsePolicySet,
         },
@@ -336,10 +350,12 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/cws_PageResponsePolicySet",
       $defs: {
+        "cws_ErrorDetails": cws_ErrorDetails,
         "cws_MessageSource": cws_MessageSource,
         "cws_PageResponsePolicySet": cws_PageResponsePolicySet,
         "cws_PolicySet": cws_PolicySet,
         "cws_PolicySetPolicy": cws_PolicySetPolicy,
+        "cws_ResourceReference": cws_ResourceReference,
         "cws_ResponseMessage": cws_ResponseMessage,
         "cws_ResultInfo": cws_ResultInfo,
       },
@@ -379,11 +395,13 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "cws_ErrorDetails": cws_ErrorDetails,
           "cws_ErrorResponse": cws_ErrorResponse,
           "cws_MessageSource": cws_MessageSource,
           "cws_PageResponsePolicySet": cws_PageResponsePolicySet,
           "cws_PolicySet": cws_PolicySet,
           "cws_PolicySetPolicy": cws_PolicySetPolicy,
+          "cws_ResourceReference": cws_ResourceReference,
           "cws_ResponseMessage": cws_ResponseMessage,
           "cws_ResultInfo": cws_ResultInfo,
         },
@@ -433,9 +451,11 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/cws_ResponsePolicySet",
       $defs: {
+        "cws_ErrorDetails": cws_ErrorDetails,
         "cws_MessageSource": cws_MessageSource,
         "cws_PolicySet": cws_PolicySet,
         "cws_PolicySetPolicy": cws_PolicySetPolicy,
+        "cws_ResourceReference": cws_ResourceReference,
         "cws_ResponseMessage": cws_ResponseMessage,
         "cws_ResponsePolicySet": cws_ResponsePolicySet,
       },
@@ -468,10 +488,12 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "cws_ErrorDetails": cws_ErrorDetails,
           "cws_ErrorResponse": cws_ErrorResponse,
           "cws_MessageSource": cws_MessageSource,
           "cws_PolicySet": cws_PolicySet,
           "cws_PolicySetPolicy": cws_PolicySetPolicy,
+          "cws_ResourceReference": cws_ResourceReference,
           "cws_ResponseMessage": cws_ResponseMessage,
           "cws_ResponsePolicySet": cws_ResponsePolicySet,
         },

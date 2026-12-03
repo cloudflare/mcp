@@ -3,21 +3,22 @@
 
 import { OPERATION, type Tool, encodePath } from "../../_/tool.js";
 import {
-  organizations$$api_PageTokenResultInfo,
-  organizations$$api_V4ErrorResponse,
-  organizations$$api_V4Message,
+  organizations_PageTokenResultInfo,
+  organizations_V4ErrorResponse,
+  organizations_V4Message,
 } from "../../outputs.js";
-import { organizations$$api_MemberSubjectUser } from "../outputs.js";
+import { organizations_MemberSubjectUser } from "../outputs.js";
 import {
-  organizations$$api_DeleteOrganizationMemberResult,
-  organizations$$api_Member,
-  organizations$$api_MemberPolicy,
-  organizations$$api_MemberPolicyRole,
-  organizations$$api_MemberPolicyScope,
+  organizations_DeleteOrganizationMemberResult,
+  organizations_Member,
+  organizations_MemberPolicy,
+  organizations_MemberPolicyRole,
+  organizations_MemberPolicyScope,
 } from "./outputs.js";
 import {
-  organizations$$api_CreateMemberRequest,
-  organizations$$api_CreateSingleMember,
+  organizations_BatchCreateMembersRequest,
+  organizations_CreateMemberRequest,
+  organizations_CreateSingleMember,
 } from "./schemas.js";
 
 /**
@@ -25,14 +26,14 @@ import {
  */
 export const tools: readonly Tool[] = [
   {
-    name: "organizations_members_create",
-    title: "Create organization member",
-    description: "Create a membership that grants access to a specific Organization.\n\nPOST /organizations/{organization_id}/members",
+    name: "organizations_members_bulkCreate",
+    title: "Batch create organization members",
+    description: "Batch create multiple memberships that grant access to a specific Organization.\n\nPOST /organizations/{organization_id}/members:batchCreate",
     inputSchema: {
       type: "object",
       properties: {
         "body": {
-          "$ref": "#/$defs/organizations-api_CreateMemberRequest"
+          "$ref": "#/$defs/organizations_BatchCreateMembersRequest"
         },
         "path": {
           "additionalProperties": false,
@@ -54,8 +55,8 @@ export const tools: readonly Tool[] = [
       ],
       additionalProperties: false,
       $defs: {
-        "organizations-api_CreateMemberRequest": organizations$$api_CreateMemberRequest,
-        "organizations-api_CreateSingleMember": organizations$$api_CreateSingleMember,
+        "organizations_BatchCreateMembersRequest": organizations_BatchCreateMembersRequest,
+        "organizations_CreateSingleMember": organizations_CreateSingleMember,
       },
     },
     outputSchema: {
@@ -69,12 +70,15 @@ export const tools: readonly Tool[] = [
         },
         "messages": {
           "items": {
-            "$ref": "#/$defs/organizations-api_V4Message"
+            "$ref": "#/$defs/organizations_V4Message"
           },
           "type": "array"
         },
         "result": {
-          "$ref": "#/$defs/organizations-api_Member"
+          "items": {
+            "$ref": "#/$defs/organizations_Member"
+          },
+          "type": "array"
         },
         "success": {
           "enum": [
@@ -91,12 +95,156 @@ export const tools: readonly Tool[] = [
       ],
       "type": "object",
       $defs: {
-        "organizations-api_Member": organizations$$api_Member,
-        "organizations-api_MemberPolicy": organizations$$api_MemberPolicy,
-        "organizations-api_MemberPolicyRole": organizations$$api_MemberPolicyRole,
-        "organizations-api_MemberPolicyScope": organizations$$api_MemberPolicyScope,
-        "organizations-api_MemberSubjectUser": organizations$$api_MemberSubjectUser,
-        "organizations-api_V4Message": organizations$$api_V4Message,
+        "organizations_Member": organizations_Member,
+        "organizations_MemberPolicy": organizations_MemberPolicy,
+        "organizations_MemberPolicyRole": organizations_MemberPolicyRole,
+        "organizations_MemberPolicyScope": organizations_MemberPolicyScope,
+        "organizations_MemberSubjectUser": organizations_MemberSubjectUser,
+        "organizations_V4Message": organizations_V4Message,
+      },
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Batch create organization members"
+    },
+    [OPERATION]: {
+      method: "POST",
+      path: "/organizations/{organization_id}/members:batchCreate",
+      pathOf: encodePath`/organizations/${"organization_id"}/members:batchCreate`,
+      body: { mediaTypes: ["application/json"] },
+      responses: {
+        schemas: {
+          "200": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "type": "object"
+                },
+                "maxItems": 0,
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "$ref": "#/$defs/organizations_V4Message"
+                },
+                "type": "array"
+              },
+              "result": {
+                "items": {
+                  "$ref": "#/$defs/organizations_Member"
+                },
+                "type": "array"
+              },
+              "success": {
+                "enum": [
+                  true
+                ],
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "messages",
+              "result",
+              "success"
+            ],
+            "type": "object"
+          },
+          "4XX": {
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
+          },
+          "5XX": {
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
+          }
+        },
+        $defs: {
+          "organizations_Member": organizations_Member,
+          "organizations_MemberPolicy": organizations_MemberPolicy,
+          "organizations_MemberPolicyRole": organizations_MemberPolicyRole,
+          "organizations_MemberPolicyScope": organizations_MemberPolicyScope,
+          "organizations_MemberSubjectUser": organizations_MemberSubjectUser,
+          "organizations_V4ErrorResponse": organizations_V4ErrorResponse,
+          "organizations_V4Message": organizations_V4Message,
+        },
+      },
+    },
+  },
+  {
+    name: "organizations_members_create",
+    title: "Create organization member",
+    description: "Create a membership that grants access to a specific Organization.\n\nPOST /organizations/{organization_id}/members",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "body": {
+          "$ref": "#/$defs/organizations_CreateMemberRequest"
+        },
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "organization_id": {
+              "description": "Organization ID",
+              "type": "string"
+            }
+          },
+          "required": [
+            "organization_id"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path",
+        "body"
+      ],
+      additionalProperties: false,
+      $defs: {
+        "organizations_CreateMemberRequest": organizations_CreateMemberRequest,
+        "organizations_CreateSingleMember": organizations_CreateSingleMember,
+      },
+    },
+    outputSchema: {
+      "properties": {
+        "errors": {
+          "items": {
+            "type": "object"
+          },
+          "maxItems": 0,
+          "type": "array"
+        },
+        "messages": {
+          "items": {
+            "$ref": "#/$defs/organizations_V4Message"
+          },
+          "type": "array"
+        },
+        "result": {
+          "$ref": "#/$defs/organizations_Member"
+        },
+        "success": {
+          "enum": [
+            true
+          ],
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "errors",
+        "messages",
+        "result",
+        "success"
+      ],
+      "type": "object",
+      $defs: {
+        "organizations_Member": organizations_Member,
+        "organizations_MemberPolicy": organizations_MemberPolicy,
+        "organizations_MemberPolicyRole": organizations_MemberPolicyRole,
+        "organizations_MemberPolicyScope": organizations_MemberPolicyScope,
+        "organizations_MemberSubjectUser": organizations_MemberSubjectUser,
+        "organizations_V4Message": organizations_V4Message,
       },
     },
     annotations: {
@@ -124,12 +272,12 @@ export const tools: readonly Tool[] = [
               },
               "messages": {
                 "items": {
-                  "$ref": "#/$defs/organizations-api_V4Message"
+                  "$ref": "#/$defs/organizations_V4Message"
                 },
                 "type": "array"
               },
               "result": {
-                "$ref": "#/$defs/organizations-api_Member"
+                "$ref": "#/$defs/organizations_Member"
               },
               "success": {
                 "enum": [
@@ -147,20 +295,20 @@ export const tools: readonly Tool[] = [
             "type": "object"
           },
           "4XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           },
           "5XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           }
         },
         $defs: {
-          "organizations-api_Member": organizations$$api_Member,
-          "organizations-api_MemberPolicy": organizations$$api_MemberPolicy,
-          "organizations-api_MemberPolicyRole": organizations$$api_MemberPolicyRole,
-          "organizations-api_MemberPolicyScope": organizations$$api_MemberPolicyScope,
-          "organizations-api_MemberSubjectUser": organizations$$api_MemberSubjectUser,
-          "organizations-api_V4ErrorResponse": organizations$$api_V4ErrorResponse,
-          "organizations-api_V4Message": organizations$$api_V4Message,
+          "organizations_Member": organizations_Member,
+          "organizations_MemberPolicy": organizations_MemberPolicy,
+          "organizations_MemberPolicyRole": organizations_MemberPolicyRole,
+          "organizations_MemberPolicyScope": organizations_MemberPolicyScope,
+          "organizations_MemberSubjectUser": organizations_MemberSubjectUser,
+          "organizations_V4ErrorResponse": organizations_V4ErrorResponse,
+          "organizations_V4Message": organizations_V4Message,
         },
       },
     },
@@ -207,12 +355,12 @@ export const tools: readonly Tool[] = [
         },
         "messages": {
           "items": {
-            "$ref": "#/$defs/organizations-api_V4Message"
+            "$ref": "#/$defs/organizations_V4Message"
           },
           "type": "array"
         },
         "result": {
-          "$ref": "#/$defs/organizations-api_DeleteOrganizationMemberResult"
+          "$ref": "#/$defs/organizations_DeleteOrganizationMemberResult"
         },
         "success": {
           "enum": [
@@ -229,8 +377,8 @@ export const tools: readonly Tool[] = [
       ],
       "type": "object",
       $defs: {
-        "organizations-api_DeleteOrganizationMemberResult": organizations$$api_DeleteOrganizationMemberResult,
-        "organizations-api_V4Message": organizations$$api_V4Message,
+        "organizations_DeleteOrganizationMemberResult": organizations_DeleteOrganizationMemberResult,
+        "organizations_V4Message": organizations_V4Message,
       },
     },
     annotations: {
@@ -257,12 +405,12 @@ export const tools: readonly Tool[] = [
               },
               "messages": {
                 "items": {
-                  "$ref": "#/$defs/organizations-api_V4Message"
+                  "$ref": "#/$defs/organizations_V4Message"
                 },
                 "type": "array"
               },
               "result": {
-                "$ref": "#/$defs/organizations-api_DeleteOrganizationMemberResult"
+                "$ref": "#/$defs/organizations_DeleteOrganizationMemberResult"
               },
               "success": {
                 "enum": [
@@ -280,16 +428,16 @@ export const tools: readonly Tool[] = [
             "type": "object"
           },
           "4XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           },
           "5XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           }
         },
         $defs: {
-          "organizations-api_DeleteOrganizationMemberResult": organizations$$api_DeleteOrganizationMemberResult,
-          "organizations-api_V4ErrorResponse": organizations$$api_V4ErrorResponse,
-          "organizations-api_V4Message": organizations$$api_V4Message,
+          "organizations_DeleteOrganizationMemberResult": organizations_DeleteOrganizationMemberResult,
+          "organizations_V4ErrorResponse": organizations_V4ErrorResponse,
+          "organizations_V4Message": organizations_V4Message,
         },
       },
     },
@@ -336,12 +484,12 @@ export const tools: readonly Tool[] = [
         },
         "messages": {
           "items": {
-            "$ref": "#/$defs/organizations-api_V4Message"
+            "$ref": "#/$defs/organizations_V4Message"
           },
           "type": "array"
         },
         "result": {
-          "$ref": "#/$defs/organizations-api_Member"
+          "$ref": "#/$defs/organizations_Member"
         },
         "success": {
           "enum": [
@@ -358,12 +506,12 @@ export const tools: readonly Tool[] = [
       ],
       "type": "object",
       $defs: {
-        "organizations-api_Member": organizations$$api_Member,
-        "organizations-api_MemberPolicy": organizations$$api_MemberPolicy,
-        "organizations-api_MemberPolicyRole": organizations$$api_MemberPolicyRole,
-        "organizations-api_MemberPolicyScope": organizations$$api_MemberPolicyScope,
-        "organizations-api_MemberSubjectUser": organizations$$api_MemberSubjectUser,
-        "organizations-api_V4Message": organizations$$api_V4Message,
+        "organizations_Member": organizations_Member,
+        "organizations_MemberPolicy": organizations_MemberPolicy,
+        "organizations_MemberPolicyRole": organizations_MemberPolicyRole,
+        "organizations_MemberPolicyScope": organizations_MemberPolicyScope,
+        "organizations_MemberSubjectUser": organizations_MemberSubjectUser,
+        "organizations_V4Message": organizations_V4Message,
       },
     },
     annotations: {
@@ -390,12 +538,12 @@ export const tools: readonly Tool[] = [
               },
               "messages": {
                 "items": {
-                  "$ref": "#/$defs/organizations-api_V4Message"
+                  "$ref": "#/$defs/organizations_V4Message"
                 },
                 "type": "array"
               },
               "result": {
-                "$ref": "#/$defs/organizations-api_Member"
+                "$ref": "#/$defs/organizations_Member"
               },
               "success": {
                 "enum": [
@@ -413,20 +561,20 @@ export const tools: readonly Tool[] = [
             "type": "object"
           },
           "4XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           },
           "5XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           }
         },
         $defs: {
-          "organizations-api_Member": organizations$$api_Member,
-          "organizations-api_MemberPolicy": organizations$$api_MemberPolicy,
-          "organizations-api_MemberPolicyRole": organizations$$api_MemberPolicyRole,
-          "organizations-api_MemberPolicyScope": organizations$$api_MemberPolicyScope,
-          "organizations-api_MemberSubjectUser": organizations$$api_MemberSubjectUser,
-          "organizations-api_V4ErrorResponse": organizations$$api_V4ErrorResponse,
-          "organizations-api_V4Message": organizations$$api_V4Message,
+          "organizations_Member": organizations_Member,
+          "organizations_MemberPolicy": organizations_MemberPolicy,
+          "organizations_MemberPolicyRole": organizations_MemberPolicyRole,
+          "organizations_MemberPolicyScope": organizations_MemberPolicyScope,
+          "organizations_MemberSubjectUser": organizations_MemberSubjectUser,
+          "organizations_V4ErrorResponse": organizations_V4ErrorResponse,
+          "organizations_V4Message": organizations_V4Message,
         },
       },
     },
@@ -511,18 +659,18 @@ export const tools: readonly Tool[] = [
         },
         "messages": {
           "items": {
-            "$ref": "#/$defs/organizations-api_V4Message"
+            "$ref": "#/$defs/organizations_V4Message"
           },
           "type": "array"
         },
         "result": {
           "items": {
-            "$ref": "#/$defs/organizations-api_Member"
+            "$ref": "#/$defs/organizations_Member"
           },
           "type": "array"
         },
         "result_info": {
-          "$ref": "#/$defs/organizations-api_PageTokenResultInfo"
+          "$ref": "#/$defs/organizations_PageTokenResultInfo"
         },
         "success": {
           "enum": [
@@ -540,13 +688,13 @@ export const tools: readonly Tool[] = [
       ],
       "type": "object",
       $defs: {
-        "organizations-api_Member": organizations$$api_Member,
-        "organizations-api_MemberPolicy": organizations$$api_MemberPolicy,
-        "organizations-api_MemberPolicyRole": organizations$$api_MemberPolicyRole,
-        "organizations-api_MemberPolicyScope": organizations$$api_MemberPolicyScope,
-        "organizations-api_MemberSubjectUser": organizations$$api_MemberSubjectUser,
-        "organizations-api_PageTokenResultInfo": organizations$$api_PageTokenResultInfo,
-        "organizations-api_V4Message": organizations$$api_V4Message,
+        "organizations_Member": organizations_Member,
+        "organizations_MemberPolicy": organizations_MemberPolicy,
+        "organizations_MemberPolicyRole": organizations_MemberPolicyRole,
+        "organizations_MemberPolicyScope": organizations_MemberPolicyScope,
+        "organizations_MemberSubjectUser": organizations_MemberSubjectUser,
+        "organizations_PageTokenResultInfo": organizations_PageTokenResultInfo,
+        "organizations_V4Message": organizations_V4Message,
       },
     },
     annotations: {
@@ -582,18 +730,18 @@ export const tools: readonly Tool[] = [
               },
               "messages": {
                 "items": {
-                  "$ref": "#/$defs/organizations-api_V4Message"
+                  "$ref": "#/$defs/organizations_V4Message"
                 },
                 "type": "array"
               },
               "result": {
                 "items": {
-                  "$ref": "#/$defs/organizations-api_Member"
+                  "$ref": "#/$defs/organizations_Member"
                 },
                 "type": "array"
               },
               "result_info": {
-                "$ref": "#/$defs/organizations-api_PageTokenResultInfo"
+                "$ref": "#/$defs/organizations_PageTokenResultInfo"
               },
               "success": {
                 "enum": [
@@ -612,21 +760,21 @@ export const tools: readonly Tool[] = [
             "type": "object"
           },
           "4XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           },
           "5XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           }
         },
         $defs: {
-          "organizations-api_Member": organizations$$api_Member,
-          "organizations-api_MemberPolicy": organizations$$api_MemberPolicy,
-          "organizations-api_MemberPolicyRole": organizations$$api_MemberPolicyRole,
-          "organizations-api_MemberPolicyScope": organizations$$api_MemberPolicyScope,
-          "organizations-api_MemberSubjectUser": organizations$$api_MemberSubjectUser,
-          "organizations-api_PageTokenResultInfo": organizations$$api_PageTokenResultInfo,
-          "organizations-api_V4ErrorResponse": organizations$$api_V4ErrorResponse,
-          "organizations-api_V4Message": organizations$$api_V4Message,
+          "organizations_Member": organizations_Member,
+          "organizations_MemberPolicy": organizations_MemberPolicy,
+          "organizations_MemberPolicyRole": organizations_MemberPolicyRole,
+          "organizations_MemberPolicyScope": organizations_MemberPolicyScope,
+          "organizations_MemberSubjectUser": organizations_MemberSubjectUser,
+          "organizations_PageTokenResultInfo": organizations_PageTokenResultInfo,
+          "organizations_V4ErrorResponse": organizations_V4ErrorResponse,
+          "organizations_V4Message": organizations_V4Message,
         },
       },
     },

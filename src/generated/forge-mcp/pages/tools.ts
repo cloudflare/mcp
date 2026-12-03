@@ -275,6 +275,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Pages Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "page.write"
         ]
       },
       responses: {
@@ -393,6 +396,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Pages Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "page.write"
         ]
       },
       responses: {
@@ -682,6 +688,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Pages Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "page.write"
         ]
       },
       responses: {
@@ -802,8 +811,14 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/pages/projects/${"project_name"}`,
       extensions: {
         "x-api-token-group": [
+          "Pages Metadata Read",
           "Pages Read",
           "Pages Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "pages.metadata_read",
+          "page.read",
+          "page.write"
         ]
       },
       responses: {
@@ -872,11 +887,13 @@ export const tools: readonly Tool[] = [
           "additionalProperties": false,
           "properties": {
             "page": {
+              "default": 1,
               "description": "Page number of results to return.",
               "type": "integer"
             },
             "per_page": {
-              "description": "Number of results to return per page.",
+              "default": 10,
+              "description": "Number of results to return per page (maximum 10).",
               "type": "integer"
             }
           },
@@ -941,8 +958,14 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
+          "Pages Metadata Read",
           "Pages Read",
           "Pages Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "pages.metadata_read",
+          "page.read",
+          "page.write"
         ]
       },
       responses: {

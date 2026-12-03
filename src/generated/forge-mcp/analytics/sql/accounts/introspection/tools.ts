@@ -21,7 +21,7 @@ export const tools: readonly Tool[] = [
   {
     name: "analytics_sql_accounts_introspection_get",
     title: "List available analytics datasets",
-    description: "Returns the dataset catalogue for the account in the request path. API Gateway preserves the account path, and SQL API requires it to match the signed JWT account; account_tag is not required as a query parameter. If supplied, it must match the path account. Dataset and column discovery options are identical to the legacy introspection endpoint.\n\nThis method is alpha.\n\nGET /accounts/{account_id}/analytics/sql/introspection",
+    description: "Returns the dataset catalogue for the account in the path. The account_tag query parameter is optional and must match the path account if supplied. Dataset and column discovery options are identical to the legacy introspection endpoint.\n\nThis method is alpha.\n\nGET /accounts/{account_id}/analytics/sql/introspection",
     inputSchema: {
       type: "object",
       properties: {
@@ -29,7 +29,7 @@ export const tools: readonly Tool[] = [
           "additionalProperties": false,
           "properties": {
             "account_id": {
-              "description": "Account that authorizes and scopes the request.",
+              "description": "32-character hexadecimal account identifier (account tag).",
               "type": "string"
             }
           },
@@ -116,6 +116,49 @@ export const tools: readonly Tool[] = [
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-r2.metadata_read",
+          "account-firewall-access-rules.read",
+          "account-security-center-partner-integrations.read",
+          "dns-view.read",
+          "load-balancers-account.read",
+          "workers-r2.read",
+          "ddos-botnet-feed.read",
+          "account-security-center-partner-integrations.write",
+          "dns-firewall.read",
+          "fraud-detection-pii.read",
+          "account-firewall-access-rules.write",
+          "ddos-botnet-feed.write",
+          "dns-view.write",
+          "load-balancers-account.write",
+          "ddos-protection.read",
+          "workers-kv-storage.read",
+          "workers-r2.write",
+          "dns-firewall.write",
+          "teams-pii.read",
+          "account-security-center-insights.read",
+          "scim-provisioning.write",
+          "load-balancing-monitors-and-pools.read",
+          "trust-and-safety.read",
+          "workers-tail.read",
+          "workers-kv-storage.write",
+          "ddos-protection.write",
+          "account-security-center-insights.write",
+          "trust-and-safety.write",
+          "observability.read",
+          "account-settings.read",
+          "load-balancing-monitors-and-pools.write",
+          "workers-scripts.read",
+          "ai-search.index",
+          "rag.run",
+          "observability.write",
+          "account-settings.write",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {

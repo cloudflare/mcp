@@ -3,12 +3,12 @@
 
 import { OPERATION, type Tool, encodePath } from "../../_/tool.js";
 import {
-  organizations$$api_Profile,
-  organizations$$api_V4ErrorResponse,
-  organizations$$api_V4Message,
+  organizations_Profile,
+  organizations_V4ErrorResponse,
+  organizations_V4Message,
 } from "../../outputs.js";
-import { organizations$$api_ModifyProfileRequest } from "../../schemas.js";
-import { organizations$$api_ProfileResponse } from "./outputs.js";
+import { organizations_ModifyProfileRequest } from "../../schemas.js";
+import { organizations_ProfileResponse } from "./outputs.js";
 
 /**
  * The tools of `organizations.profile`.
@@ -41,11 +41,11 @@ export const tools: readonly Tool[] = [
       additionalProperties: false,
     },
     outputSchema: {
-      "$ref": "#/$defs/organizations-api_ProfileResponse",
+      "$ref": "#/$defs/organizations_ProfileResponse",
       $defs: {
-        "organizations-api_Profile": organizations$$api_Profile,
-        "organizations-api_ProfileResponse": organizations$$api_ProfileResponse,
-        "organizations-api_V4Message": organizations$$api_V4Message,
+        "organizations_Profile": organizations_Profile,
+        "organizations_ProfileResponse": organizations_ProfileResponse,
+        "organizations_V4Message": organizations_V4Message,
       },
     },
     annotations: {
@@ -62,20 +62,20 @@ export const tools: readonly Tool[] = [
       responses: {
         schemas: {
           "200": {
-            "$ref": "#/$defs/organizations-api_ProfileResponse"
+            "$ref": "#/$defs/organizations_ProfileResponse"
           },
           "4XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           },
           "5XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           }
         },
         $defs: {
-          "organizations-api_Profile": organizations$$api_Profile,
-          "organizations-api_ProfileResponse": organizations$$api_ProfileResponse,
-          "organizations-api_V4ErrorResponse": organizations$$api_V4ErrorResponse,
-          "organizations-api_V4Message": organizations$$api_V4Message,
+          "organizations_Profile": organizations_Profile,
+          "organizations_ProfileResponse": organizations_ProfileResponse,
+          "organizations_V4ErrorResponse": organizations_V4ErrorResponse,
+          "organizations_V4Message": organizations_V4Message,
         },
       },
     },
@@ -88,7 +88,7 @@ export const tools: readonly Tool[] = [
       type: "object",
       properties: {
         "body": {
-          "$ref": "#/$defs/organizations-api_ModifyProfileRequest"
+          "$ref": "#/$defs/organizations_ModifyProfileRequest"
         },
         "path": {
           "additionalProperties": false,
@@ -110,7 +110,7 @@ export const tools: readonly Tool[] = [
       ],
       additionalProperties: false,
       $defs: {
-        "organizations-api_ModifyProfileRequest": organizations$$api_ModifyProfileRequest,
+        "organizations_ModifyProfileRequest": organizations_ModifyProfileRequest,
       },
     },
     annotations: {
@@ -129,15 +129,15 @@ export const tools: readonly Tool[] = [
         schemas: {
           "204": null,
           "4XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           },
           "5XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           }
         },
         $defs: {
-          "organizations-api_V4ErrorResponse": organizations$$api_V4ErrorResponse,
-          "organizations-api_V4Message": organizations$$api_V4Message,
+          "organizations_V4ErrorResponse": organizations_V4ErrorResponse,
+          "organizations_V4Message": organizations_V4Message,
         },
       },
     },

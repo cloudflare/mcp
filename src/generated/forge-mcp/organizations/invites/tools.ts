@@ -3,12 +3,12 @@
 
 import { OPERATION, type Tool, encodePath } from "../../_/tool.js";
 import {
-  organizations$$api_V4ErrorResponse,
-  organizations$$api_V4Message,
+  organizations_V4ErrorResponse,
+  organizations_V4Message,
 } from "../../outputs.js";
-import { organizations$$api_MemberSubjectUser } from "../outputs.js";
-import { organizations$$api_OrganizationInviteMember } from "./outputs.js";
-import { organizations$$api_HandleOrganizationInviteRequest } from "./schemas.js";
+import { organizations_MemberSubjectUser } from "../outputs.js";
+import { organizations_OrganizationInviteMember } from "./outputs.js";
+import { organizations_HandleOrganizationInviteRequest } from "./schemas.js";
 
 /**
  * The tools of `organizations.invites`.
@@ -22,7 +22,7 @@ export const tools: readonly Tool[] = [
       type: "object",
       properties: {
         "body": {
-          "$ref": "#/$defs/organizations-api_HandleOrganizationInviteRequest",
+          "$ref": "#/$defs/organizations_HandleOrganizationInviteRequest",
           "description": "The invitation action. Use `accept` to join the organization or `reject` to decline the invitation."
         },
         "path": {
@@ -50,7 +50,7 @@ export const tools: readonly Tool[] = [
       ],
       additionalProperties: false,
       $defs: {
-        "organizations-api_HandleOrganizationInviteRequest": organizations$$api_HandleOrganizationInviteRequest,
+        "organizations_HandleOrganizationInviteRequest": organizations_HandleOrganizationInviteRequest,
       },
     },
     outputSchema: {
@@ -64,12 +64,12 @@ export const tools: readonly Tool[] = [
         },
         "messages": {
           "items": {
-            "$ref": "#/$defs/organizations-api_V4Message"
+            "$ref": "#/$defs/organizations_V4Message"
           },
           "type": "array"
         },
         "result": {
-          "$ref": "#/$defs/organizations-api_OrganizationInviteMember"
+          "$ref": "#/$defs/organizations_OrganizationInviteMember"
         },
         "success": {
           "enum": [
@@ -86,9 +86,9 @@ export const tools: readonly Tool[] = [
       ],
       "type": "object",
       $defs: {
-        "organizations-api_MemberSubjectUser": organizations$$api_MemberSubjectUser,
-        "organizations-api_OrganizationInviteMember": organizations$$api_OrganizationInviteMember,
-        "organizations-api_V4Message": organizations$$api_V4Message,
+        "organizations_MemberSubjectUser": organizations_MemberSubjectUser,
+        "organizations_OrganizationInviteMember": organizations_OrganizationInviteMember,
+        "organizations_V4Message": organizations_V4Message,
       },
     },
     annotations: {
@@ -116,12 +116,12 @@ export const tools: readonly Tool[] = [
               },
               "messages": {
                 "items": {
-                  "$ref": "#/$defs/organizations-api_V4Message"
+                  "$ref": "#/$defs/organizations_V4Message"
                 },
                 "type": "array"
               },
               "result": {
-                "$ref": "#/$defs/organizations-api_OrganizationInviteMember"
+                "$ref": "#/$defs/organizations_OrganizationInviteMember"
               },
               "success": {
                 "enum": [
@@ -139,17 +139,17 @@ export const tools: readonly Tool[] = [
             "type": "object"
           },
           "4XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           },
           "5XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           }
         },
         $defs: {
-          "organizations-api_MemberSubjectUser": organizations$$api_MemberSubjectUser,
-          "organizations-api_OrganizationInviteMember": organizations$$api_OrganizationInviteMember,
-          "organizations-api_V4ErrorResponse": organizations$$api_V4ErrorResponse,
-          "organizations-api_V4Message": organizations$$api_V4Message,
+          "organizations_MemberSubjectUser": organizations_MemberSubjectUser,
+          "organizations_OrganizationInviteMember": organizations_OrganizationInviteMember,
+          "organizations_V4ErrorResponse": organizations_V4ErrorResponse,
+          "organizations_V4Message": organizations_V4Message,
         },
       },
     },

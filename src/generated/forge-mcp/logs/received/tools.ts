@@ -119,6 +119,8 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
+          "Observability Write",
+          "Observability Read",
           "Logs Write",
           "Logs Read"
         ],
@@ -132,7 +134,13 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": false,
           "pro": false
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "logs.read",
+          "observability.read",
+          "logs.write",
+          "observability.write"
+        ]
       },
       responses: {
         schemas: {

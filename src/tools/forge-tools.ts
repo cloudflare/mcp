@@ -26,6 +26,7 @@ import type { AuthProps } from '../auth/types'
 import { acceptedPermissions } from '../api-permissions'
 import type { Connection } from '../api-permissions'
 import { apiCallResult } from './api-call-result'
+import { permissionsToAskFor, requestPermissions } from '../ruleset-permissions'
 import { toolError } from './tool-error'
 import { binaryContent, bodyValue, readResponse } from './response-body'
 import type { ScopeChallenge } from '../scope-challenge'
@@ -40,7 +41,7 @@ function forgeTools() {
 }
 
 /**
- * Serve the direct tools forge generates from `openapi.forge.json`
+ * Serve the direct tools forge generates from the pinned `openapi.json`
  * (`?codemode=false`), alongside `docs` and `whoami`.
  *
  * The generated tools live in the forge tools service, a Worker of their own,
@@ -190,12 +191,18 @@ async function callForgeTool(
     })
   }
 
+  const path = new URL(plan.url).pathname.slice(new URL(env.CLOUDFLARE_API_BASE).pathname.length)
   const toolResult = apiCallResult(
     {
       method: plan.method,
-      path: new URL(plan.url).pathname.slice(new URL(env.CLOUDFLARE_API_BASE).pathname.length),
+      path,
       template: plan.template,
-      permissions: acceptedPermissions({ [PERMISSIONS_EXTENSION]: plan.permissions }),
+      permissions: requestPermissions(
+        plan.method,
+        path,
+        acceptedPermissions({ [PERMISSIONS_EXTENSION]: plan.permissions })
+      ),
+      askFor: permissionsToAskFor(plan.method, path),
       status: response.status,
       body: result
     },

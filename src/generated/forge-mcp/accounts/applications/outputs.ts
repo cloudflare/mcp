@@ -214,6 +214,31 @@ export const alexandria_application_reference: JSONObject = {
 };
 
 /**
+ * The schema of `alexandria_application_references_response` in responses.
+ */
+export const alexandria_application_references_response: JSONObject = {
+  "allOf": [
+    {
+      "$ref": "#/$defs/alexandria_api-response-common"
+    },
+    {
+      "properties": {
+        "result": {
+          "items": {
+            "$ref": "#/$defs/alexandria_application_reference"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "type": "object"
+    }
+  ]
+};
+
+/**
  * The schema of `alexandria_application_score_composition` in responses.
  */
 export const alexandria_application_score_composition: JSONObject = {
