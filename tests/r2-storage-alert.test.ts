@@ -70,17 +70,37 @@ const twoBuckets = (date: string): Row[] => [
   { max: { payloadSize: 299e9, metadataSize: 1e9 }, dimensions: { date, bucketName: 'b' } }
 ]
 
-/** Every day of each window, as GraphQL returns it: one alias per window. */
-const answer = (rows: (date: string) => Row[] = twoBuckets) =>
-  Object.fromEntries(
-    historyWindows(AS_OF).map((w, i) => {
-      const out: Row[] = []
-      for (let t = Date.parse(w.start); t <= Date.parse(w.end); t += 864e5)
-        out.push(...rows(new Date(t).toISOString().slice(0, 10)))
-      // As the API does: no more rows than the alias's limit.
-      return [`w${i}`, out.slice(0, ALIAS_LIMIT)]
-    })
+/** Every day of each window the query asks for, as GraphQL returns it: one alias per window. */
+const answer = (
+  rows: (date: string) => Row[] = twoBuckets,
+  variables: Record<string, unknown> = Object.fromEntries(
+    historyWindows(AS_OF).flatMap((w, i) => [
+      [`s${i}`, w.start],
+      [`e${i}`, w.end]
+    ])
   )
+) => {
+  const out: Record<string, Row[]> = {}
+  for (let i = 0; typeof variables[`s${i}`] === 'string'; i++) {
+    const got: Row[] = []
+    for (
+      let t = Date.parse(variables[`s${i}`] as string);
+      t <= Date.parse(variables[`e${i}`] as string);
+      t += 864e5
+    )
+      got.push(...rows(new Date(t).toISOString().slice(0, 10)))
+    // As the API does: rows sorted by date, no more than the alias's limit, so the last days go.
+    out[`w${i}`] = got.slice(0, ALIAS_LIMIT)
+  }
+  return out
+}
+
+/** `n` buckets of 1 GB each, every day. */
+const buckets = (n: number) => (date: string) =>
+  Array.from({ length: n }, (_, b) => ({
+    max: { payloadSize: 1e9, metadataSize: 0 },
+    dimensions: { date, bucketName: `b${b}` }
+  }))
 
 describe.each([
   ['Code Mode', MCP_URL],
@@ -204,28 +224,44 @@ describe.each([
     )
   })
 
-  it('says so when an alias came back full, since dropped buckets would read as less storage', async () => {
+  it('reads every day on an account with many buckets, splitting a window whose alias came back full', async () => {
+    // The reviewer's case: 100 buckets of 1 GB. A 30-day alias holds 20 days of them, so the last 10 used to read 0.
+    let queries = 0
     server.use(
-      http.post(`${API_BASE}/graphql`, () =>
-        HttpResponse.json({
-          data: {
-            viewer: {
-              accounts: [
-                answer((date) =>
-                  Array.from({ length: 70 }, (_, b) => ({
-                    max: { payloadSize: 1e9, metadataSize: 0 },
-                    dimensions: { date, bucketName: `b${b}` }
-                  }))
-                )
-              ]
-            }
-          }
+      http.post(`${API_BASE}/graphql`, async ({ request }) => {
+        queries += 1
+        const { variables } = (await request.json()) as { variables: Record<string, unknown> }
+        return HttpResponse.json({
+          data: { viewer: { accounts: [answer(buckets(100), variables)] } }
         })
-      )
+      })
     )
     const result = await call({ as_of: AS_OF })
-    expect(JSON.stringify(result?.structuredContent?.limitations)).toContain(
-      'more buckets than one storage read returns'
+    expect(result?.isError).toBeUndefined()
+    const days = result?.structuredContent?.days as [string, number][]
+    expect(days).toHaveLength(89)
+    // Each day: 100 GB ÷ 30.
+    expect(new Set(days.map(([, n]) => n))).toEqual(new Set([Math.round(100e9 / 30)]))
+    // Yesterday's peak, back from the rounded ÷ 30: 100 GB to within 30 bytes.
+    const { storedNow } = result?.structuredContent?.summary as { storedNow: number }
+    expect(Math.abs(storedNow - 100e9)).toBeLessThan(30)
+    expect(JSON.stringify(result?.structuredContent?.limitations)).not.toContain('buckets')
+    expect(queries).toBeGreaterThan(1)
+  })
+
+  it('fails the read, rather than reading days as zero, when one day has more buckets than an alias holds', async () => {
+    server.use(
+      http.post(`${API_BASE}/graphql`, async ({ request }) => {
+        const { variables } = (await request.json()) as { variables: Record<string, unknown> }
+        return HttpResponse.json({
+          data: { viewer: { accounts: [answer(buckets(ALIAS_LIMIT + 1), variables)] } }
+        })
+      })
+    )
+    const result = await call({ as_of: AS_OF })
+    expect(result?.isError).toBe(true)
+    expect(result?.content?.[0]?.text).toContain(
+      'more R2 buckets than the storage history can be read for'
     )
   })
 

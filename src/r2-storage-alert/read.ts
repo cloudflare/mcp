@@ -15,10 +15,15 @@ export const BILLING_MONTH_DAYS = 30
 
 /**
  * The most rows one alias returns: 30 days of 66 buckets. Three full aliases
- * stay under the reader's 1 MB cap (`MAX_READ_BYTES`). A full alias may have
- * dropped buckets, which would read as less storage, so the result says so.
+ * stay under the reader's 1 MB cap (`MAX_READ_BYTES`), so a query asks for at
+ * most three. Rows are days × buckets sorted by date, so a full alias has cut
+ * the window's last days: its window is split and read again.
  */
 export const ALIAS_LIMIT = 2000
+/** Windows per query: three full aliases fit the reader's cap. */
+const ALIASES_PER_QUERY = 3
+/** Queries per history at most: enough for about 1,000 buckets (two-day windows), then the read fails. */
+export const MAX_STORAGE_QUERIES = 16
 
 /**
  * Each window's daily peak per bucket, as one alias per window. Standard
@@ -63,18 +68,33 @@ const DailyStorageData = z.object({
  */
 export const storedOn = (days: ReadonlyArray<Day>) => (days.at(-1)?.[1] ?? 0) * BILLING_MONTH_DAYS
 
-/**
- * The 89 complete days of R2 Standard storage before `today`. Each day is
- * the sum of every bucket's peak that day ÷ 30, in bytes, so a month's total
- * is the average billing counts. A refused or failed read is the tool's error.
- */
-export async function readR2Storage(
+const DAY_MS = 864e5
+const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10)
+
+/** A window's two halves, or `null` for a single day. */
+function halves(w: Window): [Window, Window] | null {
+  const from = Date.parse(w.start)
+  const days = Math.round((Date.parse(w.end) - from) / DAY_MS) + 1
+  if (days < 2) {
+    return null
+  }
+  const mid = from + (Math.ceil(days / 2) - 1) * DAY_MS
+  return [
+    { start: w.start, end: isoDay(mid) },
+    { start: isoDay(mid + DAY_MS), end: w.end }
+  ]
+}
+
+type WindowRows = z.output<typeof DailyRows>
+type Read = { ok: true; rows: Array<WindowRows> } | Extract<HistoryOutcome, { ok: false }>
+
+/** One query: each window's rows, in order. */
+async function readWindows(
   accountId: string,
-  today: string,
+  windows: ReadonlyArray<Window>,
   reader: ApiReader,
   signal: AbortSignal
-): Promise<HistoryOutcome> {
-  const windows = historyWindows(today)
+): Promise<Read> {
   let usage: z.output<typeof DailyStorageData>
   try {
     usage = await reader.graphql(
@@ -114,18 +134,61 @@ export async function readR2Storage(
   if (windows.some((_, i) => !Array.isArray(account[`w${i}`]))) {
     return { ok: false, text: 'Cloudflare returned an unsupported analytics response.' }
   }
-  const limitations: Array<string> = []
-  if (windows.some((_, i) => account[`w${i}`].length >= ALIAS_LIMIT)) {
-    limitations.push(
-      'This account has more buckets than one storage read returns, so some days may count less storage than billing does.'
-    )
+  return { ok: true, rows: windows.map((_, i) => account[`w${i}`]) }
+}
+
+const TOO_MANY_BUCKETS =
+  'This account has more R2 buckets than the storage history can be read for, so the chart would count too little storage. Set the alert in the Cloudflare dashboard instead.'
+
+/**
+ * The 89 complete days of R2 Standard storage before `today`. Each day is
+ * the sum of every bucket's peak that day ÷ 30, in bytes, so a month's total
+ * is the average billing counts. A window whose alias comes back full has
+ * lost its last days, so it is split and read again; a day that still fills
+ * one, or more queries than {@link MAX_STORAGE_QUERIES}, fails the read rather
+ * than reading days as zero. A refused or failed read is the tool's error.
+ */
+export async function readR2Storage(
+  accountId: string,
+  today: string,
+  reader: ApiReader,
+  signal: AbortSignal
+): Promise<HistoryOutcome> {
+  const all = historyWindows(today)
+  const rows: Array<Day> = []
+  let pending: ReadonlyArray<Window> = all
+  let queries = 0
+  while (pending.length) {
+    const next: Array<Window> = []
+    for (let at = 0; at < pending.length; at += ALIASES_PER_QUERY) {
+      if (queries === MAX_STORAGE_QUERIES) {
+        return { ok: false, text: TOO_MANY_BUCKETS }
+      }
+      queries += 1
+      const batch = pending.slice(at, at + ALIASES_PER_QUERY)
+      const read = await readWindows(accountId, batch, reader, signal)
+      if (!read.ok) {
+        return read
+      }
+      for (const [i, windowRows] of read.rows.entries()) {
+        if (windowRows.length >= ALIAS_LIMIT) {
+          const split = halves(batch[i])
+          if (!split) {
+            return { ok: false, text: TOO_MANY_BUCKETS }
+          }
+          next.push(...split)
+          continue
+        }
+        for (const row of windowRows) {
+          rows.push([
+            row.dimensions.date,
+            (row.max.payloadSize + row.max.metadataSize) / BILLING_MONTH_DAYS
+          ])
+        }
+      }
+    }
+    pending = next
   }
-  const rows: Array<Day> = windows.flatMap((_, i) =>
-    account[`w${i}`].map((row): Day => [
-      row.dimensions.date,
-      (row.max.payloadSize + row.max.metadataSize) / BILLING_MONTH_DAYS
-    ])
-  )
-  const days = fillDays(rows, windows).map(([date, n]): Day => [date, Math.round(n)])
-  return { ok: true, days, limitations }
+  const days = fillDays(rows, all).map(([date, n]): Day => [date, Math.round(n)])
+  return { ok: true, days, limitations: [] }
 }
