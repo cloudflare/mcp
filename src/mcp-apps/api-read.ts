@@ -11,6 +11,7 @@ import {
 } from '../api-permissions'
 import { refusalFor } from '../api-refusals'
 import { getPermissionPaths } from '../isolate-cache'
+import { rateLimitHint } from '../rate-limit'
 import { apiCallResult } from '../tools/api-call-result'
 import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
 import { truncateResponse } from '../truncate'
@@ -155,11 +156,12 @@ export interface ApiReader {
    * POST a JSON body to an endpoint that only reads with it, such as D1's
    * `/raw` with a statement the caller has proved is a read. Only the
    * endpoints the App declared (the App's `readPosts`): any other
-   * throws before anything is sent. Every answer but
-   * a refusal comes back as it is, so the caller reads the product's own
-   * errors (D1 answers a SQL error with 400).
+   * throws before anything is sent. A 2xx answer comes back as it is, and so
+   * does an error status the App declared as the product's own answer (D1
+   * answers a SQL error with 400).
    *
-   * @throws {ApiReadError} for a refusal, explained like the direct tools.
+   * @throws {ApiReadError} for a refusal or any other error status (5xx, 404,
+   *   a 429 with how long to wait), explained like the direct tools.
    * @throws {ApiReadUnsupported} for an oversized or non-JSON body.
    */
   postRead(path: string, body: unknown): Promise<{ status: number; body: unknown }>
@@ -187,6 +189,12 @@ export const READ_ONLY_POSTS: ReadonlyArray<string> = [
   // Billable usage and cost: "the filterable counterpart to GET on the same path".
   '/accounts/{account_id}/billable/usage'
 ]
+
+/** How long a 429 asks to wait, as the direct tools tell the agent; the wait is in headers it never sees. */
+function rateLimitNotes(response: Response): Array<string> {
+  const hint = rateLimitHint(response.status, response.headers)
+  return hint ? [hint] : []
+}
 
 /**
  * Create the reader for one App call.
@@ -237,7 +245,7 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
         status: response.status,
         body
       },
-      [],
+      rateLimitNotes(response),
       { ...context, formatResult: truncateResponse }
     )
     if (result.isError) {
@@ -261,7 +269,8 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
       const requestPath = new URL(base + path).pathname.slice(basePath.length)
       const match = findOperation(getPermissionPaths(), 'POST', requestPath)
       // Before anything is sent: only the endpoints the App declared it reads with.
-      if (!match || !(context.readPosts ?? []).includes(`POST ${match.template}`)) {
+      const declared = match && context.readPosts?.find((post) => post.template === match.template)
+      if (!match || !declared) {
         throw new Error(`POST ${requestPath} is not a read this App declared (readPosts)`)
       }
       const response = await send(path, {
@@ -273,20 +282,17 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
       const permissions = acceptedPermissions(match.operation)
       const call = { method: 'POST', path: requestPath }
       const authorization = authorize(context.connection, call, permissions)
-      if (refusalFor(response.status, body, 'POST', authorization, permissions)) {
-        throw new ApiReadError(
-          apiCallResult(
-            {
-              ...call,
-              template: match.template,
-              permissions,
-              status: response.status,
-              body
-            },
-            [],
-            { ...context, formatResult: truncateResponse }
-          )
-        )
+      const refused = refusalFor(response.status, body, 'POST', authorization, permissions)
+      if (!refused && declared.answers?.includes(response.status)) {
+        return { status: response.status, body }
+      }
+      const result = apiCallResult(
+        { ...call, template: match.template, permissions, status: response.status, body },
+        rateLimitNotes(response),
+        { ...context, formatResult: truncateResponse }
+      )
+      if (result.isError) {
+        throw new ApiReadError(result)
       }
       return { status: response.status, body }
     },

@@ -40,11 +40,23 @@ export interface AppContext {
    */
   readonly formatResult?: FormatToolResult
   /**
-   * The read-only POSTs this App's reader may send with `postRead`, as
-   * `POST <template>` ({@link McpAppDefinition.readPosts}). `defineMcpApp`
-   * sets it from the App's definition for its collector; absent, none.
+   * The read-only POSTs this App's reader may send with `postRead`
+   * ({@link McpAppDefinition.readPosts}). `defineMcpApp` sets it from the
+   * App's definition for its collector; absent, none.
    */
-  readonly readPosts?: ReadonlyArray<string>
+  readonly readPosts?: ReadonlyArray<ReadPost>
+}
+
+/** A POST endpoint an App reads with through `postRead`; see {@link McpAppDefinition.readPosts}. */
+export interface ReadPost {
+  /** The endpoint's path template in the spec, such as `/accounts/{account_id}/d1/database/{database_id}/raw`. */
+  readonly template: string
+  /**
+   * The error statuses that are the product's own answer, which the App reads
+   * (D1 answers a SQL error with 400). Any other status that isn't 2xx is a
+   * tool error, explained like the direct tools'. Defaults to none.
+   */
+  readonly answers?: ReadonlyArray<number>
 }
 
 /** Code Mode's refusal of an App-only generated tool call no App's view would send. */
@@ -122,13 +134,13 @@ export interface McpAppDefinition<Input extends z.ZodObject, Output extends z.Zo
    */
   readonly appToolCallRefusal?: (name: string, args: AppToolArguments) => string | undefined
   /**
-   * The POST endpoints that only read with the body this App sends, as
-   * `POST <template>` from the spec (D1 Studio:
-   * `POST /accounts/{account_id}/d1/database/{database_id}/raw`, with a body it
-   * has proved is one read). `apiReader`'s `postRead` sends to these and
-   * nothing else, checked before anything is sent. Defaults to none.
+   * The POST endpoints that only read with the body this App sends, by their
+   * spec template, and the error statuses that are the product's answer (D1
+   * Studio: `{ template: '/accounts/{account_id}/d1/database/{database_id}/raw', answers: [400] }`,
+   * with a body it has proved is one read). `apiReader`'s `postRead` sends to
+   * these and nothing else, checked before anything is sent. Defaults to none.
    */
-  readonly readPosts?: ReadonlyArray<string>
+  readonly readPosts?: ReadonlyArray<ReadPost>
   /**
    * The result's text for a client without the view, which has nothing else:
    * a bounded summary for an App whose whole result can be large (D1's rows).

@@ -14,7 +14,8 @@ import {
   defineMcpApp,
   MCP_APP_MIME,
   type AppContext,
-  type McpAppDefinition
+  type McpAppDefinition,
+  type ReadPost
 } from '../src/mcp-apps/define'
 import {
   ApiReadError,
@@ -441,7 +442,11 @@ describe('apiReader', () => {
           return HttpResponse.json(cfSuccess([{ results: [] }]))
         })
       )
-      const reader = apiReader({ ...context(), readPosts: [`POST ${RAW}`] }, signal, 'test')
+      const reader = apiReader(
+        { ...context(), readPosts: [{ template: RAW, answers: [400] }] },
+        signal,
+        'test'
+      )
       const answer = await reader.postRead(path, { sql: 'SELECT 1' })
       expect(answer.status).toBe(200)
       expect(sent).toEqual({ sql: 'SELECT 1' })
@@ -454,15 +459,70 @@ describe('apiReader', () => {
         `POST ${path} is not a read this App declared`
       )
       const otherPath = `/accounts/${ACCOUNT_ID}/d1/database/db-1/query`
-      const declaredRaw = apiReader({ ...context(), readPosts: [`POST ${RAW}`] }, signal, 'test')
+      const declaredRaw = apiReader(
+        { ...context(), readPosts: [{ template: RAW, answers: [400] }] },
+        signal,
+        'test'
+      )
       await expect(declaredRaw.postRead(otherPath, {})).rejects.toThrow(
         'is not a read this App declared'
       )
     })
 
+    it("returns an error status the App declared as the product's answer", async () => {
+      server.use(
+        http.post(`${API_BASE}${path}`, () =>
+          HttpResponse.json(cfError([{ code: 7500, message: 'no such table: users' }]), {
+            status: 400
+          })
+        )
+      )
+      const reader = apiReader(
+        { ...context(), readPosts: [{ template: RAW, answers: [400] }] },
+        signal,
+        'test'
+      )
+      const answer = await reader.postRead(path, { sql: 'SELECT * FROM users' })
+      expect(answer.status).toBe(400)
+    })
+
+    it.each([
+      [500, {}, 'returned HTTP 500'],
+      [503, {}, 'returned HTTP 503'],
+      [404, {}, 'returned HTTP 404'],
+      [429, { 'retry-after': '30' }, 'asks to wait 30 seconds']
+    ])(
+      'throws a tool error for an undeclared %i, with what it means',
+      async (status, headers, says) => {
+        server.use(
+          http.post(`${API_BASE}${path}`, () =>
+            HttpResponse.json(cfError([{ code: 1, message: 'nope' }]), { status, headers })
+          )
+        )
+        const reader = apiReader(
+          { ...context(), readPosts: [{ template: RAW, answers: [400] }] },
+          signal,
+          'test'
+        )
+        const error = await reader.postRead(path, { sql: 'SELECT 1' }).catch((e: unknown) => e)
+        expect(error).toBeInstanceOf(ApiReadError)
+        expect((error as ApiReadError).text).toContain(says)
+      }
+    )
+
+    it('throws a 400 the App did not declare', async () => {
+      server.use(
+        http.post(`${API_BASE}${path}`, () =>
+          HttpResponse.json(cfError([{ code: 7500, message: 'bad' }]), { status: 400 })
+        )
+      )
+      const reader = apiReader({ ...context(), readPosts: [{ template: RAW }] }, signal, 'test')
+      await expect(reader.postRead(path, { sql: 'SELECT 1' })).rejects.toBeInstanceOf(ApiReadError)
+    })
+
     it("gives an App's collector its own declared reads, and none by default", async () => {
-      const seen: Array<ReadonlyArray<string> | undefined> = []
-      const recording = (readPosts?: ReadonlyArray<string>) =>
+      const seen: Array<ReadonlyArray<ReadPost> | undefined> = []
+      const recording = (readPosts?: ReadonlyArray<ReadPost>) =>
         defineMcpApp({
           ...fixtureDefinition,
           readPosts,
@@ -472,10 +532,14 @@ describe('apiReader', () => {
           }
         })
       const ctx = { mcpReq: { signal } } as never
-      await recording([`POST ${RAW}`]).call({}, context(), ctx)
+      await recording([{ template: RAW, answers: [400] }]).call({}, context(), ctx)
       // What the caller's context says doesn't count: the App's definition does.
-      await recording().call({}, { ...context(), readPosts: [`POST ${RAW}`] }, ctx)
-      expect(seen).toEqual([[`POST ${RAW}`], []])
+      await recording().call(
+        {},
+        { ...context(), readPosts: [{ template: RAW, answers: [400] }] },
+        ctx
+      )
+      expect(seen).toEqual([[{ template: RAW, answers: [400] }], []])
     })
   })
 
