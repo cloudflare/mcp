@@ -148,6 +148,12 @@ describe('MCP 2026-07-28 stateless handler', () => {
         expect(instructions).toContain('`docs`')
         expect(instructions).not.toMatch(/\bapps?\b/i)
         expect(instructions.length).toBeLessThanOrEqual(500)
+        // A `missing` refusal tells the agent to reconnect, so the instructions must not
+        // discourage it.
+        expect(instructions).toContain(
+          'A refused call explains why and names the scope or permission to grant.'
+        )
+        expect(instructions).not.toMatch(/reconnect/i)
       }
     )
 

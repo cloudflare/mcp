@@ -26,7 +26,7 @@ export const SERVER_INFO: ServerInfo = { name: 'cloudflare-api', version: '0.1.0
 const SERVER_SCOPE =
   "The user's deployed Cloudflare resources (Workers, D1, R2, KV, DNS). When the user names a Worker, database, bucket or domain, or asks how it's set up or connected, look here, not in local files."
 
-const REFUSALS = 'A refused call names the permission to grant; reconnecting rarely helps.'
+const REFUSALS = 'A refused call explains why and names the scope or permission to grant.'
 
 export const CODE_MODE_INSTRUCTIONS = `${SERVER_SCOPE} \`search\` the OpenAPI spec for an endpoint, then \`execute\` JavaScript that calls it. Use \`docs\` for how a product works. ${REFUSALS}`
 
