@@ -739,6 +739,30 @@ button.dq-glyph {
 .dq-receipt[data-open] > .dq-rows {
   grid-template-rows: 1fr;
 }
+/* The card's default open (a short card opening on its rows) doesn't slide: nobody asked for it. */
+[data-instant] .dq-rows {
+  transition: none;
+}
+/* "Show 8 more rows": the rest of the first page, under the rows a short card opened on. */
+.dq-more {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 32px;
+  /* On the title's and the band's text edge. */
+  padding: 0 var(--pad-r) 0 var(--text);
+  border-top: 1px solid var(--grid-line);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-color-kumo-default);
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .dq-more:hover {
+    background: var(--hover);
+  }
+}
 .dq-rows > .dq-rows-in {
   min-height: 0;
   overflow: hidden;
@@ -2517,6 +2541,7 @@ button.dq-diff {
    Controls in a band, a bar or the foot grow to 44 px tall where the line has the room; the small glyphs keep their
    drawn size and get a 44 px hit area round it (::after), so the card's lines don't move. ── */
 @media (max-width: 439px), (pointer: coarse) {
+  .dq-more,
   .dq-act,
   .dq-band .dq-run,
   .dq-band .dq-ghost,

@@ -113,3 +113,26 @@ export function noRowsLine(rowsRead: number | null | undefined): string {
     ? `No rows matched (${count(rowsRead)} read).`
     : 'No rows matched.'
 }
+
+/** ChatGPT's smallest frame: a folded card shorter than this opens on its rows instead (H1-14). */
+export const SHORT_CARD_PX = 200
+
+/** The card opened on its first rows only, to clear SHORT_CARD_PX: how many, for which read, measured yet. */
+export type Peek = { readonly shown: unknown; readonly rows: number; readonly settled: boolean }
+
+/**
+ * The next measure of a short card opened on its first rows: settled once the card is `height` px and that clears
+ * SHORT_CARD_PX, one row more while it doesn't, and no peek (the whole first page) when the button would hide
+ * fewer than two of the `page` rows: "Show 1 more row" is as tall as the row it hides.
+ */
+export function nextPeek(peek: Peek, page: number, height: number): Peek | undefined {
+  if (peek.settled) {
+    return peek
+  }
+  if (page - peek.rows < 2) {
+    return undefined
+  }
+  return height >= SHORT_CARD_PX || height === 0
+    ? { ...peek, settled: true }
+    : { ...peek, rows: peek.rows + 1 }
+}

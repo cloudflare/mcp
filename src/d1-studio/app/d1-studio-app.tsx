@@ -30,7 +30,17 @@ import { D1StudioInputSchema, D1StudioResultSchema, MODEL_ROWS } from '../contra
 import type { D1Cell, D1Outcome, D1Query, D1StudioResult } from '../contract'
 import { Console, titleOf, useConsoleHistory } from './console'
 import { CopyToastHost, copyAllRows, copyRows, copyScope, copyText, useCopyToast } from './copy'
-import { FORMAT_LABEL, columnType, count, duration, fitColumns, noRowsLine } from './format'
+import {
+  FORMAT_LABEL,
+  SHORT_CARD_PX,
+  columnType,
+  count,
+  duration,
+  fitColumns,
+  nextPeek,
+  noRowsLine
+} from './format'
+import type { Peek } from './format'
 import {
   PAGE_ROWS,
   SEND_TIMEOUT_MS,
@@ -84,8 +94,8 @@ export interface Env {
   readonly app: App
 }
 
-/** ChatGPT's smallest frame: a folded card shorter than this opens on its rows instead (H1-14). */
-const SHORT_CARD_PX = 200
+/** The rows the open card shows without a peek: the first page of what is held. */
+const peekable = (state: CardState) => Math.min(PAGE_ROWS, heldRows(state).length)
 
 function Studio({ result, app }: { result: D1StudioResult; app: App }) {
   useKeyboardModality()
@@ -125,8 +135,10 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
   }, [shown, land, result.answer.title, result.answer.sql])
   const sectionRef = useRef<HTMLElement>(null)
   // The rows start folded under the SQL, unless the folded card would be shorter than ChatGPT's 200 px frame:
-  // then the card opens on its rows, once, before its first paint (rows.toggle opens only a result with rows).
+  // then the card opens on its rows, once, before its first paint (rows.toggle opens only a result with rows),
+  // with no more rows than it takes to clear 200 px; the rest of the first page is behind "Show N more rows".
   const [, dispatchAnswer] = answer
+  const [peek, setPeek] = useState<Peek>()
   const checkedShort = useRef(false)
   useLayoutEffect(() => {
     if (checkedShort.current || display === 'fullscreen') {
@@ -135,10 +147,38 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
     checkedShort.current = true
     const height = sectionRef.current?.getBoundingClientRect().height ?? 0
     if (height > 0 && height < SHORT_CARD_PX && answer[0].rows === 'closed') {
+      // The card's default, not something the user did: it opens without the 220 ms slide.
+      const root = document.documentElement
+      root.setAttribute('data-instant', '')
+      requestAnimationFrame(() => requestAnimationFrame(() => root.removeAttribute('data-instant')))
+      setPeek({ shown: answer[0].shown, rows: 1, settled: false })
       dispatchAnswer({ type: 'rows.toggle' })
     }
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- Once, on the first inline render: the card's default, not a rule it keeps.
   }, [])
+  // One more row at a time, each measured before the paint, until the open card clears 200 px, or all of the first
+  // page shows when that would leave one row behind the button.
+  useLayoutEffect(() => {
+    if (!peek || peek.settled) {
+      return
+    }
+    const next = nextPeek(
+      peek,
+      peekable(answer[0]),
+      sectionRef.current?.getBoundingClientRect().height ?? 0
+    )
+    if (next !== peek) {
+      setPeek(next)
+    }
+  }, [peek, answer])
+  // Closed, or showing another read, the card shows its whole first page again when it opens.
+  const peekRows =
+    peek && peek.shown === answer[0].shown && answer[0].rows === 'open' ? peek.rows : undefined
+  useEffect(() => {
+    if (peek && peekRows === undefined) {
+      setPeek(undefined)
+    }
+  }, [peek, peekRows])
   // Back from fullscreen: the card is the closed card again (its draft kept), focus on the ⛶.
   const was = useRef(display)
   useEffect(() => {
@@ -170,7 +210,13 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
           ref={sectionRef}
           key={display}
         >
-          <Card state={answer[0]} dispatch={answer[1]} env={env} />
+          <Card
+            state={answer[0]}
+            dispatch={answer[1]}
+            env={env}
+            peek={peekRows}
+            onMore={() => setPeek(undefined)}
+          />
         </section>
       )}
       <CopyToastHost />
@@ -457,11 +503,16 @@ const openFullscreen = (env: Env) =>
 function Card({
   state,
   dispatch,
-  env
+  env,
+  peek,
+  onMore
 }: {
   state: CardState
   dispatch: Dispatch<CardEvent>
   env: Env
+  /** Show only this many of the first page's rows, with "Show N more rows" for the rest of it. */
+  peek?: number
+  onMore?: () => void
 }) {
   const outcome = shownOutcome(state)
   const kind = cardKind(state.query.purpose, outcome)
@@ -513,7 +564,9 @@ function Card({
   const editorOpen = state.pane === 'full'
   const rowsBlock = kind === 'rows' || !!kept
   const rowsOpen = state.rows === 'open' && rowsBlock
-  const visible = (kept ? kept.rows : held).slice(0, PAGE_ROWS)
+  const page = (kept ? kept.rows : held).slice(0, PAGE_ROWS)
+  const visible = !kept && peek !== undefined ? page.slice(0, peek) : page
+  const more = page.length - visible.length
 
   // A failed answer whose missing name has a close match offers the read that uses it.
   const fix = outcome.status === 'failed' ? outcome.fix : undefined
@@ -586,6 +639,22 @@ function Card({
                 onSort={() => undefined}
                 fit={{ max: FIT_COLUMNS, onHidden: setHidden }}
               />
+              {more > 0 && onMore && (
+                <button
+                  type="button"
+                  className="dq-more"
+                  onClick={(e) => {
+                    // The button leaves with the rows it showed: focus stays in the card, on its rows' toggle.
+                    const toggle = e.currentTarget
+                      .closest('.dq')
+                      ?.querySelector<HTMLElement>('.dq-glyph')
+                    onMore()
+                    toggle?.focus()
+                  }}
+                >
+                  {`Show ${count(more)} more ${more === 1 ? 'row' : 'rows'}`}
+                </button>
+              )}
             </div>
           </div>
         )}

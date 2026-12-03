@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { D1Outcome, D1Query } from '../src/d1-studio/contract'
-import { fitColumns, noRowsLine, serializeRows } from '../src/d1-studio/app/format'
+import { fitColumns, nextPeek, noRowsLine, serializeRows } from '../src/d1-studio/app/format'
 import {
   CONSOLE_PAGE_ROWS,
   PAGE_ROWS,
@@ -165,6 +165,25 @@ describe('noRowsLine', () => {
     expect(noRowsLine(1204)).toBe('No rows matched (1,204 read).')
     expect(noRowsLine(0)).toBe('No rows matched.')
     expect(noRowsLine(null)).toBe('No rows matched.')
+  })
+})
+
+describe('nextPeek', () => {
+  const peek = { shown: 'read', rows: 1, settled: false }
+
+  it('adds a row while the open card is under 200 px, and settles once it clears it', () => {
+    expect(nextPeek(peek, 10, 170)).toEqual({ ...peek, rows: 2 })
+    expect(nextPeek({ ...peek, rows: 2 }, 10, 206)).toEqual({ ...peek, rows: 2, settled: true })
+  })
+
+  it('shows the whole first page rather than hide one row behind the button', () => {
+    expect(nextPeek(peek, 2, 209)).toBeUndefined()
+    expect(nextPeek({ ...peek, rows: 8 }, 9, 180)).toBeUndefined()
+  })
+
+  it('leaves a settled peek alone', () => {
+    const settled = { ...peek, rows: 3, settled: true }
+    expect(nextPeek(settled, 10, 120)).toBe(settled)
   })
 })
 
