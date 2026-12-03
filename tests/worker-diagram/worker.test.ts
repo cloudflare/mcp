@@ -208,9 +208,10 @@ describe.each([DIRECT_URL, MCP_URL])('Worker diagram integration at %s', (url) =
         text: `The user already sees this result as the interactive ${DIAGRAM_TOOL_TITLE} card. ${DIAGRAM_WHEN_SHOWN}\n\n${json}`
       }
     ])
-    expect(textOnly?.content).toEqual([
-      { type: 'text', text: JSON.stringify(textOnly?.structuredContent) }
-    ])
+    // A client without the view gets the whole result as JSON, through the connection's formatter.
+    const [text] = textOnly?.content ?? []
+    expect(text?.type).toBe('text')
+    expect(JSON.parse(text?.type === 'text' ? text.text : '')).toEqual(textOnly?.structuredContent)
   })
 
   it('returns a safe root failure without a fabricated graph', async () => {
