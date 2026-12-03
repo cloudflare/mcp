@@ -4,6 +4,7 @@
  * Pure, so tests import it.
  */
 import type { D1Cell } from '../contract'
+import { PAGE_ROWS } from './machines'
 import type { CopyFormat } from './machines'
 
 export const FORMAT_LABEL: Record<CopyFormat, string> = {
@@ -116,6 +117,17 @@ export function noRowsLine(rowsRead: number | null | undefined): string {
 
 /** ChatGPT's smallest frame: a folded card shorter than this opens on its rows instead (H1-14). */
 export const SHORT_CARD_PX = 200
+
+/**
+ * How the inline card's rows start: `all` for a result of at most PAGE_ROWS rows, whatever the SQL's length;
+ * `peek` for a longer one whose folded card (`folded` px) would be under SHORT_CARD_PX; else `folded`.
+ */
+export function arrivalRows(rows: number, folded: number): 'all' | 'peek' | 'folded' {
+  if (rows > 0 && rows <= PAGE_ROWS) {
+    return 'all'
+  }
+  return rows > 0 && folded > 0 && folded < SHORT_CARD_PX ? 'peek' : 'folded'
+}
 
 /** The card opened on its first rows only, to clear SHORT_CARD_PX: how many, for which read, measured yet. */
 export type Peek = { readonly shown: unknown; readonly rows: number; readonly settled: boolean }

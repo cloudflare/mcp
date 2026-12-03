@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { D1Outcome, D1Query } from '../src/d1-studio/contract'
-import { fitColumns, nextPeek, noRowsLine, serializeRows } from '../src/d1-studio/app/format'
+import {
+  arrivalRows,
+  fitColumns,
+  nextPeek,
+  noRowsLine,
+  serializeRows
+} from '../src/d1-studio/app/format'
 import {
   CONSOLE_PAGE_ROWS,
   PAGE_ROWS,
@@ -165,6 +171,22 @@ describe('noRowsLine', () => {
     expect(noRowsLine(1204)).toBe('No rows matched (1,204 read).')
     expect(noRowsLine(0)).toBe('No rows matched.')
     expect(noRowsLine(null)).toBe('No rows matched.')
+  })
+})
+
+describe('arrivalRows', () => {
+  it('opens every row of a result of up to ten, however long its SQL', () => {
+    expect(arrivalRows(4, 320)).toBe('all')
+    expect(arrivalRows(10, 120)).toBe('all')
+  })
+
+  it('peeks a longer result only when its folded card is under 200 px', () => {
+    expect(arrivalRows(23, 131)).toBe('peek')
+    expect(arrivalRows(23, 240)).toBe('folded')
+  })
+
+  it('leaves a result with no rows folded', () => {
+    expect(arrivalRows(0, 120)).toBe('folded')
   })
 })
 

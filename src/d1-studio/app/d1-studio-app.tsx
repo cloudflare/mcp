@@ -32,7 +32,7 @@ import { Console, titleOf, useConsoleHistory } from './console'
 import { CopyToastHost, copyAllRows, copyRows, copyScope, copyText, useCopyToast } from './copy'
 import {
   FORMAT_LABEL,
-  SHORT_CARD_PX,
+  arrivalRows,
   columnType,
   count,
   duration,
@@ -134,9 +134,10 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
     )
   }, [shown, land, result.answer.title, result.answer.sql])
   const sectionRef = useRef<HTMLElement>(null)
-  // The rows start folded under the SQL, unless the folded card would be shorter than ChatGPT's 200 px frame:
-  // then the card opens on its rows, once, before its first paint (rows.toggle opens only a result with rows),
-  // with no more rows than it takes to clear 200 px; the rest of the first page is behind "Show N more rows".
+  // How the rows start, once, before the first paint (arrivalRows; rows.toggle opens only a result with rows):
+  // open on every row when there are at most PAGE_ROWS of them, whatever the SQL's length (the answer is the rows);
+  // a longer result stays folded under its SQL, unless the folded card would be shorter than ChatGPT's 200 px
+  // frame: then it opens on no more rows than it takes to clear 200 px, the rest behind "Show the first 10 of …".
   const [, dispatchAnswer] = answer
   const [peek, setPeek] = useState<Peek>()
   const checkedShort = useRef(false)
@@ -145,13 +146,17 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
       return
     }
     checkedShort.current = true
-    const height = cardHeight(sectionRef.current)
-    if (height > 0 && height < SHORT_CARD_PX && answer[0].rows === 'closed') {
+    const outcome = shownOutcome(answer[0])
+    const rows = outcome.status === 'rows' ? outcome.rowCount : 0
+    const start = arrivalRows(rows, cardHeight(sectionRef.current))
+    if (start !== 'folded' && answer[0].rows === 'closed') {
       // The card's default, not something the user did: it opens without the 220 ms slide.
       const root = document.documentElement
       root.setAttribute('data-instant', '')
       requestAnimationFrame(() => requestAnimationFrame(() => root.removeAttribute('data-instant')))
-      setPeek({ shown: answer[0].shown, rows: 1, settled: false })
+      if (start === 'peek') {
+        setPeek({ shown: answer[0].shown, rows: 1, settled: false })
+      }
       dispatchAnswer({ type: 'rows.toggle' })
     }
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- Once, on the first inline render: the card's default, not a rule it keeps.
@@ -663,7 +668,10 @@ function Card({
                     toggle?.focus()
                   }}
                 >
-                  {`Show ${count(more)} more ${more === 1 ? 'row' : 'rows'}`}
+                  {/* Beside "1 of 23 rows", the button says what it opens the same way: "Show the first 10 of 23 rows". */}
+                  {total > page.length
+                    ? showLabel(total)
+                    : `Show ${count(more)} more ${more === 1 ? 'row' : 'rows'}`}
                 </button>
               )}
             </div>
