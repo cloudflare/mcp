@@ -146,6 +146,13 @@ export function sliceSql(
 }
 
 /**
+ * Whether more of `sql`'s result can be read here, a block at a time: only a
+ * query {@link sliceSql} can wrap. A PRAGMA or EXPLAIN copies what is held.
+ */
+export const canReadMore = (sql: string) =>
+  sliceSql(sql, { sort: null, limit: 1, offset: 0 }) !== undefined
+
+/**
  * Read more of a result in the view: a block past those held, or the whole
  * result sorted by D1, `limit` rows (at most `MAX_ROWS`, all an outcome holds).
  *

@@ -61,7 +61,15 @@ import {
   shownSql
 } from './machines'
 import type { CardEvent, CardKind, CardState, Sort } from './machines'
-import { hostAbilities, readRows, readSlice, runRead, sendToChat, studioUrl } from './run'
+import {
+  canReadMore,
+  hostAbilities,
+  readRows,
+  readSlice,
+  runRead,
+  sendToChat,
+  studioUrl
+} from './run'
 import type { HostAbilities } from './run'
 import { foldSql, widthOf, wrapOnlyAtClauses } from './sql-fold'
 import { highlightSql } from './sql'
@@ -594,7 +602,7 @@ function Card({
 
   /** The copy's rows past those held: `d1_raw`, `SELECT * FROM (<sql>) LIMIT n OFFSET m`, one block at a time. */
   const readRest =
-    env.host.run && outcome.status === 'rows' && total > held.length
+    env.host.run && outcome.status === 'rows' && total > held.length && canReadMore(shownSql(state))
       ? (offset: number, limit: number) =>
           readRows(env.app, env.database, shownSql(state), { sort: state.sort, offset, limit })
       : undefined

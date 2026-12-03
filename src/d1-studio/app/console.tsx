@@ -46,7 +46,7 @@ import {
   shownSql
 } from './machines'
 import type { CardEvent, CardState } from './machines'
-import { readRows, runRead } from './run'
+import { canReadMore, readRows, runRead } from './run'
 import { highlightSql } from './sql'
 import { hasIdentifier, quoteIdentifier, replaceIdentifier } from '../statement'
 import { markOf, verdictOf } from './verdict'
@@ -446,7 +446,7 @@ function Main({
     outcome.status === 'rows' ? Math.min(edSet, ED_LINES + edExtra) : Math.min(edSet, 2 * ED_LINES)
 
   const readRest =
-    env.host.run && outcome.status === 'rows' && total > held.length
+    env.host.run && outcome.status === 'rows' && total > held.length && canReadMore(shownSql(state))
       ? (offset: number, limit: number) =>
           readRows(env.app, env.database, shownSql(state), { sort: state.sort, offset, limit })
       : undefined

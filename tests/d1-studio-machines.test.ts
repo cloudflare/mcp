@@ -34,7 +34,7 @@ import {
   type CardState
 } from '../src/d1-studio/app/machines'
 import { foldSql, wrapOnlyAtClauses } from '../src/d1-studio/app/sql-fold'
-import { sliceSql } from '../src/d1-studio/app/run'
+import { canReadMore, sliceSql } from '../src/d1-studio/app/run'
 import { rawOutcome } from '../src/d1-studio/raw'
 import {
   classifyStatement,
@@ -543,6 +543,10 @@ describe('refresh, paging and D1 sort', () => {
       sliceSql('SELECT * FROM t;', { sort: { column: 1, dir: 'desc' }, limit: 200, offset: 400 })
     ).toBe('SELECT * FROM (\nSELECT * FROM t\n) ORDER BY 2 DESC NULLS LAST LIMIT 200 OFFSET 400')
     expect(sliceSql('PRAGMA table_list', { sort: null, limit: 200, offset: 0 })).toBeUndefined()
+    // Copy all reads past the held rows only for what it can wrap; a PRAGMA or EXPLAIN copies the rows held (#444).
+    expect(canReadMore('SELECT * FROM t')).toBe(true)
+    expect(canReadMore('PRAGMA table_list')).toBe(false)
+    expect(canReadMore('EXPLAIN SELECT * FROM t')).toBe(false)
     // A comment after the final `;` doesn't stop the query being wrapped.
     expect(sliceSql('SELECT * FROM events; -- recent', { sort: null, limit: 200, offset: 0 })).toBe(
       'SELECT * FROM (\nSELECT * FROM events\n) LIMIT 200 OFFSET 0'
