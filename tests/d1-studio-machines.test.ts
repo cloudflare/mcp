@@ -22,7 +22,6 @@ import {
   isStale,
   isEdited,
   keptOutcome,
-  limitPaging,
   heldIsContiguous,
   nextSort,
   pageCount,
@@ -46,14 +45,7 @@ import {
   WRITE_KEYWORDS
 } from '../src/d1-studio/statement'
 import { tablesIn } from '../src/d1-studio/read'
-import {
-  fixOf,
-  limitOf,
-  markOf,
-  reasonOf,
-  verdictOf,
-  withOffset
-} from '../src/d1-studio/app/verdict'
+import { fixOf, markOf, reasonOf, verdictOf } from '../src/d1-studio/app/verdict'
 
 const rows = (r: (string | number | null)[][]): D1Outcome => ({
   status: 'rows',
@@ -666,13 +658,6 @@ describe('draft verdicts', () => {
     }
   })
 
-  it('reads and rewrites a query’s own LIMIT and OFFSET', () => {
-    expect(limitOf('SELECT * FROM t LIMIT 5')).toEqual({ limit: 5, offset: 0 })
-    expect(limitOf("SELECT 'LIMIT 3' FROM t")).toEqual({ offset: 0 })
-    expect(withOffset('SELECT * FROM t LIMIT 5;', 5)).toBe('SELECT * FROM t LIMIT 5 OFFSET 5;')
-    expect(withOffset('SELECT * FROM t LIMIT 5 OFFSET 5', 0)).toBe('SELECT * FROM t LIMIT 5')
-  })
-
   it('finds the close name and skips an exact one', () => {
     expect(closest('start_at', ['starts_at', 'ends_at'])).toBe('starts_at')
     expect(closest('starts_at', ['starts_at'])).toBeUndefined()
@@ -745,23 +730,6 @@ describe('sends, refused reads and LIMIT paging', () => {
       id: 1,
       sql: 'SELECT 2'
     })
-  })
-
-  it('pages a small LIMIT by writing OFFSET into the SQL', () => {
-    const full = rows(Array.from({ length: 5 }, (_, i) => [`r${i}`, i]))
-    let s = initialCard({ ...query(full), sql: 'SELECT name, n FROM t LIMIT 5' }, true)
-    expect(limitPaging(s)).toEqual({ limit: 5, offset: 0 })
-    s = run(s, { type: 'offset', offset: 5 })
-    expect(s.run).toMatchObject({
-      status: 'running',
-      sql: 'SELECT name, n FROM t LIMIT 5 OFFSET 5'
-    })
-    // A LIMIT that came back short of itself has nothing past it.
-    const short = initialCard(
-      { ...query(rows([['a', 1]])), sql: 'SELECT name, n FROM t LIMIT 5' },
-      true
-    )
-    expect(limitPaging(short)).toBeUndefined()
   })
 })
 

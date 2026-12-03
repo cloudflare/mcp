@@ -14,7 +14,7 @@
  */
 import { MAX_ROWS } from '../contract'
 import type { D1Cell, D1Outcome, D1Query } from '../contract'
-import { limitOf, verdictOf, withOffset } from './verdict'
+import { verdictOf } from './verdict'
 import type { Verdict } from './verdict'
 
 // ── What a card shows ──
@@ -246,7 +246,6 @@ export type CardEvent =
   /** Turn the open table's page; past the rows held, read the next ones. */
   | { readonly type: 'page'; readonly page: number }
   /** Page a query's own LIMIT: write OFFSET into its SQL and run it (the receipt shows what ran; Revert goes back). */
-  | { readonly type: 'offset'; readonly offset: number }
   /** Run this read as the draft, wherever the pane is (a fix the card offers, such as `Use starts_at`). */
   | { readonly type: 'run.sql'; readonly sql: string }
   | { readonly type: 'fetch.done'; readonly id: number; readonly rows: Rows }
@@ -427,26 +426,6 @@ function missingBlock(state: CardState, page: number): number | undefined {
     }
   }
   return undefined
-}
-
-/**
- * A query's own LIMIT, when the band pages it by writing OFFSET into the SQL:
- * a small LIMIT (at most a page) that came back full, or one already offset.
- * No COUNT(*) is read, so nothing names a total.
- */
-export function limitPaging(state: CardState): { limit: number; offset: number } | undefined {
-  const outcome = shownOutcome(state)
-  if (outcome.status !== 'rows' || isPartial(outcome) || !state.can.run) {
-    return undefined
-  }
-  const { limit, offset } = limitOf(shownSql(state))
-  if (!limit || limit > PAGE_ROWS) {
-    return undefined
-  }
-  if (outcome.rows.length !== limit && offset === 0) {
-    return undefined
-  }
-  return { limit, offset }
 }
 
 /** D1 returned more rows than the view holds, so sorting and later pages need D1. */
@@ -652,12 +631,6 @@ export function cardReducer(state: CardState, event: CardEvent): CardState {
         return state
       }
       return { ...state, run: { status: 'unconfirmed', id: event.id, sql: state.run.sql } }
-    case 'offset': {
-      if (!limitPaging(state) || event.offset < 0) {
-        return state
-      }
-      return cardReducer(state, { type: 'run.sql', sql: withOffset(shownSql(state), event.offset) })
-    }
     case 'run.sql': {
       if (!state.can.run || isBusy(state.run) || verdictOf(event.sql).kind !== 'read') {
         return state

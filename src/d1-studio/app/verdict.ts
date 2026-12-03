@@ -114,34 +114,3 @@ export function fixOf(v: Verdict, draft: string): { label: string; sql: string }
 export function markOf(v: Verdict): Span | undefined {
   return v.kind === 'tail' || v.kind === 'multiple' || v.kind === 'typo' ? v.mark : undefined
 }
-
-/** A query's own final LIMIT (absent without one) and OFFSET (0 without one). */
-export interface SqlLimit {
-  readonly limit?: number
-  readonly offset: number
-}
-
-/** The query's own LIMIT and OFFSET. */
-export function limitOf(sql: string): SqlLimit {
-  const code = blankLiterals(sql)
-  const m = code.match(/\bLIMIT\s+(\d+)(?:\s+OFFSET\s+(\d+))?\s*;?\s*$/i)
-  if (!m) {
-    return { offset: 0 }
-  }
-  return { limit: Number(m[1]), offset: Number(m[2] ?? 0) }
-}
-
-/** The same read with its final LIMIT's OFFSET set (0: none), written in place so the rest of the SQL stays as it was. */
-export function withOffset(sql: string, offset: number): string {
-  const code = blankLiterals(sql)
-  const m = /\bLIMIT\s+(\d+)(?:\s+OFFSET\s+\d+)?(?=\s*;?\s*$)/i.exec(code)
-  if (!m) {
-    return sql
-  }
-  const limit = m[1]
-  return (
-    sql.slice(0, m.index) +
-    (offset ? `LIMIT ${limit} OFFSET ${offset}` : `LIMIT ${limit}`) +
-    sql.slice(m.index + m[0].length)
-  )
-}
