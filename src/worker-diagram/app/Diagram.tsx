@@ -939,7 +939,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
     let items: ReadonlyArray<CompactItem> = []
     let incomplete = false
     let coverageNote: string | null = null
-    let dashboardAction: GroundedAction = model.bindings.dashboardAction
+    let dashboardAction: GroundedAction | undefined = model.bindings.dashboardAction
     let draftActions: ReadonlyArray<GroundedAction> = []
 
     if (selection.kind === 'group') {
@@ -1073,12 +1073,14 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                 : `No ${title.toLowerCase()} configured on ${model.workerName}.`}
             </p>
             <div className="wd-sb-actions">
-              <FullscreenActionButton
-                action={dashboardAction}
-                host={host}
-                primaryOverride={true}
-                onRun={(a) => void runAction(a)}
-              />
+              {dashboardAction ? (
+                <FullscreenActionButton
+                  action={dashboardAction}
+                  host={host}
+                  primaryOverride={true}
+                  onRun={(a) => void runAction(a)}
+                />
+              ) : null}
               {draftActions.map((act) => (
                 <FullscreenActionButton
                   key={act.id}

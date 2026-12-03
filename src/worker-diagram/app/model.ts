@@ -58,7 +58,8 @@ export interface InputGroup {
   readonly previewMore?: string
   readonly previewMono?: boolean
   readonly items: ReadonlyArray<CompactItem>
-  readonly dashboardAction: GroundedAction
+  /** The node's own dashboard page, when one shows what the node does. */
+  readonly dashboardAction?: GroundedAction
   readonly draftActions: ReadonlyArray<GroundedAction>
   readonly emptyNote?: string
 }
@@ -1128,13 +1129,8 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
       previewLead: workersPreviewLead,
       previewMore: workersPreviewMore,
       items: workerItems,
-      dashboardAction: {
-        id: 'open-incoming-workers',
-        label: 'Open Bindings',
-        kind: 'open-link',
-        url: urls.bindings,
-        primary: true
-      },
+      // No dashboard page lists a Worker's callers (its Bindings page is its own outgoing ones);
+      // each row opens its caller.
       draftActions: []
     },
     {

@@ -286,4 +286,12 @@ describe('a resource binding’s dashboard link, from what the collector sends',
     )
     expect(model.outputs.dashboardAction.url).toBe(`${base}/settings#observability`)
   })
+
+  it('gives the Workers node no node-level link, as no dashboard page lists a Worker’s callers', async () => {
+    const diagram = await splitDiagram()
+
+    const workers = buildCompactModel(diagram).inputs.find((group) => group.id === 'workers')
+
+    expect(workers?.dashboardAction).toBeUndefined()
+  })
 })
