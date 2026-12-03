@@ -98,6 +98,7 @@ export function replaceLoneSurrogatesInToolResults(server: McpServer): void {
   }
 }
 
+// oxlint-disable-next-line quality/no-unknown-returns -- Any SDK request handler; its result is only repaired, never read.
 type RequestHandler = (...args: Array<unknown>) => unknown
 
 function isRequestHandler(value: unknown): value is RequestHandler {
