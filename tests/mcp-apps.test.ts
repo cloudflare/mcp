@@ -29,7 +29,7 @@ import {
   registerMcpApps
 } from '../src/mcp-apps/registry'
 import { tools as d1Tools } from '../src/generated/forge-mcp/d1/tools'
-import { localDirectTools } from '../src/tools/forge-tools'
+import { localDirectTools, registerAppGeneratedTools } from '../src/tools/forge-tools'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, modernMcpRequest, parseMcpResult } from './helpers/mcp'
@@ -252,6 +252,52 @@ describe('App results for a client without the view', () => {
       { type: 'text', text: '4000 Workers, the first worker-00000.' }
     ])
     expect((result.structuredContent as { names: string[] }).names).toHaveLength(4000)
+  })
+})
+
+describe('registerAppGeneratedTools', () => {
+  const raw = d1Tools.filter((tool) => tool.name === 'd1_raw')
+  const path = `${API_BASE}/accounts/${ACCOUNT_ID}/d1/database/db-1/raw`
+  const args = { path: { database_id: 'db-1' }, body: { sql: 'DELETE FROM users' } }
+
+  async function viewClient(refusal: (name: string) => string | undefined) {
+    const mcp = new McpServer({ name: 'apps-test', version: '1.0.0' })
+    registerAppGeneratedTools(mcp, context(), raw, refusal)
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'test-client', version: '1.0.0' })
+    await Promise.all([mcp.connect(serverTransport), client.connect(clientTransport)])
+    return client
+  }
+
+  it('returns the refusal without planning or sending the call', async () => {
+    let sent = 0
+    server.use(
+      http.post(path, () => {
+        sent++
+        return HttpResponse.json(cfSuccess([]))
+      })
+    )
+    const client = await viewClient(() => 'Reads only: send one statement as body.sql.')
+    const result = await client.callTool({ name: 'd1_raw', arguments: args })
+    expect(result.isError).toBe(true)
+    expect(result.content).toEqual([
+      { type: 'text', text: 'Reads only: send one statement as body.sql.' }
+    ])
+    expect(sent).toBe(0)
+  })
+
+  it('plans and sends the call the refusal serves', async () => {
+    let sent = 0
+    server.use(
+      http.post(path, () => {
+        sent++
+        return HttpResponse.json(cfSuccess([{ results: [] }]))
+      })
+    )
+    const client = await viewClient(() => undefined)
+    const result = await client.callTool({ name: 'd1_raw', arguments: args })
+    expect(result.isError).toBeFalsy()
+    expect(sent).toBe(1)
   })
 })
 
