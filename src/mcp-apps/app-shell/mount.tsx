@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App, applyHostFonts, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps'
+import type { McpUiDisplayMode } from '@modelcontextprotocol/ext-apps'
 import type { CallToolResult } from '@modelcontextprotocol/client'
 import type { z } from 'zod'
+import { appCapabilities } from './app-capabilities'
 import { applyLocale } from './apply-locale'
 import { resolveLocale } from './locale'
 
@@ -50,6 +52,11 @@ export interface MountOptions<Output extends z.ZodType> {
    * and date formats. Defaults to English only. See `./locale.ts`.
    */
   readonly languages?: readonly [string, ...Array<string>]
+  /**
+   * The display modes the App supports, sent as `availableDisplayModes` in
+   * `ui/initialize` (see `./app-capabilities.ts`). Absent, none are declared.
+   */
+  readonly displayModes?: ReadonlyArray<McpUiDisplayMode>
   /**
    * The view's height to report to the host, in px. Defaults to the SDK's
    * (the document at `max-content`). An App whose view stretches to fill a
@@ -147,7 +154,7 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
   const root = createRoot(container)
   const app = new App(
     { name: options.name, version: options.version ?? '1.0.0' },
-    {},
+    appCapabilities(options.displayModes),
     { autoResize: !options.measure }
   )
   const mounted: MountedApp = { app }
