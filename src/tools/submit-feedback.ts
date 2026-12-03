@@ -1,9 +1,11 @@
 import { z } from 'zod'
 import { env } from 'cloudflare:workers'
-import type { CallToolResult, McpServer, Tool } from '@modelcontextprotocol/server'
+import type { CallToolResult } from '@modelcontextprotocol/server'
 import type { AuthProps } from '../auth/types'
 import { USER_AGENT } from '../constants'
 import { withCachedJsonSchema } from '../lib/isolate-json-schema'
+import { defineFeedbackTool } from './define-feedback-tool'
+import type { ToolMode } from './define-feedback-tool'
 import { toolError } from './tool-error'
 
 const NAME = 'submit_feedback'
@@ -90,8 +92,6 @@ const InputSchema = withCachedJsonSchema(
 )
 
 type FeedbackInput = z.infer<typeof InputSchema>
-
-export type ToolMode = 'codemode' | 'direct'
 
 const ANNOTATIONS = {
   title: TITLE,
@@ -252,53 +252,18 @@ async function send(
   }
 }
 
-export async function runSubmitFeedbackTool(
-  args: unknown,
-  mode: ToolMode,
-  props: AuthProps
-): Promise<CallToolResult> {
-  const url = feedbackUrl()
-  if (!url) {
-    return toolError(`Unknown tool: ${NAME}`)
-  }
-  const parsed = InputSchema.safeParse(args)
-  if (!parsed.success) {
-    return toolError(`Invalid arguments for tool ${NAME}: ${parsed.error.message}`)
-  }
-  return send(parsed.data, mode, url, props)
-}
-
-const ListedInputSchema = z.looseObject({ type: z.literal('object') })
-
-function listedInputSchema(): Tool['inputSchema'] {
-  return ListedInputSchema.parse(z.toJSONSchema(InputSchema, { target: 'draft-2020-12' }))
-}
-
-export const SUBMIT_FEEDBACK_TOOL: Tool = {
+export const SUBMIT_FEEDBACK = defineFeedbackTool({
   name: NAME,
   title: TITLE,
   description: DESCRIPTION,
-  inputSchema: listedInputSchema(),
-  annotations: ANNOTATIONS
-}
-
-export function feedbackTools(): Array<Tool> {
-  return feedbackUrl() ? [SUBMIT_FEEDBACK_TOOL] : []
-}
-
-export function registerSubmitFeedbackTool(server: McpServer, props: AuthProps): void {
-  const url = feedbackUrl()
-  if (!url) {
-    return
+  annotations: ANNOTATIONS,
+  schema: InputSchema,
+  configured: feedbackUrl,
+  run: async (args, mode, props, url) => {
+    const parsed = InputSchema.safeParse(args)
+    if (!parsed.success) {
+      return toolError(`Invalid arguments for tool ${NAME}: ${parsed.error.message}`)
+    }
+    return send(parsed.data, mode, url, props)
   }
-  server.registerTool(
-    NAME,
-    {
-      title: TITLE,
-      description: DESCRIPTION,
-      inputSchema: InputSchema,
-      annotations: { ...ANNOTATIONS }
-    },
-    (input) => send(input, 'codemode', url, props)
-  )
-}
+})

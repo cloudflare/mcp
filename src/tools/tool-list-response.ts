@@ -2,7 +2,7 @@ import { isLegacyRequest, SUPPORTED_PROTOCOL_VERSIONS } from '@modelcontextproto
 import type { Tool } from '@modelcontextprotocol/server'
 import { DOCS_TOOL } from './docs-search'
 import { WHOAMI_TOOL } from './whoami'
-import { feedbackTools } from './submit-feedback'
+import { feedbackToolList } from './feedback-tools'
 import { isolate } from '../lib/isolate'
 
 /**
@@ -18,7 +18,9 @@ const MAX_BODY_BYTES = 4096
  * the stringify this replaces.
  */
 const toolsJson = isolate.derived((tools: ReadonlyArray<Tool>) =>
-  new TextEncoder().encode(JSON.stringify([DOCS_TOOL, WHOAMI_TOOL, ...feedbackTools(), ...tools]))
+  new TextEncoder().encode(
+    JSON.stringify([DOCS_TOOL, WHOAMI_TOOL, ...feedbackToolList(), ...tools])
+  )
 )
 
 /** A lone 2025-era `tools/list` request for the first page, or `undefined` for anything else. */
@@ -88,7 +90,6 @@ async function plainToolListRequestId(request: Request): Promise<string | number
  * most of the CPU `?codemode=false` used: clients list the tools far more
  * often than they call one.
  *
- * The listing is the one the SDK would send: `docs`, `whoami`, then `tools`.
  * 2025-era listings carry no output schemas, so the SDK's legacy encoding
  * leaves every tool as it is. Any other request returns `undefined` and is
  * served by the SDK as before.

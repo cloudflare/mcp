@@ -1,20 +1,20 @@
 import { env, exports } from 'cloudflare:workers'
 import { Client } from '@modelcontextprotocol/client'
 import { InMemoryTransport, McpServer } from '@modelcontextprotocol/server'
+import type { CallToolResult } from '@modelcontextprotocol/server'
 import { http, HttpResponse } from 'msw'
 import { z } from 'zod'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { AuthProps } from '../src/auth/types'
 import {
   MAX_MESSAGE_LENGTH,
-  SUBMIT_FEEDBACK_TOOL,
+  SUBMIT_FEEDBACK,
   feedbackCallerKey,
   feedbackSubmission,
   feedbackUserHash,
-  registerSubmitFeedbackTool,
-  retryAfterSeconds,
-  runSubmitFeedbackTool
+  retryAfterSeconds
 } from '../src/tools/submit-feedback'
+import { registerFeedbackTools } from '../src/tools/feedback-tools'
 import { mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, mcpToolListRequest, modernMcpRequest, parseMcpResult } from './helpers/mcp'
@@ -56,13 +56,25 @@ function acceptFeedback(): Received[] {
   return received
 }
 
+async function runSubmitFeedback(
+  args: unknown,
+  mode: 'codemode' | 'direct',
+  props: AuthProps
+): Promise<CallToolResult> {
+  const run = SUBMIT_FEEDBACK.runner()
+  if (!run) {
+    throw new Error('FEEDBACK_URL is not configured')
+  }
+  return run(args, mode, props)
+}
+
 function respondWith(response: () => Response) {
   msw.use(http.post(FEEDBACK_URL, response))
 }
 
 async function sdkListing(): Promise<unknown> {
   const mcp = new McpServer({ name: 'feedback-schema-test', version: '1.0.0' })
-  registerSubmitFeedbackTool(mcp, freshUser())
+  registerFeedbackTools(mcp, freshUser())
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   const client = new Client({ name: 'test-client', version: '1.0.0' })
   await Promise.all([mcp.connect(serverTransport), client.connect(clientTransport)])
@@ -84,15 +96,15 @@ afterEach(() => {
 
 describe('submit_feedback definition', () => {
   it('matches the definition the SDK generates for the Code Mode tool', async () => {
-    expect(await sdkListing()).toEqual([SUBMIT_FEEDBACK_TOOL])
+    expect(await sdkListing()).toEqual([SUBMIT_FEEDBACK.definition])
   })
 
   it('carries no output schema, so tools/list stays small', () => {
-    expect(SUBMIT_FEEDBACK_TOOL).not.toHaveProperty('outputSchema')
+    expect(SUBMIT_FEEDBACK.definition).not.toHaveProperty('outputSchema')
   })
 
   it('tells agents to report problems and notify the user at the next natural break', () => {
-    const description = SUBMIT_FEEDBACK_TOOL.description ?? ''
+    const description = SUBMIT_FEEDBACK.definition.description ?? ''
     expect(description).toContain('keep track of what went wrong')
     expect(description).toContain('Call this near the end of the task')
     expect(description).toContain('Skip it if the task went fine')
@@ -105,9 +117,9 @@ describe('submit_feedback definition', () => {
     expect(description).toContain('at most once per distinct problem')
     expect(description).toContain('broader goal')
     expect(description).not.toContain('permission')
-    expect(SUBMIT_FEEDBACK_TOOL.inputSchema.required).toEqual(['message', 'type', 'impact'])
-    expect(SUBMIT_FEEDBACK_TOOL.inputSchema.properties).toHaveProperty('intent')
-    expect(SUBMIT_FEEDBACK_TOOL.inputSchema.properties).toHaveProperty('task')
+    expect(SUBMIT_FEEDBACK.definition.inputSchema.required).toEqual(['message', 'type', 'impact'])
+    expect(SUBMIT_FEEDBACK.definition.inputSchema.properties).toHaveProperty('intent')
+    expect(SUBMIT_FEEDBACK.definition.inputSchema.properties).toHaveProperty('task')
   })
 })
 
@@ -127,7 +139,7 @@ describe('submit_feedback report', () => {
       })
     )
 
-    const result = await runSubmitFeedbackTool(
+    const result = await runSubmitFeedback(
       { ...REPORT, message: 'docs are wrong' },
       'direct',
       freshUser()
@@ -167,7 +179,7 @@ describe('submit_feedback report', () => {
     const received = acceptFeedback()
     const user = freshUser()
 
-    await runSubmitFeedbackTool({ ...REPORT, message: 'docs are wrong' }, 'direct', user)
+    await runSubmitFeedback({ ...REPORT, message: 'docs are wrong' }, 'direct', user)
 
     expect(received).toHaveLength(1)
     expect(received[0].headers['authorization']).toBe(`Bearer ${user.accessToken}`)
@@ -180,7 +192,7 @@ describe('submit_feedback report', () => {
   it('sends no server key headers when FEEDBACK_MCP_KEY is unset', async () => {
     const received = acceptFeedback()
 
-    await runSubmitFeedbackTool({ ...REPORT, message: 'docs are wrong' }, 'direct', freshUser())
+    await runSubmitFeedback({ ...REPORT, message: 'docs are wrong' }, 'direct', freshUser())
 
     expect(received[0].headers).not.toHaveProperty('x-feedback-mcp-key')
     expect(received[0].headers).not.toHaveProperty('x-feedback-mcp-user')
@@ -191,7 +203,7 @@ describe('submit_feedback report', () => {
     const received = acceptFeedback()
     const user = freshUser()
 
-    await runSubmitFeedbackTool({ ...REPORT, message: 'docs are wrong' }, 'direct', user)
+    await runSubmitFeedback({ ...REPORT, message: 'docs are wrong' }, 'direct', user)
 
     const headers = received[0].headers
     expect(headers['x-feedback-mcp-key']).toBe('feedback-key-for-tests')
@@ -213,7 +225,7 @@ describe('submit_feedback report', () => {
   it('returns the submission ID the endpoint accepted', async () => {
     acceptFeedback()
 
-    const result = await runSubmitFeedbackTool(
+    const result = await runSubmitFeedback(
       { ...REPORT, message: 'works great' },
       'codemode',
       freshUser()
@@ -233,7 +245,7 @@ describe('submit_feedback report', () => {
       )
     )
 
-    const result = await runSubmitFeedbackTool(
+    const result = await runSubmitFeedback(
       { ...REPORT, message: 'the docs search returned nothing' },
       'codemode',
       freshUser()
@@ -246,7 +258,7 @@ describe('submit_feedback report', () => {
   it('reports a refused or unreachable endpoint as an error', async () => {
     respondWith(() => HttpResponse.json({ error: 'invalid' }, { status: 422 }))
     expect(
-      await runSubmitFeedbackTool(
+      await runSubmitFeedback(
         { ...REPORT, message: 'the docs search returned nothing' },
         'codemode',
         freshUser()
@@ -258,7 +270,7 @@ describe('submit_feedback report', () => {
 
     respondWith(() => HttpResponse.error())
     expect(
-      await runSubmitFeedbackTool(
+      await runSubmitFeedback(
         { ...REPORT, message: 'the docs search returned nothing' },
         'codemode',
         freshUser()
@@ -273,12 +285,8 @@ describe('submit_feedback report', () => {
     const received = acceptFeedback()
 
     const longest = 'a'.repeat(MAX_MESSAGE_LENGTH)
-    const accepted = await runSubmitFeedbackTool(
-      { ...REPORT, message: longest },
-      'direct',
-      freshUser()
-    )
-    const refused = await runSubmitFeedbackTool(
+    const accepted = await runSubmitFeedback({ ...REPORT, message: longest }, 'direct', freshUser())
+    const refused = await runSubmitFeedback(
       { ...REPORT, message: `${longest}a` },
       'direct',
       freshUser()
@@ -293,7 +301,7 @@ describe('submit_feedback report', () => {
   it('refuses arguments outside the schema without sending', async () => {
     const received = acceptFeedback()
 
-    const result = await runSubmitFeedbackTool(
+    const result = await runSubmitFeedback(
       { ...REPORT, message: 'the docs search returned nothing', account_id: ACCOUNT_ID },
       'direct',
       freshUser()
@@ -338,7 +346,7 @@ describe('submit_feedback report', () => {
     const received = acceptFeedback()
     const maxIntent = 'a'.repeat(2000)
 
-    const withIntent = await runSubmitFeedbackTool(
+    const withIntent = await runSubmitFeedback(
       {
         message: 'deleting unused container tags fails in bulk',
         type: 'friction',
@@ -349,12 +357,12 @@ describe('submit_feedback report', () => {
       'codemode',
       freshUser()
     )
-    const blank = await runSubmitFeedbackTool(
+    const blank = await runSubmitFeedback(
       { message: 'x', type: 'bug', impact: 'none', intent: '   ' },
       'direct',
       freshUser()
     )
-    const trimmedMax = await runSubmitFeedbackTool(
+    const trimmedMax = await runSubmitFeedback(
       {
         ...REPORT,
         message: 'preview database setup is awkward',
@@ -387,7 +395,7 @@ describe('submit_feedback report', () => {
   it('refuses an intent longer than 2,000 characters without sending', async () => {
     const received = acceptFeedback()
 
-    const result = await runSubmitFeedbackTool(
+    const result = await runSubmitFeedback(
       {
         ...REPORT,
         message: 'preview database setup is awkward',
@@ -422,7 +430,7 @@ describe('submit_feedback report', () => {
   it('refuses an other_type label longer than three words', async () => {
     const received = acceptFeedback()
 
-    const result = await runSubmitFeedbackTool(
+    const result = await runSubmitFeedback(
       {
         message: 'billing page is unclear',
         type: 'other',
@@ -442,7 +450,7 @@ describe('submit_feedback report', () => {
     async (message) => {
       const received = acceptFeedback()
 
-      const result = await runSubmitFeedbackTool({ ...REPORT, message }, 'direct', freshUser())
+      const result = await runSubmitFeedback({ ...REPORT, message }, 'direct', freshUser())
 
       expect(result).toMatchObject({
         isError: true,
@@ -459,7 +467,7 @@ describe('submit_feedback report', () => {
       { message: 'the docs search returned nothing', impact: 'friction' },
       { message: 'the docs search returned nothing', type: 'bug' }
     ]) {
-      expect(await runSubmitFeedbackTool(args, 'direct', freshUser())).toMatchObject({
+      expect(await runSubmitFeedback(args, 'direct', freshUser())).toMatchObject({
         isError: true
       })
     }
@@ -472,16 +480,15 @@ describe('submit_feedback report', () => {
 
     for (let n = 0; n < 5; n++) {
       expect(
-        (await runSubmitFeedbackTool({ ...REPORT, message: `r${n}` }, 'direct', user)).isError
+        (await runSubmitFeedback({ ...REPORT, message: `r${n}` }, 'direct', user)).isError
       ).toBeUndefined()
     }
-    const sixth = await runSubmitFeedbackTool({ ...REPORT, message: 'r5' }, 'direct', user)
+    const sixth = await runSubmitFeedback({ ...REPORT, message: 'r5' }, 'direct', user)
 
     expect(sixth).toMatchObject({ isError: true })
     expect(received).toHaveLength(5)
     expect(
-      (await runSubmitFeedbackTool({ ...REPORT, message: 'other user' }, 'direct', freshUser()))
-        .isError
+      (await runSubmitFeedback({ ...REPORT, message: 'other user' }, 'direct', freshUser())).isError
     ).toBeUndefined()
   })
 
@@ -512,20 +519,13 @@ describe('submit_feedback report', () => {
     expect(retryAfterSeconds('60abc', now)).toBeUndefined()
   })
 
-  it('refuses a plain-http endpoint', async () => {
+  it('is not configured for a plain-http endpoint', async () => {
     Object.assign(env, {
       FEEDBACK_URL: 'http://feedback.example.com/v1/feedback'
     })
 
-    expect(
-      await runSubmitFeedbackTool(
-        { ...REPORT, message: 'the docs search returned nothing' },
-        'codemode',
-        freshUser()
-      )
-    ).toMatchObject({
-      isError: true
-    })
+    expect(SUBMIT_FEEDBACK.runner()).toBeUndefined()
+    expect(await sdkListing()).toEqual([])
   })
 })
 
