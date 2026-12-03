@@ -29,14 +29,14 @@ describe('units', () => {
 
 describe('r2-storage-billing preset', () => {
   it('builds the billing alert the dashboard sends for R2 storage, its limit in bytes', () => {
-    expect(R2_STORAGE_BILLING.policy(ACCOUNT, 2 * TB, 'a@example.com', 'alert')).toEqual({
+    expect(R2_STORAGE_BILLING.policy(ACCOUNT, 2 * TB, 'a@example.com')).toEqual({
       name: 'Billed R2 storage over 2 TB',
       alert_type: 'billing_usage_alert',
       enabled: true,
       filters: { product: ['r2_storage'], limit: ['2000000000000'] },
       mechanisms: { email: [{ id: 'a@example.com' }] }
     })
-    expect(R2_STORAGE_BILLING.name(policyNumber(2 * TB, 'bytes'), 'alert')).toBe(
+    expect(R2_STORAGE_BILLING.name(policyNumber(2 * TB, 'bytes'))).toBe(
       'Billed R2 storage over 2 TB'
     )
   })
@@ -247,7 +247,7 @@ describe.each([
       )
       return ((await parseMcpResult(response)) as { result: Awaited<ReturnType<CallTool>> }).result
     }
-    const policy = R2_STORAGE_BILLING.policy(ACCOUNT, 2 * TB, 'me@example.com', 'alert')
+    const policy = R2_STORAGE_BILLING.policy(ACCOUNT, 2 * TB, 'me@example.com')
     expect(await createPolicy(callTool, ACCOUNT, policy)).toEqual({
       status: 'done',
       ref: { id: 'e'.repeat(32) }

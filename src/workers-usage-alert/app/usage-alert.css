@@ -790,8 +790,7 @@ body {
 .undo,
 .edit,
 .view,
-.retry,
-.act [data-kumo-part='item-label'] {
+.retry {
   min-block-size: var(--tap, 0);
 }
 .foot {
@@ -1117,28 +1116,5 @@ body {
   color: var(--text-color-kumo-danger);
 }
 .note[data-tone='warn'] {
-  color: var(--text-color-kumo-warning);
-}
-/* What happens at the line, on a preset with a choice: a compact segmented pair. Its legend (Kumo renders it as
-   a div) is for screen readers; the options say it. */
-.act {
-  margin: 0;
-  gap: 0;
-}
-/* Kumo's segmented items are 13px; the card's two sizes are 14px and 12px. */
-.act [data-kumo-part='item-label'] {
-  font-size: var(--text-base);
-}
-.act > :first-child:not([data-kumo-part='items']) {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-/* The account Create writes to, and the tick that confirms a setting which stops something on it. */
-.caution {
   color: var(--text-color-kumo-warning);
 }

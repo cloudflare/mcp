@@ -5,11 +5,11 @@
  *   npx tsx .agents/skills/verify-threshold-write-guard/guard.check.ts [--seed N] [--cases N]
  *
  * G1 complete: every call a card makes (create, Save, Undo) is accepted, for
- *    every preset, action, limit the card can hold and address it can send.
+ *    every preset, limit the card can hold and address it can send.
  * G2 sound: a call is accepted only if it is a delete by id, or a create or
- *    update whose body equals preset.policy(account, limit, email, action) for
- *    some limit > 0, email and action of that preset. The oracle searches the
- *    body's own numbers and strings for such a triple.
+ *    update whose body equals preset.policy(account, limit, email) for
+ *    some limit > 0 and email. The oracle searches the
+ *    body's own numbers and strings for such a pair.
  * G3 recognised: a card's body, as listed back from Cloudflare, is recognised
  *    by its own preset with the card's threshold and the right kind, and by no
  *    preset of another unit among the App's related presets.
@@ -130,8 +130,7 @@ function oracle(preset: ThresholdAlertPreset, call: ToolCall): boolean {
   for (const limit of nums) {
     if (!(limit > 0) || !Number.isFinite(limit)) continue
     for (const email of strs)
-      for (const action of preset.actions)
-        if (canonical(preset.policy(path.account_id, limit, email, action.id)) === want) return true
+      if (canonical(preset.policy(path.account_id, limit, email)) === want) return true
   }
   return false
 }
@@ -181,11 +180,10 @@ function mutate(v: any): any {
 
 for (let n = 0; n < CASES; n++) {
   const preset = pick(ALL)
-  const action = pick(preset.actions)
   const account = pick(ACCOUNTS)
   const email = pick(EMAILS).trim() // the card sends `email.trim()`
   const limit = cardLimit(preset)
-  const body: PolicyBody = preset.policy(account, limit, email, action.id)
+  const body: PolicyBody = preset.policy(account, limit, email)
   const ref = { id: 'p'.repeat(32) }
   const calls = {
     create: preset.target.create(account, body),
@@ -196,7 +194,7 @@ for (let n = 0; n < CASES; n++) {
   // G1: everything the card sends is accepted.
   for (const [kind, call] of Object.entries(calls)) {
     if (!isPresetWrite(preset, call))
-      fail('G1', `${preset.id} ${action.id} ${kind} refused at limit ${limit} for ${email}`)
+      fail('G1', `${preset.id} ${kind} refused at limit ${limit} for ${email}`)
   }
 
   // G3: listed back, the body is recognised by its preset with the card's threshold and kind.
@@ -204,10 +202,10 @@ for (let n = 0; n < CASES; n++) {
   const own = preset.recognise(listed)
   const kind = preset.alertType === 'custom_analytics' ? 'monitor' : 'billing'
   if (!own || own.limit !== limit || own.kind !== kind)
-    fail('G3', `${preset.id} ${action.id} at ${limit} recognised as ${JSON.stringify(own)}`)
+    fail('G3', `${preset.id} at ${limit} recognised as ${JSON.stringify(own)}`)
   const among = recogniseAmong(RELATED.get(preset)!, listed)
   if (!among || among.kind !== kind)
-    fail('G3', `${preset.id} ${action.id} among related recognised as ${JSON.stringify(among)}`)
+    fail('G3', `${preset.id} among related recognised as ${JSON.stringify(among)}`)
   for (const other of ALL) {
     if (other !== preset && other.unit.format !== preset.unit.format && other.recognise(listed))
       fail('G3', `${preset.id}'s body recognised by ${other.id}`)

@@ -110,7 +110,7 @@ describe('monthly cadence', () => {
 
 describe('presets', () => {
   it('builds the monitor exactly as the Workers usage alert always has', () => {
-    expect(WORKERS_REQUESTS_MONITOR.policy(ACCOUNT, 5, 'a@example.com', 'alert')).toEqual(
+    expect(WORKERS_REQUESTS_MONITOR.policy(ACCOUNT, 5, 'a@example.com')).toEqual(
       monitorPolicy(ACCOUNT, 5, 'a@example.com', 'Workers requests over 5 in 7 days')
     )
     expect(monitorPolicy(ACCOUNT, 5, 'a@example.com', 'n')).toMatchObject({
@@ -406,7 +406,7 @@ describe.each([
       )
       return ((await parseMcpResult(response)) as { result: Awaited<ReturnType<CallTool>> }).result
     }
-    const policy = WORKERS_REQUESTS_BILLING.policy(ACCOUNT, 50_000_000, 'me@example.com', 'alert')
+    const policy = WORKERS_REQUESTS_BILLING.policy(ACCOUNT, 50_000_000, 'me@example.com')
 
     const result = await createPolicy(callTool, ACCOUNT, policy)
 
@@ -438,7 +438,7 @@ describe.each([
         mechanisms: { email: [{ id: 'me@example.com' }] }
       },
       {
-        ...WORKERS_REQUESTS_BILLING.policy(ACCOUNT, 50_000_000, 'me@example.com', 'alert'),
+        ...WORKERS_REQUESTS_BILLING.policy(ACCOUNT, 50_000_000, 'me@example.com'),
         name: 'Billed Workers requests over 1B'
       }
     ]

@@ -6,7 +6,7 @@
  * A preset says what the number is (its unit and cadence), what is written
  * when the user clicks (its {@link WriteTarget}: a notification policy, made
  * with the generated tools), and what happens at the line (its
- * {@link PresetAction}s: an email). The server
+ * {@link PresetAction}: an email). The server
  * half (the history reader) is in each App's `tool.ts`; see
  * `defineThresholdAlertApp`.
  */
@@ -46,11 +46,9 @@ export interface AlertingPolicyBody {
 /** What Create sends. */
 export type PolicyBody = AlertingPolicyBody
 
-/** What a write needs to change the setting it made: its id and, for a spend policy, its version. */
+/** What a write needs to change the setting it made: its id. */
 export interface SettingRef {
   readonly id: string
-  /** A spend policy's `version`, which update and delete send as `If-Match`. */
-  readonly version?: number
 }
 
 /** One call to a generated tool, as `callServerTool` takes it. */
@@ -103,35 +101,21 @@ export interface Unit {
   readonly format: UnitFormat
 }
 
-/**
- * What happens when the number passes the line, and the card's words for it.
- * A preset with one action shows no choice; with more, the card asks which.
- */
+/** What happens when the number passes the line, and the card's words for it. */
 export interface PresetAction {
-  /** `alert`, or a spend policy's `notification` / `usage_block`. */
-  readonly id: string
-  /** The choice, when there is one: "Email me", "Stop Workers". */
-  readonly label: string
-  /** Under the choice, what it means in a few words: "Workers keep running". */
-  readonly hint: string
   /** The card's title: what the setting does, in the user's words. */
   readonly title: string
-  /** The button: "Create alert", "Set limit". */
+  /** The button: "Create alert". */
   readonly create: string
   /** The button on a setting this card made: "Save alert". */
   readonly save: string
-  /** The done line: "Alert on", "Limit on". */
+  /** The done line: "Alert on". */
   readonly done: string
-  /** What the card made, in a sentence: "alert", "spending limit". */
+  /** What the card made, in a sentence: "alert". */
   readonly noun: string
   /** The over-the-line warning: what happens if it is already over. */
   readonly alreadyOver: string
-  /**
-   * A consequence the user confirms before Create, such as stopping every
-   * Worker, naming the account it happens on.
-   */
-  caution?(account: string): string
-  /** What the setting does, for the model: "emails a@b.c", "stops Workers and emails a@b.c". */
+  /** What the setting does, for the model: "emails a@b.c". */
   does(email: string): string
 }
 
@@ -168,28 +152,21 @@ export interface ThresholdAlertPreset {
   readonly cadence: Cadence
   readonly unit: Unit
   readonly copy: PresetCopy
-  /** What can happen at the line, the default first. */
-  readonly actions: readonly [PresetAction, ...Array<PresetAction>]
-  /** What Create sends, for the chosen action. */
-  policy(accountId: string, limit: number, email: string, action: string): PolicyBody
+  /** What happens at the line. */
+  readonly action: PresetAction
+  /** What Create sends. */
+  policy(accountId: string, limit: number, email: string): PolicyBody
   /** The setting's stored name, from the formatted threshold. */
-  name(limit: string, action: string): string
+  name(limit: string): string
   /** What the setting waits for, in a sentence for the model: "Workers requests pass 1,000,000 in 7 days". */
   passes(limit: number): string
   /** Whether a setting on the account is one of this preset's: its kind and threshold. */
   recognise(setting: ListedSetting): { readonly kind: ExistingKind; readonly limit: number } | null
 }
 
-/** The action a choice names, or the default. */
-export const actionOf = (preset: ThresholdAlertPreset, id?: string): PresetAction =>
-  preset.actions.find((a) => a.id === id) ?? preset.actions[0]
-
-/** The one action of a notification-policy preset: an email. */
+/** A notification-policy preset's action: an email. */
 function emailAction(title: string, alreadyOver: string): PresetAction {
   return {
-    id: 'alert',
-    label: 'Email me',
-    hint: 'Only emails',
     title,
     create: 'Create alert',
     save: 'Save alert',
@@ -265,12 +242,10 @@ export const WORKERS_REQUESTS_MONITOR: ThresholdAlertPreset = {
     noHistory:
       'Normal weeks show up here once your Workers get requests. Until then, tell me a number in chat.'
   },
-  actions: [
-    emailAction(
-      'Email me when 7 days of Workers requests pass the line',
-      'Already over: emails within the hour'
-    )
-  ],
+  action: emailAction(
+    'Email me when 7 days of Workers requests pass the line',
+    'Already over: emails within the hour'
+  ),
   policy: (accountId, limit, email) =>
     monitorPolicy(accountId, limit, email, monitorName(policyNumber(limit, 'count'))),
   name: monitorName,
@@ -337,12 +312,10 @@ export const WORKERS_REQUESTS_BILLING: ThresholdAlertPreset = {
     noHistory:
       'Normal months show up here once your Workers get requests. Until then, tell me a number in chat.'
   },
-  actions: [
-    emailAction(
-      'Email me when billed Workers requests pass the line',
-      'Likely over: emails once billing counts it'
-    )
-  ],
+  action: emailAction(
+    'Email me when billed Workers requests pass the line',
+    'Likely over: emails once billing counts it'
+  ),
   policy: (_accountId, limit, email) =>
     billingUsagePolicyFor(
       WORKER_REQUESTS_PRODUCT,
@@ -395,12 +368,10 @@ export const R2_STORAGE_BILLING: ThresholdAlertPreset = {
     noHistory:
       'Normal months show up here once your R2 buckets hold data. Until then, tell me a number in chat.'
   },
-  actions: [
-    emailAction(
-      'Email me when billed R2 storage passes the line',
-      'Likely over: emails once billing counts it'
-    )
-  ],
+  action: emailAction(
+    'Email me when billed R2 storage passes the line',
+    'Likely over: emails once billing counts it'
+  ),
   policy: (_accountId, limit, email) =>
     billingUsagePolicyFor(R2_STORAGE_PRODUCT, limit, email, r2Name(policyNumber(limit, 'bytes'))),
   name: r2Name,

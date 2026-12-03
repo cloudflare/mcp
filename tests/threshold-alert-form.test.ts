@@ -17,7 +17,6 @@ import {
   R2_STORAGE_BILLING,
   WORKERS_REQUESTS_BILLING,
   WORKERS_REQUESTS_MONITOR,
-  actionOf,
   monitorPolicy
 } from '../src/threshold-alert/presets'
 import { deriveModel, typicalPeriod } from '../src/threshold-alert/model'
@@ -26,12 +25,12 @@ import type { Day } from '../src/threshold-alert/model'
 const ACCOUNT = '023e105f4ecef8ad9ca31a8372d0c353'
 const POLICY = 'f'.repeat(32)
 
-const context = (preset = WORKERS_REQUESTS_MONITOR, action = actionOf(preset)): WriteContext => ({
+const context = (preset = WORKERS_REQUESTS_MONITOR, action = preset.action): WriteContext => ({
   preset,
   action,
   accountId: ACCOUNT,
   account: 'Usage Co',
-  name: preset.name('1M', action.id),
+  name: preset.name('1M'),
   does: action.does('me@example.com'),
   what: preset.passes(1_000_000)
 })
@@ -65,7 +64,7 @@ describe('the card after Create', () => {
     expect(
       buttonLabel({
         phase: step.phase,
-        action: actionOf(WORKERS_REQUESTS_MONITOR),
+        action: WORKERS_REQUESTS_MONITOR.action,
         saving: false,
         handoff: 'server'
       })
@@ -84,7 +83,7 @@ describe('the card after Create', () => {
     expect(
       buttonLabel({
         phase: step.phase,
-        action: actionOf(WORKERS_REQUESTS_MONITOR),
+        action: WORKERS_REQUESTS_MONITOR.action,
         saving: false,
         handoff: 'server'
       })
@@ -123,7 +122,7 @@ describe('the card after Save, on the alert it made', () => {
     expect(
       buttonLabel({
         phase: step.phase,
-        action: actionOf(WORKERS_REQUESTS_MONITOR),
+        action: WORKERS_REQUESTS_MONITOR.action,
         saving: true,
         handoff: 'server'
       })
@@ -229,7 +228,7 @@ describe('the button, by what the host can do', () => {
   const label = (caps: Parameters<typeof handoffOf>[0]) =>
     buttonLabel({
       phase: editing,
-      action: actionOf(WORKERS_REQUESTS_MONITOR),
+      action: WORKERS_REQUESTS_MONITOR.action,
       saving: false,
       handoff: handoffOf(caps)
     })
@@ -318,20 +317,17 @@ describe('the app-only writes Code Mode serves', () => {
     expect(
       create(
         WORKERS_REQUESTS_MONITOR,
-        WORKERS_REQUESTS_MONITOR.policy(ACCOUNT, 7_000_000, 'a@b.co', 'alert')
+        WORKERS_REQUESTS_MONITOR.policy(ACCOUNT, 7_000_000, 'a@b.co')
       )
     ).toBe(true)
     expect(
-      create(
-        WORKERS_REQUESTS_BILLING,
-        WORKERS_REQUESTS_BILLING.policy(ACCOUNT, 5e7, 'a@b.co', 'alert')
-      )
+      create(WORKERS_REQUESTS_BILLING, WORKERS_REQUESTS_BILLING.policy(ACCOUNT, 5e7, 'a@b.co'))
     ).toBe(true)
-    expect(
-      create(R2_STORAGE_BILLING, R2_STORAGE_BILLING.policy(ACCOUNT, 1.5e12, 'a@b.co', 'alert'))
-    ).toBe(true)
+    expect(create(R2_STORAGE_BILLING, R2_STORAGE_BILLING.policy(ACCOUNT, 1.5e12, 'a@b.co'))).toBe(
+      true
+    )
     // Key order doesn't matter, only values.
-    const body = WORKERS_REQUESTS_BILLING.policy(ACCOUNT, 5e7, 'a@b.co', 'alert')
+    const body = WORKERS_REQUESTS_BILLING.policy(ACCOUNT, 5e7, 'a@b.co')
     expect(
       create(WORKERS_REQUESTS_BILLING, Object.fromEntries(Object.entries(body).reverse()))
     ).toBe(true)
@@ -353,7 +349,7 @@ describe('the app-only writes Code Mode serves', () => {
     expect(
       create(
         WORKERS_REQUESTS_MONITOR,
-        WORKERS_REQUESTS_MONITOR.policy('a'.repeat(32), 7_000_000, 'a@b.co', 'alert')
+        WORKERS_REQUESTS_MONITOR.policy('a'.repeat(32), 7_000_000, 'a@b.co')
       )
     ).toBe(false)
     expect(
@@ -364,7 +360,7 @@ describe('the app-only writes Code Mode serves', () => {
     ).toBe(false)
     expect(
       create(WORKERS_REQUESTS_BILLING, {
-        ...WORKERS_REQUESTS_BILLING.policy(ACCOUNT, 5e7, 'a@b.co', 'alert'),
+        ...WORKERS_REQUESTS_BILLING.policy(ACCOUNT, 5e7, 'a@b.co'),
         name: 'Billed Workers requests over 1B'
       })
     ).toBe(false)
@@ -382,7 +378,7 @@ describe('the app-only writes Code Mode serves', () => {
   it('takes a delete or update only by policy id, and no headers', () => {
     const [, update, remove] = WORKERS_REQUESTS_MONITOR.target.tools
     const path = { account_id: ACCOUNT, policy_id: POLICY }
-    const body = WORKERS_REQUESTS_MONITOR.policy(ACCOUNT, 7_000_000, 'a@b.co', 'alert')
+    const body = WORKERS_REQUESTS_MONITOR.policy(ACCOUNT, 7_000_000, 'a@b.co')
     expect(isPresetWrite(WORKERS_REQUESTS_MONITOR, { name: remove, arguments: { path } })).toBe(
       true
     )

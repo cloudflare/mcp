@@ -1,7 +1,7 @@
 #!/bin/sh
 # The whole check for the threshold card's writes, from the repo root:
 #   .agents/skills/verify-threshold-card-writes/check.sh [--trace]
-# 1. TLC on every rule of model/CardWrites.tla (Alerting.cfg, Spend.cfg) against model/expected.
+# 1. TLC on every rule of model/CardWrites.tla (Alerting.cfg) against model/expected.
 # 2. Mutants: each rule that holds is shown failing on a broken variant.
 # 3. conformance.ts: the model's steps and guards against the real code, and the findings replayed.
 set -eu

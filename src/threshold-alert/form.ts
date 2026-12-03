@@ -38,15 +38,12 @@ export type Phase =
   /**
    * A refused write, with Cloudflare's reason, or one that got no answer
    * (`unconfirmed`): that write may have been made, so the card never says nothing changed.
-   * `conflict`: a Save refused because the spend policy changed since the card
-   * last wrote it (412). Sending it again can't work, so the button is off.
    */
   | {
       readonly kind: 'failed'
       readonly write: Write
       readonly reason: string
       readonly unconfirmed: boolean
-      readonly conflict?: true
     }
   | { readonly kind: 'sent' }
   | { readonly kind: 'review' }
@@ -154,7 +151,7 @@ const leftAfterDelete = (c: WriteContext) =>
     ? `An earlier ${c.action.create} from this card got no answer, so another ${c.action.noun} may exist: list the account's ${listOf(c)} and check for "${c.name}" before saying none is left.`
     : `No ${c.action.noun} from this card exists now.`
 
-/** Cloudflare's status for a refused write: `404` no such setting, `412` a spend policy's `If-Match` is out of date. */
+/** Cloudflare's status for a refused write: `404` no such setting. */
 const refusedWith = (r: WriteResult) => (r.status === 'refused' ? r.httpStatus : undefined)
 
 /** Create, with the host's `callServerTool`. `unavailable`: the connection lists no such tool, so hand it off. */
@@ -195,24 +192,11 @@ export function afterSave(result: WriteResult, made: SettingRef, c: WriteContext
       tell: `${c.action.save} in the ${c.preset.toolName} App found ${noun} ${made.id} already deleted on account ${c.account}, so nothing was saved. ${leftAfterDelete(c)} Don't recreate it unless the user asks.`
     }
   }
-  if (result.status === 'refused' && result.httpStatus === 412) {
-    return {
-      phase: {
-        kind: 'failed',
-        write: 'save',
-        reason: result.error,
-        unconfirmed: false,
-        conflict: true
-      },
-      tell: `${c.action.save} in the ${c.preset.toolName} App was refused: ${noun} ${made.id} on account ${c.account} changed since the card last saved it (outside the card, or by a save that got no answer), so the card can't save over it. It still exists. Get it to see what it does now before changing it.`
-    }
-  }
   switch (result.status) {
     case 'done':
       return {
         phase: { kind: 'created' },
-        // A spend policy's update returns its next version, which the next write must send.
-        made: result.ref ? { ...made, ...result.ref } : made,
+        made,
         tell: `${capital(noun)} ${made.id} updated on account ${c.account}: it ${c.does} when ${c.what}. The user clicked ${c.action.save} in the ${c.preset.toolName} App. It's done: don't change it again or ask to confirm it.`
       }
     case 'refused':
@@ -278,8 +262,6 @@ export function hintFor(f: {
   /** The address was checked and isn't one. */
   readonly invalid: boolean
   readonly address: string
-  /** A setting that stops something needs its confirmation, and the user clicked without it. */
-  readonly unconfirmedCaution?: string
 }): Hint | null {
   const { phase, noun } = f
   if (f.invalid) {
@@ -291,22 +273,8 @@ export function hintFor(f: {
         }
       : { tone: 'bad', text: 'Required', say: `Enter the email address to send ${noun} emails to.` }
   }
-  if (f.unconfirmedCaution) {
-    return {
-      tone: 'bad',
-      text: 'Confirm first',
-      say: `Tick “${f.unconfirmedCaution}” to set the ${noun}.`
-    }
-  }
   if (phase.kind === 'failed') {
     const saving = phase.write === 'save'
-    if (phase.conflict) {
-      return {
-        tone: 'bad',
-        text: 'Out of date',
-        say: `Didn’t save: the ${noun} changed since this card last saved it, so the card can’t save over it. Ask in chat to show it again.`
-      }
-    }
     if (phase.unconfirmed) {
       return saving
         ? {
@@ -359,9 +327,6 @@ export function buttonLabel(f: {
 }): string {
   const { phase, action } = f
   if (phase.kind === 'failed') {
-    if (phase.conflict) {
-      return action.save
-    }
     if (phase.unconfirmed) {
       return phase.write === 'save' ? 'Save anyway' : 'Create anyway'
     }

@@ -16,56 +16,41 @@
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
-    Versioned,   \* TRUE: a spend policy (If-Match on update and delete). FALSE: a notification policy.
-    Stops,       \* TRUE: the preset has the usage_block action, whose caution needs the tick.
-    MaxCreates,  \* bound on settings the card can create (policy ids 1..MaxCreates)
-    MaxVersion   \* bound on a spend policy's version
+    MaxCreates   \* bound on settings the card can create (policy ids 1..MaxCreates)
 
 None == 0
 Ids == 1..MaxCreates
-Gone == 0                       \* cf[i] = Gone: no such setting at Cloudflare
 
 Phases == {"editing", "deleted", "deletedMaybeMore", "gone", "sending", "created", "deleting",
            "undoRefused", "undoUnknown",
-           "failedCreate", "failedCreateUnknown", "failedSave", "failedSaveUnknown",
-           "failedSaveConflict"}
+           "failedCreate", "failedCreateUnknown", "failedSave", "failedSaveUnknown"}
 
 VARIABLES
     phase,      \* the view's Phase, flattened (form.ts `Phase`)
     write,      \* the write in flight: "none", "create", "save", "delete"
     madeId,     \* the view's `made`: the setting the card made, None for null
-    madeVer,    \* `made.version`, the If-Match the next update or delete sends
-    cf,         \* cf[i]: Gone, or the version Cloudflare holds for policy i
+    cf,         \* cf[i]: whether Cloudflare holds policy i
     nextId,     \* the id Cloudflare gives the next create
-    action,     \* "email" or "stop" (WORKERS_SPEND's notification / usage_block)
-    ticked,     \* the view's `confirmed`: the caution's tick
     anyway,     \* the user clicked "Create anyway" after a create with no answer
-    toldMaybe,  \* the model was told a setting may exist and to check first
-    untickedStop \* a stop write was sent without the tick (history)
+    toldMaybe   \* the model was told a setting may exist and to check first
 
-vars == <<phase, write, madeId, madeVer, cf, nextId, action, ticked, anyway, toldMaybe, untickedStop>>
+vars == <<phase, write, madeId, cf, nextId, anyway, toldMaybe>>
 
-Exists(i) == i \in Ids /\ cf[i] # Gone
+Exists(i) == i \in Ids /\ cf[i]
 Live == {i \in Ids : Exists(i)}
 
 Init ==
     /\ phase = "editing"
     /\ write = "none"
-    /\ madeId = None /\ madeVer = 0
-    /\ cf = [i \in Ids |-> Gone]
+    /\ madeId = None
+    /\ cf = [i \in Ids |-> FALSE]
     /\ nextId = 1
-    /\ action \in (IF Stops THEN {"email", "stop"} ELSE {"email"})
-    /\ ticked = FALSE
     /\ anyway = FALSE
     /\ toldMaybe = FALSE
-    /\ untickedStop = FALSE
 
-\* `locked` in the view: the form takes clicks only while editing or failed, and not
-\* on a Save refused as out of date (`conflict`), which sending again can't fix.
+\* `locked` in the view: the form takes clicks only while editing or failed.
 Unlocked == phase \in {"editing", "deleted", "deletedMaybeMore", "gone", "failedCreate",
                        "failedCreateUnknown", "failedSave", "failedSaveUnknown"}
-\* `submit`'s caution check: a stop setting needs the tick before anything is sent.
-CautionOk == action = "stop" => ticked
 \* `saving` in the view: the card made a setting and isn't showing it on.
 Saving == madeId # None
 
@@ -73,175 +58,129 @@ Saving == madeId # None
 
 \* The button, with no setting made: Create (or "Create anyway", or "Try again").
 YouClickCreate ==
-    /\ Unlocked /\ ~Saving /\ CautionOk
+    /\ Unlocked /\ ~Saving
     /\ phase' = "sending" /\ write' = "create"
     /\ anyway' = (anyway \/ phase = "failedCreateUnknown")
-    /\ untickedStop' = (untickedStop \/ (action = "stop" /\ ~ticked))
-    /\ UNCHANGED <<madeId, madeVer, cf, nextId, action, ticked, toldMaybe>>
+    /\ UNCHANGED <<madeId, cf, nextId, toldMaybe>>
 
 \* The button, on the setting the card made: Save (or "Save anyway", "Try again").
 YouClickSave ==
-    /\ Unlocked /\ Saving /\ CautionOk
+    /\ Unlocked /\ Saving
     /\ phase' = "sending" /\ write' = "save"
-    /\ untickedStop' = (untickedStop \/ (action = "stop" /\ ~ticked))
-    /\ UNCHANGED <<madeId, madeVer, cf, nextId, action, ticked, anyway, toldMaybe>>
+    /\ UNCHANGED <<madeId, cf, nextId, anyway, toldMaybe>>
 
 \* Undo, shown on the done line while the card holds a setting.
 YouClickUndo ==
     /\ phase \in {"created", "undoRefused", "undoUnknown"} /\ madeId # None
     /\ phase' = "deleting" /\ write' = "delete"
-    /\ UNCHANGED <<madeId, madeVer, cf, nextId, action, ticked, anyway, toldMaybe, untickedStop>>
+    /\ UNCHANGED <<madeId, cf, nextId, anyway, toldMaybe>>
 
 \* Edit, on the done line (disabled while deleting).
 YouClickEdit ==
     /\ phase \in {"created", "undoRefused", "undoUnknown"}
     /\ phase' = "editing"
-    /\ UNCHANGED <<write, madeId, madeVer, cf, nextId, action, ticked, anyway, toldMaybe, untickedStop>>
-
-\* The caution's checkbox is drawn only for the stop action (`ready && caution`).
-YouTick ==
-    /\ Stops /\ Unlocked /\ action = "stop"
-    /\ ticked' = ~ticked
-    /\ UNCHANGED <<phase, write, madeId, madeVer, cf, nextId, action, anyway, toldMaybe, untickedStop>>
-
-\* The "At the line" choice: resets the tick; a refused write's message clears.
-YouSwitchAction ==
-    /\ Stops /\ Unlocked
-    /\ action' = IF action = "stop" THEN "email" ELSE "stop"
-    /\ ticked' = FALSE
-    /\ phase' = IF phase \in {"failedCreate", "failedSave"} THEN "editing" ELSE phase
-    /\ UNCHANGED <<write, madeId, madeVer, cf, nextId, anyway, toldMaybe, untickedStop>>
+    /\ UNCHANGED <<write, madeId, cf, nextId, anyway, toldMaybe>>
 
 (* ---- Answers (create.ts `write`, classified done / refused / unknown) ---- *)
 
-\* Cloudflare would accept an update or delete of policy i at version v.
-Accepts(i, v) == Exists(i) /\ (~Versioned \/ cf[i] = v)
-Bump(i) == IF Versioned THEN cf[i] + 1 ELSE 1
-
 CreateDone ==
     /\ write = "create" /\ nextId <= MaxCreates
-    /\ cf' = [cf EXCEPT ![nextId] = 1] /\ nextId' = nextId + 1
-    /\ madeId' = nextId /\ madeVer' = 1
+    /\ cf' = [cf EXCEPT ![nextId] = TRUE] /\ nextId' = nextId + 1
+    /\ madeId' = nextId
     /\ phase' = "created" /\ write' = "none"
-    /\ UNCHANGED <<action, ticked, anyway, toldMaybe, untickedStop>>
+    /\ UNCHANGED <<anyway, toldMaybe>>
 
 CreateRefused ==
     /\ write = "create"
     /\ phase' = "failedCreate" /\ write' = "none"
-    /\ UNCHANGED <<madeId, madeVer, cf, nextId, action, ticked, anyway, toldMaybe, untickedStop>>
+    /\ UNCHANGED <<madeId, cf, nextId, anyway, toldMaybe>>
 
 \* No answer (lost connection, timeout, 5xx), and the create was made.
 CreateLostButMade ==
     /\ write = "create" /\ nextId <= MaxCreates
-    /\ cf' = [cf EXCEPT ![nextId] = 1] /\ nextId' = nextId + 1
+    /\ cf' = [cf EXCEPT ![nextId] = TRUE] /\ nextId' = nextId + 1
     /\ phase' = "failedCreateUnknown" /\ write' = "none" /\ toldMaybe' = TRUE
-    /\ UNCHANGED <<madeId, madeVer, action, ticked, anyway, untickedStop>>
+    /\ UNCHANGED <<madeId, anyway>>
 
 CreateLost ==
     /\ write = "create"
     /\ phase' = "failedCreateUnknown" /\ write' = "none" /\ toldMaybe' = TRUE
-    /\ UNCHANGED <<madeId, madeVer, cf, nextId, action, ticked, anyway, untickedStop>>
+    /\ UNCHANGED <<madeId, cf, nextId, anyway>>
 
 SaveDone ==
-    /\ write = "save" /\ Accepts(madeId, madeVer)
-    /\ cf' = [cf EXCEPT ![madeId] = Bump(madeId)]
-    /\ madeVer' = Bump(madeId)              \* afterSave keeps result.ref.version
+    /\ write = "save" /\ Exists(madeId)
     /\ phase' = "created" /\ write' = "none"
-    /\ UNCHANGED <<madeId, nextId, action, ticked, anyway, toldMaybe, untickedStop>>
+    /\ UNCHANGED <<madeId, cf, nextId, anyway, toldMaybe>>
 
-\* Refused for Cloudflare's own reasons (a bad value, a missing scope): the policy is there,
-\* at the version the card sends. A missing policy or a stale If-Match is SaveGone or SaveConflict.
+\* Refused for Cloudflare's own reasons (a bad value, a missing scope): the policy is there.
+\* A missing policy is SaveGone.
 SaveRefused ==
-    /\ write = "save" /\ Accepts(madeId, madeVer)
+    /\ write = "save" /\ Exists(madeId)
     /\ phase' = "failedSave" /\ write' = "none"
-    /\ UNCHANGED <<madeId, madeVer, cf, nextId, action, ticked, anyway, toldMaybe, untickedStop>>
+    /\ UNCHANGED <<madeId, cf, nextId, anyway, toldMaybe>>
 
+\* No answer, and the update was made: the policy holds the new threshold (not modelled).
 SaveLostButMade ==
-    /\ write = "save" /\ Accepts(madeId, madeVer)
-    /\ cf' = [cf EXCEPT ![madeId] = Bump(madeId)]   \* afterSave 'unknown' keeps `made` as it was
+    /\ write = "save" /\ Exists(madeId)
     /\ phase' = "failedSaveUnknown" /\ write' = "none"
-    /\ UNCHANGED <<madeId, madeVer, nextId, action, ticked, anyway, toldMaybe, untickedStop>>
+    /\ UNCHANGED <<madeId, cf, nextId, anyway, toldMaybe>>
 
 SaveLost ==
     /\ write = "save"
     /\ phase' = "failedSaveUnknown" /\ write' = "none"
-    /\ UNCHANGED <<madeId, madeVer, cf, nextId, action, ticked, anyway, toldMaybe, untickedStop>>
+    /\ UNCHANGED <<madeId, cf, nextId, anyway, toldMaybe>>
 
 \* 404: the policy is gone (an Undo with no answer that went through). afterSave forgets it,
 \* so the button creates again. (callForgeTool doesn't resend a write after a network error,
-\* so a 404 or 412 is never the answer to the card's own write landing twice.)
+\* so a 404 is never the answer to the card's own write landing twice.)
 SaveGone ==
     /\ write = "save" /\ ~Exists(madeId)
-    /\ madeId' = None /\ madeVer' = 0
+    /\ madeId' = None
     /\ phase' = "gone" /\ write' = "none"
-    /\ UNCHANGED <<cf, nextId, action, ticked, anyway, toldMaybe, untickedStop>>
-
-\* 412: the spend policy's version isn't the one the card sends (a Save with no answer that
-\* went through). afterSave says it's out of date; the form locks.
-SaveConflict ==
-    /\ write = "save" /\ Versioned /\ Exists(madeId) /\ cf[madeId] # madeVer
-    /\ phase' = "failedSaveConflict" /\ write' = "none"
-    /\ UNCHANGED <<madeId, madeVer, cf, nextId, action, ticked, anyway, toldMaybe, untickedStop>>
+    /\ UNCHANGED <<cf, nextId, anyway, toldMaybe>>
 
 \* afterUndo: with a Create that got no answer earlier (`unansweredCreate`, which is
 \* toldMaybe here), "deleted" says another may exist.
 Deleted == IF toldMaybe THEN "deletedMaybeMore" ELSE "deleted"
 
 UndoDone ==
-    /\ write = "delete" /\ Accepts(madeId, madeVer)
-    /\ cf' = [cf EXCEPT ![madeId] = Gone]
-    /\ madeId' = None /\ madeVer' = 0
+    /\ write = "delete" /\ Exists(madeId)
+    /\ cf' = [cf EXCEPT ![madeId] = FALSE]
+    /\ madeId' = None
     /\ phase' = Deleted /\ write' = "none"
-    /\ UNCHANGED <<nextId, action, ticked, anyway, toldMaybe, untickedStop>>
+    /\ UNCHANGED <<nextId, anyway, toldMaybe>>
 
 \* 404: already gone (an earlier Undo with no answer that went through). afterUndo reads it as done.
 UndoGone ==
     /\ write = "delete" /\ ~Exists(madeId)
-    /\ madeId' = None /\ madeVer' = 0
+    /\ madeId' = None
     /\ phase' = Deleted /\ write' = "none"
-    /\ UNCHANGED <<cf, nextId, action, ticked, anyway, toldMaybe, untickedStop>>
+    /\ UNCHANGED <<cf, nextId, anyway, toldMaybe>>
 
-\* Refused while the policy is there: Cloudflare's own reasons, or a stale If-Match.
+\* Refused while the policy is there: Cloudflare's own reasons.
 UndoRefused ==
     /\ write = "delete" /\ Exists(madeId)
     /\ phase' = "undoRefused" /\ write' = "none"
-    /\ UNCHANGED <<madeId, madeVer, cf, nextId, action, ticked, anyway, toldMaybe, untickedStop>>
+    /\ UNCHANGED <<madeId, cf, nextId, anyway, toldMaybe>>
 
 UndoLostButMade ==
-    /\ write = "delete" /\ Accepts(madeId, madeVer)
-    /\ cf' = [cf EXCEPT ![madeId] = Gone]           \* afterUndo 'unknown' keeps `made`
+    /\ write = "delete" /\ Exists(madeId)
+    /\ cf' = [cf EXCEPT ![madeId] = FALSE]          \* afterUndo 'unknown' keeps `made`
     /\ phase' = "undoUnknown" /\ write' = "none"
-    /\ UNCHANGED <<madeId, madeVer, nextId, action, ticked, anyway, toldMaybe, untickedStop>>
+    /\ UNCHANGED <<madeId, nextId, anyway, toldMaybe>>
 
 UndoLost ==
     /\ write = "delete"
     /\ phase' = "undoUnknown" /\ write' = "none"
-    /\ UNCHANGED <<madeId, madeVer, cf, nextId, action, ticked, anyway, toldMaybe, untickedStop>>
-
-
-\* Out of date is where the card stops: the form is locked and says to ask in chat. Its
-\* only step is staying there, so TLC doesn't read it as a deadlock.
-StaysOutOfDate ==
-    /\ phase = "failedSaveConflict"
-    /\ UNCHANGED vars
+    /\ UNCHANGED <<madeId, cf, nextId, anyway, toldMaybe>>
 
 Next ==
-    \/ StaysOutOfDate
     \/ YouClickCreate \/ YouClickSave \/ YouClickUndo \/ YouClickEdit
-    \/ YouTick \/ YouSwitchAction
     \/ CreateDone \/ CreateRefused \/ CreateLostButMade \/ CreateLost
-    \/ SaveDone \/ SaveRefused \/ SaveGone \/ SaveConflict \/ SaveLostButMade \/ SaveLost
+    \/ SaveDone \/ SaveRefused \/ SaveGone \/ SaveLostButMade \/ SaveLost
     \/ UndoDone \/ UndoGone \/ UndoRefused \/ UndoLostButMade \/ UndoLost
 
-Bounded == \A i \in Ids : cf[i] <= MaxVersion
-
 (* ---- Rules ---- *)
-
-\* The form's own rule (form.ts header): a write that may have been made is never reported
-\* as not made. "Didn't save ... wasn't changed" after a Save means Cloudflare holds the
-\* version the card last saved, unchanged by that click.
-RefusedMeansUnchanged ==
-    phase = "failedSave" /\ Exists(madeId) => (~Versioned \/ cf[madeId] = madeVer)
 
 TypeOK ==
     /\ phase \in Phases
@@ -258,10 +197,9 @@ OnMeansOn ==
 DeletedMeansNothingLeft ==
     phase = "deleted" => Live = {}
 
-\* "Try again" after a refused Save can work: the setting is still there, at the
-\* version the card would send as If-Match.
+\* "Try again" after a refused Save can work: the setting is still there.
 TryAgainCanWork ==
-    phase = "failedSave" => Accepts(madeId, madeVer)
+    phase = "failedSave" => Exists(madeId)
 
 \* The card makes at most one setting, unless the user clicked "Create anyway".
 NoSilentDuplicate ==
@@ -270,14 +208,6 @@ NoSilentDuplicate ==
 \* Every setting at Cloudflare is the one the card tracks, or the model was told to check.
 NoUntoldOrphan ==
     \A i \in Live : i = madeId \/ toldMaybe
-
-\* A setting that stops every Worker is never sent without the tick naming the account.
-NoStopWithoutTick == ~untickedStop
-
-\* "Out of date: the spending limit changed since this card last saved it" is true: it's
-\* there, at a version other than the one the card holds.
-OutOfDateMeansChanged ==
-    phase = "failedSaveConflict" => Exists(madeId) /\ cf[madeId] # madeVer
 
 \* "Already deleted, so nothing was saved": the setting the card held is gone, and the
 \* card no longer holds it.

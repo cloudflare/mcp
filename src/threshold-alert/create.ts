@@ -24,10 +24,9 @@ type ToolResult = {
 export type CallTool = (call: ToolCall) => Promise<ToolResult>
 
 /**
- * What a write did. `done`, with the setting it made or changed (its id and,
- * for a versioned target, its new version); `refused` with Cloudflare's reason and
- * its HTTP status (`404`: no such setting; `412`: a versioned target's `If-Match`
- * is out of date); `unavailable` when the connection lists no such tool.
+ * What a write did. `done`, with the setting it made or changed (its id);
+ * `refused` with Cloudflare's reason and its HTTP status (`404`: no such
+ * setting); `unavailable` when the connection lists no such tool.
  */
 export type WriteResult =
   | { status: 'done'; ref?: SettingRef }
@@ -79,8 +78,8 @@ async function write(call: CallTool, request: ToolCall): Promise<WriteResult> {
 }
 
 /**
- * The setting in a write's result: the envelope's `result.id` and, for a
- * spend policy, `result.version`, as the tool returns the body.
+ * The setting in a write's result: the envelope's `result.id`, as the tool
+ * returns the body.
  */
 function writtenRef(body: string): SettingRef | undefined {
   let parsed: unknown
@@ -98,8 +97,7 @@ function writtenRef(body: string): SettingRef | undefined {
   if (typeof id !== 'string' || !id) {
     return undefined
   }
-  const version = 'version' in result ? result.version : undefined
-  return typeof version === 'number' ? { id, version } : { id }
+  return { id }
 }
 
 /**
@@ -127,7 +125,7 @@ export function updateSetting(
   return write(call, target.update(accountId, ref, body))
 }
 
-/** Undo: delete the setting the App just created, by the id (and version) its write returned. */
+/** Undo: delete the setting the App just created, by the id its write returned. */
 export function deleteSetting(
   call: CallTool,
   target: WriteTarget,

@@ -32,11 +32,7 @@ import {
 import type { Phase, Step, WriteContext } from '../../../src/threshold-alert/form'
 import { createSetting, deleteSetting, updateSetting } from '../../../src/threshold-alert/create'
 import type { CallTool, WriteResult } from '../../../src/threshold-alert/create'
-import {
-  WORKERS_REQUESTS_MONITOR,
-  WORKERS_SPEND,
-  actionOf
-} from '../../../src/threshold-alert/presets'
+import { WORKERS_REQUESTS_MONITOR } from '../../../src/threshold-alert/presets'
 import type {
   SettingRef,
   ThresholdAlertPreset,
@@ -60,20 +56,16 @@ function check(name: string, run: () => void | Promise<void>) {
     )
 }
 
-const context = (preset: ThresholdAlertPreset, actionId?: string): WriteContext => {
-  const action = actionOf(preset, actionId)
-  return {
-    preset,
-    action,
-    accountId: ACCOUNT,
-    account: 'Usage Co',
-    name: preset.name('1M', action.id),
-    does: action.does('me@example.com'),
-    what: preset.passes(1_000_000)
-  }
-}
+const context = (preset: ThresholdAlertPreset): WriteContext => ({
+  preset,
+  action: preset.action,
+  accountId: ACCOUNT,
+  account: 'Usage Co',
+  name: preset.name('1M'),
+  does: preset.action.does('me@example.com'),
+  what: preset.passes(1_000_000)
+})
 const MONITOR = context(WORKERS_REQUESTS_MONITOR)
-const SPEND_STOP = context(WORKERS_SPEND, 'usage_block')
 const ID = 'f'.repeat(32)
 const done = (ref?: SettingRef): WriteResult => (ref ? { status: 'done', ref } : { status: 'done' })
 const refused: WriteResult = {
@@ -86,11 +78,6 @@ const gone: WriteResult = {
   error: 'Cloudflare API error: … returned HTTP 404.',
   httpStatus: 404
 }
-const stale: WriteResult = {
-  status: 'refused',
-  error: 'Cloudflare API error: … returned HTTP 412.',
-  httpStatus: 412
-}
 
 // ── 1. The model's answer steps, on form.ts ──
 
@@ -101,10 +88,10 @@ const asStep = (s: Step | 'handoff'): Step => {
 const phaseIs = (p: Phase, kind: string, extra: object = {}) =>
   assert.deepEqual(p, { kind, ...extra })
 
-await check('CreateDone: created, made = the new id and version', () => {
-  const s = asStep(afterCreate(done({ id: ID, version: 1 }), SPEND_STOP))
+await check('CreateDone: created, made = the new id', () => {
+  const s = asStep(afterCreate(done({ id: ID }), MONITOR))
   phaseIs(s.phase, 'created')
-  assert.deepEqual(s.made, { id: ID, version: 1 })
+  assert.deepEqual(s.made, { id: ID })
 })
 await check('CreateRefused: failedCreate, made unchanged, model not told', () => {
   const s = asStep(afterCreate(refused, MONITOR))
@@ -126,13 +113,13 @@ await check(
     assert.match(s.tell ?? '', /may have been created/)
   }
 )
-await check('SaveDone: created, made takes the returned version', () => {
-  const s = afterSave(done({ id: ID, version: 2 }), { id: ID, version: 1 }, SPEND_STOP)
+await check('SaveDone: created, made unchanged', () => {
+  const s = afterSave(done({ id: ID }), { id: ID }, MONITOR)
   phaseIs(s.phase, 'created')
-  assert.deepEqual(s.made, { id: ID, version: 2 })
+  assert.deepEqual(s.made, { id: ID })
 })
 await check('SaveRefused: failedSave (not unconfirmed), made unchanged', () => {
-  const s = afterSave(refused, { id: ID, version: 1 }, SPEND_STOP)
+  const s = afterSave(refused, { id: ID }, MONITOR)
   assert.deepEqual(s.phase, {
     kind: 'failed',
     write: 'save',
@@ -141,8 +128,8 @@ await check('SaveRefused: failedSave (not unconfirmed), made unchanged', () => {
   })
   assert.equal(s.made, undefined)
 })
-await check('SaveLost*: failedSaveUnknown, made (and its version) unchanged', () => {
-  const s = afterSave(unknown, { id: ID, version: 1 }, SPEND_STOP)
+await check('SaveLost*: failedSaveUnknown, made unchanged', () => {
+  const s = afterSave(unknown, { id: ID }, MONITOR)
   assert.deepEqual(s.phase, {
     kind: 'failed',
     write: 'save',
@@ -170,30 +157,10 @@ await check('UndoGone: a 404 is deleted, made = null', () => {
   phaseIs(s.phase, 'editing', { deleted: true })
   assert.equal(s.made, null)
 })
-await check('UndoRefused on a stale If-Match (412): still on', () => {
-  const s = afterUndo(stale, { id: ID, version: 1 }, SPEND_STOP)
-  assert.equal(s.phase.kind, 'created')
-  assert.match(s.tell ?? '', /still exists/)
-})
 await check('SaveGone: a 404 is gone, made = null, the button creates', () => {
-  const s = afterSave(gone, { id: ID, version: 1 }, SPEND_STOP)
+  const s = afterSave(gone, { id: ID }, MONITOR)
   phaseIs(s.phase, 'editing', { gone: true })
   assert.equal(s.made, null)
-})
-await check('SaveConflict: a 412 is failedSaveConflict, made unchanged, no Try again', () => {
-  const s = afterSave(stale, { id: ID, version: 1 }, SPEND_STOP)
-  assert.deepEqual(s.phase, {
-    kind: 'failed',
-    write: 'save',
-    reason: stale.error,
-    unconfirmed: false,
-    conflict: true
-  })
-  assert.equal(s.made, undefined)
-  assert.notEqual(
-    buttonLabel({ phase: s.phase, action: SPEND_STOP.action, saving: true, handoff: 'server' }),
-    'Try again'
-  )
 })
 await check(
   'UndoRefused: undoRefused (still on), made unchanged, model told it still exists',
@@ -222,9 +189,9 @@ const callReturning =
   (text: string, isError = true): CallTool =>
   async () => ({ isError, content: [{ type: 'text', text }] })
 await check(
-  'create.ts: a 4xx tool error is refused, with its status (404 gone, 412 stale If-Match)',
+  'create.ts: a 4xx tool error is refused, with its status (404 gone)',
   async () => {
-    for (const status of [404, 412]) {
+    for (const status of [400, 404]) {
       const r = await deleteSetting(
         callReturning(
           `Cloudflare API error: DELETE /accounts/x/alerting/v3/policies/y returned HTTP ${status}.`
@@ -250,21 +217,21 @@ await check('create.ts: a thrown call or a 5xx is unknown', async () => {
     },
     WORKERS_REQUESTS_MONITOR.target,
     ACCOUNT,
-    WORKERS_REQUESTS_MONITOR.policy(ACCOUNT, 1_000_000, 'me@example.com', 'alert')
+    WORKERS_REQUESTS_MONITOR.policy(ACCOUNT, 1_000_000, 'me@example.com')
   )
   assert.equal(thrown.status, 'unknown')
   const gateway = await createSetting(
     callReturning('Cloudflare API error: POST /accounts/x/alerting/v3/policies returned HTTP 502.'),
     WORKERS_REQUESTS_MONITOR.target,
     ACCOUNT,
-    WORKERS_REQUESTS_MONITOR.policy(ACCOUNT, 1_000_000, 'me@example.com', 'alert')
+    WORKERS_REQUESTS_MONITOR.policy(ACCOUNT, 1_000_000, 'me@example.com')
   )
   assert.equal(gateway.status, 'unknown')
 })
 await check('hintFor: a refused Save says the setting was not changed', () => {
   const phase: Phase = { kind: 'failed', write: 'save', reason: refused.error, unconfirmed: false }
   assert.match(
-    hintFor({ phase, noun: 'spending limit', invalid: false, address: 'a@b.c' })?.say ?? '',
+    hintFor({ phase, noun: 'alert', invalid: false, address: 'a@b.c' })?.say ?? '',
     /wasn’t changed/
   )
 })
@@ -274,30 +241,19 @@ await check('hintFor: a refused Save says the setting was not changed', () => {
 const source = (file: string) => readFileSync(`${root}${file}`, 'utf8')
 const view = source('src/workers-usage-alert/app/usage-alert-app.tsx')
 const guards: ReadonlyArray<[string, string, string]> = [
-  [
-    'Unlocked',
-    view,
-    "const locked = !ready || (phase.kind !== 'editing' && phase.kind !== 'failed') || conflict"
-  ],
-  [
-    'Unlocked (not on an out-of-date Save)',
-    view,
-    "const conflict = phase.kind === 'failed' && phase.conflict === true"
-  ],
+  ['Unlocked', view, "const locked = !ready || (phase.kind !== 'editing' && phase.kind !== 'failed')"],
   [
     'Deleted (the view passes an earlier unanswered Create to afterUndo)',
     view,
     "if (next.phase.kind === 'failed' && next.phase.write === 'create' && next.phase.unconfirmed) {"
   ],
   ['Saving', view, "const saving = made !== null && phase.kind !== 'created'"],
-  ['CautionOk (submit checks the tick before any write)', view, 'if (caution && !confirmed) {'],
   [
     'YouClickUndo (Undo shown on created with a setting)',
     view,
     "{phase.kind === 'created' && policyId && ("
   ],
   ['YouClickEdit (disabled while deleting)', view, 'disabled={undoing}'],
-  ['YouSwitchAction (resets the tick)', view, 'setConfirmed(false)'],
   ['Save* / Undo* (the view applies the Step as given)', view, 'if (next.made !== undefined) {'],
   [
     'no write resent after a network error (only GET and HEAD are)',
@@ -318,19 +274,14 @@ for (const [name, text, line] of guards) {
 
 // ── 3. Regressions: the paths that once broke a rule ──
 
-/** Cloudflare, as far as the card's writes reach it: policies by id with a version. */
+/** Cloudflare, as far as the card's writes reach it: policies by id, with how often each was updated. */
 class FakeCloudflare {
   policies = new Map<string, number>()
   private next = 1
   /** The next write is applied but its answer is lost. */
   loseNextAnswer = false
-  readonly versioned: boolean
-  constructor(versioned: boolean) {
-    this.versioned = versioned
-  }
   call: CallTool = async ({ name, arguments: args }: ToolCall) => {
     const path = args.path as { policy_id?: string }
-    const ifMatch = (args.headers as { 'if-match'?: string } | undefined)?.['if-match']
     const lose = this.loseNextAnswer
     this.loseNextAnswer = false
     const answer = (status: number, result?: object) => {
@@ -348,23 +299,20 @@ class FakeCloudflare {
     }
     if (name.endsWith('_create')) {
       const id = `p${this.next++}`
-      this.policies.set(id, 1)
-      return answer(200, { id, version: 1 })
+      this.policies.set(id, 0)
+      return answer(200, { id })
     }
     const id = path.policy_id ?? ''
-    const version = this.policies.get(id)
-    if (version === undefined) {
+    const updates = this.policies.get(id)
+    if (updates === undefined) {
       return answer(404)
-    }
-    if (this.versioned && String(version) !== ifMatch) {
-      return answer(412)
     }
     if (name.endsWith('_delete')) {
       this.policies.delete(id)
       return answer(200, { id })
     }
-    this.policies.set(id, version + 1)
-    return answer(200, { id, version: version + 1 })
+    this.policies.set(id, updates + 1)
+    return answer(200, { id })
   }
 }
 
@@ -397,7 +345,7 @@ class Card {
     this.phase = s.phase
   }
   private body() {
-    return this.c.preset.policy(ACCOUNT, 1_000_000, 'me@example.com', this.c.action.id)
+    return this.c.preset.policy(ACCOUNT, 1_000_000, 'me@example.com')
   }
   async button() {
     const saving = this.made !== null && this.phase.kind !== 'created'
@@ -445,15 +393,8 @@ async function droppingServer(cf: FakeCloudflare, method: string) {
     req.on('end', async () => {
       const id = req.url?.split('/').pop() ?? ''
       const name =
-        req.method === 'DELETE' ? 'billing_spendPolicies_delete' : 'billing_spendPolicies_update'
-      const r = await cf.call({
-        name,
-        arguments: {
-          path: { policy_id: id },
-          headers: { 'if-match': req.headers['if-match'] },
-          body: raw
-        }
-      })
+        req.method === 'DELETE' ? 'alerting_policies_delete' : 'alerting_policies_update'
+      const r = await cf.call({ name, arguments: { path: { policy_id: id }, body: raw } })
       if (req.method === method && !dropped) {
         dropped = true
         req.socket.destroy()
@@ -477,10 +418,10 @@ const RESENT: ReadonlyArray<string> = JSON.parse(
 )
 
 /** callForgeTool's fetch for a planned write, with its retry rule. */
-async function forgeFetch(url: string, method: string, ifMatch?: string): Promise<number> {
+async function forgeFetch(url: string, method: string): Promise<number> {
   const response = await fetchWithRetry(
     url,
-    { method, headers: ifMatch ? { 'if-match': ifMatch } : {} },
+    { method },
     {
       caller: 'forge_tool_call',
       retryNetworkErrors: RESENT.includes(method.toUpperCase()),
@@ -511,9 +452,8 @@ const throughForge =
       return cf.call(call)
     }
     const ref = call.arguments.path as { policy_id: string }
-    const ifMatch = (call.arguments.headers as { 'if-match': string })['if-match']
     // A network error that isn't resent throws: create.ts reads that as no answer.
-    const status = await forgeFetch(`${url}/${ref.policy_id}`, method, ifMatch)
+    const status = await forgeFetch(`${url}/${ref.policy_id}`, method)
     return status < 300
       ? {
           content: [
@@ -521,7 +461,7 @@ const throughForge =
               type: 'text',
               text: JSON.stringify({
                 success: true,
-                result: { id: ref.policy_id, version: Number(ifMatch) + 1 }
+                result: { id: ref.policy_id }
               })
             }
           ]
@@ -531,7 +471,7 @@ const throughForge =
           content: [
             {
               type: 'text',
-              text: `Cloudflare API error: ${method} /accounts/x/billing/spend-policies/${ref.policy_id} returned HTTP ${status}.`
+              text: `Cloudflare API error: ${method} /accounts/x/alerting/v3/policies/${ref.policy_id} returned HTTP ${status}.`
             }
           ]
         }
@@ -544,9 +484,9 @@ console.error = () => {}
 await regression(
   'OnMeansOn: Undo lost after it went through says "may still exist", and Undo again says deleted',
   async () => {
-    const cf = new FakeCloudflare(true)
+    const cf = new FakeCloudflare()
     const { server, url } = await droppingServer(cf, 'DELETE')
-    const card = new Card(SPEND_STOP, throughForge(cf, url, 'DELETE'))
+    const card = new Card(MONITOR, throughForge(cf, url, 'DELETE'))
     await card.button()
     await card.undo()
     const maybe =
@@ -566,30 +506,25 @@ await regression(
 )
 
 await regression(
-  'RefusedMeansUnchanged / TryAgainCanWork: spend Save lost after it went through says "may have saved", then out of date',
+  'TryAgainCanWork: Save lost after it went through says "may have saved", and Save anyway saves it',
   async () => {
-    const cf = new FakeCloudflare(true)
+    const cf = new FakeCloudflare()
     const { server, url } = await droppingServer(cf, 'PUT')
-    const card = new Card(SPEND_STOP, throughForge(cf, url, 'PUT'))
+    const card = new Card(MONITOR, throughForge(cf, url, 'PUT'))
     await card.button()
     card.edit()
     await card.button()
     const maybe = card.phase.kind === 'failed' && card.phase.unconfirmed
-    await card.button() // "Save anyway", with the If-Match the first Save already used
+    await card.button() // "Save anyway": no version to be out of date, so it goes through again
     server.close()
-    return (
-      maybe &&
-      card.phase.kind === 'failed' &&
-      card.phase.conflict === true &&
-      [...cf.policies.values()][0] === 2
-    )
+    return maybe && card.phase.kind === 'created' && [...cf.policies.values()][0] === 2
   }
 )
 
 await regression(
   'DeletedMeansNothingLeft: Create with no answer, Create anyway, Undo says another may exist',
   async () => {
-    const cf = new FakeCloudflare(false)
+    const cf = new FakeCloudflare()
     const card = new Card(MONITOR, cf.call)
     cf.loseNextAnswer = true
     await card.button()
@@ -609,7 +544,7 @@ await regression(
 await regression(
   'TryAgainCanWork: Undo with no answer that went through, Edit, Save says already deleted, and Create works',
   async () => {
-    const cf = new FakeCloudflare(false)
+    const cf = new FakeCloudflare()
     const card = new Card(MONITOR, cf.call)
     await card.button()
     cf.loseNextAnswer = true

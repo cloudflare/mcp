@@ -5,7 +5,7 @@ import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
 type VarStyle = CSSProperties & { readonly [name: `--${string}`]: string | number }
 /** A style for an element whose bar height or delay the stylesheet reads from custom properties. */
 const varStyle = (style: VarStyle): CSSProperties => style
-import { Button, Checkbox, CloudflareLogo, Collapsible, LayerCard, Radio } from '@cloudflare/kumo'
+import { Button, CloudflareLogo, Collapsible, LayerCard } from '@cloudflare/kumo'
 import type { App } from '@modelcontextprotocol/ext-apps'
 import { mountMcpApp } from '../../mcp-apps/app-shell/mount'
 import { WorkersThresholdPreviewSchema } from '../contract'
@@ -23,8 +23,7 @@ import type { Model, Week } from '../../threshold-alert/model'
 import {
   R2_STORAGE_BILLING,
   WORKERS_REQUESTS_BILLING,
-  WORKERS_REQUESTS_MONITOR,
-  actionOf
+  WORKERS_REQUESTS_MONITOR
 } from '../../threshold-alert/presets'
 import type { PresetAction, SettingRef, ThresholdAlertPreset } from '../../threshold-alert/presets'
 import { createSetting, deleteSetting, updateSetting } from '../../threshold-alert/create'
@@ -238,15 +237,9 @@ function UsageAlertCard({
   const [tip, setTip] = useState<number | null>(null)
   const [phase, setPhase] = useState<Phase>(EDITING)
   const [email, setEmail] = useState(p.userEmail ?? '')
-  // What happens at the line: the result's starting choice, or the preset's one action.
-  const [actionId, setActionId] = useState(() => actionOf(preset).id)
-  const action = actionOf(preset, actionId)
+  const { action } = preset
   const [touched, setTouched] = useState(false)
-  // A setting that stops something is confirmed with a tick naming the account, not only the button.
-  const [confirmed, setConfirmed] = useState(false)
-  const [confirmAsked, setConfirmAsked] = useState(false)
   const account = p.accountName ?? p.accountId
-  const caution = action.caution?.(account)
   // Before the result there is no host to ask (the pending card has no `app`): the button, disabled
   // until the chart is ready, names the card's own action rather than guessing "Show request".
   const handoff = app ? handoffOf(app.getHostCapabilities()) : 'server'
@@ -288,9 +281,7 @@ function UsageAlertCard({
     setLimitState(v)
   }
 
-  // A Save refused as out of date (412) can't work again: the form stays locked on its message.
-  const conflict = phase.kind === 'failed' && phase.conflict === true
-  const locked = !ready || (phase.kind !== 'editing' && phase.kind !== 'failed') || conflict
+  const locked = !ready || (phase.kind !== 'editing' && phase.kind !== 'failed')
   const address = email.trim()
   const invalid = touched && !EMAIL.test(address)
   const done = phase.kind === 'created' || phase.kind === 'sent' || phase.kind === 'review'
@@ -569,8 +560,8 @@ function UsageAlertCard({
 
   // ── Writes: editing → sending → created | failed, or hand-off → sent | review ──
   // The policy's name is stored in Cloudflare and read by everyone on the account: one fixed format.
-  const name = preset.name(fmtPolicy(limit), action.id)
-  const policy = preset.policy(p.accountId, limit, address, action.id)
+  const name = preset.name(fmtPolicy(limit))
+  const policy = preset.policy(p.accountId, limit, address)
   const target = preset.target
   const request = target.request(p.accountId, policy)
   /** A Create got no answer: it may have made a setting the card doesn't hold, for as long as the card is open. */
@@ -592,8 +583,8 @@ function UsageAlertCard({
     }
   }
   /**
-   * The setting this card created and hasn't deleted, by the id (and, for a
-   * spend policy, the version) its write returned: Undo deletes it. Once Edit
+   * The setting this card created and hasn't deleted, by the id its write
+   * returned: Undo deletes it. Once Edit
    * reopens the form, the button reads Save and updates it instead of
    * creating a second one.
    */
@@ -620,14 +611,7 @@ function UsageAlertCard({
     }
     settle(next.phase)
   }
-  const askedConfirm = confirmAsked && caution !== undefined && !confirmed
-  const hint = hintFor({
-    phase,
-    noun,
-    invalid,
-    address,
-    unconfirmedCaution: askedConfirm ? caution : undefined
-  })
+  const hint = hintFor({ phase, noun, invalid, address })
   const missedNote = unconfirmedNote(phase, noun)
   const submit = async () => {
     if (locked || !app) {
@@ -636,9 +620,6 @@ function UsageAlertCard({
     setTouched(true)
     if (!EMAIL.test(address)) {
       return emailEl.current?.focus()
-    }
-    if (caution && !confirmed) {
-      return setConfirmAsked(true)
     }
     const caps = app.getHostCapabilities()
     setPhase({ kind: 'sending' })
@@ -922,44 +903,6 @@ function UsageAlertCard({
             {missedNote}
           </p>
         )}
-        {/* A choice of what happens at the line, when the preset has one: email, or stop the product. */}
-        {ready && preset.actions.length > 1 && (
-          <Radio.Group
-            legend="At the line"
-            appearance="segmented"
-            orientation="horizontal"
-            className="act"
-            value={action.id}
-            disabled={locked}
-            onValueChange={(id) => {
-              setActionId(id)
-              setConfirmed(false)
-              setConfirmAsked(false)
-              if (phase.kind === 'failed' && !unconfirmed) {
-                setPhase(EDITING)
-              }
-            }}
-          >
-            {preset.actions.map((a) => (
-              <Radio.Item key={a.id} value={a.id} label={a.label} />
-            ))}
-          </Radio.Group>
-        )}
-        {/* What a setting that stops something does, naming the account, confirmed with a tick before the
-            button does anything: the button alone is not enough for stopping every Worker. */}
-        {ready && caution && (
-          <Checkbox
-            className="caution"
-            variant={askedConfirm ? 'error' : 'default'}
-            label={caution}
-            checked={confirmed}
-            disabled={locked}
-            onCheckedChange={(checked) => {
-              setConfirmed(checked === true)
-              setConfirmAsked(false)
-            }}
-          />
-        )}
         {/* Create writes to this account: name it before the click, since the model may have picked it.
             What already watches the same number there follows in the same line, or that it couldn't be read. */}
         {ready && (account || unreadExisting) && (
@@ -1011,7 +954,7 @@ function UsageAlertCard({
                   if (
                     phase.kind === 'editing'
                       ? phase.deleted || phase.gone
-                      : !unconfirmed && !conflict && phase.kind === 'failed'
+                      : !unconfirmed && phase.kind === 'failed'
                   ) {
                     // The warning that another setting may exist stays: the edit doesn't settle it.
                     setPhase(
@@ -1043,7 +986,7 @@ function UsageAlertCard({
               variant="primary"
               className="create"
               loading={phase.kind === 'sending'}
-              disabled={!ready || conflict}
+              disabled={!ready}
               onClick={() => void submit()}
             >
               {buttonLabel({ phase, action, saving, handoff })}

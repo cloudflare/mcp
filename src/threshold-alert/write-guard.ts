@@ -17,10 +17,9 @@ function canonical(value: unknown): string {
   )
 }
 
-/** The arguments every write takes: the account, the policy for update and delete, and headers, which none sends. */
+/** The arguments every write takes: the account, and the policy for update and delete. No headers. */
 const WriteArgs = z.strictObject({
   path: z.strictObject({ account_id: z.string(), policy_id: z.string().optional() }),
-  headers: z.strictObject({ 'if-match': z.string() }).optional(),
   body: z.unknown().optional()
 })
 
@@ -45,7 +44,7 @@ function settingOf(body: unknown): { setting: ListedSetting; email: string } | n
 /**
  * Whether a call to one of the preset's write tools is one its card makes: a
  * create or update whose body is exactly what the card builds for some
- * threshold, email and action (`preset.policy`), or a delete by id.
+ * threshold and email (`preset.policy`), or a delete by id.
  */
 export function isPresetWrite(preset: ThresholdAlertPreset, call: ToolCall): boolean {
   const [create, update, remove] = preset.target.tools
@@ -53,13 +52,9 @@ export function isPresetWrite(preset: ThresholdAlertPreset, call: ToolCall): boo
   if (!args.success || ![create, update, remove].includes(call.name)) {
     return false
   }
-  const { path, headers, body } = args.data
+  const { path, body } = args.data
   // Create names no policy; update and delete name one.
   if ((call.name === create) !== (path.policy_id === undefined)) {
-    return false
-  }
-  // No notification policy write sends headers.
-  if (headers) {
     return false
   }
   if (call.name === remove) {
@@ -70,8 +65,5 @@ export function isPresetWrite(preset: ThresholdAlertPreset, call: ToolCall): boo
   if (!found || limit === undefined || !Number.isFinite(limit) || limit <= 0) {
     return false
   }
-  const sent = canonical(body)
-  return preset.actions.some(
-    (action) => canonical(preset.policy(path.account_id, limit, found.email, action.id)) === sent
-  )
+  return canonical(preset.policy(path.account_id, limit, found.email)) === canonical(body)
 }
