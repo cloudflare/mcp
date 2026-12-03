@@ -2118,6 +2118,32 @@ body {
   grid-template-columns: subgrid;
 }
 
+/*
+ * A narrow Bindings node (a ~560 px card in a chat column): the target is what a row says, so its
+ * column takes its natural width first, up to half the node, and the name truncates instead; a
+ * one-letter target ("→ p.") says nothing. Too narrow even for that, the target goes and both stay
+ * in the titles.
+ */
+.wd-fl-node[data-fl='bindings'] > .wd-fs-body {
+  container: wd-binds / inline-size;
+}
+
+@container wd-binds (width < 320px) {
+  .wd-fl .wd-fl-binds {
+    grid-template-columns: max-content minmax(4ch, 1fr) auto fit-content(50%);
+  }
+}
+
+@container wd-binds (width < 160px) {
+  .wd-fl .wd-fl-binds {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+
+  .wd-fl .wd-fl-brow > :is(svg, .wd-fl-btarget) {
+    display: none;
+  }
+}
+
 /* Triggers and Tails & DLQ rows stay one line too. */
 .wd-fl-trow > .wd-fs-val {
   min-width: 0;
