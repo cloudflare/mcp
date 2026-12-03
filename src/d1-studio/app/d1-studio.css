@@ -39,7 +39,6 @@
   --pad-r: 8px;
   /* The family's title: 15 px / 500 on a 20 px line, after a 16 px mark (~36 px wide) and an 8 px gap. */
   --title: 15px;
-  --mark: 16px;
   --mark-gap: 8px;
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
   --bg: light-dark(
@@ -188,14 +187,6 @@ button.dq-glyph {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-/* Q1, the family rule: the mark is the title's first word. It is 16 px tall in every App, its width follows the
-   glyph's 49:22 viewBox (~36 px), and its flat base stands on the title's baseline: a flex item without text
-   synthesises its baseline from its bottom edge, so `align-items: baseline` places it with no transform or margin. */
-.dq-mark {
-  flex: none;
-  width: calc(var(--mark) * 49 / 22);
-  height: var(--mark);
 }
 .dq-count {
   flex: none;
@@ -2610,11 +2601,6 @@ button.dq-diff {
     height: auto;
     min-height: 48px;
     padding-block: 8px;
-  }
-  /* No logo on a phone: ChatGPT draws the app's logo and name itself ("Do not include your logo as part of the
-     response"), and the head needs the width for the title. */
-  .cx-mark {
-    display: none;
   }
   /* The title wraps to two lines at most; the whole title is its tooltip. */
   .cx-title > span {

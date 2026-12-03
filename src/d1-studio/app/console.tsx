@@ -10,7 +10,6 @@ import {
   TableIcon,
   WarningCircleIcon
 } from '@phosphor-icons/react'
-import { CloudflareLogo } from '@cloudflare/kumo'
 import type { D1Cell, D1Outcome, D1Query, D1StudioResult } from '../contract'
 import {
   CopySql,
@@ -284,7 +283,6 @@ export function Console({
     >
       <header className="cx-head">
         <h1 className="cx-title">
-          <CloudflareLogo variant="glyph" className="dq-mark cx-mark" aria-hidden="true" />
           <span title={result.answer.title}>{result.answer.title}</span>
         </h1>
         <span className="dq-grow" />
