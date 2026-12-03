@@ -2605,6 +2605,15 @@ mountMcpApp({
   measure: measureView,
   output: D1StudioResultSchema,
   copy: { pending: 'Running the query…' },
+  // Cancelled, malformed or disconnected, the card says which query: the agent's title, else its SQL's start.
+  subject: (_tool, input) => {
+    const parsed = D1StudioInputSchema.safeParse(input)
+    if (!parsed.success) {
+      return undefined
+    }
+    const { title, sql } = parsed.data
+    return title ?? (sql ? titleOf(sql) : undefined)
+  },
   renderPending: (_tool, input) => <Pending input={input} />,
   renderError: (text, retry) => <ToolError text={text} retry={retry} />,
   render: (result, { app }) => <Studio result={result} app={app} />
