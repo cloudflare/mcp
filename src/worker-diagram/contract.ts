@@ -11,7 +11,8 @@ export const DiagramInputSchema = z.strictObject({
   account_id: AccountId.optional().describe(
     'Cloudflare account ID containing the selected Worker. Omit it when you do not already know it: the tool finds the account that has this Worker, so no account lookup is needed first. Never pass an account name.'
   ),
-  script_name: Label.describe(
+  // `.` and `..` would name no Worker: in a path they normalize away (/scripts/./settings).
+  script_name: Label.regex(/^(?!\.\.?$)/).describe(
     'Exact name of the deployed Worker (the `name` in its wrangler config) whose architecture, connections, triggers and bindings you want to inspect. Select one Worker, not a search query.'
   )
 })
@@ -208,6 +209,8 @@ function didYouMean(names: ReadonlyArray<string>): string {
  */
 export const DIAGRAM_ERRORS = {
   cancelled: 'Worker diagram collection cancelled.',
+  noAccounts:
+    'This sign-in can’t read any Cloudflare account. Sign in with the account that has this Worker.',
   tooManyAccounts:
     'This sign-in reaches too many accounts to search. Pass account_id for the account that has this Worker.',
   accountMismatch: 'Worker diagram account does not match this account credential.',
@@ -217,7 +220,7 @@ export const DIAGRAM_ERRORS = {
   failedSafely:
     'Couldn’t map this Worker: something went wrong reading it. Nothing in your account changed.',
   notFoundIn: (accounts: number, closest: ReadonlyArray<string> = []) =>
-    `No Worker with that name was found in the ${accounts} accounts this sign-in can read. ${
+    `No Worker with that name was found in ${accounts === 1 ? 'the account' : `the ${accounts} accounts`} this sign-in can read. ${
       closest.length ? `${didYouMean(closest)} Otherwise check` : 'Check'
     } the Worker name, or pass account_id.`,
   notFoundInAccount: (scriptName: string, accountId: string, closest: ReadonlyArray<string> = []) =>
@@ -261,7 +264,7 @@ export function diagramErrorKind(text: string): DiagramErrorKind {
   ) {
     return 'needsAccount'
   }
-  if (text === DIAGRAM_ERRORS.rootDenied) {
+  if (text === DIAGRAM_ERRORS.rootDenied || text === DIAGRAM_ERRORS.noAccounts) {
     return 'refused'
   }
   if (text === DIAGRAM_ERRORS.rootFailed || text === DIAGRAM_ERRORS.failedSafely) {

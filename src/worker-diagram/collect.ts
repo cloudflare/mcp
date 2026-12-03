@@ -153,7 +153,8 @@ async function findWorkerAccount(
   }
   const accounts = props.accounts.filter((account) => /^[a-fA-F0-9]{32}$/.test(account.id))
   if (!accounts.length) {
-    return failure(DIAGRAM_ERRORS.tooManyAccounts)
+    // The grant keeps no list for a sign-in with too many accounts, only their count.
+    return failure(props.accountCount ? DIAGRAM_ERRORS.tooManyAccounts : DIAGRAM_ERRORS.noAccounts)
   }
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
   const base = env.CLOUDFLARE_API_BASE.replace(/\/$/, '')

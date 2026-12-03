@@ -69,6 +69,8 @@ describe('what an error card offers', () => {
     expect(kindOf(DIAGRAM_ERRORS.notFoundInAccount('x', 'a'))).toBe('notFound')
     expect(kindOf(DIAGRAM_ERRORS.ambiguous('A (1), B (2)'))).toBe('needsAccount')
     expect(kindOf(DIAGRAM_ERRORS.tooManyAccounts)).toBe('needsAccount')
+    // No account to choose from: listing Workers can't help, signing in with one can.
+    expect(kindOf(DIAGRAM_ERRORS.noAccounts)).toBe('refused')
     expect(kindOf(DIAGRAM_ERRORS.rootDenied)).toBe('refused')
     expect(kindOf(DIAGRAM_ERRORS.rootFailed)).toBe('failed')
     expect(kindOf('Something else')).toBe('other')

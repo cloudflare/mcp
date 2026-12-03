@@ -6,6 +6,7 @@ import worker from '../../src/index'
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import {
   DIAGRAM_ERRORS,
+  DiagramInputSchema,
   WorkerDiagramSchema,
   diagramErrorKind
 } from '../../src/worker-diagram/contract'
@@ -1453,5 +1454,62 @@ describe('the Worker names suggested for a misspelt one', () => {
     expect(closestWorkerNames('companoin-poke-demo', names)).toEqual(['companion-poke-demo'])
     expect(closestWorkerNames('Storefront', names)).toEqual(['storefront'])
     expect(closestWorkerNames('checkout', names)).toEqual([])
+  })
+})
+
+describe('finding the account that has the Worker, with account_id left out', () => {
+  const USER = { id: 'synthetic-user', email: 'synthetic@example.com' }
+  const find = (
+    accounts: Array<{ id: string; name: string }>,
+    {
+      accountCount,
+      connection = { kind: 'direct' } as const,
+      scopeChallenge = new ScopeChallenge(undefined)
+    }: {
+      accountCount?: number
+      connection?: Parameters<typeof collectWorkerDiagram>[1]['connection']
+      scopeChallenge?: ScopeChallenge
+    } = {}
+  ) =>
+    collectWorkerDiagram(
+      { script_name: TARGET },
+      {
+        props: { type: 'user_token', accessToken: TOKEN, user: USER, accounts, accountCount },
+        connection,
+        scopeChallenge,
+        signal: new AbortController().signal
+      }
+    )
+  const text = (result: { content?: Array<{ type: string; text?: string }> }) =>
+    result.content?.[0]?.text
+
+  it('says a sign-in that reads no account has none, not that it reads too many', async () => {
+    expect(text(await find([]))).toBe(DIAGRAM_ERRORS.noAccounts)
+    expect(text(await find([], { accountCount: 250 }))).toBe(DIAGRAM_ERRORS.tooManyAccounts)
+  })
+
+  it('names one account in the singular when the Worker is in neither', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/:account/workers/scripts/:name/settings`, () =>
+        HttpResponse.json(cfError([{ code: 10007, message: 'This Worker does not exist' }]), {
+          status: 404
+        })
+      ),
+      http.get(`${API_BASE}/accounts/:account/workers/scripts`, () => json([]))
+    )
+
+    expect(text(await find([{ id: ACCOUNT, name: 'One' }]))).toBe(
+      'No Worker with that name was found in the account this sign-in can read. Check the Worker name, or pass account_id.'
+    )
+  })
+})
+
+describe('the Worker name the tool takes', () => {
+  it.each(['.', '..'])('refuses %s, which a path would normalize away', (name) => {
+    expect(DiagramInputSchema.safeParse({ script_name: name }).success).toBe(false)
+  })
+
+  it('takes a name with dots in it', () => {
+    expect(DiagramInputSchema.safeParse({ script_name: 'my.worker..v2' }).success).toBe(true)
   })
 })
