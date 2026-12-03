@@ -338,7 +338,18 @@ describe('a refused Spend Policies request asks for a billing scope', () => {
     product_id: 'workers',
     threshold_cents: 1000
   }
-  const CREATE = `async () => cloudflare.request({ method: "POST", path: "${POLICIES}", body: ${JSON.stringify(POLICY)} })`
+  const CREATE = `async () => cloudflare.request({
+    method: "POST",
+    path: "${POLICIES}",
+    body: {
+      action: "notification",
+      enabled: true,
+      name: "Workers over $10",
+      notification_email: "user@example.com",
+      product_id: "workers",
+      threshold_cents: 1000
+    }
+  })`
   const LIST = `async () => cloudflare.request({ method: "GET", path: "${POLICIES}" })`
 
   function refusePolicies(): void {
