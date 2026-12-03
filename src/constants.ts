@@ -13,6 +13,22 @@ export type ServerInfo = { name: string; version: string }
 export const SERVER_INFO: ServerInfo = { name: 'cloudflare-api', version: '0.1.0' }
 
 /**
+ * The server's `instructions`, which the SDK sends in both the 2025-era `initialize` result and
+ * the 2026-07-28 `server/discover` result. Hosts that defer tools show it as the server's one-line
+ * description (Codex uses it as the tool namespace's description), so it says what the server is
+ * for. One string per tool mode, so it never names a tool the connection doesn't have. Static:
+ * no per-request data.
+ */
+const SERVER_SCOPE =
+  'The Cloudflare API, acting on the signed-in account: Workers, D1, R2, KV, DNS, zones and every other Cloudflare product. Use these tools to read or change Cloudflare resources'
+
+const REFUSALS = 'A refused call names the permission to grant; reconnecting rarely helps.'
+
+export const CODE_MODE_INSTRUCTIONS = `${SERVER_SCOPE}: \`search\` the OpenAPI spec for an endpoint, then \`execute\` JavaScript that calls it. Use \`docs\` for how a product works. ${REFUSALS}`
+
+export const DIRECT_TOOLS_INSTRUCTIONS = `${SERVER_SCOPE}: one tool per API method, named by product and method, with arguments in \`path\`, \`query\`, \`headers\` and \`body\`. Use \`docs\` for how a product works. ${REFUSALS}`
+
+/**
  * User-Agent sent on every outbound request to Cloudflare: the product name and, in an RFC 9110
  * comment, where to find whoever runs it. No version: one deployment is live at a time, so the
  * deploy history already says which commit sent a request.

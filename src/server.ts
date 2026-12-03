@@ -7,7 +7,7 @@ import { registerWhoamiTool } from './tools/whoami'
 import { registerSubmitFeedbackTool } from './tools/submit-feedback'
 import { registerSkills } from './skills/handlers'
 import { attachMetrics } from './metrics'
-import { SERVER_INFO } from './constants'
+import { CODE_MODE_INSTRUCTIONS, DIRECT_TOOLS_INSTRUCTIONS, SERVER_INFO } from './constants'
 import { stringifyResponse, truncateResponse } from './truncate'
 import type { AuthProps } from './auth/types'
 import { registerEventMethods } from './events/methods'
@@ -74,7 +74,9 @@ export function createServer(
   }: ServerOptions = {},
   { connection, scopeChallenge, events }: RequestContext = directRequestContext()
 ): McpServer {
-  const server = new McpServer(SERVER_INFO)
+  const server = new McpServer(SERVER_INFO, {
+    instructions: codemode ? CODE_MODE_INSTRUCTIONS : DIRECT_TOOLS_INSTRUCTIONS
+  })
   // The tool set is fixed for the life of each per-request server, so this
   // server never sends notifications/tools/list_changed. Declare that before
   // registerTool can default the capability to true.
