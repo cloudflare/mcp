@@ -312,29 +312,36 @@ function describeCoverage(entry: CoverageEntry): string {
   }
 }
 
-/** What a gap is called in the banner, mid-sentence. */
+/**
+ * What a gap is called in the banner, mid-sentence, in the order the banner lists them: the Worker,
+ * then what reaches it, then what it uses, each resource before its sub-resources (queues before
+ * dead-letter queues, bindings before the names they resolve).
+ */
 const GAP_NAMES: Record<CoverageKey, string> = {
   workerSettings: 'Worker settings',
   logs: 'Workers Logs',
   traces: 'Workers Traces',
   deployment: 'the active deployment',
-  deployedBindings: 'bindings',
   previews: 'version previews',
-  d1Names: 'D1 names',
-  kvNames: 'KV names',
-  durableObjectNames: 'Durable Object names',
-  deadLetters: 'dead-letter queues',
   workersDev: 'workers.dev',
   customDomains: 'custom domains',
   routes: 'routes',
   schedules: 'cron triggers',
   incomingServices: 'calling Workers',
-  queues: 'queues',
   incomingTails: 'calling Workers',
-  outgoingTails: 'tail Workers',
+  queues: 'queues',
+  deadLetters: 'dead-letter queues',
+  deployedBindings: 'bindings',
   resourceBindings: 'bindings',
+  d1Names: 'D1 names',
+  kvNames: 'KV names',
+  durableObjectNames: 'Durable Object names',
+  outgoingTails: 'tail Workers',
   emailTriggers: 'email triggers'
 }
+
+/** The gap names that take "isn't"; every other one is plural. */
+const SINGULAR_GAP_NAMES: ReadonlySet<string> = new Set(['workers.dev', 'the active deployment'])
 
 type GapCause = 'denied' | 'failed' | 'readFailure' | 'stopped' | 'partial'
 
@@ -383,8 +390,9 @@ function listOf(names: ReadonlyArray<string>): string {
     : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 }
 
+/** The text with a capital first letter, except a domain such as workers.dev, which keeps its case. */
 function capitalised(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1)
+  return text.startsWith('workers.dev') ? text : text.charAt(0).toUpperCase() + text.slice(1)
 }
 
 /**
@@ -409,7 +417,9 @@ export function coverageBannerText(graph: WorkerDiagram): string {
     const list = listOf(names)
     switch (cause) {
       case 'denied':
-        return `${capitalised(list)} not shown: this sign-in can’t read ${names.length === 1 ? list : 'them'}.`
+        return names.length === 1
+          ? `${capitalised(list)} ${SINGULAR_GAP_NAMES.has(list) ? 'isn’t' : 'aren’t'} shown: this sign-in can’t read ${SINGULAR_GAP_NAMES.has(list) ? 'it' : 'them'}.`
+          : `${capitalised(list)} aren’t shown: this sign-in can’t read them.`
       case 'failed':
         return `Couldn’t read ${list}.`
       case 'readFailure':

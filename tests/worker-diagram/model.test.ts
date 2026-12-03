@@ -134,7 +134,7 @@ describe('the coverage banner and gap notes', () => {
     const model = buildCompactModel(denied)
 
     expect(model.coverage.bannerText).toBe(
-      'Dead-letter queues and queues not shown: this sign-in can’t read them. Everything else was read in full.'
+      'Queues and dead-letter queues aren’t shown: this sign-in can’t read them. Everything else was read in full.'
     )
     expect(model.traffic.incomingQueuesCoverageNote).toBe('Queues: no access')
     expect(model.outputs.coverageNote).toBe('Dead-letter queues: no access')
@@ -160,7 +160,7 @@ describe('the coverage banner and gap notes', () => {
     const model = buildCompactModel(mixed)
 
     expect(model.coverage.bannerText).toBe(
-      'Routes not shown: this sign-in can’t read routes. Couldn’t read custom domains. Stopped early: part of calling Workers wasn’t read. Everything else was read in full.'
+      'Routes aren’t shown: this sign-in can’t read them. Couldn’t read custom domains. Stopped early: part of calling Workers wasn’t read. Everything else was read in full.'
     )
     expect(model.traffic.customDomainsCoverageNote).toBe('Custom domains: couldn’t read')
   })
@@ -192,7 +192,19 @@ describe('the coverage banner and gap notes', () => {
     const model = buildCompactModel({ ...diagram, coverage })
 
     expect(model.coverage.bannerText).toBe(
-      'Worker settings, Workers Logs and 15 more not shown: this sign-in can’t read them.'
+      'Worker settings, Workers Logs and 15 more aren’t shown: this sign-in can’t read them.'
+    )
+  })
+
+  it('says a singular area isn’t shown, and lists a resource before its sub-resources', async () => {
+    const diagram = await fullyReadDiagram()
+    const one = {
+      ...diagram,
+      coverage: { ...diagram.coverage, workersDev: { state: 'denied' as const, reads: 1 } }
+    }
+
+    expect(buildCompactModel(one).coverage.bannerText).toBe(
+      'workers.dev isn’t shown: this sign-in can’t read it. Everything else was read in full.'
     )
   })
 
