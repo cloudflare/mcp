@@ -14,6 +14,14 @@
 @source '../../../.mcp-apps-build/shipped';
 @import './short-state.css';
 
+/*
+ * Both schemes until the host's theme arrives and sets one (mount.tsx,
+ * theme.ts): the canvas and form controls follow the system meanwhile, not
+ * always light, which a dark host page paints as an opaque white frame.
+ */
+:root {
+  color-scheme: light dark;
+}
 html,
 body {
   margin: 0;
