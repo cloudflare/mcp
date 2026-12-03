@@ -693,6 +693,7 @@ function UsageAlertCard({
   const n = m.weeks.length
   const delay = (i: number) => Math.round(260 * Math.sqrt(i / Math.max(1, n - 1)))
   const pct = (d: number) => `${(d / m.span) * 100}%`
+  const cut = m.weeks[0]?.partial ? m.weeks[0] : undefined
   const bars = (hot: boolean) =>
     m.weeks.map((w, i) => (
       <div
@@ -871,7 +872,14 @@ function UsageAlertCard({
               </div>
             </div>
           </fieldset>
-          <div className="hc-x" aria-hidden="true">
+          <div className="hc-x" aria-hidden="true" data-cut={(ready && cut) || undefined}>
+            {/* The first period the read cuts is drawn at the days read (H3-02): how many, under its bar. */}
+            {ready && cut && (
+              <span className="hc-cut">
+                <i />
+                {`First ${copy.bucket}: ${cut.daysActual} ${cut.daysActual === 1 ? 'day' : 'days'}`}
+              </span>
+            )}
             {ready &&
               m.months
                 .filter((mo) => mo.to - mo.from >= 4)

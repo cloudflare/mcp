@@ -357,6 +357,7 @@ body {
   font-weight: 400;
   color: var(--text-color-kumo-subtle);
 }
+
 .hc-x {
   position: relative;
   height: 16px;
@@ -389,6 +390,23 @@ body {
 .hc-x small {
   font-size: inherit;
   color: var(--text-color-kumo-placeholder);
+}
+/* A cut period is always the first column: its days sit on a second line, starting under its bar. */
+.hc-x[data-cut] {
+  height: 32px;
+}
+.hc-x span.hc-cut {
+  top: 16px;
+  translate: 0 0;
+  flex-direction: row;
+  gap: 4px;
+}
+/* The cut bar's outline, small, so the line reads as that bar's. */
+.hc-cut i {
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 1px;
+  box-shadow: inset 0 0 0 1px var(--c-dis);
 }
 .hc-x span[data-over] b {
   color: var(--text-color-kumo-warning);

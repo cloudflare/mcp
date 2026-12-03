@@ -92,6 +92,17 @@ describe('monthly cadence', () => {
     expect(deriveModel(rising, AS_OF, CALENDAR_MONTH).peak).toBe(90_000)
   })
 
+  it('draws a week or month the window cuts at the days it read, never scaled to a whole one (H3-02)', () => {
+    // 89 days from a Wednesday: the oldest week has 5 days of 40, the rest 7 days of 40.
+    const weekly = deriveModel(days(Array(89).fill(40), '2026-08-05'), '2026-11-02')
+    const [cut] = weekly.weeks
+    expect(cut).toMatchObject({ partial: true, daysActual: 5, actual: 200, total: 200 })
+    expect(cut.total).toBeLessThan(weekly.peak)
+    // A month cut at the 22nd: 10 days of 1,000, not 31.
+    const monthly = deriveModel(days(Array(89).fill(1000), '2026-08-22'), AS_OF, CALENDAR_MONTH)
+    expect(monthly.weeks[0]).toMatchObject({ partial: true, daysActual: 10, total: 10_000 })
+  })
+
   it('opens the line above every bar the chart draws, this month’s estimate included', () => {
     const m = deriveModel(
       days([...Array(61).fill(100), ...Array(19).fill(1000)], '2026-09-01'),

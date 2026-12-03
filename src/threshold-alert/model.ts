@@ -187,13 +187,17 @@ export interface Bucket {
   readonly offset: number
   readonly daysActual: number
   readonly daysEstimate: number
-  /** Heights on the alert's scale: the bucket's average day × its length. */
+  /**
+   * Heights on the alert's scale. The current bucket is its measured days
+   * plus the estimate for the rest; a bucket the read window cuts is only
+   * the days read, never scaled to a whole period (H3-02).
+   */
   readonly actual: number
   readonly estimate: number
   readonly total: number
   /** What the alert measured at `lastDay`. */
   readonly rolling: number | null
-  /** A bucket the read window cuts, drawn as an outline. */
+  /** A bucket the read window cuts, drawn as an outline labelled with its days. */
   readonly partial: boolean
 }
 /** The weekly cadence's bucket. */
@@ -323,9 +327,9 @@ export function deriveModel(
         offset: Math.round((w - origin) / DAY_MS),
         daysActual: nActual,
         daysEstimate: nEstimate,
-        actual: (actual / n) * length,
-        estimate: (estimate / n) * length,
-        total: ((actual + estimate) / n) * length,
+        actual,
+        estimate,
+        total: actual + estimate,
         rolling: lastDay ? (rolling.get(lastDay) ?? null) : null,
         partial: n < length && !nEstimate
       })
@@ -382,7 +386,7 @@ export function deriveModel(
   const minLimit = stepOf(minTop)
   const maxLimit = niceTop(Math.max(dataTop * 100, peak * 10, 10))
   // A tenth over the tallest thing on the chart: the busiest period, or a bar drawn taller than it
-  // (this period's estimate, a cut bucket scaled to its length), so the line opens above every bar.
+  // (this period's estimate), so the line opens above every bar.
   const over = Math.max(peak, ...placed.map((w) => w.total)) * SUGGESTED_OVER_BUSIEST
   const step = stepOf(niceTop(over))
   const suggested =
