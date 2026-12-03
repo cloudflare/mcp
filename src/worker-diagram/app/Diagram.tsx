@@ -1208,9 +1208,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                     <div className="wd-fs-body">
                       {group.items.length === 0 ? (
                         <p className="wd-fs-empty">
-                          {group.incomplete
-                            ? `Incomplete (${group.coverageNote})`
-                            : 'None configured'}
+                          {group.incomplete ? group.coverageNote : 'None configured'}
                         </p>
                       ) : showSections ? (
                         grouped.map(([secLabel, secItems]) => (
@@ -1432,7 +1430,9 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                 </div>
                 <div className="wd-fs-body">
                   {groupedBindings.length === 0 ? (
-                    <p className="wd-fs-empty">No bindings configured</p>
+                    <p className="wd-fs-empty">
+                      {model.bindings.incomplete ? model.bindings.coverageNote : 'No bindings'}
+                    </p>
                   ) : (
                     groupedBindings.map(([sec, items]) => (
                       <div className="wd-fs-bsec wd-fs-bsec-bind" key={sec}>
