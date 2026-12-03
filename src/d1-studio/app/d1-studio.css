@@ -2008,7 +2008,20 @@ button.dq-diff {
   font-variant-numeric: tabular-nums;
   color: var(--text-color-kumo-subtle);
 }
+/* The bar is one line at every width (V-01: at 640–800 px its words wrapped into columns over the SQL): its words
+   never wrap, Ln/Col leaves first when the bar is narrow, and whose query it is gives way with an ellipsis. */
+.cx-edbar {
+  container: cx-edbar / inline-size;
+}
+.cx-edbar > * {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .cx-whose {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding-left: 8px;
   margin-right: 4px;
 }
@@ -2019,6 +2032,12 @@ button.dq-diff {
   margin-left: 12px;
   color: var(--text-color-kumo-subtle);
   opacity: 0.75;
+}
+@container cx-edbar (width < 600px) {
+  .cx-lncol,
+  .cx-ran {
+    display: none;
+  }
 }
 .cx-why {
   margin-right: 6px;

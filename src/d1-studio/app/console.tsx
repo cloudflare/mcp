@@ -960,7 +960,9 @@ function Editor({
         />
       </div>
       <div className="cx-edbar">
-        <span className="cx-whose">{whose}</span>
+        <span className="cx-whose" title={typeof whose === 'string' ? whose : undefined}>
+          {whose}
+        </span>
         {edited && !running && (
           <Ghost onClick={() => dispatch({ type: 'draft.change', draft: entry.query.sql })}>
             Revert
