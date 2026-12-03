@@ -1148,7 +1148,8 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
         id: 'open-queues',
         label: 'Open Queues',
         kind: 'open-link',
-        url: `${DASH}/${enc(graph.accountId)}/workers/queues`,
+        // This Worker's queue consumers are in its Settings › Trigger events, not the account list.
+        url: urls.triggers,
         primary: true
       },
       draftActions: []

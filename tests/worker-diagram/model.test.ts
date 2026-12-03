@@ -275,7 +275,7 @@ describe('a resource binding’s dashboard link, from what the collector sends',
     })
   })
 
-  it('opens the Worker’s Trigger events and Observability settings, not a redirected page', async () => {
+  it('opens the Worker’s Trigger events (crons, queues) and Observability settings', async () => {
     const diagram = await splitDiagram()
     const base = `https://dash.cloudflare.com/${ACCOUNT}/workers/services/view/${WORKER}/production`
 
@@ -285,6 +285,9 @@ describe('a resource binding’s dashboard link, from what the collector sends',
       `${base}/settings#trigger-events`
     )
     expect(model.outputs.dashboardAction.url).toBe(`${base}/settings#observability`)
+    expect(model.inputs.find((group) => group.id === 'queues')?.dashboardAction?.url).toBe(
+      `${base}/settings#trigger-events`
+    )
   })
 
   it('gives the Workers node no node-level link, as no dashboard page lists a Worker’s callers', async () => {
