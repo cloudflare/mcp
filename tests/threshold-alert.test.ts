@@ -181,7 +181,10 @@ describe('presets', () => {
   })
 
   it('serves usage_alert only: spend_policy waits for billable usage (R1-09), and nothing points at it', () => {
-    expect(MCP_APPS.map((a) => a.tool.name)).toEqual(['usage_alert'])
+    // Other Apps (the Worker diagram, D1 Studio) share the registry once merged: name only these two.
+    const names = MCP_APPS.map((a) => a.tool.name)
+    expect(names).toContain('usage_alert')
+    expect(names).not.toContain('spend_policy')
     expect(USAGE_ALERT_TOOL_CONFIG.description).not.toContain('spend_policy')
   })
 
