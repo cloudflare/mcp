@@ -17,7 +17,8 @@ export const MOST_USAGE_EVENTS_PER_REQUEST = 20
 
 /**
  * What the user did. Every App records these through `mountMcpApp`:
- * - `view`: a result was drawn (`outcome`: `result`, `error` or `malformed`)
+ * - `view`: a result was drawn (`outcome`: `result`, `error` or `malformed`); a result the host
+ *   sends again is drawn, and counted, again, from the same view ID
  * - `retry`: Try again was pressed
  * - `open_link`: the view opened a link (never which)
  * - `send_message`: the view sent a message to the chat (never its text)
