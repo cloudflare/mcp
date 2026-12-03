@@ -32,6 +32,8 @@ import {
 import type { Env } from './d1-studio-app'
 import { toast } from './copy'
 import { count } from './format'
+import { SCHEMA_SQL, schemaOf } from './schema'
+import type { SchemaTable } from './schema'
 import {
   CONSOLE_PAGE_ROWS,
   cardReducer,
@@ -67,21 +69,6 @@ const ED_TOP = 12
 const ED_LH = 20
 /** The grid's row, in px. */
 const ROW_H = 35
-
-/** Every table and its columns, in one read. */
-const SCHEMA_SQL = `SELECT m.name AS tbl, p.name AS col, p.type, p.pk
-FROM sqlite_master m, pragma_table_info(m.name) p
-WHERE m.type = 'table' AND m.name NOT LIKE '\\_cf\\_%' ESCAPE '\\'
-ORDER BY m.name, p.cid;`
-
-interface SchemaTable {
-  readonly name: string
-  readonly cols: ReadonlyArray<{
-    readonly name: string
-    readonly type: string
-    readonly pk: boolean
-  }>
-}
 
 /** One query in the history: the agent's (the steps, then the answer) or one run here. */
 interface Entry {
@@ -675,6 +662,7 @@ function ErrWords({ text, token }: { text: string; token?: string }) {
 function Schema({ env, onPick }: { env: Env; onPick: (table: string) => void }) {
   const [tables, setTables] = useState<ReadonlyArray<SchemaTable> | { error: string } | null>(null)
   const [reads, setReads] = useState(0)
+  const [more, setMore] = useState(0)
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   useEffect(() => {
     if (!env.host.run) {
@@ -687,14 +675,9 @@ function Schema({ env, onPick }: { env: Env; onPick: (table: string) => void }) 
         if (o.status === 'failed') {
           return setTables({ error: o.error })
         }
-        const by = new Map<string, Array<{ name: string; type: string; pk: boolean }>>()
-        for (const [tbl, col, type, pk] of o.rows) {
-          const name = String(tbl)
-          const cols = by.get(name) ?? []
-          cols.push({ name: String(col), type: String(type ?? ''), pk: Number(pk) > 0 })
-          by.set(name, cols)
-        }
-        setTables([...by].map(([name, cols]) => ({ name, cols })))
+        const s = schemaOf(o)
+        setMore(s.more)
+        setTables(s.tables)
       },
       (error: unknown) => {
         if (!abort.signal.aborted) {
@@ -723,7 +706,7 @@ function Schema({ env, onPick }: { env: Env; onPick: (table: string) => void }) 
       <p className="cx-label">
         <span>Tables</span>
         {list ? (
-          <span className="cx-labeln">{list.length}</span>
+          <span className="cx-labeln">{count(list.length + more)}</span>
         ) : !tables ? (
           // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An explicit live region is announced in every screen reader; <output>'s implicit one isn't.
           <span className="cx-reading" role="status">
@@ -793,6 +776,9 @@ function Schema({ env, onPick }: { env: Env; onPick: (table: string) => void }) 
               </li>
             )
           })}
+          {more > 0 && (
+            <li className="cx-tmore">{`${count(more)} more ${more === 1 ? 'table' : 'tables'}: query sqlite_master for them`}</li>
+          )}
         </ul>
       )}
     </div>

@@ -2737,3 +2737,10 @@ button.dq-diff {
     display: none;
   }
 }
+
+/* Past the schema read's 200 tables: how many more, in the list's quiet ink. */
+.cx-tmore {
+  padding: 4px 8px;
+  color: var(--text-color-kumo-subtle);
+  font-size: 12px;
+}

@@ -818,3 +818,31 @@ describe('the inline card', () => {
     expect(fitColumns([], 7, 500, 34, 5)).toBe(0)
   })
 })
+
+describe('the console’s schema read', () => {
+  it('reads one row per table, so 200 rows are 200 tables, and counts the tables past those', async () => {
+    // Arrange
+    const { SCHEMA_SQL, schemaOf } = await import('../src/d1-studio/app/schema')
+    const rows = [
+      ['a', '[["x","",0]]'],
+      ['b', '[["z","INT",0],["id","TEXT",1]]']
+    ]
+
+    // Act
+    const schema = schemaOf({ rows, rowCount: 212 })
+
+    // Assert
+    expect(classifyStatement(SCHEMA_SQL)).toEqual({ kind: 'read' })
+    expect(schema.tables).toEqual([
+      { name: 'a', cols: [{ name: 'x', type: '', pk: false }] },
+      {
+        name: 'b',
+        cols: [
+          { name: 'z', type: 'INT', pk: false },
+          { name: 'id', type: 'TEXT', pk: true }
+        ]
+      }
+    ])
+    expect(schema.more).toBe(210)
+  })
+})
