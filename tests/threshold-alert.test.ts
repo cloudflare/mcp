@@ -232,6 +232,9 @@ describe('routing', () => {
   it('says usage_alert never blocks or measures dollars, and that no tool takes a dollar amount', () => {
     expect(usage).toMatch(/never blocks traffic/)
     expect(usage).toMatch(/not dollar cost/)
+    expect(usage).toContain(
+      'Don’t offer it for a bill, budget or charges without a request count or storage amount.'
+    )
     expect(usage).toMatch(/Don’t call it to shut off, pause, cap/)
     expect(usage).toMatch(/No tool stops Workers, at a dollar amount/)
     expect(usage).toMatch(/For a dollar amount[^.]*no tool applies/)
