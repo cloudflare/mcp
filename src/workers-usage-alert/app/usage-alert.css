@@ -18,8 +18,9 @@ body {
    Chart fills from ChartPalette (components/chart/Color.ts):
      neutral past weeks (data, not brand) · sequential("blues")[2] this week, the only blue bar · semantic("Warning") the alert
      text("primary") the typical-week reference line. */
+/* Light and dark until the host's theme arrives, so a dark host's frame isn't painted white (H7-01). */
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --shadow-xs: 0 1px 2px 0 #0000000d;
@@ -1103,6 +1104,9 @@ body {
 .lc-primary.lc-primary {
   padding: 16px;
   gap: 16px;
+}
+:root[data-mode='light'] {
+  color-scheme: light;
 }
 :root[data-mode='dark'] {
   color-scheme: dark;
