@@ -616,6 +616,54 @@ describe('apiReader', () => {
     })
   })
 
+  it.each([
+    [404, 404],
+    [403, 403],
+    [503, 503],
+    [429, 429]
+  ])('reports the status of a failed read (%i)', async (status, reported) => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () =>
+        HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+          status,
+          headers: status === 429 ? { 'retry-after': '60' } : {}
+        })
+      )
+    )
+    const error = await apiReader(context(), signal, 'test')
+      .get(`/accounts/${ACCOUNT_ID}/workers/scripts`, z.unknown())
+      .catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ApiReadError)
+    expect((error as ApiReadError).status).toBe(reported)
+    if (status === 429) {
+      expect((error as ApiReadError).text).toContain('asks to wait 60 seconds')
+    }
+  })
+
+  it('reports a list emptied by permission as the 403 it is', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () =>
+        HttpResponse.json(cfSuccess([]))
+      )
+    )
+    const error = await apiReader(context({ kind: 'oauth', scopes: [] }), signal, 'test')
+      .get(`/accounts/${ACCOUNT_ID}/workers/scripts`, z.unknown())
+      .catch((e: unknown) => e)
+    expect((error as ApiReadError).status).toBe(403)
+  })
+
+  it('reports a read that failed before Cloudflare answered with status 0', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () => HttpResponse.error())
+    )
+    const error = await apiReader(context(), signal, 'test')
+      .get(`/accounts/${ACCOUNT_ID}/workers/scripts`, z.unknown())
+      .catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ApiReadError)
+    expect((error as ApiReadError).status).toBe(0)
+    expect((error as ApiReadError).text).toContain('failed before Cloudflare answered')
+  })
+
   it('refuses a body over the read limit', async () => {
     server.use(
       http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () =>

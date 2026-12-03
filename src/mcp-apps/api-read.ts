@@ -27,7 +27,16 @@ export const MAX_READ_BYTES = 1024 * 1024
  * errors, an explanation and, for a missing OAuth scope, the step-up `_meta`.
  */
 export class ApiReadError extends Error {
-  constructor(readonly result: CallToolResult) {
+  /**
+   * @param result - The tool error.
+   * @param status - The HTTP status the error reports, so a collector can tell
+   *   a 404 from a refusal (401, 403, also a list emptied by permission) from
+   *   a failure (429, 5xx); 0 when the request failed before Cloudflare answered.
+   */
+  constructor(
+    readonly result: CallToolResult,
+    readonly status: number
+  ) {
     super('Cloudflare API read refused or failed')
   }
   /** The tool error's text. */
@@ -206,21 +215,32 @@ function rateLimitNotes(response: Response): Array<string> {
 export function apiReader(context: AppContext, signal: AbortSignal, caller: string): ApiReader {
   const base = env.CLOUDFLARE_API_BASE.replace(/\/$/, '')
   const basePath = new URL(base).pathname
-  const send = (path: string, init: ReadRequest) =>
-    fetchWithRetry(
-      base + path,
-      {
-        ...init,
-        redirect: 'manual',
-        signal,
-        headers: {
-          ...init.headers,
-          authorization: `Bearer ${context.props.accessToken}`,
-          accept: 'application/json'
-        }
-      },
-      { caller }
-    )
+  const send = async (path: string, init: ReadRequest & { method: string }) => {
+    try {
+      return await fetchWithRetry(
+        base + path,
+        {
+          ...init,
+          redirect: 'manual',
+          signal,
+          headers: {
+            ...init.headers,
+            authorization: `Bearer ${context.props.accessToken}`,
+            accept: 'application/json'
+          }
+        },
+        { caller }
+      )
+    } catch (error) {
+      // A cancelled call stays cancelled; anything else failed before Cloudflare answered.
+      if (signal.aborted) {
+        throw error
+      }
+      const why = error instanceof Error ? error.message : String(error)
+      const text = `Cloudflare API error: ${init.method} ${new URL(base + path).pathname.slice(basePath.length)} failed before Cloudflare answered: ${why}`
+      throw new ApiReadError({ isError: true, content: [{ type: 'text', text }] }, 0)
+    }
+  }
 
   /** Send one read and parse it, or throw the tool error the direct tools would give. */
   async function read<S extends z.ZodType>(
@@ -236,12 +256,13 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
     }
     const response = await send(path, { ...init, method })
     const body = await readBounded(response)
+    const permissions = acceptedPermissions(match?.operation)
+    const call = { method, path: requestPath }
     const result = apiCallResult(
       {
-        method,
-        path: requestPath,
+        ...call,
         template: match?.template ?? requestPath,
-        permissions: acceptedPermissions(match?.operation),
+        permissions,
         status: response.status,
         body
       },
@@ -249,7 +270,10 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
       { ...context, formatResult: truncateResponse }
     )
     if (result.isError) {
-      throw new ApiReadError(result)
+      // A list emptied by permission is reported as the refusal it is.
+      const authorization = authorize(context.connection, call, permissions)
+      const refusal = refusalFor(response.status, body, method, authorization, permissions)
+      throw new ApiReadError(result, refusal?.status ?? response.status)
     }
     return schema.parse(body)
   }
@@ -292,7 +316,7 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
         { ...context, formatResult: truncateResponse }
       )
       if (result.isError) {
-        throw new ApiReadError(result)
+        throw new ApiReadError(result, refused?.status ?? response.status)
       }
       return { status: response.status, body }
     },
@@ -334,7 +358,8 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
       if (challenge) {
         result._meta = { [WWW_AUTHENTICATE_META_KEY]: [challenge] }
       }
-      throw new ApiReadError(result)
+      // GraphQL refuses with 200 and `data: null`: reported as the 403 it explains.
+      throw new ApiReadError(result, refused ? 403 : response.status)
     }
   }
 }
