@@ -60,15 +60,22 @@ const READ_PRAGMAS = new Set([
 ])
 
 /**
- * The text with every string literal, quoted identifier and comment replaced
- * by spaces of the same length, so keywords inside them aren't seen and
- * offsets still line up.
+ * The tokens blankLiterals blanks, in the order SQLite's tokenizer meets them:
+ * a parameter (`$name`, `:name`, `@name`, `#name`, TCL-style with `::` parts
+ * and a `(…)` that runs to the first `)` or space, so it can hold `/*`, `--`
+ * or a quote that starts nothing), a string, a quoted identifier, a comment.
+ * `$` inside a name (`a$b(`) is part of that name, not a parameter.
+ */
+const LITERAL =
+  /(?:(?<![\w$\u0080-\uffff])\$|[:@#])[\w$\u0080-\uffff]*(?:::[\w$\u0080-\uffff]*)*(?:\([^\t\n\v\f\r )]*\)?)?|'(?:[^']|'')*'?|"(?:[^"]|"")*"?|`[^`]*`?|\[[^\]]*\]?|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g
+
+/**
+ * The text with every parameter, string literal, quoted identifier and comment
+ * replaced by spaces of the same length, so keywords inside them aren't seen
+ * and offsets still line up.
  */
 export function blankLiterals(sql: string): string {
-  return sql.replaceAll(
-    /'(?:[^']|'')*'?|"(?:[^"]|"")*"?|`[^`]*`?|\[[^\]]*\]?|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g,
-    (m) => m.replaceAll(/[^\n]/g, ' ')
-  )
+  return sql.replaceAll(LITERAL, (m) => m.replaceAll(/[^\n]/g, ' '))
 }
 
 /**
@@ -109,7 +116,8 @@ export function classifyStatement(sql: string): StatementKind {
     return { kind: 'read' }
   }
   if (first === 'PRAGMA') {
-    const pragma = explained.match(/^PRAGMA\s+(?:\w+\.)?(\w+)\s*(\(|$)/i)
+    // SQLite's own whitespace only: after a no-break space the name is another pragma.
+    const pragma = explained.match(/^PRAGMA[ \t\n\f\r]+(?:\w+\.)?(\w+)[ \t\n\f\r]*(\(|$)/i)
     if (pragma && READ_PRAGMAS.has(pragma[1].toLowerCase())) {
       return { kind: 'read' }
     }

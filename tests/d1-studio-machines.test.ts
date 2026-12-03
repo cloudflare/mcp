@@ -83,7 +83,9 @@ describe('classifyStatement', () => {
     "SELECT 'DELETE FROM t; DROP TABLE x' AS s",
     'SELECT "update" FROM t -- delete everything\n',
     'SELECT 1 /* ; DROP TABLE t */',
-    "SELECT SUM(CASE WHEN status = 'no_show' THEN price END) AS lost FROM t"
+    "SELECT SUM(CASE WHEN status = 'no_show' THEN price END) AS lost FROM t",
+    'SELECT a$b FROM t',
+    'SELECT ?1, :a, @b, $c, $d(e) FROM t'
   ])('reads: %s', (sql) => {
     expect(classifyStatement(sql)).toEqual({ kind: 'read' })
   })
@@ -107,13 +109,21 @@ describe('classifyStatement', () => {
     ['EXPLAIN', 'EXPLAIN'],
     ['BEGIN', 'BEGIN'],
     ['END TRANSACTION', 'END'],
-    ['ATTACH DATABASE x AS y', 'ATTACH']
+    ['ATTACH DATABASE x AS y', 'ATTACH'],
+    // A TCL-style parameter's (…) runs to the first ) or space, so its /*, -- or quote starts nothing (#444).
+    ['WITH x AS (SELECT $a(/*)) DELETE FROM t --*/', 'DELETE'],
+    ['WITH x AS (SELECT :a(--)) DELETE FROM t', 'DELETE'],
+    ["WITH x AS (SELECT @a(')) DELETE FROM t --'", 'DELETE'],
+    ['WITH x AS (SELECT $a::b(/*)) UPDATE t SET a = 1 --*/', 'UPDATE'],
+    // After a no-break space SQLite reads another pragma's name.
+    ['PRAGMA \u00a0table_info(t)', 'PRAGMA']
   ])('writes: %s', (sql, keyword) => {
     expect(classifyStatement(sql)).toEqual({ kind: 'write', keyword })
   })
 
   it('refuses more than one statement, and an empty text', () => {
     expect(classifyStatement('SELECT 1; SELECT 2')).toEqual({ kind: 'multiple' })
+    expect(classifyStatement('SELECT $a(/*); DELETE FROM t; --*/')).toEqual({ kind: 'multiple' })
     expect(classifyStatement('  ;  -- nothing')).toEqual({ kind: 'empty' })
   })
 })
