@@ -10,6 +10,15 @@ export const FEEDBACK_TOOLS: ReadonlyArray<FeedbackTool> = [
   FEEDBACK_REPORTS_DELETE
 ]
 
+/**
+ * The names our feedback tools answer to, configured or not. Forge's own tool
+ * of one of these names is never listed or called: a name is listed once, and
+ * it is ours.
+ */
+export const FEEDBACK_TOOL_NAMES: ReadonlySet<string> = new Set(
+  FEEDBACK_TOOLS.map((tool) => tool.definition.name)
+)
+
 interface ConfiguredFeedbackTool extends Pick<FeedbackTool, 'definition' | 'schema'> {
   run: RunFeedbackTool
 }

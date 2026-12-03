@@ -20,7 +20,7 @@ import { recordToolCall } from '../metrics'
 import { checkResponse } from '../response-validation'
 import { DOCS_TOOL, runDocsTool } from './docs-search'
 import { WHOAMI_TOOL, WhoamiInputSchema, runWhoamiTool } from './whoami'
-import { feedbackToolList, feedbackToolNamed } from './feedback-tools'
+import { FEEDBACK_TOOL_NAMES, feedbackToolList, feedbackToolNamed } from './feedback-tools'
 import type { AuthProps } from '../auth/types'
 import { acceptedPermissions } from '../api-permissions'
 import type { Connection } from '../api-permissions'
@@ -94,6 +94,9 @@ export function registerForgeTools(
           : toolError(`Invalid arguments for tool ${name}: ${parsed.error.message}`)
       } else if (feedbackTool) {
         result = await feedbackTool.run(args, 'direct', props)
+      } else if (FEEDBACK_TOOL_NAMES.has(name)) {
+        // Ours, but not configured here: never forge's tool of the same name.
+        result = toolError(`Tool ${name} not found`)
       } else {
         const sessionAccountId = autoResolvedAccountId(props)
         const plan = await forgeTools().plan(name, args, {
