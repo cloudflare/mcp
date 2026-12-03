@@ -237,6 +237,23 @@ describe('card machine', () => {
     expect(run(empty, { type: 'rows.toggle' }).rows).toBe('closed')
   })
 
+  it('back from fullscreen folds the SQL and keeps the rows as they were (V-02)', () => {
+    const draft = 'SELECT name FROM t'
+    const open = run(
+      start(),
+      { type: 'rows.toggle' },
+      { type: 'pane.toggle' },
+      { type: 'draft.change', draft }
+    )
+
+    const back = run(open, { type: 'fold' })
+
+    expect(back.rows).toBe('open')
+    expect(back.pane).toBe('short')
+    expect(back.draft).toBe(draft)
+    expect(run(start(), { type: 'fold' }).rows).toBe('closed')
+  })
+
   it('folds the editor when the chevron closes the rows, keeping the draft', () => {
     const draft = 'SELECT name FROM t'
     const open = run(

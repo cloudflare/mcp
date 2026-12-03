@@ -180,7 +180,7 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
       setPeek(undefined)
     }
   }, [peek, peekRows])
-  // Back from fullscreen: the card is the closed card again (its draft kept), focus on the ⛶.
+  // Back from fullscreen: the card as it was inline, its SQL folded (its draft kept), focus on the ⛶.
   const was = useRef(display)
   useEffect(() => {
     const back = was.current === 'fullscreen' && display !== 'fullscreen'

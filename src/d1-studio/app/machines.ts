@@ -223,7 +223,7 @@ export interface CardState {
 export type CardEvent =
   | { readonly type: 'rows.toggle' }
   | { readonly type: 'rows.close' }
-  /** Back to the closed card (back from fullscreen): rows closed, SQL folded; the draft and anything in flight stay. */
+  /** Back from fullscreen: the SQL folds; the rows as they were, the draft and anything in flight stay. */
   | { readonly type: 'fold' }
   | { readonly type: 'pane.toggle' }
   | { readonly type: 'draft.change'; readonly draft: string }
@@ -553,9 +553,9 @@ export function cardReducer(state: CardState, event: CardEvent): CardState {
     case 'rows.close':
       return state.rows === 'closed' ? state : { ...state, rows: 'closed' }
     case 'fold':
-      return state.rows === 'closed' && state.pane === 'short'
-        ? state
-        : { ...state, rows: 'closed', pane: 'short' }
+      // Back from fullscreen: the SQL folds (the draft kept), the rows stay as they were inline (V-02: closing
+      // them slid the card shut under the host's eyes, a size report a frame, down to its least height).
+      return state.pane === 'short' ? state : { ...state, pane: 'short' }
     case 'pane.toggle':
       return { ...state, pane: state.pane === 'short' ? 'full' : 'short' }
     case 'draft.change':
