@@ -28,7 +28,7 @@ import type { App } from '@modelcontextprotocol/ext-apps'
 import { mountMcpApp } from '../../mcp-apps/app-shell/mount'
 import { D1StudioInputSchema, D1StudioResultSchema, MODEL_ROWS } from '../contract'
 import type { D1Cell, D1Outcome, D1Query, D1StudioResult } from '../contract'
-import { Console, titleOf, useConsoleHistory } from './console'
+import { answerEntryId, Console, titleOf, useConsoleHistory } from './console'
 import { CopyToastHost, copyAllRows, copyRows, copyScope, copyText, useCopyToast } from './copy'
 import {
   FORMAT_LABEL,
@@ -131,16 +131,21 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
       return
     }
     recordedInlineRun.current = shown
-    // The agent's title only for the agent's SQL: "Run here" lists titles, and your own query gets its own.
-    const title =
-      shown.sql.trim() === result.answer.sql.trim() ? result.answer.title : titleOf(shown.sql)
+    // The agent's SQL read again unchanged marks the agent's answer as read again here (the console's sameAs),
+    // so fullscreen opens on these rows; your own query is an entry of its own under "Run here", with its own title.
+    const agents = shown.sql.trim() === result.answer.sql.trim()
     land(
-      { purpose: 'query', title, sql: shown.sql, outcome: shown.outcome },
-      undefined,
+      {
+        purpose: 'query',
+        title: agents ? result.answer.title : titleOf(shown.sql),
+        sql: shown.sql,
+        outcome: shown.outcome
+      },
+      agents ? answerEntryId(result) : undefined,
       false,
       shown.readAt
     )
-  }, [shown, land, result.answer.title, result.answer.sql])
+  }, [shown, land, result])
   const sectionRef = useRef<HTMLElement>(null)
   // How the rows start, once, before the first paint (arrivalRows; rows.toggle opens only a result with rows):
   // open on every row when there are at most PAGE_ROWS of them, whatever the SQL's length (the answer is the rows);
@@ -2616,6 +2621,19 @@ function ToolError({ text, retry }: { text: string; retry?: () => void }) {
   )
 }
 
+/** One key per result mount draws: the same result redrawn (a host-context change) keeps its Studio. */
+const resultKeys = new WeakMap<D1StudioResult, number>()
+let lastResultKey = 0
+const resultKey = (result: D1StudioResult) => {
+  const known = resultKeys.get(result)
+  if (known !== undefined) {
+    return known
+  }
+  lastResultKey += 1
+  resultKeys.set(result, lastResultKey)
+  return lastResultKey
+}
+
 mountMcpApp({
   name: 'D1 Studio',
   measure: measureView,
@@ -2632,5 +2650,6 @@ mountMcpApp({
   },
   renderPending: (_tool, input) => <Pending input={input} />,
   renderError: (text, retry) => <ToolError text={text} retry={retry} />,
-  render: (result, { app }) => <Studio result={result} app={app} />
+  // Keyed on the result: a second ontoolresult in the same frame starts a fresh card and history, not the first's.
+  render: (result, { app }) => <Studio key={resultKey(result)} result={result} app={app} />
 })

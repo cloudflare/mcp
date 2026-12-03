@@ -121,11 +121,16 @@ export interface ConsoleHistory {
   }) => void
 }
 
+/** The history id of an agent's query: its place among the steps, then the answer. */
+const agentEntryId = (i: number) => `agent-${i}`
+/** The agent's answer's history id: an inline re-run of its SQL unchanged marks it (Studio's land). */
+export const answerEntryId = (result: D1StudioResult) => agentEntryId(result.steps.length)
+
 export function useConsoleHistory(result: D1StudioResult): ConsoleHistory {
   const agent = useMemo<ReadonlyArray<Entry>>(
     () =>
       [...result.steps, result.answer].map((query, i) => ({
-        id: `agent-${i}`,
+        id: agentEntryId(i),
         who: 'agent',
         query
       })),
