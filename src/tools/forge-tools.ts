@@ -119,7 +119,11 @@ export function registerForgeTools(
       } else if (name === SUBMIT_FEEDBACK_TOOL.name && feedbackTools().length > 0) {
         result = await runSubmitFeedbackTool(args, 'direct', props)
       } else if (app) {
-        result = await app.call(args, { props, connection, scopeChallenge, view: mcpApps }, ctx)
+        result = await app.call(
+          args,
+          { props, connection, scopeChallenge, view: mcpApps, formatResult },
+          ctx
+        )
       } else {
         result = await callGeneratedTool(name, args, props, formatResult, ctx, {
           connection,

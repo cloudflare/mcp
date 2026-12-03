@@ -10,6 +10,7 @@ import { CLOUDFLARE_ICONS } from '../constants'
 import type { Connection } from '../api-permissions'
 import type { ScopeChallenge } from '../scope-challenge'
 import type { StaticResource } from '../skills/handlers'
+import type { FormatToolResult } from '../truncate'
 import { withCachedJsonSchema } from '../lib/isolate-json-schema'
 import type { Tool as GeneratedTool } from '../generated/forge-mcp/_/tool'
 
@@ -30,6 +31,14 @@ export interface AppContext {
    * ({@link McpAppDefinition.modelText}); a text-only host has nothing else.
    */
   readonly view?: boolean
+  /**
+   * How the connection renders a tool result as text: capped at ~24 KB in
+   * Code Mode by default (`truncateResponse`), whole for the direct tools. The
+   * text a client without the view gets goes through it, as every other Code
+   * Mode tool's result does; `structuredContent` stays whole. Defaults to
+   * compact JSON.
+   */
+  readonly formatResult?: FormatToolResult
 }
 
 /** Code Mode's refusal of an App-only generated tool call no App's view would send. */
@@ -106,6 +115,13 @@ export interface McpAppDefinition<Input extends z.ZodObject, Output extends z.Zo
    * they don't ask.
    */
   readonly appToolCallRefusal?: (name: string, args: AppToolArguments) => string | undefined
+  /**
+   * The result's text for a client without the view, which has nothing else:
+   * a bounded summary for an App whose whole result can be large (D1's rows).
+   * Defaults to the whole result as JSON. Either way it goes through the
+   * connection's {@link AppContext.formatResult}.
+   */
+  readonly textResult?: (value: z.output<Output>) => string
   /**
    * The result's text for a client that renders the view, which the model
    * reads and re-reads on every later turn. Defaults to the whole result as
@@ -266,8 +282,11 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
       const output = definition.output.parse(outcome.value)
       // oxlint-disable-next-line quality/no-unsafe-dictionary-type, typescript/no-unsafe-type-assertion -- An App's output schema is a zod object, so its value is one.
       const value = output as Record<string, unknown>
+      const format = context.formatResult ?? ((v: unknown) => JSON.stringify(v))
       const text =
-        context.view && definition.modelText ? definition.modelText(output) : JSON.stringify(value)
+        context.view && definition.modelText
+          ? definition.modelText(output)
+          : format(definition.textResult ? definition.textResult(output) : value)
       return {
         content: [{ type: 'text', text }],
         structuredContent: value,

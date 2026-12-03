@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AUTH_PROPS_VERSION, type AuthProps } from '../src/auth/types'
 import { DIRECT_CONNECTION, type Connection } from '../src/api-permissions'
 import { ScopeChallenge } from '../src/scope-challenge'
+import { stringifyResponse, truncateResponse } from '../src/truncate'
 import {
   APP_TOOL_CALL_REFUSED,
   compactJsonSchema,
@@ -128,7 +129,8 @@ describe('defineMcpApp', () => {
         z.object({ kind: z.literal('b'), count: z.number() })
       ]),
       run: async () => ({ ok: true, value: { kind: 'b' as const, count: 0 } }),
-      modelText: undefined
+      modelText: undefined,
+      textResult: undefined
     })
     const output = union.tool.outputSchema as { type?: string; oneOf?: unknown[] }
     expect(output.type).toBe('object')
@@ -209,6 +211,47 @@ describe('defineMcpApp', () => {
     // A host without the view has only the text, so it gets the whole result.
     const text = await app.call({}, context(), ctx)
     expect(text.content).toEqual([{ type: 'text', text: '{"kind":"fixture","names":["api-mcp"]}' }])
+  })
+})
+
+describe('App results for a client without the view', () => {
+  const many = Array.from({ length: 4000 }, (_, i) => ({
+    id: `worker-${String(i).padStart(5, '0')}`
+  }))
+  const ctx = { mcpReq: { signal: new AbortController().signal } } as never
+  beforeEach(() => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () =>
+        HttpResponse.json(cfSuccess(many))
+      )
+    )
+  })
+
+  it("caps the text with the connection's truncation, and keeps structuredContent whole", async () => {
+    const result = await fixture.call({}, { ...context(), formatResult: truncateResponse }, ctx)
+    const [content] = result.content as Array<{ type: 'text'; text: string }>
+    expect(JSON.stringify(many).length).toBeGreaterThan(30_000)
+    expect(content.text.length).toBeLessThanOrEqual(25_000)
+    expect(content.text).toContain('TRUNCATED')
+    expect((result.structuredContent as { names: string[] }).names).toHaveLength(4000)
+  })
+
+  it('sends the whole text where the connection does not truncate', async () => {
+    const result = await fixture.call({}, { ...context(), formatResult: stringifyResponse }, ctx)
+    const [content] = result.content as Array<{ type: 'text'; text: string }>
+    expect(JSON.parse(content.text).names).toHaveLength(4000)
+  })
+
+  it("uses the App's own bounded text, through the same truncation", async () => {
+    const app = defineMcpApp({
+      ...fixtureDefinition,
+      textResult: (value) => `${value.names.length} Workers, the first ${value.names[0]}.`
+    })
+    const result = await app.call({}, { ...context(), formatResult: truncateResponse }, ctx)
+    expect(result.content).toEqual([
+      { type: 'text', text: '4000 Workers, the first worker-00000.' }
+    ])
+    expect((result.structuredContent as { names: string[] }).names).toHaveLength(4000)
   })
 })
 
