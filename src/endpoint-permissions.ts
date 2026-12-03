@@ -1,0 +1,37 @@
+import { permissionsToAskFor, requestPermissions } from './ruleset-permissions'
+import { spendPolicyPermissions } from './spend-policy-permissions'
+
+/** What a request to an endpoint accepts, after the corrections to the spec. */
+export interface EndpointPermissions {
+  /** The permissions the request accepts, any one enough, or `undefined` when there are none to go by. */
+  readonly permissions: ReadonlyArray<string> | undefined
+  /** The permissions a step-up should ask for, when narrower than `permissions`. */
+  readonly askFor: ReadonlyArray<string> | undefined
+}
+
+/**
+ * The permissions a request needs, from what the spec lists and the local
+ * corrections, in the one order both tool surfaces (`execute`'s
+ * `reviewResponse` and the direct tools) use:
+ *
+ * 1. the spec's `x-api-token-group`;
+ * 2. where it lists none, the Spend Policies permissions
+ *    (`src/spend-policy-permissions.ts`);
+ * 3. then the zone Rulesets correction (`src/ruleset-permissions.ts`), which
+ *    leaves a request with no permissions unlisted, so it must come last.
+ *
+ * @param method - The request method.
+ * @param path - The request path below the API base.
+ * @param listed - What the spec lists, from `acceptedPermissions`.
+ * @returns The permissions for `authorize()` and the ones a step-up asks for.
+ */
+export function endpointPermissions(
+  method: string,
+  path: string,
+  listed: ReadonlyArray<string> | undefined
+): EndpointPermissions {
+  return {
+    permissions: requestPermissions(method, path, listed ?? spendPolicyPermissions(method, path)),
+    askFor: permissionsToAskFor(method, path)
+  }
+}

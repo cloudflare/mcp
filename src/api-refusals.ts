@@ -8,8 +8,7 @@ import {
 } from './api-permissions'
 import type { Authorization, Connection } from './api-permissions'
 import { getPermissionPaths } from './isolate-cache'
-import { permissionsToAskFor, requestPermissions } from './ruleset-permissions'
-import { spendPolicyPermissions } from './spend-policy-permissions'
+import { endpointPermissions } from './endpoint-permissions'
 
 /**
  * Header `GlobalOutbound` sets on a refused response so the `execute` sandbox
@@ -201,14 +200,14 @@ export async function reviewResponse(
   if (!match && !refused) {
     return response
   }
-  const permissions = requestPermissions(
+  const { permissions, askFor } = endpointPermissions(
     method,
     path,
-    acceptedPermissions(match?.operation) ?? spendPolicyPermissions(method, path)
+    acceptedPermissions(match?.operation)
   )
   const authorization = authorize(
     connection,
-    { method, path, template: match?.template, askFor: permissionsToAskFor(method, path) },
+    { method, path, template: match?.template, askFor },
     permissions
   )
 
