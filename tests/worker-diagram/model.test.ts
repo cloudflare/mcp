@@ -274,4 +274,16 @@ describe('a resource binding’s dashboard link, from what the collector sends',
       url: `https://dash.cloudflare.com/${ACCOUNT}/workers/workflows/checkout-flow`
     })
   })
+
+  it('opens the Worker’s Trigger events and Observability settings, not a redirected page', async () => {
+    const diagram = await splitDiagram()
+    const base = `https://dash.cloudflare.com/${ACCOUNT}/workers/services/view/${WORKER}/production`
+
+    const model = buildCompactModel(diagram)
+
+    expect(model.inputs.find((group) => group.id === 'triggers')?.dashboardAction?.url).toBe(
+      `${base}/settings#trigger-events`
+    )
+    expect(model.outputs.dashboardAction.url).toBe(`${base}/settings#observability`)
+  })
 })

@@ -495,11 +495,14 @@ function workerUrlsFor(accountId: string, workerName: string) {
   return {
     overview: base,
     domains: `${base}/domains`,
-    triggers: `${base}/triggers`,
+    // The dashboard redirects /triggers to settings#domains; the crons are in Trigger events.
+    triggers: `${base}/settings#trigger-events`,
     bindings: `${base}/bindings`,
     observability: `${base}/observability`,
     deployments: `${base}/deployments`,
-    settings: `${base}/settings`
+    settings: `${base}/settings`,
+    // Settings' sections, by their ids: Tail Workers are under Observability.
+    settingsObservability: `${base}/settings#observability`
   }
 }
 
@@ -1393,7 +1396,7 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
         id: 'open-settings',
         label: 'Open Settings',
         kind: 'open-link',
-        url: urls.settings,
+        url: urls.settingsObservability,
         primary: true
       }
     },
