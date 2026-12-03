@@ -152,7 +152,9 @@ export interface ApiReader {
   query<S extends z.ZodType>(path: string, body: ReadOnlyQuery, schema: S): Promise<z.output<S>>
   /**
    * POST a JSON body to an endpoint that only reads with it, such as D1's
-   * `/raw` with a statement the caller has proved is a read. Every answer but
+   * `/raw` with a statement the caller has proved is a read. Only the
+   * endpoints the App declared (the App's `readPosts`): any other
+   * throws before anything is sent. Every answer but
    * a refusal comes back as it is, so the caller reads the product's own
    * errors (D1 answers a SQL error with 400).
    *
@@ -255,15 +257,19 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
       ),
 
     async postRead(path, payload) {
+      const requestPath = new URL(base + path).pathname.slice(basePath.length)
+      const match = findOperation(getPermissionPaths(), 'POST', requestPath)
+      // Before anything is sent: only the endpoints the App declared it reads with.
+      if (!match || !(context.readPosts ?? []).includes(`POST ${match.template}`)) {
+        throw new Error(`POST ${requestPath} is not a read this App declared (readPosts)`)
+      }
       const response = await send(path, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload)
       })
       const body = await readBounded(response)
-      const requestPath = new URL(base + path).pathname.slice(basePath.length)
-      const match = findOperation(getPermissionPaths(), 'POST', requestPath)
-      const permissions = acceptedPermissions(match?.operation)
+      const permissions = acceptedPermissions(match.operation)
       const call = { method: 'POST', path: requestPath }
       const authorization = authorize(context.connection, call, permissions)
       if (refusalFor(response.status, body, 'POST', authorization, permissions)) {
@@ -271,7 +277,7 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
           apiCallResult(
             {
               ...call,
-              template: match?.template ?? requestPath,
+              template: match.template,
               permissions,
               status: response.status,
               body

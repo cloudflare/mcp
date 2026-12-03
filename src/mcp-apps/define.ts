@@ -39,6 +39,12 @@ export interface AppContext {
    * compact JSON.
    */
   readonly formatResult?: FormatToolResult
+  /**
+   * The read-only POSTs this App's reader may send with `postRead`, as
+   * `POST <template>` ({@link McpAppDefinition.readPosts}). `defineMcpApp`
+   * sets it from the App's definition for its collector; absent, none.
+   */
+  readonly readPosts?: ReadonlyArray<string>
 }
 
 /** Code Mode's refusal of an App-only generated tool call no App's view would send. */
@@ -115,6 +121,14 @@ export interface McpAppDefinition<Input extends z.ZodObject, Output extends z.Zo
    * they don't ask.
    */
   readonly appToolCallRefusal?: (name: string, args: AppToolArguments) => string | undefined
+  /**
+   * The POST endpoints that only read with the body this App sends, as
+   * `POST <template>` from the spec (D1 Studio:
+   * `POST /accounts/{account_id}/d1/database/{database_id}/raw`, with a body it
+   * has proved is one read). `apiReader`'s `postRead` sends to these and
+   * nothing else, checked before anything is sent. Defaults to none.
+   */
+  readonly readPosts?: ReadonlyArray<string>
   /**
    * The result's text for a client without the view, which has nothing else:
    * a bounded summary for an App whose whole result can be large (D1's rows).
@@ -274,7 +288,11 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
           ]
         }
       }
-      const outcome = await definition.run(parsed.data, context, toolSignal(ctx))
+      const outcome = await definition.run(
+        parsed.data,
+        { ...context, readPosts: definition.readPosts ?? [] },
+        toolSignal(ctx)
+      )
       const meta = outcome.meta ? { _meta: outcome.meta } : {}
       if (!outcome.ok) {
         return { isError: true, content: [{ type: 'text', text: outcome.text }], ...meta }

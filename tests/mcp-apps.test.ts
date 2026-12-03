@@ -380,6 +380,59 @@ describe('apiReader', () => {
     expect(authorization).toBe('Bearer app-token')
   })
 
+  describe('postRead', () => {
+    const RAW = '/accounts/{account_id}/d1/database/{database_id}/raw'
+    const path = `/accounts/${ACCOUNT_ID}/d1/database/db-1/raw`
+    beforeEach(async () => {
+      await seedSpec({ [RAW]: { post: { 'x-api-token-group': ['D1 Read'] } } })
+    })
+
+    it('sends to an endpoint the App declared it reads with', async () => {
+      let sent: unknown
+      server.use(
+        http.post(`${API_BASE}${path}`, async ({ request }) => {
+          sent = await request.json()
+          return HttpResponse.json(cfSuccess([{ results: [] }]))
+        })
+      )
+      const reader = apiReader({ ...context(), readPosts: [`POST ${RAW}`] }, signal, 'test')
+      const answer = await reader.postRead(path, { sql: 'SELECT 1' })
+      expect(answer.status).toBe(200)
+      expect(sent).toEqual({ sql: 'SELECT 1' })
+    })
+
+    it('refuses an endpoint the App did not declare, before anything is sent', async () => {
+      // No handler: MSW fails the test on any request that reaches the network.
+      const declaredNone = apiReader(context(), signal, 'test')
+      await expect(declaredNone.postRead(path, { sql: 'SELECT 1' })).rejects.toThrow(
+        `POST ${path} is not a read this App declared`
+      )
+      const otherPath = `/accounts/${ACCOUNT_ID}/d1/database/db-1/query`
+      const declaredRaw = apiReader({ ...context(), readPosts: [`POST ${RAW}`] }, signal, 'test')
+      await expect(declaredRaw.postRead(otherPath, {})).rejects.toThrow(
+        'is not a read this App declared'
+      )
+    })
+
+    it("gives an App's collector its own declared reads, and none by default", async () => {
+      const seen: Array<ReadonlyArray<string> | undefined> = []
+      const recording = (readPosts?: ReadonlyArray<string>) =>
+        defineMcpApp({
+          ...fixtureDefinition,
+          readPosts,
+          run: async (_input, ctx) => {
+            seen.push(ctx.readPosts)
+            return { ok: true, value: { kind: 'fixture' as const, names: [] } }
+          }
+        })
+      const ctx = { mcpReq: { signal } } as never
+      await recording([`POST ${RAW}`]).call({}, context(), ctx)
+      // What the caller's context says doesn't count: the App's definition does.
+      await recording().call({}, { ...context(), readPosts: [`POST ${RAW}`] }, ctx)
+      expect(seen).toEqual([[`POST ${RAW}`], []])
+    })
+  })
+
   it('refuses a body over the read limit', async () => {
     server.use(
       http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () =>
