@@ -2393,11 +2393,17 @@ button.dq-diff {
 }
 
 /* ── Inline, within ChatGPT's and Claude's card rules ──
-   The host draws the card's frame (the resource's prefersBorder), so the card draws no ring of its own. Text takes the
+   The card draws its own frame, the 1 px ring above (Kumo's line, as visible in dark as the usage alert's) at 12 px, as the usage alert does and as mount's short
+   states do: Codex draws no frame for prefersBorder, so a card that left it to the host lost its edges there, its
+   table running edge to edge (the resource no longer asks for one, so Claude doesn't draw a second). Text takes the
    host's colours where the host sends them (applyHostStyleVariables), Kumo's otherwise. The band is always the card's
    last element, one line: what is on screen on the left, at most two actions and ⛶ on the right. Nothing in the card
    scrolls sideways or spins; a call still running is drawn as skeleton rows. */
 .dq::after {
+  border-color: var(--color-kumo-line);
+}
+/* Full screen is the host's whole view: no frame. */
+.dq.cx::after {
   content: none;
 }
 .dq {

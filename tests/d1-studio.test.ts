@@ -259,8 +259,8 @@ describe('d1_studio', () => {
     expect(body).not.toContain(TOKEN)
   })
 
-  it('asks the host to draw the frame', () => {
-    expect(d1StudioApp.resource.content._meta).toMatchObject({ ui: { prefersBorder: true } })
+  it('draws its own frame, so it asks no host to draw one', () => {
+    expect(d1StudioApp.resource.content._meta).toMatchObject({ ui: { prefersBorder: false } })
   })
 })
 

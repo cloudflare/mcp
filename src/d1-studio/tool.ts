@@ -112,7 +112,8 @@ export const d1StudioApp = defineMcpApp({
   ...D1_STUDIO_TOOL_CONFIG,
   input: D1StudioInputSchema,
   output: D1StudioResultSchema,
-  resource: { uri: D1_STUDIO_RESOURCE_URI, name: 'D1 Studio', html: appHtml, prefersBorder: true },
+  // The card draws its own frame (d1-studio.css): Codex draws none for prefersBorder, Claude would draw a second.
+  resource: { uri: D1_STUDIO_RESOURCE_URI, name: 'D1 Studio', html: appHtml, prefersBorder: false },
   appTools: d1Tools.filter((tool) => tool.name === D1_RUN_TOOL),
   appToolCallRefusal: rawCallRefusal,
   modelText,
