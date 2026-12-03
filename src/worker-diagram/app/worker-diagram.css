@@ -384,6 +384,13 @@ body {
   color: inherit;
 }
 
+/* Below 340 px "Open in Cloudflare" and the glyph don't fit half the footer; the label stays. */
+@container wd (width < 340px) {
+  .wd-btn-cf .wd-btn-cf-mark {
+    display: none;
+  }
+}
+
 .wd-btn-primary {
   padding: 0 10px;
   background: var(--wd-primary);
