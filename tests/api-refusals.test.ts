@@ -38,6 +38,14 @@ beforeEach(async () => {
           parameters: [{ name: 'account_id', in: 'path', required: true }]
         }
       },
+      '/zones/{zone_id}/rulesets/phases/{ruleset_phase}/entrypoint': {
+        get: {
+          summary: 'Get a zone entry point ruleset',
+          // What the pinned spec lists: forge kept only the account variant's permissions.
+          'x-api-token-group': ['Account Rulesets Read', 'Account Rulesets Write', 'Logs Read'],
+          parameters: [{ name: 'zone_id', in: 'path', required: true }]
+        }
+      },
       '/accounts/{account_id}/tokens': {
         get: {
           summary: 'List Tokens',
@@ -230,6 +238,81 @@ describe('direct tools explain a refused request', () => {
     expect(text).toContain(`Cloudflare API error: GET ${DNS_PATH} returned HTTP 403.`)
     expect(text).toContain('Authentication error')
     expect(text).toContain('`dns.read` (DNS Read)')
+  })
+})
+
+describe('a refused Cache Rules request asks for Cache Settings', () => {
+  const CACHE_RULES = `/zones/${ZONE_ID}/rulesets/phases/http_request_cache_settings/entrypoint`
+
+  function refuseCacheRules(): void {
+    server.use(
+      http.get(`${API_BASE}${CACHE_RULES}`, () =>
+        HttpResponse.json(AUTHENTICATION_ERROR, { status: 403 })
+      )
+    )
+  }
+
+  it('in execute, even when the connection holds Account Rulesets', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read', 'account-rulesets.read'])
+    refuseCacheRules()
+
+    const body = await parseMcpResult(
+      await exports.default.fetch(
+        modernMcpRequest(
+          token,
+          'tools/call',
+          {
+            name: 'execute',
+            arguments: {
+              code: `async () => cloudflare.request({ method: "GET", path: "${CACHE_RULES}" })`
+            }
+          },
+          { url: `${MCP_URL}?scopeChallenge=tool` }
+        )
+      )
+    )
+    const text = body.result?.content?.[0]?.text ?? ''
+
+    expect(text).toContain('was not granted a scope this endpoint accepts')
+    expect(text).toContain('`cache-settings.read` (Cache Settings Read)')
+    expect(text).not.toContain('already has')
+    const challenges = body.result?._meta?.['mcp/www_authenticate'] as string[]
+    expect(challenges).toHaveLength(1)
+    expect(challenges[0]).toContain('cache-settings.read')
+    expect(challenges[0]).toContain('account-rulesets.read')
+  })
+
+  it('in the direct tools', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read'])
+    refuseCacheRules()
+
+    const body = await parseMcpResult(
+      await exports.default.fetch(
+        modernMcpRequest(
+          token,
+          'tools/call',
+          {
+            name: 'rulesets_entrypoint_get',
+            arguments: {
+              path: {
+                account_or_zone: 'zones',
+                account_or_zone_id: ZONE_ID,
+                ruleset_phase: 'http_request_cache_settings'
+              }
+            }
+          },
+          { url: `${MCP_URL}?codemode=false&scopeChallenge=tool` }
+        )
+      )
+    )
+    const text = body.result?.content?.[0]?.text ?? ''
+
+    expect(body.result?.isError).toBe(true)
+    expect(text).toContain(`Cloudflare API error: GET ${CACHE_RULES} returned HTTP 403.`)
+    expect(text).toContain('`cache-settings.read` (Cache Settings Read)')
+    expect(text).not.toContain('account-rulesets')
+    const challenges = body.result?._meta?.['mcp/www_authenticate'] as string[]
+    expect(challenges[0]).toContain('cache-settings.read')
   })
 })
 

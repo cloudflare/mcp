@@ -7,13 +7,17 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AUTH_PROPS_VERSION, type AuthProps } from '../src/auth/types'
 import { DIRECT_CONNECTION, type Connection } from '../src/api-permissions'
 import { ScopeChallenge } from '../src/scope-challenge'
+import { stringifyResponse, truncateResponse } from '../src/truncate'
+import { NOT_SENT_META } from '../src/tools/tool-error'
 import {
   APP_TOOL_CALL_REFUSED,
   compactJsonSchema,
   defineMcpApp,
   MCP_APP_MIME,
   type AppContext,
-  type McpAppDefinition
+  type AppToolCallRefusal,
+  type McpAppDefinition,
+  type ReadPost
 } from '../src/mcp-apps/define'
 import {
   ApiReadError,
@@ -28,7 +32,7 @@ import {
   registerMcpApps
 } from '../src/mcp-apps/registry'
 import { tools as d1Tools } from '../src/generated/forge-mcp/d1/tools'
-import { localDirectTools } from '../src/tools/forge-tools'
+import { localDirectTools, registerAppGeneratedTools } from '../src/tools/forge-tools'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, modernMcpRequest, parseMcpResult } from './helpers/mcp'
@@ -128,7 +132,8 @@ describe('defineMcpApp', () => {
         z.object({ kind: z.literal('b'), count: z.number() })
       ]),
       run: async () => ({ ok: true, value: { kind: 'b' as const, count: 0 } }),
-      modelText: undefined
+      modelText: undefined,
+      textResult: undefined
     })
     const output = union.tool.outputSchema as { type?: string; oneOf?: unknown[] }
     expect(output.type).toBe('object')
@@ -212,37 +217,231 @@ describe('defineMcpApp', () => {
   })
 })
 
+describe('App results for a client without the view', () => {
+  const many = Array.from({ length: 4000 }, (_, i) => ({
+    id: `worker-${String(i).padStart(5, '0')}`
+  }))
+  const ctx = { mcpReq: { signal: new AbortController().signal } } as never
+  beforeEach(() => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () =>
+        HttpResponse.json(cfSuccess(many))
+      )
+    )
+  })
+
+  it("caps the text with the connection's truncation, and keeps structuredContent whole", async () => {
+    const result = await fixture.call({}, { ...context(), formatResult: truncateResponse }, ctx)
+    const [content] = result.content as Array<{ type: 'text'; text: string }>
+    expect(JSON.stringify(many).length).toBeGreaterThan(30_000)
+    expect(content.text.length).toBeLessThanOrEqual(25_000)
+    expect(content.text).toContain('TRUNCATED')
+    expect((result.structuredContent as { names: string[] }).names).toHaveLength(4000)
+  })
+
+  it('sends the whole text where the connection does not truncate', async () => {
+    const result = await fixture.call({}, { ...context(), formatResult: stringifyResponse }, ctx)
+    const [content] = result.content as Array<{ type: 'text'; text: string }>
+    expect(JSON.parse(content.text).names).toHaveLength(4000)
+  })
+
+  it("uses the App's own bounded text, through the same truncation", async () => {
+    const app = defineMcpApp({
+      ...fixtureDefinition,
+      textResult: (value) => `${value.names.length} Workers, the first ${value.names[0]}.`
+    })
+    const result = await app.call({}, { ...context(), formatResult: truncateResponse }, ctx)
+    expect(result.content).toEqual([
+      { type: 'text', text: '4000 Workers, the first worker-00000.' }
+    ])
+    expect((result.structuredContent as { names: string[] }).names).toHaveLength(4000)
+  })
+})
+
+describe('registerAppGeneratedTools', () => {
+  const raw = d1Tools.filter((tool) => tool.name === 'd1_raw')
+  const path = `${API_BASE}/accounts/${ACCOUNT_ID}/d1/database/db-1/raw`
+  const args = { path: { database_id: 'db-1' }, body: { sql: 'DELETE FROM users' } }
+
+  async function viewClient(refusal: AppToolCallRefusal) {
+    const mcp = new McpServer({ name: 'apps-test', version: '1.0.0' })
+    registerAppGeneratedTools(mcp, context(), raw, refusal)
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'test-client', version: '1.0.0' })
+    await Promise.all([mcp.connect(serverTransport), client.connect(clientTransport)])
+    return client
+  }
+
+  it('returns the refusal without planning or sending the call', async () => {
+    let sent = 0
+    server.use(
+      http.post(path, () => {
+        sent++
+        return HttpResponse.json(cfSuccess([]))
+      })
+    )
+    const client = await viewClient(async () => 'Reads only: send one statement as body.sql.')
+    const result = await client.callTool({ name: 'd1_raw', arguments: args })
+    expect(result.isError).toBe(true)
+    expect(result.content).toEqual([
+      { type: 'text', text: 'Reads only: send one statement as body.sql.' }
+    ])
+    expect(result._meta?.[NOT_SENT_META]).toBe(true)
+    expect(sent).toBe(0)
+  })
+
+  it('plans and sends the call the refusal serves', async () => {
+    let sent = 0
+    server.use(
+      http.post(path, () => {
+        sent++
+        return HttpResponse.json(cfSuccess([{ results: [] }]))
+      })
+    )
+    const client = await viewClient(async () => undefined)
+    const result = await client.callTool({ name: 'd1_raw', arguments: args })
+    expect(result.isError).toBeFalsy()
+    expect(sent).toBe(1)
+  })
+  describe('a refusal that reads what the call targets', () => {
+    const database = `${API_BASE}/accounts/${ACCOUNT_ID}/d1/database/db-1`
+    // Serves writes only to a database named scratch, which it reads first.
+    const scratchOnly: AppToolCallRefusal = async (_name, callArgs, { reader }) => {
+      const id = (callArgs.path as { database_id: string }).database_id
+      const body = await reader.get(
+        `/accounts/${ACCOUNT_ID}/d1/database/${id}`,
+        z.object({ result: z.object({ name: z.string() }) })
+      )
+      return body.result.name === 'scratch' ? undefined : 'Only the scratch database.'
+    }
+
+    function countWrites() {
+      const writes = { sent: 0 }
+      server.use(
+        http.post(path, () => {
+          writes.sent++
+          return HttpResponse.json(cfSuccess([{ results: [] }]))
+        })
+      )
+      return writes
+    }
+
+    it('serves or refuses by what it read', async () => {
+      let name = 'prod'
+      server.use(http.get(database, () => HttpResponse.json(cfSuccess({ name }))))
+      const writes = countWrites()
+      const client = await viewClient(scratchOnly)
+
+      const refused = await client.callTool({ name: 'd1_raw', arguments: args })
+      expect(refused.content).toEqual([{ type: 'text', text: 'Only the scratch database.' }])
+      expect(refused._meta?.[NOT_SENT_META]).toBe(true)
+      expect(writes.sent).toBe(0)
+
+      name = 'scratch'
+      const served = await client.callTool({ name: 'd1_raw', arguments: args })
+      expect(served.isError).toBeFalsy()
+      expect(writes.sent).toBe(1)
+    })
+
+    it("refuses the call with the read's explained error when Cloudflare refuses the read", async () => {
+      server.use(
+        http.get(database, () =>
+          HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+            status: 403
+          })
+        )
+      )
+      const writes = countWrites()
+      const client = await viewClient(scratchOnly)
+      const result = await client.callTool({ name: 'd1_raw', arguments: args })
+      expect(result.isError).toBe(true)
+      expect(JSON.stringify(result.content)).toContain(
+        `GET /accounts/${ACCOUNT_ID}/d1/database/db-1 returned HTTP 403`
+      )
+      expect(result._meta?.[NOT_SENT_META]).toBe(true)
+      expect(writes.sent).toBe(0)
+    })
+
+    it.each([
+      ['a 503', () => HttpResponse.json(cfError([{ code: 1, message: 'down' }]), { status: 503 })],
+      ['a network failure', () => HttpResponse.error()]
+    ])('marks the refused write as never sent when the read fails with %s', async (_, answer) => {
+      server.use(http.get(database, answer))
+      const writes = countWrites()
+      const client = await viewClient(scratchOnly)
+      const result = await client.callTool({ name: 'd1_raw', arguments: args })
+      expect(result.isError).toBe(true)
+      expect(result._meta?.[NOT_SENT_META]).toBe(true)
+      expect(writes.sent).toBe(0)
+    })
+
+    it('refuses the call when the check fails any other way', async () => {
+      server.use(http.get(database, () => HttpResponse.json(cfSuccess({ unexpected: true }))))
+      const writes = countWrites()
+      const client = await viewClient(scratchOnly)
+      const result = await client.callTool({ name: 'd1_raw', arguments: args })
+      expect(result.isError).toBe(true)
+      expect(JSON.stringify(result.content)).toContain('Checking this call failed')
+      expect(result._meta?.[NOT_SENT_META]).toBe(true)
+      expect(writes.sent).toBe(0)
+    })
+  })
+})
+
 describe('appToolCallRefusal', () => {
   const raw = d1Tools.filter((tool) => tool.name === 'd1_raw')
   const readsOnly = defineMcpApp({
     ...fixtureDefinition,
     name: 'reads_only',
     appTools: raw,
-    appToolCallRefusal: (_name, args) =>
+    appToolCallRefusal: async (_name, args) =>
       args.body && typeof args.body === 'object' && 'sql' in args.body
         ? undefined
         : 'Reads only: send one statement as body.sql.'
   })
-  const anything = defineMcpApp({ ...fixtureDefinition, name: 'anything', appTools: raw })
+  const anything = defineMcpApp({
+    ...fixtureDefinition,
+    name: 'anything',
+    appTools: raw,
+    appToolCallRefusal: async () => undefined
+  })
+  const unguarded = defineMcpApp({ ...fixtureDefinition, name: 'unguarded', appTools: raw })
+  const check = { reader: apiReader(context(), new AbortController().signal, 'test') }
 
-  it("serves a call one App's view would send", () => {
-    expect(appToolCallRefusal('d1_raw', { body: { sql: 'SELECT 1' } }, [readsOnly])).toBeUndefined()
+  it("serves a call one App's view would send", async () => {
+    expect(
+      await appToolCallRefusal('d1_raw', { body: { sql: 'SELECT 1' } }, check, [readsOnly])
+    ).toBeUndefined()
   })
 
-  it("refuses with the App's own reason", () => {
-    expect(appToolCallRefusal('d1_raw', { body: { batch: [] } }, [readsOnly])).toBe(
+  it("refuses with the App's own reason", async () => {
+    expect(await appToolCallRefusal('d1_raw', { body: { batch: [] } }, check, [readsOnly])).toBe(
       'Reads only: send one statement as body.sql.'
     )
   })
 
-  it('serves a call any App that writes with the tool allows', () => {
+  it('refuses every call of an App that writes and names no refusal', async () => {
     expect(
-      appToolCallRefusal('d1_raw', { body: { batch: [] } }, [readsOnly, anything])
+      await appToolCallRefusal('d1_raw', { body: { sql: 'SELECT 1' } }, check, [unguarded])
+    ).toBe(APP_TOOL_CALL_REFUSED('d1_raw'))
+  })
+
+  it("keeps another App's guard when one App names no refusal", async () => {
+    expect(
+      await appToolCallRefusal('d1_raw', { body: { batch: [] } }, check, [readsOnly, unguarded])
+    ).toBe('Reads only: send one statement as body.sql.')
+  })
+
+  it('serves a call any App that writes with the tool deliberately allows', async () => {
+    expect(
+      await appToolCallRefusal('d1_raw', { body: { batch: [] } }, check, [readsOnly, anything])
     ).toBeUndefined()
   })
 
-  it('refuses a tool no App writes with, with the generic reason', () => {
-    expect(appToolCallRefusal('d1_raw', {}, [fixture])).toBe(APP_TOOL_CALL_REFUSED('d1_raw'))
+  it('refuses a tool no App writes with, with the generic reason', async () => {
+    expect(await appToolCallRefusal('d1_raw', {}, check, [fixture])).toBe(
+      APP_TOOL_CALL_REFUSED('d1_raw')
+    )
   })
 })
 
@@ -317,6 +516,195 @@ describe('apiReader', () => {
       z.unknown()
     )
     expect(authorization).toBe('Bearer app-token')
+  })
+
+  describe('postRead', () => {
+    const RAW = '/accounts/{account_id}/d1/database/{database_id}/raw'
+    const path = `/accounts/${ACCOUNT_ID}/d1/database/db-1/raw`
+    beforeEach(async () => {
+      await seedSpec({ [RAW]: { post: { 'x-api-token-group': ['D1 Read'] } } })
+    })
+
+    it('sends to an endpoint the App declared it reads with', async () => {
+      let sent: unknown
+      server.use(
+        http.post(`${API_BASE}${path}`, async ({ request }) => {
+          sent = await request.json()
+          return HttpResponse.json(cfSuccess([{ results: [] }]))
+        })
+      )
+      const reader = apiReader(
+        { ...context(), readPosts: [{ template: RAW, answers: [400] }] },
+        signal,
+        'test'
+      )
+      const answer = await reader.postRead(path, { sql: 'SELECT 1' })
+      expect(answer.status).toBe(200)
+      expect(sent).toEqual({ sql: 'SELECT 1' })
+    })
+
+    it('refuses an endpoint the App did not declare, before anything is sent', async () => {
+      // No handler: MSW fails the test on any request that reaches the network.
+      const declaredNone = apiReader(context(), signal, 'test')
+      await expect(declaredNone.postRead(path, { sql: 'SELECT 1' })).rejects.toThrow(
+        `POST ${path} is not a read this App declared`
+      )
+      const otherPath = `/accounts/${ACCOUNT_ID}/d1/database/db-1/query`
+      const declaredRaw = apiReader(
+        { ...context(), readPosts: [{ template: RAW, answers: [400] }] },
+        signal,
+        'test'
+      )
+      await expect(declaredRaw.postRead(otherPath, {})).rejects.toThrow(
+        'is not a read this App declared'
+      )
+    })
+
+    it("returns an error status the App declared as the product's answer", async () => {
+      server.use(
+        http.post(`${API_BASE}${path}`, () =>
+          HttpResponse.json(cfError([{ code: 7500, message: 'no such table: users' }]), {
+            status: 400
+          })
+        )
+      )
+      const reader = apiReader(
+        { ...context(), readPosts: [{ template: RAW, answers: [400] }] },
+        signal,
+        'test'
+      )
+      const answer = await reader.postRead(path, { sql: 'SELECT * FROM users' })
+      expect(answer.status).toBe(400)
+    })
+
+    it.each([
+      [500, {}, 'returned HTTP 500'],
+      [503, {}, 'returned HTTP 503'],
+      [404, {}, 'returned HTTP 404'],
+      [429, { 'retry-after': '30' }, 'asks to wait 30 seconds']
+    ])(
+      'throws a tool error for an undeclared %i, with what it means',
+      async (status, headers, says) => {
+        server.use(
+          http.post(`${API_BASE}${path}`, () =>
+            HttpResponse.json(cfError([{ code: 1, message: 'nope' }]), { status, headers })
+          )
+        )
+        const reader = apiReader(
+          { ...context(), readPosts: [{ template: RAW, answers: [400] }] },
+          signal,
+          'test'
+        )
+        const error = await reader.postRead(path, { sql: 'SELECT 1' }).catch((e: unknown) => e)
+        expect(error).toBeInstanceOf(ApiReadError)
+        expect((error as ApiReadError).text).toContain(says)
+      }
+    )
+
+    it('throws a 400 the App did not declare', async () => {
+      server.use(
+        http.post(`${API_BASE}${path}`, () =>
+          HttpResponse.json(cfError([{ code: 7500, message: 'bad' }]), { status: 400 })
+        )
+      )
+      const reader = apiReader({ ...context(), readPosts: [{ template: RAW }] }, signal, 'test')
+      await expect(reader.postRead(path, { sql: 'SELECT 1' })).rejects.toBeInstanceOf(ApiReadError)
+    })
+
+    it("gives an App's collector its own declared reads, and none by default", async () => {
+      const seen: Array<ReadonlyArray<ReadPost> | undefined> = []
+      const recording = (readPosts?: ReadonlyArray<ReadPost>) =>
+        defineMcpApp({
+          ...fixtureDefinition,
+          readPosts,
+          run: async (_input, ctx) => {
+            seen.push(ctx.readPosts)
+            return { ok: true, value: { kind: 'fixture' as const, names: [] } }
+          }
+        })
+      const ctx = { mcpReq: { signal } } as never
+      await recording([{ template: RAW, answers: [400] }]).call({}, context(), ctx)
+      // What the caller's context says doesn't count: the App's definition does.
+      await recording().call(
+        {},
+        { ...context(), readPosts: [{ template: RAW, answers: [400] }] },
+        ctx
+      )
+      expect(seen).toEqual([[{ template: RAW, answers: [400] }], []])
+    })
+  })
+
+  it.each([
+    [404, 404],
+    [403, 403],
+    [503, 503],
+    [429, 429]
+  ])('reports the status of a failed read (%i)', async (status, reported) => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () =>
+        HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+          status,
+          headers: status === 429 ? { 'retry-after': '60' } : {}
+        })
+      )
+    )
+    const error = await apiReader(context(), signal, 'test')
+      .get(`/accounts/${ACCOUNT_ID}/workers/scripts`, z.unknown())
+      .catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ApiReadError)
+    expect((error as ApiReadError).status).toBe(reported)
+    if (status === 429) {
+      expect((error as ApiReadError).text).toContain('asks to wait 60 seconds')
+    }
+  })
+
+  it('reports a list emptied by permission as the 403 it is', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () =>
+        HttpResponse.json(cfSuccess([]))
+      )
+    )
+    const error = await apiReader(context({ kind: 'oauth', scopes: [] }), signal, 'test')
+      .get(`/accounts/${ACCOUNT_ID}/workers/scripts`, z.unknown())
+      .catch((e: unknown) => e)
+    expect((error as ApiReadError).status).toBe(403)
+  })
+
+  it('reports a read that failed before Cloudflare answered with status 0', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () => HttpResponse.error())
+    )
+    const error = await apiReader(context(), signal, 'test')
+      .get(`/accounts/${ACCOUNT_ID}/workers/scripts`, z.unknown())
+      .catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ApiReadError)
+    expect((error as ApiReadError).status).toBe(0)
+    expect((error as ApiReadError).text).toContain('failed before Cloudflare answered')
+  })
+
+  it.each([
+    ['as plain text', () => new HttpResponse('denied', { status: 403 })],
+    ['over the read limit', () => new HttpResponse('x'.repeat(1024 * 1024 + 1), { status: 403 })]
+  ])('reviews a refusal whose body is %s, naming the scope to grant', async (_, answer) => {
+    server.use(http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, answer))
+    const error = await apiReader(context({ kind: 'oauth', scopes: [] }), signal, 'test')
+      .get(`/accounts/${ACCOUNT_ID}/workers/scripts`, z.unknown())
+      .catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ApiReadError)
+    expect((error as ApiReadError).status).toBe(403)
+    expect((error as ApiReadError).text).toContain('workers-scripts.read')
+  })
+
+  it('still refuses a successful answer that is not JSON', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () => new HttpResponse('ok'))
+    )
+    await expect(
+      apiReader(context(), signal, 'test').get(
+        `/accounts/${ACCOUNT_ID}/workers/scripts`,
+        z.unknown()
+      )
+    ).rejects.toBeInstanceOf(ApiReadUnsupported)
   })
 
   it('refuses a body over the read limit', async () => {

@@ -119,6 +119,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Workers CI Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-ci.write"
         ]
       },
       responses: {
@@ -158,6 +161,141 @@ export const tools: readonly Tool[] = [
           "builds_UpsertRepoConnectionResponse": builds_UpsertRepoConnectionResponse,
           "builds_branch_excludes": builds_branch_excludes,
           "builds_branch_includes": builds_branch_includes,
+          "builds_path_excludes": builds_path_excludes,
+          "builds_path_includes": builds_path_includes,
+        },
+      },
+    },
+  },
+  {
+    name: "builds_previews_edit",
+    title: "Update preview",
+    description: "Update a single Preview of a Worker. Supports partial updates to the tracked branch, the automation flags, and the build settings.\n\nPATCH /accounts/{account_id}/builds/workers/{script_tag}/previews/{preview_id}",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "body": {
+          "$ref": "#/$defs/builds_UpdatePreviewRequest"
+        },
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Account identifier.",
+              "type": "string"
+            },
+            "preview_id": {
+              "description": "ID of the Preview.",
+              "type": "string"
+            },
+            "script_tag": {
+              "description": "Script tag of the Worker.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "script_tag",
+            "preview_id"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path",
+        "body"
+      ],
+      additionalProperties: false,
+      $defs: {
+        "builds_UpdatePreviewRequest": builds_UpdatePreviewRequest,
+        "builds_UpdateWorkerBuildSettingsInput": builds_UpdateWorkerBuildSettingsInput,
+        "builds_path_excludes": builds_path_excludes$,
+        "builds_path_includes": builds_path_includes$,
+      },
+    },
+    outputSchema: {
+      "allOf": [
+        {
+          "$ref": "#/$defs/builds_APIResponse"
+        },
+        {
+          "properties": {
+            "result": {
+              "$ref": "#/$defs/builds_PreviewResponse"
+            }
+          },
+          "type": "object"
+        }
+      ],
+      $defs: {
+        "builds_APIResponse": builds_APIResponse,
+        "builds_ApiError": builds_ApiError,
+        "builds_EnvironmentVariablesResponse": builds_EnvironmentVariablesResponse,
+        "builds_PaginationInfo": builds_PaginationInfo,
+        "builds_PreviewResponse": builds_PreviewResponse,
+        "builds_WorkerBuildSettings": builds_WorkerBuildSettings,
+        "builds_path_excludes": builds_path_excludes,
+        "builds_path_includes": builds_path_includes,
+      },
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Update preview"
+    },
+    [OPERATION]: {
+      method: "PATCH",
+      path: "/accounts/{account_id}/builds/workers/{script_tag}/previews/{preview_id}",
+      pathOf: encodePath`/accounts/${"account_id"}/builds/workers/${"script_tag"}/previews/${"preview_id"}`,
+      body: { mediaTypes: ["application/json"] },
+      extensions: {
+        "x-api-token-group": [
+          "Workers CI Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-ci.write"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/builds_APIResponse"
+              },
+              {
+                "properties": {
+                  "result": {
+                    "$ref": "#/$defs/builds_PreviewResponse"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "400": {
+            "$ref": "#/$defs/builds_ErrorResponse"
+          },
+          "401": {
+            "$ref": "#/$defs/builds_ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/$defs/builds_ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/$defs/builds_ErrorResponse"
+          }
+        },
+        $defs: {
+          "builds_APIResponse": builds_APIResponse,
+          "builds_ApiError": builds_ApiError,
+          "builds_EnvironmentVariablesResponse": builds_EnvironmentVariablesResponse,
+          "builds_ErrorResponse": builds_ErrorResponse,
+          "builds_PaginationInfo": builds_PaginationInfo,
+          "builds_PreviewResponse": builds_PreviewResponse,
+          "builds_WorkerBuildSettings": builds_WorkerBuildSettings,
           "builds_path_excludes": builds_path_excludes,
           "builds_path_includes": builds_path_includes,
         },
@@ -240,6 +378,11 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Workers CI Write",
           "Workers CI Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-ci.read",
+          "workers-ci.write",
+          "workers-scripts.metadata_read"
         ]
       },
       responses: {
@@ -373,6 +516,11 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Workers CI Write",
           "Workers CI Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-ci.read",
+          "workers-ci.write",
+          "workers-scripts.metadata_read"
         ]
       },
       responses: {
@@ -516,6 +664,11 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Workers CI Write",
           "Workers CI Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-ci.read",
+          "workers-ci.write",
+          "workers-scripts.metadata_read"
         ]
       },
       responses: {
@@ -558,138 +711,6 @@ export const tools: readonly Tool[] = [
           "builds_UpsertRepoConnectionResponse": builds_UpsertRepoConnectionResponse,
           "builds_branch_excludes": builds_branch_excludes,
           "builds_branch_includes": builds_branch_includes,
-          "builds_path_excludes": builds_path_excludes,
-          "builds_path_includes": builds_path_includes,
-        },
-      },
-    },
-  },
-  {
-    name: "builds_previews_update",
-    title: "Update preview",
-    description: "Update a single Preview of a Worker. Supports partial updates to the tracked branch, the automation flags, and the build settings.\n\nPATCH /accounts/{account_id}/builds/workers/{script_tag}/previews/{preview_id}",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "body": {
-          "$ref": "#/$defs/builds_UpdatePreviewRequest"
-        },
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "description": "Account identifier.",
-              "type": "string"
-            },
-            "preview_id": {
-              "description": "ID of the Preview.",
-              "type": "string"
-            },
-            "script_tag": {
-              "description": "Script tag of the Worker.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id",
-            "script_tag",
-            "preview_id"
-          ],
-          "type": "object"
-        }
-      },
-      required: [
-        "path",
-        "body"
-      ],
-      additionalProperties: false,
-      $defs: {
-        "builds_UpdatePreviewRequest": builds_UpdatePreviewRequest,
-        "builds_UpdateWorkerBuildSettingsInput": builds_UpdateWorkerBuildSettingsInput,
-        "builds_path_excludes": builds_path_excludes$,
-        "builds_path_includes": builds_path_includes$,
-      },
-    },
-    outputSchema: {
-      "allOf": [
-        {
-          "$ref": "#/$defs/builds_APIResponse"
-        },
-        {
-          "properties": {
-            "result": {
-              "$ref": "#/$defs/builds_PreviewResponse"
-            }
-          },
-          "type": "object"
-        }
-      ],
-      $defs: {
-        "builds_APIResponse": builds_APIResponse,
-        "builds_ApiError": builds_ApiError,
-        "builds_EnvironmentVariablesResponse": builds_EnvironmentVariablesResponse,
-        "builds_PaginationInfo": builds_PaginationInfo,
-        "builds_PreviewResponse": builds_PreviewResponse,
-        "builds_WorkerBuildSettings": builds_WorkerBuildSettings,
-        "builds_path_excludes": builds_path_excludes,
-        "builds_path_includes": builds_path_includes,
-      },
-    },
-    annotations: {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Update preview"
-    },
-    [OPERATION]: {
-      method: "PATCH",
-      path: "/accounts/{account_id}/builds/workers/{script_tag}/previews/{preview_id}",
-      pathOf: encodePath`/accounts/${"account_id"}/builds/workers/${"script_tag"}/previews/${"preview_id"}`,
-      body: { mediaTypes: ["application/json"] },
-      extensions: {
-        "x-api-token-group": [
-          "Workers CI Write"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/builds_APIResponse"
-              },
-              {
-                "properties": {
-                  "result": {
-                    "$ref": "#/$defs/builds_PreviewResponse"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          },
-          "400": {
-            "$ref": "#/$defs/builds_ErrorResponse"
-          },
-          "401": {
-            "$ref": "#/$defs/builds_ErrorResponse"
-          },
-          "404": {
-            "$ref": "#/$defs/builds_ErrorResponse"
-          },
-          "409": {
-            "$ref": "#/$defs/builds_ErrorResponse"
-          }
-        },
-        $defs: {
-          "builds_APIResponse": builds_APIResponse,
-          "builds_ApiError": builds_ApiError,
-          "builds_EnvironmentVariablesResponse": builds_EnvironmentVariablesResponse,
-          "builds_ErrorResponse": builds_ErrorResponse,
-          "builds_PaginationInfo": builds_PaginationInfo,
-          "builds_PreviewResponse": builds_PreviewResponse,
-          "builds_WorkerBuildSettings": builds_WorkerBuildSettings,
           "builds_path_excludes": builds_path_excludes,
           "builds_path_includes": builds_path_includes,
         },

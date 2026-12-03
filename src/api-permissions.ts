@@ -17,6 +17,18 @@ export type Connection =
 /** A credential whose permissions this server doesn't know. */
 export const DIRECT_CONNECTION: Connection = { kind: 'direct' }
 
+/** The GraphQL Analytics API, which the spec doesn't list, as a request `authorize` reads. */
+export const GRAPHQL_REQUEST = { method: 'POST', path: '/graphql' } as const
+
+/**
+ * The permission each kind of GraphQL Analytics dataset needs: `execute` and
+ * the MCP Apps' readers explain and step up a refused query with these.
+ */
+export const GRAPHQL_PERMISSIONS = {
+  zone: ['Analytics Read'],
+  account: ['Account Analytics Read']
+} as const
+
 // workers-oauth-provider reports a client and scopes only for the tokens it
 // issued; for an externally resolved credential it reports neither.
 const IssuedTokenAuth = z.object({ clientId: z.string().min(1), scope: z.array(z.string()) })
@@ -271,6 +283,11 @@ export interface EndpointRequest {
    * Defaults to `path` when the endpoint isn't known.
    */
   readonly template?: string
+  /**
+   * The permissions a step-up should ask for, when narrower than every one the
+   * endpoint accepts, such as a zone ruleset phase's own product. Defaults to all.
+   */
+  readonly askFor?: ReadonlyArray<string>
 }
 
 /**
@@ -286,7 +303,7 @@ export interface EndpointRequest {
  */
 export function authorize(
   connection: Connection,
-  { method, path, template = path }: EndpointRequest,
+  { method, path, template = path, askFor }: EndpointRequest,
   permissions: ReadonlyArray<string> | undefined
 ): Authorization {
   if (!permissions) {
@@ -303,7 +320,9 @@ export function authorize(
   if (held.length > 0) {
     return { kind: 'granted', held }
   }
-  return { kind: 'missing', options, scope: scopeToAskFor(method, template, options) }
+  const preferred = askFor && acceptedScopes(path, askFor).filter((s) => options.includes(s))
+  const pool = preferred && preferred.length > 0 ? preferred : options
+  return { kind: 'missing', options, scope: scopeToAskFor(method, template, pool) }
 }
 
 /** Whether Cloudflare refused the request. It answers a missing scope with 401 or 403, inconsistently. */
@@ -363,7 +382,7 @@ export function explainRefusal(status: 401 | 403, authorization: Authorization):
       const has = `This connection already has ${list(authorization.held.map(scopeLabel))}, which this endpoint accepts`
       return status === 401
         ? `${has}. Cloudflare answers 401 both when it rejects the credential and, on routes such as Workers KV and D1, when it refuses the request for another reason: usually the user’s role on the account or zone, or a resource in an account this connection was not granted. Reconnect only if other requests fail with 401 too.`
-        : `${has}, so reconnecting will not help. Cloudflare refused for another reason: usually the user’s role on the account or zone, or a resource in an account this connection was not granted.`
+        : `${has}, so reconnecting will not help. Cloudflare refused for another reason: usually the user’s role on the account or zone, a resource in an account this connection was not granted, or a permission the endpoint needs that the API spec does not list for it.`
     }
   }
 }

@@ -22,6 +22,10 @@ export const spectrum$$config_app_config: JSONObject = {
           "$ref": "#/$defs/spectrum-config_dns",
           "description": "The name and type of DNS record for the Spectrum application."
         },
+        "edge_alpn_protocols": {
+          "$ref": "#/$defs/spectrum-config_edge_alpn_protocols",
+          "description": "ALPN protocol IDs the edge offers on client TLS connections, in preference order, for example `[\"h2\"]` for gRPC or `[\"postgresql\"]` for PostgreSQL direct TLS. When set, clients that offer none of these protocols, or no ALPN at all, are disconnected. Empty means no ALPN.\nNotes: Requires tls \"flexible\", \"full\" or \"strict\", and is not available with traffic_type \"ftp\". IDs are case-sensitive and unique, each 1 to 255 bytes; the list encodes to at most 65535 bytes, counting each ID plus one length byte."
+        },
         "edge_ips": {
           "$ref": "#/$defs/spectrum-config_edge_ips",
           "default": {
@@ -138,6 +142,17 @@ export const spectrum$$config_dns: JSONObject = {
     }
   },
   "type": "object"
+};
+
+/**
+ * The schema of `spectrum-config_edge_alpn_protocols`.
+ */
+export const spectrum$$config_edge_alpn_protocols: JSONObject = {
+  "description": "ALPN protocol IDs the edge offers on client TLS connections, in preference order, for example `[\"h2\"]` for gRPC or `[\"postgresql\"]` for PostgreSQL direct TLS. When set, clients that offer none of these protocols, or no ALPN at all, are disconnected. Empty means no ALPN.\nNotes: Requires tls \"flexible\", \"full\" or \"strict\", and is not available with traffic_type \"ftp\". IDs are case-sensitive and unique, each 1 to 255 bytes; the list encodes to at most 65535 bytes, counting each ID plus one length byte.",
+  "items": {
+    "type": "string"
+  },
+  "type": "array"
 };
 
 /**

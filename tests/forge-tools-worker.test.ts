@@ -190,6 +190,23 @@ describe('generated direct tools (?codemode=false)', () => {
     expect(body).toEqual({ name: 'prod', primary_location_hint: 'weur' })
   })
 
+  it('sends a POST once when the network fails, since it may have created the resource', async () => {
+    let calls = 0
+    server.use(
+      http.post(`${API_BASE}/accounts/${ACCOUNT_ID}/d1/database`, () => {
+        calls++
+        return HttpResponse.error()
+      })
+    )
+
+    const result = await callForgeTool(ACCOUNT_TOKEN, 'd1_create', {
+      body: { name: 'prod' }
+    })
+
+    expect(calls).toBe(1)
+    expect(result.result?.isError).toBe(true)
+  })
+
   it('fills in the account for a merged path called with accounts, and needs the ID for zones', async () => {
     server.use(
       http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/access/apps`, () =>

@@ -4,12 +4,36 @@
 import type { JSONObject } from "@modelcontextprotocol/server";
 
 /**
- * The schema of `organizations-api_CreateMemberRequest`.
+ * The schema of `organizations_BatchCreateMembersRequest`.
  */
-export const organizations$$api_CreateMemberRequest: JSONObject = {
+export const organizations_BatchCreateMembersRequest: JSONObject = {
+  "properties": {
+    "members": {
+      "description": "Omitted or null members are treated as an empty batch.",
+      "oneOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/organizations_CreateSingleMember"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "type": "object"
+};
+
+/**
+ * The schema of `organizations_CreateMemberRequest`.
+ */
+export const organizations_CreateMemberRequest: JSONObject = {
   "properties": {
     "member": {
-      "$ref": "#/$defs/organizations-api_CreateSingleMember"
+      "$ref": "#/$defs/organizations_CreateSingleMember"
     }
   },
   "required": [
@@ -19,9 +43,9 @@ export const organizations$$api_CreateMemberRequest: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_CreateSingleMember`.
+ * The schema of `organizations_CreateSingleMember`.
  */
-export const organizations$$api_CreateSingleMember: JSONObject = {
+export const organizations_CreateSingleMember: JSONObject = {
   "properties": {
     "user": {
       "properties": {

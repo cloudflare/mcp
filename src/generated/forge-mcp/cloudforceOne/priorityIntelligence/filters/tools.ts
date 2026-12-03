@@ -52,12 +52,6 @@ export const tools: readonly Tool[] = [
               "code": {
                 "type": "number"
               },
-              "custom_feed_count": {
-                "type": "integer"
-              },
-              "custom_feed_limit": {
-                "type": "integer"
-              },
               "expected": {
                 "type": "string"
               },
@@ -69,18 +63,6 @@ export const tools: readonly Tool[] = [
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "reason": {
-                "enum": [
-                  "threat_signals_feed_limit",
-                  "free_custom_skills_disabled",
-                  "free_skill_run_disabled",
-                  "free_tier_reconciliation_in_progress",
-                  "free_tier_reconciliation_failed",
-                  "raw_content_expired",
-                  "curated_visibility_changed"
-                ],
-                "type": "string"
               }
             },
             "required": [
@@ -96,12 +78,6 @@ export const tools: readonly Tool[] = [
               "code": {
                 "type": "number"
               },
-              "custom_feed_count": {
-                "type": "integer"
-              },
-              "custom_feed_limit": {
-                "type": "integer"
-              },
               "expected": {
                 "type": "string"
               },
@@ -113,18 +89,6 @@ export const tools: readonly Tool[] = [
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "reason": {
-                "enum": [
-                  "threat_signals_feed_limit",
-                  "free_custom_skills_disabled",
-                  "free_skill_run_disabled",
-                  "free_tier_reconciliation_in_progress",
-                  "free_tier_reconciliation_failed",
-                  "raw_content_expired",
-                  "curated_visibility_changed"
-                ],
-                "type": "string"
               }
             },
             "required": [
@@ -702,6 +666,9 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write"
         ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
+        ],
         "x-stability": "beta"
       },
       responses: {
@@ -714,12 +681,6 @@ export const tools: readonly Tool[] = [
                     "code": {
                       "type": "number"
                     },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
                     "expected": {
                       "type": "string"
                     },
@@ -731,18 +692,6 @@ export const tools: readonly Tool[] = [
                         "type": "string"
                       },
                       "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -758,12 +707,6 @@ export const tools: readonly Tool[] = [
                     "code": {
                       "type": "number"
                     },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
                     "expected": {
                       "type": "string"
                     },
@@ -775,18 +718,6 @@ export const tools: readonly Tool[] = [
                         "type": "string"
                       },
                       "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [

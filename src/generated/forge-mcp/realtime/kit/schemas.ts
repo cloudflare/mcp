@@ -98,6 +98,10 @@ export const realtimekit_StorageConfig: JSONObject = {
               "description": "Access key of the storage medium. Access key is not required for the `gcs` storage media type.\n\nNote that this field is not readable by clients, only writeable.",
               "type": "string"
             },
+            "account_id": {
+              "description": "Cloudflare account ID, a 32-character hexadecimal string. Required for `cloudflare` storage.",
+              "type": "string"
+            },
             "auth_method": {
               "description": "Authentication method used for \"sftp\" type storage medium",
               "enum": [
@@ -135,7 +139,7 @@ export const realtimekit_StorageConfig: JSONObject = {
               "type": "string"
             },
             "secret": {
-              "description": "Secret key of the storage medium. Similar to `access_key`, it is only writeable by clients, not readable.",
+              "description": "Secret key of the storage medium. Required for `aws` storage. Similar to `access_key`, it is only writeable by clients, not readable.",
               "type": "string"
             },
             "type": {
@@ -145,7 +149,8 @@ export const realtimekit_StorageConfig: JSONObject = {
                 "azure",
                 "digitalocean",
                 "gcs",
-                "sftp"
+                "sftp",
+                "cloudflare"
               ],
               "type": "string"
             },
@@ -177,9 +182,27 @@ export const realtimekit_StorageConfig: JSONObject = {
               "properties": {
                 "access_key": {},
                 "region": {},
+                "secret": {},
                 "type": {
                   "enum": [
-                    "aws",
+                    "aws"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "access_key",
+                "region",
+                "secret"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "access_key": {},
+                "region": {},
+                "type": {
+                  "enum": [
                     "azure",
                     "digitalocean"
                   ],
@@ -238,6 +261,17 @@ export const realtimekit_StorageConfig: JSONObject = {
                   ]
                 }
               ]
+            },
+            {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "cloudflare"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
             }
           ]
         }

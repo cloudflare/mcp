@@ -4,9 +4,9 @@
 import type { JSONObject } from "@modelcontextprotocol/server";
 
 /**
- * The schema of `organizations-api_HandleOrganizationInviteRequest`.
+ * The schema of `organizations_HandleOrganizationInviteRequest`.
  */
-export const organizations$$api_HandleOrganizationInviteRequest: JSONObject = {
+export const organizations_HandleOrganizationInviteRequest: JSONObject = {
   "properties": {
     "status": {
       "enum": [

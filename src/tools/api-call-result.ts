@@ -16,6 +16,8 @@ export interface ApiCall {
   readonly template: string
   /** The permissions the endpoint accepts, from its tool entry. */
   readonly permissions: ReadonlyArray<string> | undefined
+  /** The permissions a step-up should ask for, when narrower than `permissions`. */
+  readonly askFor?: ReadonlyArray<string>
   /** The HTTP status Cloudflare returned. */
   readonly status: number
   /** The parsed JSON body, or the text of any other body. */

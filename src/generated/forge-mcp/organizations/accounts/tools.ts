@@ -3,12 +3,13 @@
 
 import { OPERATION, type Tool, encodePath } from "../../_/tool.js";
 import {
-  organizations$$api_LegacyAccount,
-  organizations$$api_PageTokenResultInfo,
-  organizations$$api_V4ErrorResponse,
-  organizations$$api_V4Message,
+  organizations_AccountListResultInfo,
+  organizations_LegacyAccount,
+  organizations_PageTokenResultInfo,
+  organizations_V4ErrorResponse,
+  organizations_V4Message,
 } from "../../outputs.js";
-import { organizations$$api_Account } from "./outputs.js";
+import { organizations_Account } from "./outputs.js";
 
 /**
  * The tools of `organizations.accounts`.
@@ -143,7 +144,7 @@ export const tools: readonly Tool[] = [
         },
         "messages": {
           "items": {
-            "$ref": "#/$defs/organizations-api_V4Message"
+            "$ref": "#/$defs/organizations_V4Message"
           },
           "type": "array"
         },
@@ -151,17 +152,17 @@ export const tools: readonly Tool[] = [
           "items": {
             "anyOf": [
               {
-                "$ref": "#/$defs/organizations-api_Account"
+                "$ref": "#/$defs/organizations_Account"
               },
               {
-                "$ref": "#/$defs/organizations-api_LegacyAccount"
+                "$ref": "#/$defs/organizations_LegacyAccount"
               }
             ]
           },
           "type": "array"
         },
         "result_info": {
-          "$ref": "#/$defs/organizations-api_PageTokenResultInfo"
+          "$ref": "#/$defs/organizations_AccountListResultInfo"
         },
         "success": {
           "enum": [
@@ -179,10 +180,11 @@ export const tools: readonly Tool[] = [
       ],
       "type": "object",
       $defs: {
-        "organizations-api_Account": organizations$$api_Account,
-        "organizations-api_LegacyAccount": organizations$$api_LegacyAccount,
-        "organizations-api_PageTokenResultInfo": organizations$$api_PageTokenResultInfo,
-        "organizations-api_V4Message": organizations$$api_V4Message,
+        "organizations_Account": organizations_Account,
+        "organizations_AccountListResultInfo": organizations_AccountListResultInfo,
+        "organizations_LegacyAccount": organizations_LegacyAccount,
+        "organizations_PageTokenResultInfo": organizations_PageTokenResultInfo,
+        "organizations_V4Message": organizations_V4Message,
       },
     },
     annotations: {
@@ -227,7 +229,7 @@ export const tools: readonly Tool[] = [
               },
               "messages": {
                 "items": {
-                  "$ref": "#/$defs/organizations-api_V4Message"
+                  "$ref": "#/$defs/organizations_V4Message"
                 },
                 "type": "array"
               },
@@ -235,17 +237,17 @@ export const tools: readonly Tool[] = [
                 "items": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/organizations-api_Account"
+                      "$ref": "#/$defs/organizations_Account"
                     },
                     {
-                      "$ref": "#/$defs/organizations-api_LegacyAccount"
+                      "$ref": "#/$defs/organizations_LegacyAccount"
                     }
                   ]
                 },
                 "type": "array"
               },
               "result_info": {
-                "$ref": "#/$defs/organizations-api_PageTokenResultInfo"
+                "$ref": "#/$defs/organizations_AccountListResultInfo"
               },
               "success": {
                 "enum": [
@@ -264,18 +266,19 @@ export const tools: readonly Tool[] = [
             "type": "object"
           },
           "4XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           },
           "5XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           }
         },
         $defs: {
-          "organizations-api_Account": organizations$$api_Account,
-          "organizations-api_LegacyAccount": organizations$$api_LegacyAccount,
-          "organizations-api_PageTokenResultInfo": organizations$$api_PageTokenResultInfo,
-          "organizations-api_V4ErrorResponse": organizations$$api_V4ErrorResponse,
-          "organizations-api_V4Message": organizations$$api_V4Message,
+          "organizations_Account": organizations_Account,
+          "organizations_AccountListResultInfo": organizations_AccountListResultInfo,
+          "organizations_LegacyAccount": organizations_LegacyAccount,
+          "organizations_PageTokenResultInfo": organizations_PageTokenResultInfo,
+          "organizations_V4ErrorResponse": organizations_V4ErrorResponse,
+          "organizations_V4Message": organizations_V4Message,
         },
       },
     },

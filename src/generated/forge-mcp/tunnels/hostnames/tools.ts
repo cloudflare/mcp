@@ -9,13 +9,13 @@ import {
   tunnel_result_info,
 } from "../../outputs.js";
 import {
-  tunnel_tunnel_hostname,
-  tunnel_tunnel_hostname_response_collection,
-  tunnel_tunnel_hostname_response_single,
+  tunnel_hostname_record,
+  tunnel_hostname_record_response_collection,
+  tunnel_hostname_record_response_single,
 } from "./outputs.js";
 import {
-  tunnel_patch_tunnel_hostname_body,
-  tunnel_post_tunnel_hostname_body,
+  tunnel_patch_hostname_record_body,
+  tunnel_post_hostname_record_body,
 } from "./schemas.js";
 
 /**
@@ -30,7 +30,7 @@ export const tools: readonly Tool[] = [
       type: "object",
       properties: {
         "body": {
-          "$ref": "#/$defs/tunnel_post_tunnel_hostname_body"
+          "$ref": "#/$defs/tunnel_post_hostname_record_body"
         },
         "path": {
           "additionalProperties": false,
@@ -58,16 +58,16 @@ export const tools: readonly Tool[] = [
       ],
       additionalProperties: false,
       $defs: {
-        "tunnel_post_tunnel_hostname_body": tunnel_post_tunnel_hostname_body,
+        "tunnel_post_hostname_record_body": tunnel_post_hostname_record_body,
       },
     },
     outputSchema: {
-      "$ref": "#/$defs/tunnel_tunnel_hostname_response_single",
+      "$ref": "#/$defs/tunnel_hostname_record_response_single",
       $defs: {
         "tunnel_api-response-common": tunnel_api$$response$$common,
+        "tunnel_hostname_record": tunnel_hostname_record,
+        "tunnel_hostname_record_response_single": tunnel_hostname_record_response_single,
         "tunnel_messages": tunnel_messages,
-        "tunnel_tunnel_hostname": tunnel_tunnel_hostname,
-        "tunnel_tunnel_hostname_response_single": tunnel_tunnel_hostname_response_single,
       },
     },
     annotations: {
@@ -85,12 +85,12 @@ export const tools: readonly Tool[] = [
       responses: {
         schemas: {
           "200": {
-            "$ref": "#/$defs/tunnel_tunnel_hostname_response_single"
+            "$ref": "#/$defs/tunnel_hostname_record_response_single"
           },
           "4XX": {
             "allOf": [
               {
-                "$ref": "#/$defs/tunnel_tunnel_hostname_response_single"
+                "$ref": "#/$defs/tunnel_hostname_record_response_single"
               },
               {
                 "$ref": "#/$defs/tunnel_api-response-common-failure"
@@ -101,9 +101,9 @@ export const tools: readonly Tool[] = [
         $defs: {
           "tunnel_api-response-common": tunnel_api$$response$$common,
           "tunnel_api-response-common-failure": tunnel_api$$response$$common$$failure,
+          "tunnel_hostname_record": tunnel_hostname_record,
+          "tunnel_hostname_record_response_single": tunnel_hostname_record_response_single,
           "tunnel_messages": tunnel_messages,
-          "tunnel_tunnel_hostname": tunnel_tunnel_hostname,
-          "tunnel_tunnel_hostname_response_single": tunnel_tunnel_hostname_response_single,
         },
       },
     },
@@ -147,12 +147,12 @@ export const tools: readonly Tool[] = [
       additionalProperties: false,
     },
     outputSchema: {
-      "$ref": "#/$defs/tunnel_tunnel_hostname_response_single",
+      "$ref": "#/$defs/tunnel_hostname_record_response_single",
       $defs: {
         "tunnel_api-response-common": tunnel_api$$response$$common,
+        "tunnel_hostname_record": tunnel_hostname_record,
+        "tunnel_hostname_record_response_single": tunnel_hostname_record_response_single,
         "tunnel_messages": tunnel_messages,
-        "tunnel_tunnel_hostname": tunnel_tunnel_hostname,
-        "tunnel_tunnel_hostname_response_single": tunnel_tunnel_hostname_response_single,
       },
     },
     annotations: {
@@ -171,17 +171,22 @@ export const tools: readonly Tool[] = [
           "Cloudflare One Connectors Write",
           "Cloudflare One Connector: cloudflared Write",
           "Cloudflare Tunnel Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams-connector-cloudflared.write",
+          "teams-connectors.write",
+          "argotunnel.write"
         ]
       },
       responses: {
         schemas: {
           "200": {
-            "$ref": "#/$defs/tunnel_tunnel_hostname_response_single"
+            "$ref": "#/$defs/tunnel_hostname_record_response_single"
           },
           "4XX": {
             "allOf": [
               {
-                "$ref": "#/$defs/tunnel_tunnel_hostname_response_single"
+                "$ref": "#/$defs/tunnel_hostname_record_response_single"
               },
               {
                 "$ref": "#/$defs/tunnel_api-response-common-failure"
@@ -192,9 +197,9 @@ export const tools: readonly Tool[] = [
         $defs: {
           "tunnel_api-response-common": tunnel_api$$response$$common,
           "tunnel_api-response-common-failure": tunnel_api$$response$$common$$failure,
+          "tunnel_hostname_record": tunnel_hostname_record,
+          "tunnel_hostname_record_response_single": tunnel_hostname_record_response_single,
           "tunnel_messages": tunnel_messages,
-          "tunnel_tunnel_hostname": tunnel_tunnel_hostname,
-          "tunnel_tunnel_hostname_response_single": tunnel_tunnel_hostname_response_single,
         },
       },
     },
@@ -207,7 +212,7 @@ export const tools: readonly Tool[] = [
       type: "object",
       properties: {
         "body": {
-          "$ref": "#/$defs/tunnel_patch_tunnel_hostname_body"
+          "$ref": "#/$defs/tunnel_patch_hostname_record_body"
         },
         "path": {
           "additionalProperties": false,
@@ -241,16 +246,16 @@ export const tools: readonly Tool[] = [
       ],
       additionalProperties: false,
       $defs: {
-        "tunnel_patch_tunnel_hostname_body": tunnel_patch_tunnel_hostname_body,
+        "tunnel_patch_hostname_record_body": tunnel_patch_hostname_record_body,
       },
     },
     outputSchema: {
-      "$ref": "#/$defs/tunnel_tunnel_hostname_response_single",
+      "$ref": "#/$defs/tunnel_hostname_record_response_single",
       $defs: {
         "tunnel_api-response-common": tunnel_api$$response$$common,
+        "tunnel_hostname_record": tunnel_hostname_record,
+        "tunnel_hostname_record_response_single": tunnel_hostname_record_response_single,
         "tunnel_messages": tunnel_messages,
-        "tunnel_tunnel_hostname": tunnel_tunnel_hostname,
-        "tunnel_tunnel_hostname_response_single": tunnel_tunnel_hostname_response_single,
       },
     },
     annotations: {
@@ -268,12 +273,12 @@ export const tools: readonly Tool[] = [
       responses: {
         schemas: {
           "200": {
-            "$ref": "#/$defs/tunnel_tunnel_hostname_response_single"
+            "$ref": "#/$defs/tunnel_hostname_record_response_single"
           },
           "4XX": {
             "allOf": [
               {
-                "$ref": "#/$defs/tunnel_tunnel_hostname_response_single"
+                "$ref": "#/$defs/tunnel_hostname_record_response_single"
               },
               {
                 "$ref": "#/$defs/tunnel_api-response-common-failure"
@@ -284,9 +289,9 @@ export const tools: readonly Tool[] = [
         $defs: {
           "tunnel_api-response-common": tunnel_api$$response$$common,
           "tunnel_api-response-common-failure": tunnel_api$$response$$common$$failure,
+          "tunnel_hostname_record": tunnel_hostname_record,
+          "tunnel_hostname_record_response_single": tunnel_hostname_record_response_single,
           "tunnel_messages": tunnel_messages,
-          "tunnel_tunnel_hostname": tunnel_tunnel_hostname,
-          "tunnel_tunnel_hostname_response_single": tunnel_tunnel_hostname_response_single,
         },
       },
     },
@@ -330,12 +335,12 @@ export const tools: readonly Tool[] = [
       additionalProperties: false,
     },
     outputSchema: {
-      "$ref": "#/$defs/tunnel_tunnel_hostname_response_single",
+      "$ref": "#/$defs/tunnel_hostname_record_response_single",
       $defs: {
         "tunnel_api-response-common": tunnel_api$$response$$common,
+        "tunnel_hostname_record": tunnel_hostname_record,
+        "tunnel_hostname_record_response_single": tunnel_hostname_record_response_single,
         "tunnel_messages": tunnel_messages,
-        "tunnel_tunnel_hostname": tunnel_tunnel_hostname,
-        "tunnel_tunnel_hostname_response_single": tunnel_tunnel_hostname_response_single,
       },
     },
     annotations: {
@@ -351,23 +356,37 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/tunnels/${"tunnel_id"}/hostnames/${"hostname_id"}`,
       extensions: {
         "x-api-token-group": [
+          "Connectivity Directory Read",
+          "Connectivity Directory Bind",
+          "Connectivity Directory Admin",
           "Cloudflare One Connectors Write",
           "Cloudflare One Connectors Read",
           "Cloudflare One Connector: cloudflared Write",
           "Cloudflare One Connector: cloudflared Read",
           "Cloudflare Tunnel Write",
           "Cloudflare Tunnel Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams-connector-cloudflared.read",
+          "teams-connectors.read",
+          "connectivity-directory.read",
+          "argotunnel.read",
+          "connectivity-directory.bind",
+          "teams-connector-cloudflared.write",
+          "connectivity-directory.admin",
+          "teams-connectors.write",
+          "argotunnel.write"
         ]
       },
       responses: {
         schemas: {
           "200": {
-            "$ref": "#/$defs/tunnel_tunnel_hostname_response_single"
+            "$ref": "#/$defs/tunnel_hostname_record_response_single"
           },
           "4XX": {
             "allOf": [
               {
-                "$ref": "#/$defs/tunnel_tunnel_hostname_response_single"
+                "$ref": "#/$defs/tunnel_hostname_record_response_single"
               },
               {
                 "$ref": "#/$defs/tunnel_api-response-common-failure"
@@ -378,9 +397,9 @@ export const tools: readonly Tool[] = [
         $defs: {
           "tunnel_api-response-common": tunnel_api$$response$$common,
           "tunnel_api-response-common-failure": tunnel_api$$response$$common$$failure,
+          "tunnel_hostname_record": tunnel_hostname_record,
+          "tunnel_hostname_record_response_single": tunnel_hostname_record_response_single,
           "tunnel_messages": tunnel_messages,
-          "tunnel_tunnel_hostname": tunnel_tunnel_hostname,
-          "tunnel_tunnel_hostname_response_single": tunnel_tunnel_hostname_response_single,
         },
       },
     },
@@ -446,13 +465,13 @@ export const tools: readonly Tool[] = [
       additionalProperties: false,
     },
     outputSchema: {
-      "$ref": "#/$defs/tunnel_tunnel_hostname_response_collection",
+      "$ref": "#/$defs/tunnel_hostname_record_response_collection",
       $defs: {
         "tunnel_api-response-common": tunnel_api$$response$$common,
+        "tunnel_hostname_record": tunnel_hostname_record,
+        "tunnel_hostname_record_response_collection": tunnel_hostname_record_response_collection,
         "tunnel_messages": tunnel_messages,
         "tunnel_result_info": tunnel_result_info,
-        "tunnel_tunnel_hostname": tunnel_tunnel_hostname,
-        "tunnel_tunnel_hostname_response_collection": tunnel_tunnel_hostname_response_collection,
       },
     },
     annotations: {
@@ -475,23 +494,37 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
+          "Connectivity Directory Read",
+          "Connectivity Directory Bind",
+          "Connectivity Directory Admin",
           "Cloudflare One Connectors Write",
           "Cloudflare One Connectors Read",
           "Cloudflare One Connector: cloudflared Write",
           "Cloudflare One Connector: cloudflared Read",
           "Cloudflare Tunnel Write",
           "Cloudflare Tunnel Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams-connector-cloudflared.read",
+          "teams-connectors.read",
+          "connectivity-directory.read",
+          "argotunnel.read",
+          "connectivity-directory.bind",
+          "teams-connector-cloudflared.write",
+          "connectivity-directory.admin",
+          "teams-connectors.write",
+          "argotunnel.write"
         ]
       },
       responses: {
         schemas: {
           "200": {
-            "$ref": "#/$defs/tunnel_tunnel_hostname_response_collection"
+            "$ref": "#/$defs/tunnel_hostname_record_response_collection"
           },
           "4XX": {
             "allOf": [
               {
-                "$ref": "#/$defs/tunnel_tunnel_hostname_response_collection"
+                "$ref": "#/$defs/tunnel_hostname_record_response_collection"
               },
               {
                 "$ref": "#/$defs/tunnel_api-response-common-failure"
@@ -502,10 +535,10 @@ export const tools: readonly Tool[] = [
         $defs: {
           "tunnel_api-response-common": tunnel_api$$response$$common,
           "tunnel_api-response-common-failure": tunnel_api$$response$$common$$failure,
+          "tunnel_hostname_record": tunnel_hostname_record,
+          "tunnel_hostname_record_response_collection": tunnel_hostname_record_response_collection,
           "tunnel_messages": tunnel_messages,
           "tunnel_result_info": tunnel_result_info,
-          "tunnel_tunnel_hostname": tunnel_tunnel_hostname,
-          "tunnel_tunnel_hostname_response_collection": tunnel_tunnel_hostname_response_collection,
         },
       },
     },

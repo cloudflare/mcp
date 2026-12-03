@@ -302,6 +302,32 @@ describe('Forge account-or-zone paths', () => {
     })
   })
 
+  it('fills in the methods a concrete path the spec lists on its own lacks', () => {
+    const template = '/{account_or_zone}/{account_or_zone_id}/access/apps/{app_id}'
+    const combined = merged.paths[template]
+    const spec = {
+      ...merged,
+      // As in api-schemas, the concrete path comes before the merged one.
+      paths: {
+        '/zones/{zone_id}/access/apps/{app_id}': { get: { summary: 'Zone-only entry' } },
+        [template]: { ...combined, patch: { ...combined.get, summary: 'Update an application' } }
+      }
+    }
+
+    const { paths } = processSpec(spec)
+
+    const zone = paths['/zones/{zone_id}/access/apps/{app_id}']
+    expect(zone.get).toMatchObject({ summary: 'Zone-only entry' })
+    expect(zone.patch).toMatchObject({ summary: 'Update an application' })
+    expect(
+      (zone.patch as { parameters: Array<{ name: string }> }).parameters.map((p) => p.name)
+    ).toEqual(['zone_id', 'app_id'])
+    expect(Object.keys(paths['/accounts/{account_id}/access/apps/{app_id}'])).toEqual([
+      'get',
+      'patch'
+    ])
+  })
+
   it('counts products for both split paths', () => {
     expect(extractProducts(merged)).toEqual(['access'])
   })

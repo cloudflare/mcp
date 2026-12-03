@@ -4,9 +4,69 @@
 import type { JSONObject } from "@modelcontextprotocol/server";
 
 /**
- * The schema of `dlp_RiskEvent` in responses.
+ * The schema of `risk-scoring_Empty` in responses.
  */
-export const dlp_RiskEvent: JSONObject = {
+export const risk$$scoring_Empty: JSONObject = {
+  "oneOf": [
+    {
+      "type": "object"
+    },
+    {
+      "type": "null"
+    }
+  ]
+};
+
+/**
+ * The schema of `risk-scoring_EmptyResponse` in responses.
+ */
+export const risk$$scoring_EmptyResponse: JSONObject = {
+  "allOf": [
+    {
+      "$ref": "#/$defs/risk-scoring_api-response-single"
+    },
+    {
+      "properties": {
+        "result": {
+          "$ref": "#/$defs/risk-scoring_Empty"
+        }
+      },
+      "type": "object"
+    }
+  ]
+};
+
+/**
+ * The schema of `risk-scoring_ResultInfo` in responses.
+ */
+export const risk$$scoring_ResultInfo: JSONObject = {
+  "properties": {
+    "count": {
+      "type": "integer"
+    },
+    "page": {
+      "type": "integer"
+    },
+    "per_page": {
+      "type": "integer"
+    },
+    "total_count": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "count",
+    "page",
+    "per_page",
+    "total_count"
+  ],
+  "type": "object"
+};
+
+/**
+ * The schema of `risk-scoring_RiskEvent` in responses.
+ */
+export const risk$$scoring_RiskEvent: JSONObject = {
   "properties": {
     "event_details": {
       "type": "object"
@@ -16,6 +76,9 @@ export const dlp_RiskEvent: JSONObject = {
     },
     "name": {
       "type": "string"
+    },
+    "points": {
+      "type": "integer"
     },
     "risk_level": {
       "enum": [
@@ -34,6 +97,7 @@ export const dlp_RiskEvent: JSONObject = {
   "required": [
     "id",
     "name",
+    "points",
     "risk_level",
     "timestamp"
   ],
@@ -41,16 +105,16 @@ export const dlp_RiskEvent: JSONObject = {
 };
 
 /**
- * The schema of `dlp_RiskEvents` in responses.
+ * The schema of `risk-scoring_RiskEvents` in responses.
  */
-export const dlp_RiskEvents: JSONObject = {
+export const risk$$scoring_RiskEvents: JSONObject = {
   "properties": {
     "email": {
       "type": "string"
     },
     "events": {
       "items": {
-        "$ref": "#/$defs/dlp_RiskEvent"
+        "$ref": "#/$defs/risk-scoring_RiskEvent"
       },
       "type": "array"
     },
@@ -81,40 +145,27 @@ export const dlp_RiskEvents: JSONObject = {
   "required": [
     "email",
     "events",
+    "last_reset_time",
     "name"
   ],
   "type": "object"
 };
 
 /**
- * The schema of `dlp_api-response-collection` in responses.
+ * The schema of `risk-scoring_RiskEventsResponse` in responses.
  */
-export const dlp_api$$response$$collection: JSONObject = {
+export const risk$$scoring_RiskEventsResponse: JSONObject = {
   "allOf": [
     {
-      "$ref": "#/$defs/dlp_api-response-common"
+      "$ref": "#/$defs/risk-scoring_api-response-single"
     },
     {
       "properties": {
+        "result": {
+          "$ref": "#/$defs/risk-scoring_RiskEvents"
+        },
         "result_info": {
-          "properties": {
-            "count": {
-              "type": "number"
-            },
-            "page": {
-              "type": "number"
-            },
-            "per_page": {
-              "type": "number"
-            },
-            "total_count": {
-              "type": "number"
-            },
-            "total_pages": {
-              "type": "number"
-            }
-          },
-          "type": "object"
+          "$ref": "#/$defs/risk-scoring_ResultInfo"
         }
       },
       "type": "object"
@@ -123,15 +174,15 @@ export const dlp_api$$response$$collection: JSONObject = {
 };
 
 /**
- * The schema of `dlp_api-response-common` in responses.
+ * The schema of `risk-scoring_api-response-common` in responses.
  */
-export const dlp_api$$response$$common: JSONObject = {
+export const risk$$scoring_api$$response$$common: JSONObject = {
   "properties": {
     "errors": {
-      "$ref": "#/$defs/dlp_messages"
+      "$ref": "#/$defs/risk-scoring_messages"
     },
     "messages": {
-      "$ref": "#/$defs/dlp_messages"
+      "$ref": "#/$defs/risk-scoring_messages"
     },
     "success": {
       "enum": [
@@ -146,4 +197,74 @@ export const dlp_api$$response$$common: JSONObject = {
     "success"
   ],
   "type": "object"
+};
+
+/**
+ * The schema of `risk-scoring_api-response-common-failure` in responses.
+ */
+export const risk$$scoring_api$$response$$common$$failure: JSONObject = {
+  "properties": {
+    "errors": {
+      "$ref": "#/$defs/risk-scoring_messages"
+    },
+    "messages": {
+      "$ref": "#/$defs/risk-scoring_messages"
+    },
+    "result": {
+      "type": "null"
+    },
+    "success": {
+      "enum": [
+        false
+      ],
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "errors",
+    "messages",
+    "result",
+    "success"
+  ],
+  "type": "object"
+};
+
+/**
+ * The schema of `risk-scoring_api-response-single` in responses.
+ */
+export const risk$$scoring_api$$response$$single: JSONObject = {
+  "$ref": "#/$defs/risk-scoring_api-response-common"
+};
+
+/**
+ * The schema of `risk-scoring_messages` in responses.
+ */
+export const risk$$scoring_messages: JSONObject = {
+  "items": {
+    "properties": {
+      "code": {
+        "type": "integer"
+      },
+      "documentation_url": {
+        "type": "string"
+      },
+      "message": {
+        "type": "string"
+      },
+      "source": {
+        "properties": {
+          "pointer": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "required": [
+      "code",
+      "message"
+    ],
+    "type": "object"
+  },
+  "type": "array"
 };

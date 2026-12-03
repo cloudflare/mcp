@@ -88,6 +88,10 @@ export const abuse$$reports_MitigationListItem: JSONObject = {
     "id": {
       "type": "string"
     },
+    "scheduled_removal_date": {
+      "format": "date-time",
+      "type": "string"
+    },
     "status": {
       "enum": [
         "pending",

@@ -30,13 +30,16 @@ import {
   MCP_APP_TOOLS,
   mcpAppNamed
 } from '../mcp-apps/registry'
-import type { AppContext } from '../mcp-apps/define'
+import { APP_TOOL_CALL_REFUSED, toolSignal } from '../mcp-apps/define'
+import type { AppContext, AppToolCallCheck } from '../mcp-apps/define'
+import { ApiReadError, apiReader } from '../mcp-apps/api-read'
 import { stringifyResponse } from '../truncate'
 import type { AuthProps } from '../auth/types'
 import { acceptedPermissions } from '../api-permissions'
 import type { Connection } from '../api-permissions'
 import { apiCallResult } from './api-call-result'
-import { toolError } from './tool-error'
+import { permissionsToAskFor, requestPermissions } from '../ruleset-permissions'
+import { NOT_SENT_META, notSentError, toolError } from './tool-error'
 import { binaryContent, bodyValue, readResponse } from './response-body'
 import type { ScopeChallenge } from '../scope-challenge'
 import type { CallPlan } from '../forge-tools/plan'
@@ -66,7 +69,7 @@ function forgeTools() {
 }
 
 /**
- * Serve the direct tools forge generates from `openapi.forge.json`
+ * Serve the direct tools forge generates from the pinned `openapi.json`
  * (`?codemode=false`), alongside `docs` and `whoami`.
  *
  * The generated tools live in the forge tools service, a Worker of their own,
@@ -119,7 +122,11 @@ export function registerForgeTools(
       } else if (name === SUBMIT_FEEDBACK_TOOL.name && feedbackTools().length > 0) {
         result = await runSubmitFeedbackTool(args, 'direct', props)
       } else if (app) {
-        result = await app.call(args, { props, connection, scopeChallenge, view: mcpApps }, ctx)
+        result = await app.call(
+          args,
+          { props, connection, scopeChallenge, view: mcpApps, formatResult },
+          ctx
+        )
       } else {
         result = await callGeneratedTool(name, args, props, formatResult, ctx, {
           connection,
@@ -168,13 +175,19 @@ export async function callGeneratedTool(
  * Each is served as the direct tools serve it: planned and checked against
  * its input schema by the forge tools service, sent with the session's token,
  * with the same refusal explanations and step-up, and never truncated, since
- * the view reads the result.
+ * the view reads the result. Before that, the Apps that write with the tool
+ * decide whether to serve the call ({@link appToolCallRefusal}), with the
+ * session's read-only reader; a read that fails refuses it.
  */
 export function registerAppGeneratedTools(
   server: McpServer,
   context: AppContext,
   tools: ReadonlyArray<Tool> = MCP_APP_GENERATED_TOOLS,
-  refusal: (name: string, args: ToolArguments) => string | undefined = appToolCallRefusal
+  refusal: (
+    name: string,
+    args: ToolArguments,
+    check: AppToolCallCheck
+  ) => Promise<string | undefined> = appToolCallRefusal
 ): void {
   for (const tool of tools) {
     server.registerTool(
@@ -186,16 +199,29 @@ export function registerAppGeneratedTools(
         ...(tool._meta && { _meta: tool._meta }),
         inputSchema: listedAs(tool.inputSchema)
       },
-      (args: ToolArguments, ctx: ServerContext) => {
+      async (args: ToolArguments, ctx: ServerContext) => {
         // Listed for the App only, which hides the tool but doesn't limit it: only what an App's view writes.
-        const refused = refusal(tool.name, args)
+        const reader = apiReader(context, toolSignal(ctx), 'app_tool_call_check')
+        let refused: string | undefined
+        try {
+          refused = await refusal(tool.name, args, { reader })
+        } catch (error) {
+          // A read the check needed failed: its explained error, with the step-up. The write was never sent.
+          if (error instanceof ApiReadError) {
+            return { ...error.result, _meta: { ...error.result._meta, [NOT_SENT_META]: true } }
+          }
+          const why = error instanceof Error ? error.message : String(error)
+          return notSentError(
+            `${APP_TOOL_CALL_REFUSED(tool.name)} Checking this call failed: ${why}`
+          )
+        }
         return refused === undefined
           ? callGeneratedTool(tool.name, args, context.props, stringifyResponse, ctx, {
               connection: context.connection,
               scopeChallenge: context.scopeChallenge,
               structured: false
             })
-          : toolError(refused)
+          : notSentError(refused)
       }
     )
   }
@@ -291,12 +317,18 @@ async function callForgeTool(
     })
   }
 
+  const path = new URL(plan.url).pathname.slice(new URL(env.CLOUDFLARE_API_BASE).pathname.length)
   const toolResult = apiCallResult(
     {
       method: plan.method,
-      path: new URL(plan.url).pathname.slice(new URL(env.CLOUDFLARE_API_BASE).pathname.length),
+      path,
       template: plan.template,
-      permissions: acceptedPermissions({ [PERMISSIONS_EXTENSION]: plan.permissions }),
+      permissions: requestPermissions(
+        plan.method,
+        path,
+        acceptedPermissions({ [PERMISSIONS_EXTENSION]: plan.permissions })
+      ),
+      askFor: permissionsToAskFor(plan.method, path),
       status: response.status,
       body: result
     },

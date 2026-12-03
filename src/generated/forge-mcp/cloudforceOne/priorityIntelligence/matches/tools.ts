@@ -343,6 +343,10 @@ export const tools: readonly Tool[] = [
           "Cloudforce One Write",
           "Cloudforce One Read"
         ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
+        ],
         "x-stability": "beta"
       },
       responses: {
@@ -1117,6 +1121,10 @@ export const tools: readonly Tool[] = [
           "Cloudforce One Write",
           "Cloudforce One Read"
         ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
+        ],
         "x-stability": "beta"
       },
       responses: {
@@ -1634,6 +1642,10 @@ export const tools: readonly Tool[] = [
           "Cloudforce One Write",
           "Cloudforce One Read"
         ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
+        ],
         "x-stability": "beta"
       },
       responses: {
@@ -1782,6 +1794,10 @@ export const tools: readonly Tool[] = [
           "Cloudforce One Write",
           "Cloudforce One Read"
         ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
+        ],
         "x-stability": "beta"
       },
       responses: {
@@ -1844,7 +1860,7 @@ export const tools: readonly Tool[] = [
     },
   },
   {
-    name: "cloudforceOne_priorityIntelligence_matches_update",
+    name: "cloudforceOne_priorityIntelligence_matches_triage",
     title: "Triage a priority intelligence requirement's matched events",
     description: "Sets `triage_state` (`new`, `relevant`, or `not_relevant`) on up to 100 matches. Matches that do not exist, or are in datasets the account can no longer read, are returned in `not_found`. Setting `new` clears `triaged_at` and `triaged_by`. Requires the Threat Events entitlement.\n\nPATCH /accounts/{account_id}/cloudforce-one/v2/priority-intelligence/{priority_id}/matches",
     inputSchema: {
@@ -1930,6 +1946,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
         ],
         "x-stability": "beta"
       },
