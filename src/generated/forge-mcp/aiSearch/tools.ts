@@ -559,6 +559,10 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/ai-search/namespaces/${"namespace"}/instances/${"id"}/chat/completions`,
       body: { mediaTypes: ["application/json"] },
       extensions: {
+        "x-api-token-group": [
+          "AI Search Write",
+          "Auto Rag Write"
+        ],
         "x-cfPermissionsRequired": {
           "enum": [
             "com.cloudflare.api.account.ai-search"
@@ -570,6 +574,10 @@ export const tools: readonly Tool[] = [
           "free": true,
           "pro": true
         },
+        "x-forge-oauth-scopes": [
+          "rag.write",
+          "ai-search.write"
+        ],
         "x-forge-params": {
           "id": {
             "description": "AI Search instance ID."
@@ -1182,7 +1190,7 @@ export const tools: readonly Tool[] = [
                     },
                     "keyword_tokenizer": {
                       "default": "porter",
-                      "description": "Tokenizer used for keyword search indexing. porter provides word-level tokenization with Porter stemming (good for natural language queries). trigram enables character-level substring matching (good for partial matches, code, identifiers). Changing this triggers a full re-index. Defaults to porter.",
+                      "description": "Tokenizer used for keyword search indexing. porter provides word-level tokenization with Porter stemming (good for natural language queries). trigram enables character-level substring matching (good for partial matches, code, identifiers). Changing this rebuilds the keyword index and triggers a full re-index. Defaults to porter on create; on update, omitting it keeps the current tokenizer.",
                       "enum": [
                         "porter",
                         "trigram"
@@ -1513,6 +1521,16 @@ export const tools: readonly Tool[] = [
                         },
                         "parse_options": {
                           "properties": {
+                            "browser_rendering_wait_until": {
+                              "description": "Page load event Browser Rendering waits for before capturing content. Defaults to `networkidle2` when omitted. Use `load` or `domcontentloaded` for pages that keep network connections open and never reach network idle. Ignored when `use_browser_rendering` is false.",
+                              "enum": [
+                                "load",
+                                "domcontentloaded",
+                                "networkidle0",
+                                "networkidle2"
+                              ],
+                              "type": "string"
+                            },
                             "content_selector": {
                               "description": "List of path-to-selector mappings for extracting specific content from crawled pages. Each entry pairs a URL glob pattern with a CSS selector. The first matching path wins. The crawler stores and indexes only the matched HTML fragment. Omit the field to disable content selection; the API rejects empty arrays.",
                               "items": {
@@ -2126,6 +2144,15 @@ export const tools: readonly Tool[] = [
                         },
                         "parse_options": {
                           "properties": {
+                            "browser_rendering_wait_until": {
+                              "enum": [
+                                "load",
+                                "domcontentloaded",
+                                "networkidle0",
+                                "networkidle2"
+                              ],
+                              "type": "string"
+                            },
                             "content_selector": {
                               "items": {
                                 "properties": {
@@ -2252,6 +2279,10 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/ai-search/namespaces/${"namespace"}/instances`,
       body: { mediaTypes: ["application/json"] },
       extensions: {
+        "x-api-token-group": [
+          "AI Search Write",
+          "Auto Rag Write"
+        ],
         "x-cfPermissionsRequired": {
           "enum": [
             "com.cloudflare.api.account.ai-search"
@@ -2263,6 +2294,10 @@ export const tools: readonly Tool[] = [
           "free": true,
           "pro": true
         },
+        "x-forge-oauth-scopes": [
+          "rag.write",
+          "ai-search.write"
+        ],
         "x-forge-params": {
           "id": {
             "description": "Unique ID for the new AI Search instance.",
@@ -2765,6 +2800,15 @@ export const tools: readonly Tool[] = [
                               },
                               "parse_options": {
                                 "properties": {
+                                  "browser_rendering_wait_until": {
+                                    "enum": [
+                                      "load",
+                                      "domcontentloaded",
+                                      "networkidle0",
+                                      "networkidle2"
+                                    ],
+                                    "type": "string"
+                                  },
                                   "content_selector": {
                                     "items": {
                                       "properties": {
@@ -3597,6 +3641,15 @@ export const tools: readonly Tool[] = [
                         },
                         "parse_options": {
                           "properties": {
+                            "browser_rendering_wait_until": {
+                              "enum": [
+                                "load",
+                                "domcontentloaded",
+                                "networkidle0",
+                                "networkidle2"
+                              ],
+                              "type": "string"
+                            },
                             "content_selector": {
                               "items": {
                                 "properties": {
@@ -3722,6 +3775,10 @@ export const tools: readonly Tool[] = [
       path: "/accounts/{account_id}/ai-search/namespaces/{namespace}/instances/{id}",
       pathOf: encodePath`/accounts/${"account_id"}/ai-search/namespaces/${"namespace"}/instances/${"id"}`,
       extensions: {
+        "x-api-token-group": [
+          "AI Search Write",
+          "Auto Rag Write"
+        ],
         "x-cfPermissionsRequired": {
           "enum": [
             "com.cloudflare.api.account.ai-search"
@@ -3733,6 +3790,10 @@ export const tools: readonly Tool[] = [
           "free": true,
           "pro": true
         },
+        "x-forge-oauth-scopes": [
+          "rag.write",
+          "ai-search.write"
+        ],
         "x-forge-params": {
           "id": {
             "description": "AI Search instance ID."
@@ -4225,6 +4286,15 @@ export const tools: readonly Tool[] = [
                               },
                               "parse_options": {
                                 "properties": {
+                                  "browser_rendering_wait_until": {
+                                    "enum": [
+                                      "load",
+                                      "domcontentloaded",
+                                      "networkidle0",
+                                      "networkidle2"
+                                    ],
+                                    "type": "string"
+                                  },
                                   "content_selector": {
                                     "items": {
                                       "properties": {
@@ -4923,6 +4993,15 @@ export const tools: readonly Tool[] = [
                         },
                         "parse_options": {
                           "properties": {
+                            "browser_rendering_wait_until": {
+                              "enum": [
+                                "load",
+                                "domcontentloaded",
+                                "networkidle0",
+                                "networkidle2"
+                              ],
+                              "type": "string"
+                            },
                             "content_selector": {
                               "items": {
                                 "properties": {
@@ -5048,6 +5127,13 @@ export const tools: readonly Tool[] = [
       path: "/accounts/{account_id}/ai-search/namespaces/{namespace}/instances/{id}",
       pathOf: encodePath`/accounts/${"account_id"}/ai-search/namespaces/${"namespace"}/instances/${"id"}`,
       extensions: {
+        "x-api-token-group": [
+          "AI Search Metadata Read",
+          "AI Search Write",
+          "AI Search Read",
+          "Auto Rag Write",
+          "Auto Rag Read"
+        ],
         "x-cfPermissionsRequired": {
           "enum": [
             "com.cloudflare.api.account.ai-search"
@@ -5059,6 +5145,13 @@ export const tools: readonly Tool[] = [
           "free": true,
           "pro": true
         },
+        "x-forge-oauth-scopes": [
+          "ai-search.metadata_read",
+          "rag.read",
+          "ai-search.read",
+          "rag.write",
+          "ai-search.write"
+        ],
         "x-forge-params": {
           "id": {
             "description": "AI Search instance ID."
@@ -5551,6 +5644,15 @@ export const tools: readonly Tool[] = [
                               },
                               "parse_options": {
                                 "properties": {
+                                  "browser_rendering_wait_until": {
+                                    "enum": [
+                                      "load",
+                                      "domcontentloaded",
+                                      "networkidle0",
+                                      "networkidle2"
+                                    ],
+                                    "type": "string"
+                                  },
                                   "content_selector": {
                                     "items": {
                                       "properties": {
@@ -6303,6 +6405,15 @@ export const tools: readonly Tool[] = [
                           },
                           "parse_options": {
                             "properties": {
+                              "browser_rendering_wait_until": {
+                                "enum": [
+                                  "load",
+                                  "domcontentloaded",
+                                  "networkidle0",
+                                  "networkidle2"
+                                ],
+                                "type": "string"
+                              },
                               "content_selector": {
                                 "items": {
                                   "properties": {
@@ -6555,6 +6666,13 @@ export const tools: readonly Tool[] = [
         { name: "order_by_direction", explode: true },
       ],
       extensions: {
+        "x-api-token-group": [
+          "AI Search Metadata Read",
+          "AI Search Write",
+          "AI Search Read",
+          "Auto Rag Write",
+          "Auto Rag Read"
+        ],
         "x-cfPermissionsRequired": {
           "enum": [
             "com.cloudflare.api.account.ai-search"
@@ -6566,6 +6684,13 @@ export const tools: readonly Tool[] = [
           "free": true,
           "pro": true
         },
+        "x-forge-oauth-scopes": [
+          "ai-search.metadata_read",
+          "rag.read",
+          "ai-search.read",
+          "rag.write",
+          "ai-search.write"
+        ],
         "x-forge-params": {
           "namespace": {
             "default": "default",
@@ -7105,6 +7230,15 @@ export const tools: readonly Tool[] = [
                                 },
                                 "parse_options": {
                                   "properties": {
+                                    "browser_rendering_wait_until": {
+                                      "enum": [
+                                        "load",
+                                        "domcontentloaded",
+                                        "networkidle0",
+                                        "networkidle2"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "content_selector": {
                                       "items": {
                                         "properties": {
@@ -7459,6 +7593,10 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/ai-search/namespaces/${"namespace"}/instances/${"id"}`,
       body: { mediaTypes: ["application/json"] },
       extensions: {
+        "x-api-token-group": [
+          "AI Search Write",
+          "Auto Rag Write"
+        ],
         "x-cfPermissionsRequired": {
           "enum": [
             "com.cloudflare.api.account.ai-search"
@@ -7470,6 +7608,10 @@ export const tools: readonly Tool[] = [
           "free": true,
           "pro": true
         },
+        "x-forge-oauth-scopes": [
+          "rag.write",
+          "ai-search.write"
+        ],
         "x-forge-params": {
           "id": {
             "description": "AI Search instance ID."
@@ -8210,6 +8352,10 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/ai-search/namespaces/${"name"}/chat/completions`,
       body: { mediaTypes: ["application/json"] },
       extensions: {
+        "x-api-token-group": [
+          "AI Search Write",
+          "Auto Rag Write"
+        ],
         "x-cfPermissionsRequired": {
           "enum": [
             "com.cloudflare.api.account.ai-search"
@@ -8221,6 +8367,10 @@ export const tools: readonly Tool[] = [
           "free": true,
           "pro": true
         },
+        "x-forge-oauth-scopes": [
+          "rag.write",
+          "ai-search.write"
+        ],
         "x-forge-params": {
           "name": {
             "default": "default",
@@ -9162,6 +9312,10 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/ai-search/namespaces/${"name"}/search`,
       body: { mediaTypes: ["application/json"] },
       extensions: {
+        "x-api-token-group": [
+          "AI Search Write",
+          "Auto Rag Write"
+        ],
         "x-cfPermissionsRequired": {
           "enum": [
             "com.cloudflare.api.account.ai-search"
@@ -9173,6 +9327,10 @@ export const tools: readonly Tool[] = [
           "free": true,
           "pro": true
         },
+        "x-forge-oauth-scopes": [
+          "rag.write",
+          "ai-search.write"
+        ],
         "x-forge-params": {
           "name": {
             "default": "default",
@@ -9568,6 +9726,10 @@ export const tools: readonly Tool[] = [
       path: "/accounts/{account_id}/ai-search/namespaces/{namespace}/instances/{id}/purge_cache",
       pathOf: encodePath`/accounts/${"account_id"}/ai-search/namespaces/${"namespace"}/instances/${"id"}/purge_cache`,
       extensions: {
+        "x-api-token-group": [
+          "AI Search Write",
+          "Auto Rag Write"
+        ],
         "x-cfPermissionsRequired": {
           "enum": [
             "com.cloudflare.api.account.ai-search"
@@ -9579,6 +9741,10 @@ export const tools: readonly Tool[] = [
           "free": true,
           "pro": true
         },
+        "x-forge-oauth-scopes": [
+          "rag.write",
+          "ai-search.write"
+        ],
         "x-forge-params": {
           "id": {
             "description": "AI Search instance ID."
@@ -10106,6 +10272,10 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/ai-search/namespaces/${"namespace"}/instances/${"id"}/search`,
       body: { mediaTypes: ["application/json"] },
       extensions: {
+        "x-api-token-group": [
+          "AI Search Write",
+          "Auto Rag Write"
+        ],
         "x-cfPermissionsRequired": {
           "enum": [
             "com.cloudflare.api.account.ai-search"
@@ -10117,6 +10287,10 @@ export const tools: readonly Tool[] = [
           "free": true,
           "pro": true
         },
+        "x-forge-oauth-scopes": [
+          "rag.write",
+          "ai-search.write"
+        ],
         "x-forge-params": {
           "id": {
             "description": "AI Search instance ID."
@@ -10569,6 +10743,13 @@ export const tools: readonly Tool[] = [
       path: "/accounts/{account_id}/ai-search/namespaces/{namespace}/instances/{id}/stats",
       pathOf: encodePath`/accounts/${"account_id"}/ai-search/namespaces/${"namespace"}/instances/${"id"}/stats`,
       extensions: {
+        "x-api-token-group": [
+          "AI Search Metadata Read",
+          "AI Search Write",
+          "AI Search Read",
+          "Auto Rag Write",
+          "Auto Rag Read"
+        ],
         "x-cfPermissionsRequired": {
           "enum": [
             "com.cloudflare.api.account.ai-search"
@@ -10580,6 +10761,13 @@ export const tools: readonly Tool[] = [
           "free": true,
           "pro": true
         },
+        "x-forge-oauth-scopes": [
+          "ai-search.metadata_read",
+          "rag.read",
+          "ai-search.read",
+          "rag.write",
+          "ai-search.write"
+        ],
         "x-forge-params": {
           "id": {
             "description": "AI Search instance ID."
@@ -10860,7 +11048,7 @@ export const tools: readonly Tool[] = [
                     },
                     "keyword_tokenizer": {
                       "default": "porter",
-                      "description": "Tokenizer used for keyword search indexing. porter provides word-level tokenization with Porter stemming (good for natural language queries). trigram enables character-level substring matching (good for partial matches, code, identifiers). Changing this triggers a full re-index. Defaults to porter.",
+                      "description": "Tokenizer used for keyword search indexing. porter provides word-level tokenization with Porter stemming (good for natural language queries). trigram enables character-level substring matching (good for partial matches, code, identifiers). Changing this rebuilds the keyword index and triggers a full re-index. Defaults to porter on create; on update, omitting it keeps the current tokenizer.",
                       "enum": [
                         "porter",
                         "trigram"
@@ -11190,6 +11378,16 @@ export const tools: readonly Tool[] = [
                         },
                         "parse_options": {
                           "properties": {
+                            "browser_rendering_wait_until": {
+                              "description": "Page load event Browser Rendering waits for before capturing content. Defaults to `networkidle2` when omitted. Use `load` or `domcontentloaded` for pages that keep network connections open and never reach network idle. Ignored when `use_browser_rendering` is false.",
+                              "enum": [
+                                "load",
+                                "domcontentloaded",
+                                "networkidle0",
+                                "networkidle2"
+                              ],
+                              "type": "string"
+                            },
                             "content_selector": {
                               "description": "List of path-to-selector mappings for extracting specific content from crawled pages. Each entry pairs a URL glob pattern with a CSS selector. The first matching path wins. The crawler stores and indexes only the matched HTML fragment. Omit the field to disable content selection; the API rejects empty arrays.",
                               "items": {
@@ -11838,6 +12036,15 @@ export const tools: readonly Tool[] = [
                         },
                         "parse_options": {
                           "properties": {
+                            "browser_rendering_wait_until": {
+                              "enum": [
+                                "load",
+                                "domcontentloaded",
+                                "networkidle0",
+                                "networkidle2"
+                              ],
+                              "type": "string"
+                            },
                             "content_selector": {
                               "items": {
                                 "properties": {
@@ -11964,6 +12171,10 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/ai-search/namespaces/${"namespace"}/instances/${"id"}`,
       body: { mediaTypes: ["application/json"] },
       extensions: {
+        "x-api-token-group": [
+          "AI Search Write",
+          "Auto Rag Write"
+        ],
         "x-cfPermissionsRequired": {
           "enum": [
             "com.cloudflare.api.account.ai-search"
@@ -11975,6 +12186,10 @@ export const tools: readonly Tool[] = [
           "free": true,
           "pro": true
         },
+        "x-forge-oauth-scopes": [
+          "rag.write",
+          "ai-search.write"
+        ],
         "x-forge-params": {
           "id": {
             "description": "AI Search instance ID."
@@ -12473,6 +12688,15 @@ export const tools: readonly Tool[] = [
                               },
                               "parse_options": {
                                 "properties": {
+                                  "browser_rendering_wait_until": {
+                                    "enum": [
+                                      "load",
+                                      "domcontentloaded",
+                                      "networkidle0",
+                                      "networkidle2"
+                                    ],
+                                    "type": "string"
+                                  },
                                   "content_selector": {
                                     "items": {
                                       "properties": {

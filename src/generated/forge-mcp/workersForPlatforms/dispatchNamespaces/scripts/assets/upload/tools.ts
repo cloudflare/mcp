@@ -82,6 +82,12 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/workers/dispatch/namespaces/${"dispatch_namespace"}/scripts/${"script_name"}/assets-upload-session`,
       body: { mediaTypes: ["application/json"] },
       extensions: {
+        "x-api-token-group": [
+          "Workers Scripts Write",
+          "Workers Admin",
+          "Workers Namespace Admin",
+          "Workers Namespace Editor"
+        ],
         "x-fern-audiences": [
           "sdk"
         ]

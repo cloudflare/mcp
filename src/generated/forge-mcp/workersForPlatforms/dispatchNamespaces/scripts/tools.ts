@@ -89,7 +89,7 @@ import {
   workers_limits,
   workers_migration_step,
   workers_migration_tag_conditions,
-  workers_multipart$$script,
+  workers_multipart$$script$$metadata,
   workers_multiple_step_migrations,
   workers_observability$$2 as workers_observability$$2$,
   workers_placement_info as workers_placement_info$,
@@ -104,6 +104,7 @@ import {
   workers_namespace$$script$$response,
   workers_namespace$$script$$response$$single,
 } from "./outputs.js";
+import { workers_multipart$$script } from "./schemas.js";
 
 /**
  * The tools of `workersForPlatforms.dispatchNamespaces.scripts`.
@@ -181,10 +182,17 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
-          "Workers Scripts Write"
+          "Workers Scripts Write",
+          "Workers Admin",
+          "Workers Namespace Admin",
+          "Workers Namespace Editor"
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -274,7 +282,14 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
-          "Workers Scripts Write"
+          "Workers Scripts Write",
+          "Workers Admin",
+          "Workers Namespace Admin",
+          "Workers Namespace Editor"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -374,7 +389,24 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Workers Tail Read",
           "Workers Scripts Write",
-          "Workers Scripts Read"
+          "Workers Scripts Read",
+          "Workers Admin",
+          "Workers Editor",
+          "Workers Content Read-Only",
+          "Workers Metadata Read-Only",
+          "Workers Namespace Admin",
+          "Workers Namespace Editor",
+          "Workers Namespace Content Read-Only",
+          "Workers Namespace Metadata Read-Only"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-tail.read",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -519,7 +551,24 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Workers Tail Read",
           "Workers Scripts Write",
-          "Workers Scripts Read"
+          "Workers Scripts Read",
+          "Workers Admin",
+          "Workers Editor",
+          "Workers Content Read-Only",
+          "Workers Metadata Read-Only",
+          "Workers Namespace Admin",
+          "Workers Namespace Editor",
+          "Workers Namespace Content Read-Only",
+          "Workers Namespace Metadata Read-Only"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-tail.read",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -716,6 +765,7 @@ export const tools: readonly Tool[] = [
         "workers_migration_step": workers_migration_step,
         "workers_migration_tag_conditions": workers_migration_tag_conditions,
         "workers_multipart-script": workers_multipart$$script,
+        "workers_multipart-script-metadata": workers_multipart$$script$$metadata,
         "workers_multiple_step_migrations": workers_multiple_step_migrations,
         "workers_observability-2": workers_observability$$2$,
         "workers_placement_info": workers_placement_info$,
@@ -772,10 +822,17 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/javascript", "multipart/form-data", "text/javascript"] },
       extensions: {
         "x-api-token-group": [
-          "Workers Scripts Write"
+          "Workers Scripts Write",
+          "Workers Admin",
+          "Workers Namespace Admin",
+          "Workers Namespace Editor"
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.admin"
         ]
       },
       responses: {

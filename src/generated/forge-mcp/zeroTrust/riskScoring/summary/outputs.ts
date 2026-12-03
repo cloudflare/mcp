@@ -4,13 +4,13 @@
 import type { JSONObject } from "@modelcontextprotocol/server";
 
 /**
- * The schema of `dlp_RiskSummary` in responses.
+ * The schema of `risk-scoring_RiskSummary` in responses.
  */
-export const dlp_RiskSummary: JSONObject = {
+export const risk$$scoring_RiskSummary: JSONObject = {
   "properties": {
     "users": {
       "items": {
-        "$ref": "#/$defs/dlp_UserRiskInfo"
+        "$ref": "#/$defs/risk-scoring_UserRiskInfo"
       },
       "type": "array"
     }
@@ -22,9 +22,31 @@ export const dlp_RiskSummary: JSONObject = {
 };
 
 /**
- * The schema of `dlp_UserRiskInfo` in responses.
+ * The schema of `risk-scoring_RiskSummaryResponse` in responses.
  */
-export const dlp_UserRiskInfo: JSONObject = {
+export const risk$$scoring_RiskSummaryResponse: JSONObject = {
+  "allOf": [
+    {
+      "$ref": "#/$defs/risk-scoring_api-response-single"
+    },
+    {
+      "properties": {
+        "result": {
+          "$ref": "#/$defs/risk-scoring_RiskSummary"
+        },
+        "result_info": {
+          "$ref": "#/$defs/risk-scoring_ResultInfo"
+        }
+      },
+      "type": "object"
+    }
+  ]
+};
+
+/**
+ * The schema of `risk-scoring_UserRiskInfo` in responses.
+ */
+export const risk$$scoring_UserRiskInfo: JSONObject = {
   "properties": {
     "email": {
       "type": "string"
@@ -38,6 +60,7 @@ export const dlp_UserRiskInfo: JSONObject = {
     },
     "max_risk_level": {
       "enum": [
+        "unset",
         "info",
         "low",
         "medium",

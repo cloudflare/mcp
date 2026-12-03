@@ -3,18 +3,18 @@
 
 import { OPERATION, type Tool, encodePath } from "../_/tool.js";
 import {
-  organizations$$api_Organization,
-  organizations$$api_OrganizationFlags,
-  organizations$$api_PageTokenResultInfo,
-  organizations$$api_Profile,
-  organizations$$api_V4ErrorResponse,
-  organizations$$api_V4Message,
+  organizations_Organization,
+  organizations_OrganizationFlags,
+  organizations_PageTokenResultInfo,
+  organizations_Profile,
+  organizations_V4ErrorResponse,
+  organizations_V4Message,
 } from "../outputs.js";
-import { organizations$$api_DeleteOrganizationResult } from "./outputs.js";
+import { organizations_DeleteOrganizationResult } from "./outputs.js";
 import {
-  organizations$$api_CreateOrganizationProfileRequest,
-  organizations$$api_CreateOrganizationRequest,
-  organizations$$api_ModifyOrganizationRequest,
+  organizations_CreateOrganizationProfileRequest,
+  organizations_CreateOrganizationRequest,
+  organizations_ModifyOrganizationRequest,
 } from "./schemas.js";
 
 /**
@@ -29,7 +29,7 @@ export const tools: readonly Tool[] = [
       type: "object",
       properties: {
         "body": {
-          "$ref": "#/$defs/organizations-api_CreateOrganizationRequest"
+          "$ref": "#/$defs/organizations_CreateOrganizationRequest"
         }
       },
       required: [
@@ -37,8 +37,8 @@ export const tools: readonly Tool[] = [
       ],
       additionalProperties: false,
       $defs: {
-        "organizations-api_CreateOrganizationProfileRequest": organizations$$api_CreateOrganizationProfileRequest,
-        "organizations-api_CreateOrganizationRequest": organizations$$api_CreateOrganizationRequest,
+        "organizations_CreateOrganizationProfileRequest": organizations_CreateOrganizationProfileRequest,
+        "organizations_CreateOrganizationRequest": organizations_CreateOrganizationRequest,
       },
     },
     outputSchema: {
@@ -52,12 +52,12 @@ export const tools: readonly Tool[] = [
         },
         "messages": {
           "items": {
-            "$ref": "#/$defs/organizations-api_V4Message"
+            "$ref": "#/$defs/organizations_V4Message"
           },
           "type": "array"
         },
         "result": {
-          "$ref": "#/$defs/organizations-api_Organization"
+          "$ref": "#/$defs/organizations_Organization"
         },
         "success": {
           "enum": [
@@ -74,10 +74,10 @@ export const tools: readonly Tool[] = [
       ],
       "type": "object",
       $defs: {
-        "organizations-api_Organization": organizations$$api_Organization,
-        "organizations-api_OrganizationFlags": organizations$$api_OrganizationFlags,
-        "organizations-api_Profile": organizations$$api_Profile,
-        "organizations-api_V4Message": organizations$$api_V4Message,
+        "organizations_Organization": organizations_Organization,
+        "organizations_OrganizationFlags": organizations_OrganizationFlags,
+        "organizations_Profile": organizations_Profile,
+        "organizations_V4Message": organizations_V4Message,
       },
     },
     annotations: {
@@ -95,6 +95,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "User Details Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "user-details.write"
         ]
       },
       responses: {
@@ -110,12 +113,12 @@ export const tools: readonly Tool[] = [
               },
               "messages": {
                 "items": {
-                  "$ref": "#/$defs/organizations-api_V4Message"
+                  "$ref": "#/$defs/organizations_V4Message"
                 },
                 "type": "array"
               },
               "result": {
-                "$ref": "#/$defs/organizations-api_Organization"
+                "$ref": "#/$defs/organizations_Organization"
               },
               "success": {
                 "enum": [
@@ -133,18 +136,18 @@ export const tools: readonly Tool[] = [
             "type": "object"
           },
           "4XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           },
           "5XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           }
         },
         $defs: {
-          "organizations-api_Organization": organizations$$api_Organization,
-          "organizations-api_OrganizationFlags": organizations$$api_OrganizationFlags,
-          "organizations-api_Profile": organizations$$api_Profile,
-          "organizations-api_V4ErrorResponse": organizations$$api_V4ErrorResponse,
-          "organizations-api_V4Message": organizations$$api_V4Message,
+          "organizations_Organization": organizations_Organization,
+          "organizations_OrganizationFlags": organizations_OrganizationFlags,
+          "organizations_Profile": organizations_Profile,
+          "organizations_V4ErrorResponse": organizations_V4ErrorResponse,
+          "organizations_V4Message": organizations_V4Message,
         },
       },
     },
@@ -186,12 +189,12 @@ export const tools: readonly Tool[] = [
         },
         "messages": {
           "items": {
-            "$ref": "#/$defs/organizations-api_V4Message"
+            "$ref": "#/$defs/organizations_V4Message"
           },
           "type": "array"
         },
         "result": {
-          "$ref": "#/$defs/organizations-api_DeleteOrganizationResult"
+          "$ref": "#/$defs/organizations_DeleteOrganizationResult"
         },
         "success": {
           "enum": [
@@ -208,8 +211,8 @@ export const tools: readonly Tool[] = [
       ],
       "type": "object",
       $defs: {
-        "organizations-api_DeleteOrganizationResult": organizations$$api_DeleteOrganizationResult,
-        "organizations-api_V4Message": organizations$$api_V4Message,
+        "organizations_DeleteOrganizationResult": organizations_DeleteOrganizationResult,
+        "organizations_V4Message": organizations_V4Message,
       },
     },
     annotations: {
@@ -236,12 +239,12 @@ export const tools: readonly Tool[] = [
               },
               "messages": {
                 "items": {
-                  "$ref": "#/$defs/organizations-api_V4Message"
+                  "$ref": "#/$defs/organizations_V4Message"
                 },
                 "type": "array"
               },
               "result": {
-                "$ref": "#/$defs/organizations-api_DeleteOrganizationResult"
+                "$ref": "#/$defs/organizations_DeleteOrganizationResult"
               },
               "success": {
                 "enum": [
@@ -259,16 +262,16 @@ export const tools: readonly Tool[] = [
             "type": "object"
           },
           "4XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           },
           "5XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           }
         },
         $defs: {
-          "organizations-api_DeleteOrganizationResult": organizations$$api_DeleteOrganizationResult,
-          "organizations-api_V4ErrorResponse": organizations$$api_V4ErrorResponse,
-          "organizations-api_V4Message": organizations$$api_V4Message,
+          "organizations_DeleteOrganizationResult": organizations_DeleteOrganizationResult,
+          "organizations_V4ErrorResponse": organizations_V4ErrorResponse,
+          "organizations_V4Message": organizations_V4Message,
         },
       },
     },
@@ -310,12 +313,12 @@ export const tools: readonly Tool[] = [
         },
         "messages": {
           "items": {
-            "$ref": "#/$defs/organizations-api_V4Message"
+            "$ref": "#/$defs/organizations_V4Message"
           },
           "type": "array"
         },
         "result": {
-          "$ref": "#/$defs/organizations-api_Organization"
+          "$ref": "#/$defs/organizations_Organization"
         },
         "success": {
           "enum": [
@@ -332,10 +335,10 @@ export const tools: readonly Tool[] = [
       ],
       "type": "object",
       $defs: {
-        "organizations-api_Organization": organizations$$api_Organization,
-        "organizations-api_OrganizationFlags": organizations$$api_OrganizationFlags,
-        "organizations-api_Profile": organizations$$api_Profile,
-        "organizations-api_V4Message": organizations$$api_V4Message,
+        "organizations_Organization": organizations_Organization,
+        "organizations_OrganizationFlags": organizations_OrganizationFlags,
+        "organizations_Profile": organizations_Profile,
+        "organizations_V4Message": organizations_V4Message,
       },
     },
     annotations: {
@@ -362,12 +365,12 @@ export const tools: readonly Tool[] = [
               },
               "messages": {
                 "items": {
-                  "$ref": "#/$defs/organizations-api_V4Message"
+                  "$ref": "#/$defs/organizations_V4Message"
                 },
                 "type": "array"
               },
               "result": {
-                "$ref": "#/$defs/organizations-api_Organization"
+                "$ref": "#/$defs/organizations_Organization"
               },
               "success": {
                 "enum": [
@@ -385,18 +388,18 @@ export const tools: readonly Tool[] = [
             "type": "object"
           },
           "4XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           },
           "5XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           }
         },
         $defs: {
-          "organizations-api_Organization": organizations$$api_Organization,
-          "organizations-api_OrganizationFlags": organizations$$api_OrganizationFlags,
-          "organizations-api_Profile": organizations$$api_Profile,
-          "organizations-api_V4ErrorResponse": organizations$$api_V4ErrorResponse,
-          "organizations-api_V4Message": organizations$$api_V4Message,
+          "organizations_Organization": organizations_Organization,
+          "organizations_OrganizationFlags": organizations_OrganizationFlags,
+          "organizations_Profile": organizations_Profile,
+          "organizations_V4ErrorResponse": organizations_V4ErrorResponse,
+          "organizations_V4Message": organizations_V4Message,
         },
       },
     },
@@ -506,18 +509,18 @@ export const tools: readonly Tool[] = [
         },
         "messages": {
           "items": {
-            "$ref": "#/$defs/organizations-api_V4Message"
+            "$ref": "#/$defs/organizations_V4Message"
           },
           "type": "array"
         },
         "result": {
           "items": {
-            "$ref": "#/$defs/organizations-api_Organization"
+            "$ref": "#/$defs/organizations_Organization"
           },
           "type": "array"
         },
         "result_info": {
-          "$ref": "#/$defs/organizations-api_PageTokenResultInfo"
+          "$ref": "#/$defs/organizations_PageTokenResultInfo"
         },
         "success": {
           "enum": [
@@ -535,11 +538,11 @@ export const tools: readonly Tool[] = [
       ],
       "type": "object",
       $defs: {
-        "organizations-api_Organization": organizations$$api_Organization,
-        "organizations-api_OrganizationFlags": organizations$$api_OrganizationFlags,
-        "organizations-api_PageTokenResultInfo": organizations$$api_PageTokenResultInfo,
-        "organizations-api_Profile": organizations$$api_Profile,
-        "organizations-api_V4Message": organizations$$api_V4Message,
+        "organizations_Organization": organizations_Organization,
+        "organizations_OrganizationFlags": organizations_OrganizationFlags,
+        "organizations_PageTokenResultInfo": organizations_PageTokenResultInfo,
+        "organizations_Profile": organizations_Profile,
+        "organizations_V4Message": organizations_V4Message,
       },
     },
     annotations: {
@@ -573,6 +576,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "User Details Read",
           "User Details Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "user-details.read",
+          "user-details.write"
         ]
       },
       responses: {
@@ -588,18 +595,18 @@ export const tools: readonly Tool[] = [
               },
               "messages": {
                 "items": {
-                  "$ref": "#/$defs/organizations-api_V4Message"
+                  "$ref": "#/$defs/organizations_V4Message"
                 },
                 "type": "array"
               },
               "result": {
                 "items": {
-                  "$ref": "#/$defs/organizations-api_Organization"
+                  "$ref": "#/$defs/organizations_Organization"
                 },
                 "type": "array"
               },
               "result_info": {
-                "$ref": "#/$defs/organizations-api_PageTokenResultInfo"
+                "$ref": "#/$defs/organizations_PageTokenResultInfo"
               },
               "success": {
                 "enum": [
@@ -618,19 +625,19 @@ export const tools: readonly Tool[] = [
             "type": "object"
           },
           "4XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           },
           "5XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           }
         },
         $defs: {
-          "organizations-api_Organization": organizations$$api_Organization,
-          "organizations-api_OrganizationFlags": organizations$$api_OrganizationFlags,
-          "organizations-api_PageTokenResultInfo": organizations$$api_PageTokenResultInfo,
-          "organizations-api_Profile": organizations$$api_Profile,
-          "organizations-api_V4ErrorResponse": organizations$$api_V4ErrorResponse,
-          "organizations-api_V4Message": organizations$$api_V4Message,
+          "organizations_Organization": organizations_Organization,
+          "organizations_OrganizationFlags": organizations_OrganizationFlags,
+          "organizations_PageTokenResultInfo": organizations_PageTokenResultInfo,
+          "organizations_Profile": organizations_Profile,
+          "organizations_V4ErrorResponse": organizations_V4ErrorResponse,
+          "organizations_V4Message": organizations_V4Message,
         },
       },
     },
@@ -643,7 +650,7 @@ export const tools: readonly Tool[] = [
       type: "object",
       properties: {
         "body": {
-          "$ref": "#/$defs/organizations-api_ModifyOrganizationRequest",
+          "$ref": "#/$defs/organizations_ModifyOrganizationRequest",
           "description": "The Organization fields to update or verify."
         },
         "path": {
@@ -666,7 +673,7 @@ export const tools: readonly Tool[] = [
       ],
       additionalProperties: false,
       $defs: {
-        "organizations-api_ModifyOrganizationRequest": organizations$$api_ModifyOrganizationRequest,
+        "organizations_ModifyOrganizationRequest": organizations_ModifyOrganizationRequest,
       },
     },
     outputSchema: {
@@ -680,12 +687,12 @@ export const tools: readonly Tool[] = [
         },
         "messages": {
           "items": {
-            "$ref": "#/$defs/organizations-api_V4Message"
+            "$ref": "#/$defs/organizations_V4Message"
           },
           "type": "array"
         },
         "result": {
-          "$ref": "#/$defs/organizations-api_Organization"
+          "$ref": "#/$defs/organizations_Organization"
         },
         "success": {
           "enum": [
@@ -702,10 +709,10 @@ export const tools: readonly Tool[] = [
       ],
       "type": "object",
       $defs: {
-        "organizations-api_Organization": organizations$$api_Organization,
-        "organizations-api_OrganizationFlags": organizations$$api_OrganizationFlags,
-        "organizations-api_Profile": organizations$$api_Profile,
-        "organizations-api_V4Message": organizations$$api_V4Message,
+        "organizations_Organization": organizations_Organization,
+        "organizations_OrganizationFlags": organizations_OrganizationFlags,
+        "organizations_Profile": organizations_Profile,
+        "organizations_V4Message": organizations_V4Message,
       },
     },
     annotations: {
@@ -733,12 +740,12 @@ export const tools: readonly Tool[] = [
               },
               "messages": {
                 "items": {
-                  "$ref": "#/$defs/organizations-api_V4Message"
+                  "$ref": "#/$defs/organizations_V4Message"
                 },
                 "type": "array"
               },
               "result": {
-                "$ref": "#/$defs/organizations-api_Organization"
+                "$ref": "#/$defs/organizations_Organization"
               },
               "success": {
                 "enum": [
@@ -756,18 +763,18 @@ export const tools: readonly Tool[] = [
             "type": "object"
           },
           "4XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           },
           "5XX": {
-            "$ref": "#/$defs/organizations-api_V4ErrorResponse"
+            "$ref": "#/$defs/organizations_V4ErrorResponse"
           }
         },
         $defs: {
-          "organizations-api_Organization": organizations$$api_Organization,
-          "organizations-api_OrganizationFlags": organizations$$api_OrganizationFlags,
-          "organizations-api_Profile": organizations$$api_Profile,
-          "organizations-api_V4ErrorResponse": organizations$$api_V4ErrorResponse,
-          "organizations-api_V4Message": organizations$$api_V4Message,
+          "organizations_Organization": organizations_Organization,
+          "organizations_OrganizationFlags": organizations_OrganizationFlags,
+          "organizations_Profile": organizations_Profile,
+          "organizations_V4ErrorResponse": organizations_V4ErrorResponse,
+          "organizations_V4Message": organizations_V4Message,
         },
       },
     },

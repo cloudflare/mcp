@@ -25,7 +25,7 @@ export const tools: readonly Tool[] = [
   {
     name: "analytics_sql_accounts_get",
     title: "Query analytics datasets",
-    description: "Executes a SQL query scoped to the account in the request path. API Gateway preserves the account path, and SQL API requires it to match the signed JWT account, so an accountTag predicate or JSON scope is not required. Explicit account scope must match the path account. Any zone restrictions must belong to that account. Query parameters, time ranges, output formats, authorization, and responses follow the legacy query endpoint.\n\nThis method is alpha.\n\nGET /accounts/{account_id}/analytics/sql",
+    description: "Executes a SQL query scoped to the account in the path. An accountTag predicate or JSON scope is not required. Explicit account scope must match the path account. Any requested zones must belong to that account. Query parameters, time ranges, output formats, authorization, and responses follow the legacy query endpoint.\n\nThis method is alpha.\n\nGET /accounts/{account_id}/analytics/sql",
     inputSchema: {
       type: "object",
       properties: {
@@ -33,7 +33,7 @@ export const tools: readonly Tool[] = [
           "additionalProperties": false,
           "properties": {
             "account_id": {
-              "description": "Account that authorizes and scopes the request.",
+              "description": "32-character hexadecimal account identifier (account tag).",
               "type": "string"
             }
           },
@@ -101,6 +101,49 @@ export const tools: readonly Tool[] = [
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-r2.metadata_read",
+          "account-firewall-access-rules.read",
+          "account-security-center-partner-integrations.read",
+          "dns-view.read",
+          "load-balancers-account.read",
+          "workers-r2.read",
+          "ddos-botnet-feed.read",
+          "account-security-center-partner-integrations.write",
+          "dns-firewall.read",
+          "fraud-detection-pii.read",
+          "account-firewall-access-rules.write",
+          "ddos-botnet-feed.write",
+          "dns-view.write",
+          "load-balancers-account.write",
+          "ddos-protection.read",
+          "workers-kv-storage.read",
+          "workers-r2.write",
+          "dns-firewall.write",
+          "teams-pii.read",
+          "account-security-center-insights.read",
+          "scim-provisioning.write",
+          "load-balancing-monitors-and-pools.read",
+          "trust-and-safety.read",
+          "workers-tail.read",
+          "workers-kv-storage.write",
+          "ddos-protection.write",
+          "account-security-center-insights.write",
+          "trust-and-safety.write",
+          "observability.read",
+          "account-settings.read",
+          "load-balancing-monitors-and-pools.write",
+          "workers-scripts.read",
+          "ai-search.index",
+          "rag.run",
+          "observability.write",
+          "account-settings.write",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -150,7 +193,7 @@ export const tools: readonly Tool[] = [
   {
     name: "analytics_sql_accounts_post",
     title: "Query analytics datasets",
-    description: "Executes a SQL query scoped to the account in the request path. API Gateway preserves the account path, and SQL API requires it to match the signed JWT account, so an accountTag predicate or JSON scope is not required. Explicit account scope must match the path account. Any zone restrictions must belong to that account. Query parameters, time ranges, output formats, authorization, and responses follow the legacy query endpoint.\n\nThis method is alpha.\n\nPOST /accounts/{account_id}/analytics/sql",
+    description: "Executes a SQL query scoped to the account in the path. An accountTag predicate or JSON scope is not required. Explicit account scope must match the path account. Any requested zones must belong to that account. Query parameters, time ranges, output formats, authorization, and responses follow the legacy query endpoint.\n\nThis method is alpha.\n\nPOST /accounts/{account_id}/analytics/sql",
     inputSchema: {
       type: "object",
       properties: {
@@ -184,7 +227,7 @@ export const tools: readonly Tool[] = [
           "additionalProperties": false,
           "properties": {
             "account_id": {
-              "description": "Account that authorizes and scopes the request.",
+              "description": "32-character hexadecimal account identifier (account tag).",
               "type": "string"
             }
           },

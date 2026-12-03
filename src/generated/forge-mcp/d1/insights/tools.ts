@@ -10,6 +10,7 @@ import {
 import {
   d1_insights$$database$$usage,
   d1_insights$$query$$usage,
+  d1_insights$$recommendation,
 } from "./outputs.js";
 
 /**
@@ -409,6 +410,181 @@ export const tools: readonly Tool[] = [
           "d1_api-response-common": d1_api$$response$$common,
           "d1_api-response-common-failure": d1_api$$response$$common$$failure,
           "d1_insights-query-usage": d1_insights$$query$$usage,
+          "d1_messages": d1_messages,
+        },
+      },
+    },
+  },
+  {
+    name: "d1_insights_recommendations",
+    title: "List D1 Index Recommendations",
+    description: "List index recommendations for the databases in your account, or for the databases in\n`database_id`, from highest to lowest estimated impact.\n\nD1 generates recommendations in the background from recent query usage. Each run replaces\nthe recommendations of the databases it analyzed. Recommendations that are not refreshed\nexpire after 7 days. Not every database has recommendations.\n\nRecommendations are only generated and returned while `ai_enabled` is true in the account's\nD1 Insights settings. When it is false, the response is an empty list. To check or change the\nsetting, use `GET` or `PUT /accounts/{account_id}/d1/insights/settings`.\n\nThis method is beta.\n\nGET /accounts/{account_id}/d1/insights/recommendations",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Account identifier tag.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id"
+          ],
+          "type": "object"
+        },
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "cursor": {
+              "description": "`result_info.next_cursor` from the previous page. Pass the same `database_id` values as that request, or the request will fail.",
+              "type": "string"
+            },
+            "database_id": {
+              "description": "Only return recommendations for these databases, at most 50. Pass a comma-separated list or repeat the parameter. Defaults to all databases in the account. A database that is not in the account returns no recommendations.",
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            },
+            "limit": {
+              "default": 20,
+              "description": "Maximum number of recommendations to return in a page.",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        }
+      },
+      required: [
+        "path"
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      "allOf": [
+        {
+          "$ref": "#/$defs/d1_api-response-common"
+        },
+        {
+          "properties": {
+            "result": {
+              "properties": {
+                "recommendations": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/$defs/d1_insights-recommendation"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "result_info": {
+              "properties": {
+                "next_cursor": {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      ],
+      $defs: {
+        "d1_api-response-common": d1_api$$response$$common,
+        "d1_insights-recommendation": d1_insights$$recommendation,
+        "d1_messages": d1_messages,
+      },
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true,
+      "title": "List D1 Index Recommendations"
+    },
+    [OPERATION]: {
+      method: "GET",
+      path: "/accounts/{account_id}/d1/insights/recommendations",
+      pathOf: encodePath`/accounts/${"account_id"}/d1/insights/recommendations`,
+      query: [
+        { name: "database_id", explode: false },
+        { name: "limit", explode: true },
+        { name: "cursor", explode: true },
+      ],
+      extensions: {
+        "x-forge-epilogue": "This command acts on remote D1 Databases."
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/d1_api-response-common"
+              },
+              {
+                "properties": {
+                  "result": {
+                    "properties": {
+                      "recommendations": {
+                        "properties": {
+                          "items": {
+                            "items": {
+                              "$ref": "#/$defs/d1_insights-recommendation"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "result_info": {
+                    "properties": {
+                      "next_cursor": {
+                        "oneOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "4XX": {
+            "$ref": "#/$defs/d1_api-response-common-failure"
+          }
+        },
+        $defs: {
+          "d1_api-response-common": d1_api$$response$$common,
+          "d1_api-response-common-failure": d1_api$$response$$common$$failure,
+          "d1_insights-recommendation": d1_insights$$recommendation,
           "d1_messages": d1_messages,
         },
       },

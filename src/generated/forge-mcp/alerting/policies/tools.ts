@@ -194,6 +194,7 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/aaa_id_response",
       $defs: {
+        "aaa_api-response-common-2": aaa_api$$response$$common$$2,
         "aaa_api-response-single": aaa_api$$response$$single,
         "aaa_id_response": aaa_id_response,
         "aaa_messages-3": aaa_messages$$3,
@@ -213,8 +214,14 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
+          "Observability Write",
           "Notifications Write",
           "Account Settings Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "notifications.write",
+          "observability.write",
+          "account-settings.write"
         ]
       },
       responses: {
@@ -234,6 +241,7 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "aaa_api-response-common-2": aaa_api$$response$$common$$2,
           "aaa_api-response-common-failure-3": aaa_api$$response$$common$$failure$$3,
           "aaa_api-response-single": aaa_api$$response$$single,
           "aaa_id_response": aaa_id_response,
@@ -295,8 +303,14 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/alerting/v3/policies/${"policy_id"}`,
       extensions: {
         "x-api-token-group": [
+          "Observability Write",
           "Notifications Write",
           "Account Settings Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "notifications.write",
+          "observability.write",
+          "account-settings.write"
         ]
       },
       responses: {
@@ -359,6 +373,7 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/aaa_single_response",
       $defs: {
+        "aaa_api-response-common-2": aaa_api$$response$$common$$2,
         "aaa_api-response-single": aaa_api$$response$$single,
         "aaa_filters": aaa_filters,
         "aaa_mechanisms": aaa_mechanisms,
@@ -380,11 +395,22 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/alerting/v3/policies/${"policy_id"}`,
       extensions: {
         "x-api-token-group": [
+          "Observability Write",
+          "Observability Read",
           "Zero Trust: PII Read",
           "Notifications Write",
           "Notifications Read",
           "Account Settings Write",
           "Account Settings Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "notifications.read",
+          "notifications.write",
+          "teams-pii.read",
+          "observability.read",
+          "account-settings.read",
+          "observability.write",
+          "account-settings.write"
         ]
       },
       responses: {
@@ -404,6 +430,7 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "aaa_api-response-common-2": aaa_api$$response$$common$$2,
           "aaa_api-response-common-failure-3": aaa_api$$response$$common$$failure$$3,
           "aaa_api-response-single": aaa_api$$response$$single,
           "aaa_filters": aaa_filters,
@@ -465,11 +492,22 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/alerting/v3/policies`,
       extensions: {
         "x-api-token-group": [
+          "Observability Write",
+          "Observability Read",
           "Zero Trust: PII Read",
           "Notifications Write",
           "Notifications Read",
           "Account Settings Write",
           "Account Settings Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "notifications.read",
+          "notifications.write",
+          "teams-pii.read",
+          "observability.read",
+          "account-settings.read",
+          "observability.write",
+          "account-settings.write"
         ]
       },
       responses: {
@@ -579,8 +617,14 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
+          "Observability Write",
           "Notifications Write",
           "Account Settings Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "notifications.write",
+          "observability.write",
+          "account-settings.write"
         ]
       },
       responses: {
@@ -766,6 +810,7 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/aaa_id_response",
       $defs: {
+        "aaa_api-response-common-2": aaa_api$$response$$common$$2,
         "aaa_api-response-single": aaa_api$$response$$single,
         "aaa_id_response": aaa_id_response,
         "aaa_messages-3": aaa_messages$$3,
@@ -785,8 +830,14 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
+          "Observability Write",
           "Notifications Write",
           "Account Settings Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "notifications.write",
+          "observability.write",
+          "account-settings.write"
         ]
       },
       responses: {
@@ -806,6 +857,7 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "aaa_api-response-common-2": aaa_api$$response$$common$$2,
           "aaa_api-response-common-failure-3": aaa_api$$response$$common$$failure$$3,
           "aaa_api-response-single": aaa_api$$response$$single,
           "aaa_id_response": aaa_id_response,

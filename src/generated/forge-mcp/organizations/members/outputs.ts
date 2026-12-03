@@ -4,10 +4,9 @@
 import type { JSONObject } from "@modelcontextprotocol/server";
 
 /**
- * The schema of `organizations-api_DeleteOrganizationMemberResult` in
- * responses.
+ * The schema of `organizations_DeleteOrganizationMemberResult` in responses.
  */
-export const organizations$$api_DeleteOrganizationMemberResult: JSONObject = {
+export const organizations_DeleteOrganizationMemberResult: JSONObject = {
   "properties": {
     "id": {
       "type": "string"
@@ -20,9 +19,9 @@ export const organizations$$api_DeleteOrganizationMemberResult: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_Member` in responses.
+ * The schema of `organizations_Member` in responses.
  */
-export const organizations$$api_Member: JSONObject = {
+export const organizations_Member: JSONObject = {
   "properties": {
     "create_time": {
       "format": "date-time",
@@ -39,7 +38,7 @@ export const organizations$$api_Member: JSONObject = {
     },
     "policies": {
       "items": {
-        "$ref": "#/$defs/organizations-api_MemberPolicy"
+        "$ref": "#/$defs/organizations_MemberPolicy"
       },
       "type": "array"
     },
@@ -57,7 +56,7 @@ export const organizations$$api_Member: JSONObject = {
       "type": "string"
     },
     "user": {
-      "$ref": "#/$defs/organizations-api_MemberSubjectUser"
+      "$ref": "#/$defs/organizations_MemberSubjectUser"
     }
   },
   "required": [
@@ -72,16 +71,16 @@ export const organizations$$api_Member: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_MemberPolicy` in responses.
+ * The schema of `organizations_MemberPolicy` in responses.
  */
-export const organizations$$api_MemberPolicy: JSONObject = {
+export const organizations_MemberPolicy: JSONObject = {
   "properties": {
     "id": {
       "type": "string"
     },
     "roles": {
       "items": {
-        "$ref": "#/$defs/organizations-api_MemberPolicyRole"
+        "$ref": "#/$defs/organizations_MemberPolicyRole"
       },
       "maxItems": 10,
       "minItems": 1,
@@ -89,7 +88,7 @@ export const organizations$$api_MemberPolicy: JSONObject = {
     },
     "scopes": {
       "items": {
-        "$ref": "#/$defs/organizations-api_MemberPolicyScope"
+        "$ref": "#/$defs/organizations_MemberPolicyScope"
       },
       "maxItems": 10,
       "minItems": 1,
@@ -104,9 +103,9 @@ export const organizations$$api_MemberPolicy: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_MemberPolicyRole` in responses.
+ * The schema of `organizations_MemberPolicyRole` in responses.
  */
-export const organizations$$api_MemberPolicyRole: JSONObject = {
+export const organizations_MemberPolicyRole: JSONObject = {
   "properties": {
     "id": {
       "type": "string"
@@ -119,16 +118,16 @@ export const organizations$$api_MemberPolicyRole: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_MemberPolicyScope` in responses.
+ * The schema of `organizations_MemberPolicyScope` in responses.
  */
-export const organizations$$api_MemberPolicyScope: JSONObject = {
+export const organizations_MemberPolicyScope: JSONObject = {
   "properties": {
     "key": {
       "type": "string"
     },
     "subset_of": {
       "items": {
-        "type": "object"
+        "$ref": "#/$defs/organizations_MemberPolicyScope"
       },
       "type": "array"
     }

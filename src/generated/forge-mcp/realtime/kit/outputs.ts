@@ -13,7 +13,7 @@ export const realtimekit_ActiveSession: JSONObject = {
     },
     "breakout_rooms": {
       "items": {
-        "type": "object"
+        "$ref": "#/$defs/realtimekit_ActiveSession"
       },
       "type": "array"
     },
@@ -21,7 +21,14 @@ export const realtimekit_ActiveSession: JSONObject = {
       "type": "string"
     },
     "ended_at": {
-      "type": "string"
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "id": {
       "type": "string"
@@ -564,6 +571,9 @@ export const realtimekit_StorageConfig: JSONObject = {
             "access_key": {
               "type": "string"
             },
+            "account_id": {
+              "type": "string"
+            },
             "auth_method": {
               "enum": [
                 "KEY",
@@ -601,7 +611,8 @@ export const realtimekit_StorageConfig: JSONObject = {
                 "azure",
                 "digitalocean",
                 "gcs",
-                "sftp"
+                "sftp",
+                "cloudflare"
               ],
               "type": "string"
             },
@@ -632,9 +643,27 @@ export const realtimekit_StorageConfig: JSONObject = {
               "properties": {
                 "access_key": {},
                 "region": {},
+                "secret": {},
                 "type": {
                   "enum": [
-                    "aws",
+                    "aws"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "access_key",
+                "region",
+                "secret"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "access_key": {},
+                "region": {},
+                "type": {
+                  "enum": [
                     "azure",
                     "digitalocean"
                   ],
@@ -693,6 +722,17 @@ export const realtimekit_StorageConfig: JSONObject = {
                   ]
                 }
               ]
+            },
+            {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "cloudflare"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
             }
           ]
         }

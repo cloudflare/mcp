@@ -20,12 +20,12 @@ export function extractProduct(path: string): string | undefined {
 }
 
 /**
- * Forge merges operations that exist under both `/accounts/{account_id}` and
- * `/zones/{zone_id}` into one `/{account_or_zone}/{account_or_zone_id}` path,
+ * The spec lists operations that exist under both `/accounts/{account_id}` and
+ * `/zones/{zone_id}` as one `/{account_or_zone}/{account_or_zone_id}` path too,
  * whose `account_or_zone` is `accounts` or `zones` (cloudflare/forge#59). Each
- * merged path is split back into its account and zone routes, so Code Mode
- * sees paths it can call as written and the direct tools fill in `account_id`
- * as they do for any account route.
+ * merged path is split back into its account and zone routes, unless the spec
+ * lists the route itself, so Code Mode sees paths it can call as written and
+ * the direct tools fill in `account_id` as they do for any account route.
  */
 const ACCOUNT_OR_ZONE_PREFIX = '/{account_or_zone}/{account_or_zone_id}'
 
@@ -152,13 +152,13 @@ export function processSpec(spec: Record<string, unknown>): {
     }
 
     for (const { path, scope } of concretePaths(rawPath)) {
-      // A concrete path the spec also lists on its own keeps that entry.
-      if (scope && rawPaths[path]) {
-        continue
-      }
-      paths[path] = {}
+      paths[path] ??= {}
 
       for (const method of HTTP_METHODS) {
+        // A method the spec also lists on the concrete path keeps that entry.
+        if (scope && rawPaths[path]?.[method]) {
+          continue
+        }
         const op = pathItem[method]
         if (op) {
           const product = extractProduct(path)

@@ -77,10 +77,19 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/workers/dispatch/namespaces/${"dispatch_namespace"}/scripts/${"script_name"}/tags/${"tag"}`,
       extensions: {
         "x-api-token-group": [
-          "Workers Scripts Write"
+          "Workers Scripts Write",
+          "Workers Admin",
+          "Workers Editor",
+          "Workers Namespace Admin",
+          "Workers Namespace Editor"
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -190,7 +199,14 @@ export const tools: readonly Tool[] = [
       headers: ["api-version"],
       extensions: {
         "x-api-token-group": [
-          "Workers Scripts Write"
+          "Workers Scripts Write",
+          "Workers Admin",
+          "Workers Namespace Admin",
+          "Workers Namespace Editor"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -301,6 +317,13 @@ export const tools: readonly Tool[] = [
       headers: ["api-version"],
       body: { mediaTypes: ["application/json"] },
       extensions: {
+        "x-api-token-group": [
+          "Workers Scripts Write",
+          "Workers Admin",
+          "Workers Editor",
+          "Workers Namespace Admin",
+          "Workers Namespace Editor"
+        ],
         "x-fern-audiences": [
           "sdk"
         ]
@@ -397,7 +420,24 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Workers Tail Read",
           "Workers Scripts Write",
-          "Workers Scripts Read"
+          "Workers Scripts Read",
+          "Workers Admin",
+          "Workers Editor",
+          "Workers Content Read-Only",
+          "Workers Metadata Read-Only",
+          "Workers Namespace Admin",
+          "Workers Namespace Editor",
+          "Workers Namespace Content Read-Only",
+          "Workers Namespace Metadata Read-Only"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-tail.read",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -514,7 +554,16 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
-          "Workers Scripts Write"
+          "Workers Scripts Write",
+          "Workers Admin",
+          "Workers Editor",
+          "Workers Namespace Admin",
+          "Workers Namespace Editor"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
