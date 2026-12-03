@@ -21,7 +21,7 @@ function canonical(value: unknown): string {
 }
 
 /** The arguments every write takes: the account, and the policy for update and delete. No headers. */
-const WriteArgs = z.strictObject({
+export const WriteArgs = z.strictObject({
   path: z.strictObject({ account_id: z.string(), policy_id: z.string().optional() }),
   body: z.unknown().optional()
 })

@@ -19,6 +19,8 @@ The check runs the real guard and presets on generated calls (no dependency: a s
 
 Each run checks 4,000 cards, each with 3 card calls, 9 structural variants and 3 random mutations.
 
+These rules cover the call alone (`isPresetWrite`). Which policy an update or delete may touch is read from Cloudflare (`presetWriteRefusal` in `src/threshold-alert/write-target.ts`: the policy must be one the presets recognise, a 404 is served), so it is tested with the real reader in `tests/threshold-alert-write-target.test.ts`, not here.
+
 ## Run it
 
 ```sh
@@ -47,7 +49,7 @@ Run it on every change to the covered code. Use a few more seeds after a change 
 
 | Rule        | Code                                                                                                                                                                                                                |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| G1, G2      | `src/threshold-alert/write-guard.ts` (`isPresetWrite`, `settingOf`, `nameFits`, `canonical`), `parseLimitText` in `src/threshold-alert/limit-text.ts`, each preset's `policy`, `name` and `target` in `src/threshold-alert/presets.ts`, `policyNumber` in `src/threshold-alert/units.ts` |
+| G1, G2      | `src/threshold-alert/write-guard.ts` (`isPresetWrite`, `settingOf`, `nameFits`, `canonical`; not `presetWriteRefusal`'s read), `parseLimitText` in `src/threshold-alert/limit-text.ts`, each preset's `policy`, `name` and `target` in `src/threshold-alert/presets.ts`, `policyNumber` in `src/threshold-alert/units.ts` |
 | G3          | each preset's `recognise`, `recogniseAmong` in `presets.ts`; each App's `related` in `src/*/tool.ts` (copied into `RELATED` in `guard.check.ts`)                                                                    |
 | `cardLimit` | the card's `limit` state and slider in `src/workers-usage-alert/app/usage-alert-app.tsx`; `snapTo`, `stepOf` in `src/threshold-alert/model.ts` |
 

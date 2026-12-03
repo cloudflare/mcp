@@ -642,6 +642,8 @@ describe.each([
     let sent: unknown
     let puts = 0
     server.use(
+      // Code Mode's write guard reads the policy first: it is the App's own.
+      http.get(`${ALERTING}/policies/${id}`, () => HttpResponse.json(cfSuccess({ id, ...policy }))),
       http.put(`${ALERTING}/policies/${id}`, async ({ request }) => {
         puts++
         sent = await request.json()
@@ -660,6 +662,7 @@ describe.each([
     const id = 'c'.repeat(32)
     let deletes = 0
     server.use(
+      http.get(`${ALERTING}/policies/${id}`, () => HttpResponse.json(cfSuccess({ id, ...policy }))),
       http.delete(`${ALERTING}/policies/${id}`, () => {
         deletes++
         return HttpResponse.json(cfSuccess([]))
@@ -671,6 +674,35 @@ describe.each([
     expect(result.status).toBe('done')
     expect(deletes).toBe(1)
   })
+
+  it.runIf(mode === 'Code Mode')(
+    'refuses an Undo on a policy no card made, and sends nothing (review: write-guard.ts:61)',
+    async () => {
+      const id = 'd'.repeat(32)
+      let deletes = 0
+      server.use(
+        http.get(`${ALERTING}/policies/${id}`, () =>
+          HttpResponse.json(
+            cfSuccess({
+              id,
+              name: 'Origin errors',
+              enabled: true,
+              alert_type: 'http_alert_origin_error'
+            })
+          )
+        ),
+        http.delete(`${ALERTING}/policies/${id}`, () => {
+          deletes++
+          return HttpResponse.json(cfSuccess([]))
+        })
+      )
+
+      const result = await deletePolicy(callTool, ACCOUNT, id)
+
+      expect(result.status).toBe('refused')
+      expect(deletes).toBe(0)
+    }
+  )
 
   it('sends the create once when the network fails, since it may have reached Cloudflare', async () => {
     let posts = 0

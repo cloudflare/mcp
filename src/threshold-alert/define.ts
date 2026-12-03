@@ -18,10 +18,10 @@ import type { AuthProps } from '../auth/types'
 import { ScopeChallenge } from '../scope-challenge'
 import { ApiReadError, isUnsupportedRead, apiReader } from '../mcp-apps/api-read'
 import type { ApiReader } from '../mcp-apps/api-read'
-import { APP_TOOL_CALL_REFUSED, defineMcpApp } from '../mcp-apps/define'
+import { defineMcpApp } from '../mcp-apps/define'
 import type { AppContext, AppOutcome, McpApp } from '../mcp-apps/define'
 import { tools as alertingPolicyTools } from '../generated/forge-mcp/alerting/policies/tools'
-import { isPresetWrite } from './write-guard'
+import { presetWriteRefusal } from './write-target'
 import { deriveModel } from './model'
 import type { Day, Model } from './model'
 import { recogniseAmong } from './presets'
@@ -341,11 +341,8 @@ export function defineThresholdAlertApp<Input extends z.ZodObject, Output extend
     resource: definition.resource,
     // Create, Save and Undo call the targets' generated tools; see `create.ts`.
     appTools: targetTools,
-    // Only the bodies one of its cards builds, and deletes by id: see `isPresetWrite`.
-    appToolCallRefusal: (name, args) =>
-      presets.some((preset) => isPresetWrite(preset, { name, arguments: args }))
-        ? undefined
-        : APP_TOOL_CALL_REFUSED(name),
+    // Only the bodies one of its cards builds, on policies its presets recognise: see `presetWriteRefusal`.
+    appToolCallRefusal: (name, args, { reader }) => presetWriteRefusal(presets, name, args, reader),
     modelText: thresholdAlertModelText,
     run: collect
   })
