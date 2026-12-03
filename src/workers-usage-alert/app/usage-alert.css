@@ -18,7 +18,9 @@ body {
    Chart fills from ChartPalette (components/chart/Color.ts):
      neutral past weeks (data, not brand) · sequential("blues")[2] this week, the only blue bar · semantic("Warning") the alert
      text("primary") the typical-week reference line. */
-/* Light and dark until the host's theme arrives, so a dark host's frame isn't painted white (H7-01). */
+/* Light and dark until the host's theme arrives, so a dark host's frame isn't painted white (H7-01). The
+   data-mode rules below are what switch Kumo's tokens: lightningcss compiles light-dark() into variables that
+   only a stylesheet color-scheme declaration flips, not theme.ts's inline style. */
 :root {
   color-scheme: light dark;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
