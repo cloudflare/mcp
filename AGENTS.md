@@ -27,6 +27,10 @@ cloudflare-mcp/
 │   ├── spec-release.ts            # The pinned spec commit and its artifact names
 │   ├── truncate.ts                # Response truncation (~6K token limit)
 │   ├── tools/response-body.ts     # Direct tools: a response as JSON, text or MCP binary content
+│   ├── tools/submit-feedback.ts   # submit_feedback: sends a report with a report secret it mints
+│   ├── tools/feedback-reports.ts  # feedback_reports_get and feedback_reports_delete; the reports routes' URLs
+│   ├── tools/define-feedback-tool.ts # defineFeedbackTool(): a feedback tool's listed definition, built from its zod schema
+│   ├── tools/feedback-tools.ts    # FEEDBACK_TOOLS: the one table of feedback tools both tool modes read
 │   ├── lib/isolate.ts             # Isolate-lifetime caches: value, lazy, map, derived
 │   ├── lib/isolate-json-schema.ts # Tool schemas converted to JSON Schema once per isolate
 │   ├── isolate-cache.ts           # Bundled spec artifacts, forge tool list and skills, cached per isolate
@@ -149,6 +153,14 @@ The core innovation: instead of 2,500 MCP tools (~244K tokens), two tools handle
 2. **`execute` tool** — Agents write JavaScript using `cloudflare.request()` to call discovered endpoints. Runs in an isolated worker with outbound restricted to Cloudflare API URLs only.
 
 `docs` (documentation search) and `whoami` are registered in both tool modes. `whoami` (`src/tools/whoami.ts`) returns the credential's identity as `user:<id>` or `account:<id>` and carries `_meta['openai/profile']` so ChatGPT can tell connected accounts apart. That ID format is a permanent contract: clients store it, so never change it. Its definition is static like every other tool's; only `tools/call` reads the credential.
+
+### Feedback tools
+
+`submit_feedback`, `feedback_reports_get` and `feedback_reports_delete` talk to feedback-api, the feedback service, at `FEEDBACK_URL`. `FEEDBACK_TOOLS` in `src/tools/feedback-tools.ts` holds the tools `defineFeedbackTool` builds, each with its listed definition (made from its zod schema, as the SDK does) and a runner that is `undefined` until the deployment configures its endpoint; `server.ts` (Code Mode), `forge-tools.ts` (`?codemode=false`) and `tool-list-response.ts` read that table, so a new feedback tool is added there only. A tool is listed only when its endpoint is configured.
+
+`submit_feedback` mints a report secret for every report (16 random bytes, 22 base64url characters), sends it as `report_secret`, and returns `{ submission_id, report_secret }` with text that tells the agent to give the user both. feedback-api stores only its SHA-256 hash, so the secret is all that opens the report: it isn't linked to the user's account, and nobody can recover it. `feedback_reports_get` takes 1 to 20 secrets and returns `{ reports, not_found }`, everything Cloudflare stored. `feedback_reports_delete` takes one and deletes its report; a 404 becomes a tool error that says the report may already be gone or the secret is wrong. Secrets travel only in request bodies, never in a URL, and no tool argument is logged or put in a metrics event: `tool_call` carries the tool name and user only.
+
+The two report tools send the server key and user hash headers but no `Authorization`: the secret is the credential, and the caller's Cloudflare token has no part in it. Their URLs come from `FEEDBACK_URL` (`feedbackReportsUrl()`): a path ending `/v1/feedback` gets `/reports/lookup` or `/reports/delete` appended, one ending `/feedback/send` has `send` replaced by `reports/…`. Any other path leaves both tools unlisted. Production's `FEEDBACK_URL` is a secret, so check its shape before the merge. Deploy after feedback-api: before it serves the reports routes and `report_secret`, it drops the secret and the tools would open nothing.
 
 ### MCP HTTP serving
 
