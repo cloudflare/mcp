@@ -6,6 +6,7 @@ import type { CallToolResult } from '@modelcontextprotocol/client'
 import type { z } from 'zod'
 import { appCapabilities } from './app-capabilities'
 import { applyLocale } from './apply-locale'
+import { isChatGptHost } from './host-name'
 import { resolveLocale } from './locale'
 
 /** How the host's state reaches the App's view. */
@@ -101,6 +102,20 @@ function applyHostStyles(context: ReturnType<App['getHostContext']>) {
   }
 }
 
+/**
+ * Set `data-host="chatgpt"` for CSS when the host is ChatGPT. ChatGPT sizes an
+ * inline frame to its content, however short, so a short view there takes
+ * `--mcp-app-min-height` (200 px, see `base.css`) and composes its content in
+ * it, rather than leaving a thin strip. Other hosts keep the content's height.
+ */
+function applyHostName(app: App) {
+  if (isChatGptHost(app.getHostVersion()?.name, app.getHostContext()?.userAgent)) {
+    document.documentElement.dataset.host = 'chatgpt'
+  } else {
+    delete document.documentElement.dataset.host
+  }
+}
+
 /** Set `data-display` (`inline`, `fullscreen`, `pip`) for CSS. True when it changed, so the view redraws. */
 function applyDisplayMode(mode: string | undefined): boolean {
   if (!mode || document.documentElement.dataset.display === mode) {
@@ -119,9 +134,16 @@ function applyDisplayMode(mode: string | undefined): boolean {
  * role="status" (or "alert") rather than <output>: an explicit live region is
  * announced in every screen reader; <output>'s implicit one isn't.
  */
-function StateNotice({ text, alert = false }: { readonly text: string; readonly alert?: boolean }) {
+function StateNotice({
+  state,
+  text
+}: {
+  readonly state: 'pending' | 'cancelled' | 'malformed' | 'disconnected'
+  readonly text: string
+}) {
+  const alert = state === 'malformed' || state === 'disconnected'
   return (
-    <p role={alert ? 'alert' : 'status'} className="mcp-app-state">
+    <p role={alert ? 'alert' : 'status'} className="mcp-app-state" data-state={state}>
       {text}
     </p>
   )
@@ -174,6 +196,7 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
   const followHost = () => {
     const context = app.getHostContext()
     applyTheme(context?.theme)
+    applyHostName(app)
     applyHostStyles(context)
     const relocalised = applyLocale(resolveLocale(context?.locale, options.languages ?? ['en']))
     const redisplayed = applyDisplayMode(context?.displayMode)
@@ -184,7 +207,12 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
   // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- The tool's arguments as the host sent them, replayed unchanged on retry.
   let input: Record<string, unknown> | undefined
   const pending = () =>
-    draw(() => options.renderPending?.(toolName(), input) ?? <StateNotice text={copy.pending} />)
+    draw(
+      () =>
+        options.renderPending?.(toolName(), input) ?? (
+          <StateNotice state="pending" text={copy.pending} />
+        )
+    )
   // The pending view is the only one drawn from the input; a result or error already on screen stays.
   let settled = false
   // A result or error has been drawn: a late cancel or a failed connect doesn't take it off the screen.
@@ -217,7 +245,7 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
       parsed.success ? (
         options.render(parsed.data, mounted)
       ) : (
-        <StateNotice alert text={copy.malformed} />
+        <StateNotice state="malformed" text={copy.malformed} />
       )
     )
   }
@@ -243,7 +271,7 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
     }
     // Settled: a late tool-input doesn't bring the pending view back.
     settled = true
-    draw(() => <StateNotice text={copy.cancelled} />)
+    draw(() => <StateNotice state="cancelled" text={copy.cancelled} />)
   }
   app.connect().then(
     // With the host's `toolInfo` now known, `followHost` redraws the pending view for its tool.
@@ -256,13 +284,26 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
     // Only the connect failing: a throw in the redraw above isn't a lost host.
     () => {
       if (!answered) {
-        draw(() => <StateNotice alert text={copy.disconnected} />)
+        draw(() => <StateNotice state="disconnected" text={copy.disconnected} />)
       }
     }
   )
 }
 
-/** Report `measure()` to the host whenever the document's size may have changed, once a frame. */
+/**
+ * `--mcp-app-min-height` in px (`base.css`): the least height a view reports
+ * to the host, so an App's `measure()`, which reads its natural height, never
+ * sizes a ChatGPT frame below it.
+ */
+function minViewHeight(): number {
+  const value = getComputedStyle(document.documentElement).getPropertyValue('--mcp-app-min-height')
+  return Number.parseFloat(value) || 0
+}
+
+/**
+ * Report `measure()` to the host whenever the document's size may have
+ * changed, once a frame, and never less than {@link minViewHeight}.
+ */
 function reportSize(app: App, measure: () => number) {
   let queued = false
   let width = 0
@@ -274,7 +315,7 @@ function reportSize(app: App, measure: () => number) {
     queued = true
     requestAnimationFrame(() => {
       queued = false
-      const h = Math.ceil(measure())
+      const h = Math.ceil(Math.max(measure(), minViewHeight()))
       const w = Math.ceil(window.innerWidth)
       if (w === width && h === height) {
         return

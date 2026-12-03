@@ -30,6 +30,19 @@ body {
 }
 
 /*
+ * The height a short inline view takes, so the host's frame is never a thin strip: 200 px in ChatGPT, which sizes
+ * an inline frame to its content however short (mount.tsx sets data-host), and nothing elsewhere or in fullscreen.
+ * An App's own short cards (an error, a refusal) use it too: `min-height: var(--mcp-app-min-height)`, with their
+ * content composed in that height rather than floating at the top.
+ */
+:root {
+  --mcp-app-min-height: 0px;
+}
+:root[data-host='chatgpt']:not([data-display='fullscreen'], [data-display='pip']) {
+  --mcp-app-min-height: 200px;
+}
+
+/*
  * mountMcpApp's own views (pending, cancelled, malformed, disconnected) are a card of their own, with the Apps'
  * 16 px inset, so they never sit flush at the frame's edge when an App sets #root's padding to 0. The ring is
  * inset: ChatGPT sizes the frame to the content, and a ring outside the box loses its top and bottom edges.
@@ -42,4 +55,10 @@ body {
   background: var(--color-kumo-base);
   box-shadow: inset 0 0 0 1px var(--color-kumo-hairline);
   line-height: 20px;
+  /* The message centred in the card's height: on purpose, not a line left at the top of an empty box. */
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: var(--mcp-app-min-height);
 }
