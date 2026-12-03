@@ -1265,11 +1265,13 @@ body {
   border-bottom: 1px dotted var(--wd-line2);
 }
 
+/* The value ("Gradual 90/10") stays whole and wraps under the label when the node is too narrow. */
 .wd-deploy-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 6px;
+  gap: 0 6px;
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
 }
