@@ -25,7 +25,7 @@ export type StatementKind =
  * is only `CASE … END`, and `END [TRANSACTION]` has to start the statement,
  * which the first-word check below refuses.
  */
-const WRITE_KEYWORDS = [
+export const WRITE_KEYWORDS = [
   'INSERT',
   'UPDATE',
   'DELETE',

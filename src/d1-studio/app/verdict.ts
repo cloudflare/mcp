@@ -1,4 +1,4 @@
-import { blankLiterals, classifyStatement, closest } from '../statement'
+import { blankLiterals, classifyStatement, closest, WRITE_KEYWORDS } from '../statement'
 
 export { closest }
 
@@ -12,27 +12,9 @@ export { closest }
 
 /** Statement words SQLite knows. A first word outside these is a typo, not a write. */
 const READ_WORDS = ['SELECT', 'WITH', 'VALUES', 'EXPLAIN', 'PRAGMA']
-const WRITE_WORDS = new Set([
-  'INSERT',
-  'UPDATE',
-  'DELETE',
-  'REPLACE',
-  'UPSERT',
-  'DROP',
-  'ALTER',
-  'CREATE',
-  'ATTACH',
-  'DETACH',
-  'VACUUM',
-  'REINDEX',
-  'ANALYZE',
-  'BEGIN',
-  'COMMIT',
-  'ROLLBACK',
-  'SAVEPOINT',
-  'RELEASE',
-  'PRAGMA'
-])
+// The gate's own write keywords, so one added there is a write here too, not a typo; plus the statements the gate
+// refuses by their first word (a setting pragma, END [TRANSACTION]).
+const WRITE_WORDS = new Set<string>([...WRITE_KEYWORDS, 'PRAGMA', 'END'])
 
 /** A span of the draft, `[start, end)`. */
 export type Span = readonly [number, number]

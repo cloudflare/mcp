@@ -42,7 +42,8 @@ import {
   closest,
   errorToken,
   hasIdentifier,
-  replaceIdentifier
+  replaceIdentifier,
+  WRITE_KEYWORDS
 } from '../src/d1-studio/statement'
 import { tablesIn } from '../src/d1-studio/read'
 import {
@@ -652,6 +653,13 @@ describe('draft verdicts', () => {
     expect(v).toMatchObject({ kind: 'write', keyword: 'DELETE' })
     expect(fixOf(v, '')).toBeUndefined()
     expect(markOf(v)).toBeUndefined()
+  })
+
+  it('calls every write the gate refuses a write, never a typo', () => {
+    for (const keyword of [...WRITE_KEYWORDS, 'END']) {
+      const sql = keyword === 'END' ? 'END TRANSACTION' : `${keyword} x`
+      expect(verdictOf(sql), sql).toMatchObject({ kind: 'write' })
+    }
   })
 
   it('reads and rewrites a query’s own LIMIT and OFFSET', () => {
