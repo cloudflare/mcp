@@ -490,6 +490,21 @@ export function formatBadgeCount(count: number, incomplete: boolean): string {
   return count > 0 ? `${count}+` : '?'
 }
 
+/**
+ * A bound Worker's dashboard page. The dashboard serves only view/{script}/production: another
+ * environment ("staging") redirects to the base Worker or finds none, so a binding to one gets
+ * no link.
+ */
+function boundWorkerUrl(
+  accountId: string,
+  workerName: string,
+  environment: string | undefined
+): string | undefined {
+  return !environment || environment === 'production'
+    ? workerUrlsFor(accountId, workerName).overview
+    : undefined
+}
+
 /** Verified Stratus routes from stratus/src/apps/dash/react/routes/zoneless-workers/index.ts */
 function workerUrlsFor(accountId: string, workerName: string) {
   const base = `${DASH}/${enc(accountId)}/workers/services/view/${enc(workerName)}/production`
@@ -713,16 +728,19 @@ function buildCompactItem(
 
     case 'serviceBinding': {
       const target = edge.endpoint.name
-      const targetEnv = edge.environment ?? 'production'
-      const targetUrl = `${DASH}/${enc(accountId)}/workers/services/view/${enc(target)}/${enc(targetEnv)}`
+      const targetUrl = boundWorkerUrl(accountId, target, edge.environment)
       const actions: Array<GroundedAction> = [
-        {
-          id: `${id}-dash`,
-          label: 'Open Worker',
-          kind: 'open-link',
-          url: targetUrl,
-          primary: true
-        },
+        ...(targetUrl
+          ? [
+              {
+                id: `${id}-dash`,
+                label: 'Open Worker',
+                kind: 'open-link' as const,
+                url: targetUrl,
+                primary: true
+              }
+            ]
+          : []),
         {
           id: `${id}-map`,
           label: `Map ${safeText(target)} in chat`,
@@ -808,17 +826,18 @@ function buildCompactItem(
 
     case 'tail': {
       const target = edge.endpoint.name
-      const targetEnv = edge.environment ?? 'production'
-      const targetUrl = `${DASH}/${enc(accountId)}/workers/services/view/${enc(target)}/${enc(targetEnv)}`
-      const actions: Array<GroundedAction> = [
-        {
-          id: `${id}-dash`,
-          label: 'Open Worker',
-          kind: 'open-link',
-          url: targetUrl,
-          primary: true
-        }
-      ]
+      const targetUrl = boundWorkerUrl(accountId, target, edge.environment)
+      const actions: Array<GroundedAction> = targetUrl
+        ? [
+            {
+              id: `${id}-dash`,
+              label: 'Open Worker',
+              kind: 'open-link',
+              url: targetUrl,
+              primary: true
+            }
+          ]
+        : []
       return {
         id,
         kind: edge.kind,
@@ -894,9 +913,12 @@ function buildCompactItem(
         qualifiers.unshift(`script ${ep.scriptName}`)
       }
 
+      const scriptUrl = ep.scriptName
+        ? boundWorkerUrl(accountId, ep.scriptName, ep.environment)
+        : undefined
       const dashLink = notInAccount
-        ? ep.scriptName
-          ? { url: workerUrlsFor(accountId, ep.scriptName).overview, label: 'Open Worker' }
+        ? scriptUrl
+          ? { url: scriptUrl, label: 'Open Worker' }
           : undefined
         : resourceDashboardUrl(accountId, workerName, ep)
       const actions: Array<GroundedAction> = dashLink

@@ -326,4 +326,35 @@ describe('a resource binding’s dashboard link, from what the collector sends',
       })
     ])
   })
+
+  it('links a bound Worker only in production, as the dashboard serves no other environment', async () => {
+    const diagram = await fullyReadDiagram()
+    const binding = (bindingName: string, environment?: string) => ({
+      kind: 'serviceBinding' as const,
+      direction: 'outgoing' as const,
+      endpoint: { kind: 'worker' as const, name: 'payments' },
+      bindingName,
+      ...(environment && { environment })
+    })
+    const withBindings = {
+      ...diagram,
+      relationships: [
+        binding('PROD'),
+        binding('PROD_NAMED', 'production'),
+        binding('STAGE', 'staging')
+      ]
+    }
+
+    const items = buildCompactModel(withBindings).bindings.items
+    const openWorker = (name: string) =>
+      items
+        .find((item) => item.bindingName === name)
+        ?.actions.find((action) => action.label === 'Open Worker')
+
+    const production = `https://dash.cloudflare.com/${ACCOUNT}/workers/services/view/payments/production`
+    expect(openWorker('PROD')?.url).toBe(production)
+    expect(openWorker('PROD_NAMED')?.url).toBe(production)
+    expect(openWorker('STAGE')).toBeUndefined()
+    expect(items.find((item) => item.bindingName === 'STAGE')?.secondaryText).toBe('staging')
+  })
 })
