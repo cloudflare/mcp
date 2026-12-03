@@ -20,6 +20,7 @@ const account = `/accounts/${ACCOUNT}`
 const script = `${account}/workers/scripts/${WORKER}`
 const shared = { type: 'service', name: 'AUTH', service: 'auth-worker' }
 const canaryOnly = { type: 'r2_bucket', name: 'ASSETS', bucket_name: 'next-assets' }
+const workflow = { type: 'workflow', name: 'FLOW', workflow_name: 'checkout-flow' }
 
 /** A Worker split 90/10 whose versions share AUTH, and whose canary alone binds ASSETS. */
 async function splitDiagram() {
@@ -52,7 +53,7 @@ async function splitDiagram() {
     [`${account}/workers/workers/${WORKER}/versions/${STABLE}`, version(STABLE, [shared])],
     [
       `${account}/workers/workers/${WORKER}/versions/${CANARY}`,
-      version(CANARY, [shared, canaryOnly])
+      version(CANARY, [shared, canaryOnly, workflow])
     ]
   ])
   server.use(
@@ -258,6 +259,19 @@ describe('a resource binding’s dashboard link, from what the collector sends',
     expect(assets?.actions[0]).toMatchObject({
       label: 'Open R2 bucket',
       url: `https://dash.cloudflare.com/${ACCOUNT}/r2/default/buckets/next-assets`
+    })
+  })
+
+  it('opens a Workflow binding’s workflow, named by the binding’s workflow_name', async () => {
+    const diagram = await splitDiagram()
+
+    const flow = buildCompactModel(diagram).bindings.items.find(
+      (item) => item.bindingName === 'FLOW'
+    )
+
+    expect(flow?.actions[0]).toMatchObject({
+      label: 'Open Workflow',
+      url: `https://dash.cloudflare.com/${ACCOUNT}/workers/workflows/checkout-flow`
     })
   })
 })

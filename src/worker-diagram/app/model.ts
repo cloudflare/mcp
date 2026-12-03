@@ -563,9 +563,10 @@ function resourceDashboardUrl(
           }
         : { url: `${DASH}/${acct}/workers/hyperdrive`, label: 'Open Hyperdrive' }
     case 'workflow':
-      // pages/workflows/routes.ts: routes.workflow / routes.root
-      return endpoint.name
-        ? { url: `${DASH}/${acct}/workers/workflows/${enc(endpoint.name)}`, label: 'Open Workflow' }
+      // pages/workflows/routes.ts: routes.workflow / routes.root. The collector puts the
+      // binding's workflow_name in the endpoint's id.
+      return endpoint.id
+        ? { url: `${DASH}/${acct}/workers/workflows/${enc(endpoint.id)}`, label: 'Open Workflow' }
         : { url: `${DASH}/${acct}/workers/workflows`, label: 'Open Workflows' }
     case 'vectorize':
       // routes/ai/routes.ts: routes.aiVectorize
