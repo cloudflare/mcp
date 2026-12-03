@@ -1351,9 +1351,13 @@ body {
 }
 
 .wd-sb-title {
-  /* The inspector's heading names what is selected, so a long name wraps rather than being cut. */
+  /*
+   * The inspector's heading names what is selected, so a long name wraps rather than being cut,
+   * in balanced lines, never one word alone on the last.
+   */
   min-width: 0;
   overflow-wrap: anywhere;
+  text-wrap: balance;
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
   font-weight: var(--wd-w-em);
