@@ -156,6 +156,10 @@ describe('defineMcpApp', () => {
   it('declares the Cloudflare icon on the tool, for the host to draw in place of a logo in the card', () => {
     expect(fixture.tool.icons).toEqual([
       expect.objectContaining({
+        mimeType: 'image/png',
+        src: expect.stringMatching(/^data:image\/png;base64,/)
+      }),
+      expect.objectContaining({
         mimeType: 'image/svg+xml',
         src: expect.stringMatching(/^data:image\/svg\+xml;base64,/)
       })
