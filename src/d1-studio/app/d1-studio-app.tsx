@@ -8,7 +8,7 @@ import {
   useState,
   useSyncExternalStore
 } from 'react'
-import type { Dispatch, MouseEvent, ReactNode } from 'react'
+import type { Dispatch, MouseEvent, ReactNode, RefObject } from 'react'
 import {
   CaretLeftIcon,
   CaretRightIcon,
@@ -680,6 +680,39 @@ function Card({
 }
 
 /**
+ * How many of the band caption's parts to drop (0 to 4) so it fits on its line, measured before the paint:
+ * one more while it overflows, and from none again when the band is resized or its words change.
+ */
+function useCaptionFit(words: string): [number, RefObject<HTMLSpanElement | null>] {
+  const [fit, setFit] = useState({ words, drop: 0 })
+  const drop = fit.words === words ? fit.drop : 0
+  const ref = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    const next = el && drop < 4 && el.scrollWidth > el.clientWidth + 1 ? drop + 1 : drop
+    if (next !== drop) {
+      setFit({ words, drop: next })
+    }
+  }, [drop, words])
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) {
+      return undefined
+    }
+    let width = el.clientWidth
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth !== width) {
+        width = el.clientWidth
+        setFit((f) => ({ ...f, drop: 0 }))
+      }
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [drop, ref]
+}
+
+/**
  * A failed card whose missing name has a close match: D1's words on their own
  * line, then what the name likely meant and the fix the view can run (a read).
  */
@@ -906,6 +939,29 @@ function Band({
   const total = outcome.status === 'rows' ? outcome.rowCount : 0
   const meta = outcome.status === 'rows' ? outcome.meta : undefined
   const time = typeof meta?.durationMs === 'number' ? duration(meta.durationMs) : undefined
+  // A narrow band drops the caption's least useful parts first, while they don't fit (useCaptionFit): the time,
+  // then a row count the title line already says, then how long ago it was read (or why the rows are dim),
+  // then the folded columns. The tooltip has it all.
+  const editLead = changed ? 'Edited' : 'Editing'
+  const editWhy = rowsOpen ? ' · rows below are from the last run' : ''
+  const staleLead = stale ? `Read ${ageWords(now - state.shown.readAt, now)}` : null
+  const leadText = ranOk
+    ? `Ran here${words ? ` · ${words}` : ''}`
+    : editing
+      ? `${editLead}${editWhy}`
+      : staleLead
+  const rowsWords =
+    kind === 'none'
+      ? 'No rows'
+      : kind !== 'rows'
+        ? undefined
+        : rowsOpen && total > shown
+          ? `${count(shown)} of ${count(total)} rows`
+          : `${count(total)} ${total === 1 ? 'row' : 'rows'}`
+  const columnsWords = hidden > 0 ? `+${hidden} ${hidden === 1 ? 'column' : 'columns'}` : undefined
+  const fullTail = editing && !ranOk ? [] : [rowsWords, columnsWords, time]
+  const caption = [leadText, ...fullTail].filter(Boolean).join(' · ')
+  const [drop, capRef] = useCaptionFit(caption)
   const lead = ranOk ? (
     <span className="dq-ranhere dq-ranhere-ok">
       <CheckIcon size={12} weight="bold" aria-hidden="true" />
@@ -917,24 +973,20 @@ function Band({
       )}
     </span>
   ) : editing ? (
-    `${changed ? 'Edited' : 'Editing'}${rowsOpen ? ' · rows below are from the last run' : ''}`
-  ) : stale ? (
-    `Read ${ageWords(now - state.shown.readAt, now)}`
-  ) : null
-  const rowsWords =
-    kind === 'none'
-      ? 'No rows'
-      : kind !== 'rows'
-        ? undefined
-        : rowsOpen && total > shown
-          ? `${count(shown)} of ${count(total)} rows`
-          : `${count(total)} ${total === 1 ? 'row' : 'rows'}`
-  const tail =
+    `${editLead}${drop >= 3 ? '' : editWhy}`
+  ) : drop >= 3 ? null : (
+    staleLead
+  )
+  const tail = (
     editing && !ranOk
       ? []
-      : [rowsWords, hidden > 0 && `+${hidden} ${hidden === 1 ? 'column' : 'columns'}`, time].filter(
-          (p): p is string => !!p
-        )
+      : [
+          // "2 rows" is on the title line too; "10 of 1,284 rows" says what the table holds, and stays.
+          drop >= 2 && !(rowsOpen && total > shown) ? undefined : rowsWords,
+          drop >= 4 ? undefined : columnsWords,
+          drop >= 1 ? undefined : time
+        ]
+  ).filter((p): p is string => !!p)
   const copies = copyScope(held.length, total, !!readRest)
   const hint =
     kind === 'rows' && !editing
@@ -1000,7 +1052,12 @@ function Band({
   }
   return (
     <div className="dq-band" data-editing={editing ? '' : undefined}>
-      <span className="dq-cap" title={hint}>
+      <span
+        className="dq-cap"
+        ref={capRef}
+        data-drop={drop || undefined}
+        title={[caption, hint].filter(Boolean).join('. ') || undefined}
+      >
         {lead}
         {tail.map((t, i) => (
           <span key={i}>{lead || i > 0 ? ` · ${t}` : t}</span>
