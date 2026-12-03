@@ -26,7 +26,7 @@ const lines: ReadonlyArray<[string, string, string]> = [
   [
     'ConnectFails: draws disconnected, unless answered',
     mount,
-    'if (!answered) {\n        draw(() => <p role="alert">{copy.disconnected}</p>)'
+    'if (!answered) {\n        draw(() => <StateNotice state="disconnected" text={copy.disconnected} />)'
   ],
   ['ToolInput: keeps the arguments', mount, 'input = params.arguments'],
   [

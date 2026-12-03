@@ -18,8 +18,9 @@ INVARIANTs in `model/AppLifecycle.tla`:
 | `TryAgainReplaysTheCall`   | Try again runs the tool with the call's own arguments                          | The retry reads another account (the session's default) or a different limit, and the card writes to it |
 | `ViewMatchesTool`          | Once the host names the tool, the pending and error views are drawn for it     | A spend card loading with the requests alert's copy                                                     |
 | `NoPendingWithoutWork`     | A pending view shows only while the host's call or a retry is running          | A card stuck on "Reading usage…" forever                                                                |
+| `NoTryAgainThatCantHelp`   | Try again appears only on an error another try can change (not a refusal)      | A button that gives the same refusal again, and a user who keeps pressing it                            |
 
-Configs: `model/Spec.cfg` assumes what the ext-apps docs say (`ontoolinput`: "sent after a tool call begins and before the tool result is available"). `model/NoInput.cfg` drops that assumption, for a host that sends the result without the input.
+Configs: `model/Spec.cfg` assumes what the ext-apps docs say (`ontoolinput`: "sent after a tool call begins and before the tool result is available"). `model/NoInput.cfg` drops that assumption, for a host that sends the result without the input. Both leave `AppGatesRetry` off: every error is retryable, mount's own assumption. `model/Gated.cfg` and `model/NoInput-Gated.cfg` are the same with `AppGatesRetry` on, for an App whose `renderError` hides Try again on an error another try can't change (the threshold view on a refusal, D1 on a missing database or a refused write): each new error is then retryable or not (`retryable`), and `retryShown` needs it. The state hunt (`conform.mjs`) checks D1 and usage walks against `Gated.cfg`.
 
 ## Run it
 
@@ -55,7 +56,7 @@ Read every TLC result with the pstack `/statechart` skill: it gives a counterexa
 
 ## Findings (at the sync commit)
 
-Every rule holds under both configs. The hardening the first run suggested is in `mount.tsx`: Try again needs the call's input (`name && input && serverTools`), and a late `ontoolinput` redraws a settled error so Try again appears then. A late cancel or a failed connect no longer replaces a result already drawn (`answered`).
+Every rule holds under all four configs, and each of the 10 mutants is caught (N2-01 added the App's retry gate). The default views are now `StateNotice` (H1-13, H2-07); the lifecycle is unchanged. The hardening the first run suggested is in `mount.tsx`: Try again needs the call's input (`name && input && serverTools`), and a late `ontoolinput` redraws a settled error so Try again appears then. A late cancel or a failed connect no longer replaces a result already drawn (`answered`).
 
 ## Coverage record
 
@@ -65,11 +66,12 @@ Every rule holds under both configs. The hardening the first run suggested is in
 | `Connected`, `ConnectFails`, `ToolInfoArrives`          | `app.connect().then(…, …)`, `onhostcontextchanged`, `followHost`                                                              |
 | `ToolInput`, `ToolResult`, `ToolError`, `ToolCancelled` | `ontoolinput` (`settled`), `ontoolresult` → `show`, `ontoolcancelled` (`answered`)                                            |
 | `retryShown`, `YouClickTryAgain`, `RetryAnswers`        | `retryFor` in `show`; `renderPending`, `renderError` and `pending.retry` in `src/workers-usage-alert/app/usage-alert-app.tsx` |
+| `AppGatesRetry`, `retryable`                            | `renderError` in `src/workers-usage-alert/app/usage-alert-app.tsx`: Try again only when `pending.retry && !pending.failure.refused` |
 
-**Sync commit: `2cabb44d`.** Check for drift with:
+**Sync commit: `46590be9`.** Check for drift with:
 
 ```sh
-git diff --stat 2cabb44d -- src/mcp-apps/app-shell/mount.tsx src/workers-usage-alert/app/usage-alert-app.tsx
+git diff --stat 46590be9 -- src/mcp-apps/app-shell/mount.tsx src/workers-usage-alert/app/usage-alert-app.tsx
 ```
 
 Move the sync commit forward only after you've read those changes, confirmed that the model still describes them (or changed it), and `check.sh` passes.

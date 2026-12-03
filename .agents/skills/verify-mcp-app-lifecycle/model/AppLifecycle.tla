@@ -13,7 +13,9 @@ EXTENDS Naturals
 
 CONSTANTS
     HostSendsInput,  \* the host sends tool-input before the result (ext-apps: "sent after a tool call begins and before the tool result")
-    MaxRetries       \* bound on Try again clicks
+    MaxRetries,      \* bound on Try again clicks
+    AppGatesRetry    \* the App's renderError hides Try again on an error another try can't change
+                     \* (D1: a missing database, a refused write; the threshold view: a refusal)
 
 VARIABLES
     connected,   \* "connecting", "yes", "failed"
@@ -26,31 +28,42 @@ VARIABLES
     retryShown,  \* the error view shows Try again (retryFor(toolName()) was defined at the last draw)
     retry,       \* a Try again call in flight: "none", or the arguments it sent: "args", "empty"
     retries,     \* Try again clicks so far
-    retryArgs    \* the arguments the last Try again sent (history)
+    retryArgs,   \* the arguments the last Try again sent (history)
+    retryable    \* the error on screen is one another try could answer differently (the App's judgement)
 
-vars == <<connected, toolKnown, serverTools, input, host, drawn, drawnFor, retryShown, retry, retries, retryArgs>>
+vars == <<connected, toolKnown, serverTools, input, host, drawn, drawnFor, retryShown, retry, retries, retryArgs, retryable>>
+
+\* What an error can be: without an App gate every error counts as retryable, as mount assumes.
+Retryable == IF AppGatesRetry THEN BOOLEAN ELSE {TRUE}
 
 \* `draw(node)`: records the tool the node was drawn for, and whether its error view offers Try again.
 \* `tk`: whether toolName() is known at that draw; `in`: whether the call's arguments are.
-\* (serverTools never changes.) retryFor needs all three: `name && input && serverTools`.
-DrawWith(view, tk, in) ==
+\* (serverTools never changes.) retryFor needs all three: `name && input && serverTools`; the App's
+\* renderError then shows it only for an error it judges retryable (`ok`, retryable after the step).
+DrawGated(view, tk, in, ok) ==
     /\ drawn' = view
     /\ drawnFor' = tk
-    /\ retryShown' = (view = "error" /\ tk /\ in /\ serverTools)
+    /\ retryShown' = (view = "error" /\ tk /\ in /\ serverTools /\ ok)
+DrawWith(view, tk, in) == DrawGated(view, tk, in, retryable) /\ UNCHANGED retryable
 Draw(view, tk) == DrawWith(view, tk, input = "args")
+\* A new answer: an error is retryable or not, anything else leaves nothing to retry.
+DrawAnswer(view, tk) ==
+    /\ \E ok \in IF view = "error" THEN Retryable ELSE {TRUE} :
+         /\ retryable' = ok
+         /\ DrawGated(view, tk, input = "args", ok)
 
 Init ==
     /\ connected = "connecting" /\ toolKnown = FALSE /\ serverTools \in BOOLEAN
     /\ input = "none" /\ host = "running"
     /\ drawn = "pending" /\ drawnFor = FALSE /\ retryShown = FALSE   \* pending() before connect
-    /\ retry = "none" /\ retries = 0 /\ retryArgs = "none"
+    /\ retry = "none" /\ retries = 0 /\ retryArgs = "none" /\ retryable = TRUE
 
 \* connect() resolves: followHost redraws `last` when the tool name changed.
 Connected ==
     /\ connected = "connecting" /\ connected' = "yes"
     /\ \E tk \in BOOLEAN :     \* the host may or may not give toolInfo in ui/initialize
          /\ toolKnown' = tk
-         /\ IF tk # drawnFor THEN Draw(drawn, tk) ELSE UNCHANGED <<drawn, drawnFor, retryShown>>
+         /\ IF tk # drawnFor THEN Draw(drawn, tk) ELSE UNCHANGED <<drawn, drawnFor, retryShown, retryable>>
     /\ UNCHANGED <<serverTools, input, host, retry, retries, retryArgs>>
 
 \* connect() rejects: disconnected, unless a result or error is already drawn (`answered`;
@@ -86,7 +99,7 @@ ToolResult ==
     /\ UNCHANGED <<connected, toolKnown, serverTools, input, retry, retries, retryArgs>>
 ToolError ==
     /\ ResultReady /\ host' = "error"
-    /\ Draw("error", toolKnown)
+    /\ DrawAnswer("error", toolKnown)
     /\ UNCHANGED <<connected, toolKnown, serverTools, input, retry, retries, retryArgs>>
 ToolCancelled ==
     /\ connected = "yes" /\ host = "running" /\ host' = "cancelled"
@@ -105,7 +118,7 @@ YouClickTryAgain ==
 \* The retry's answer: show(result), or show({isError}) when callServerTool rejects.
 RetryAnswers ==
     /\ retry # "none" /\ retry' = "none"
-    /\ \E view \in {"result", "malformed", "error"} : Draw(view, toolKnown)
+    /\ \E view \in {"result", "malformed", "error"} : DrawAnswer(view, toolKnown)
     /\ UNCHANGED <<connected, toolKnown, serverTools, input, host, retries, retryArgs>>
 
 Done ==
@@ -139,7 +152,13 @@ NoPendingWithoutWork ==
 
 \* An error view offers Try again whenever it can run: the host calls server tools, named the
 \* tool and sent the call's arguments, whichever of those came last.
+\* (With an App gate: whenever another try could also answer differently.)
 TryAgainWhenItCan ==
-    (drawn = "error" /\ serverTools /\ toolKnown /\ input = "args") => retryShown
+    (drawn = "error" /\ serverTools /\ toolKnown /\ input = "args" /\ retryable) => retryShown
+
+\* An error another try can't change (a missing database, a refused write, a missing permission)
+\* offers no Try again: it would only show the same error again.
+NoTryAgainThatCantHelp ==
+    retryShown => retryable
 
 =============================================================================

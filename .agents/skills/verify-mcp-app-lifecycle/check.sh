@@ -1,7 +1,7 @@
 #!/bin/sh
 # The whole check for the MCP App lifecycle (mount.tsx), from the repo root:
 #   .agents/skills/verify-mcp-app-lifecycle/check.sh [--trace]
-# 1. TLC on every rule of model/AppLifecycle.tla (Spec.cfg, NoInput.cfg) against model/expected.
+# 1. TLC on every rule of model/AppLifecycle.tla (Spec, NoInput and their Gated variants) against model/expected.
 # 2. Mutants: each rule that holds is shown failing on a broken variant.
 # 3. conformance.ts: the lines of mount.tsx the model copies, checked verbatim.
 set -eu
