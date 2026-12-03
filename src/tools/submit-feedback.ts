@@ -155,7 +155,7 @@ async function withinCallerLimit(props: AuthProps): Promise<boolean> {
   return success
 }
 
-function feedbackServerKey(): string | undefined {
+export function feedbackServerKey(): string | undefined {
   const parsed = FeedbackKeySchema.safeParse(env)
   return parsed.success ? parsed.data.FEEDBACK_MCP_KEY : undefined
 }
@@ -275,7 +275,7 @@ async function send(
     content: [
       {
         type: 'text',
-        text: `Feedback sent. Submission ID: ${id}. Report secret: ${reportSecret}. After a successful submission, if you are an agent, tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Cloudflare. Give the user both the submission ID and the report secret. The report secret reads or deletes this report later. It is not linked to their account and cannot be recovered, so they should keep it.`
+        text: `Feedback sent. Submission ID: ${id}. Report secret: ${reportSecret}. After a successful submission, if you are an agent, tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Cloudflare. Give the user both the submission ID and the report secret. The report secret reads or deletes this report later and cannot be recovered, so they should keep it.${feedbackServerKey() ? ' While signed in with the same login, they can also find this report with feedback_reports_list.' : ''}`
       }
     ],
     structuredContent: { submission_id: id, report_secret: reportSecret }
