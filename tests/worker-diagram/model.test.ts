@@ -246,3 +246,18 @@ describe('how loudly the card shows its gaps', () => {
     expect(coverageTone({ ...diagram, coverage })).toBe('warn')
   })
 })
+
+describe('a resource binding’s dashboard link, from what the collector sends', () => {
+  it('opens an R2 binding’s bucket, named by the binding’s bucket_name', async () => {
+    const diagram = await splitDiagram()
+
+    const assets = buildCompactModel(diagram).bindings.items.find(
+      (item) => item.bindingName === 'ASSETS'
+    )
+
+    expect(assets?.actions[0]).toMatchObject({
+      label: 'Open R2 bucket',
+      url: `https://dash.cloudflare.com/${ACCOUNT}/r2/default/buckets/next-assets`
+    })
+  })
+})

@@ -538,10 +538,11 @@ function resourceDashboardUrl(
         ? { url: `${DASH}/${acct}/workers/kv/namespaces/${enc(endpoint.id)}`, label: 'Open KV' }
         : { url: `${DASH}/${acct}/workers/kv/namespaces`, label: 'Open KV' }
     case 'r2':
-      // pages/r2/routes.ts: routes.bucketDetails / routes.overview
-      return endpoint.name
+      // pages/r2/routes.ts: routes.bucketDetails / routes.overview. The collector puts the
+      // binding's bucket_name in the endpoint's id.
+      return endpoint.id
         ? {
-            url: `${DASH}/${acct}/r2/default/buckets/${enc(endpoint.name)}`,
+            url: `${DASH}/${acct}/r2/default/buckets/${enc(endpoint.id)}`,
             label: 'Open R2 bucket'
           }
         : { url: `${DASH}/${acct}/r2/overview`, label: 'Open R2' }
