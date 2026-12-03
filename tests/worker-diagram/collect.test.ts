@@ -1,7 +1,7 @@
 import { env, exports } from 'cloudflare:workers'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { collectWorkerDiagram } from '../../src/worker-diagram/collect'
+import { closestWorkerNames, collectWorkerDiagram } from '../../src/worker-diagram/collect'
 import worker from '../../src/index'
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import {
@@ -253,6 +253,9 @@ describe('Worker diagram collector through the real Worker', () => {
         HttpResponse.json(cfError([{ code: 10007, message: 'This Worker does not exist' }]), {
           status: 404
         })
+      ),
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts`, () =>
+        json([{ id: 'unrelated-worker' }])
       )
     )
     const result = (await call()).result!
@@ -266,6 +269,31 @@ describe('Worker diagram collector through the real Worker', () => {
       ]
     })
     expect(result).not.toHaveProperty('structuredContent')
+  })
+
+  it('suggests the closest Worker names for one that is not in the account', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`, () =>
+        HttpResponse.json(cfError([{ code: 10007, message: 'This Worker does not exist' }]), {
+          status: 404
+        })
+      ),
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts`, () =>
+        json([{ id: `${TARGET}-v2` }, { id: 'unrelated-worker' }, { id: TARGET.slice(0, -1) }])
+      )
+    )
+
+    const result = (await call()).result!
+
+    expect(result).toMatchObject({
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: `No Worker named "${TARGET}" in account ${ACCOUNT}. Did you mean "${TARGET.slice(0, -1)}" or "${TARGET}-v2"?`
+        }
+      ]
+    })
   })
 
   it('says the sign-in cannot read a Worker whose settings are refused, not that it is unavailable', async () => {
@@ -745,7 +773,10 @@ describe('Worker diagram collector through the real Worker', () => {
       expect(result.structuredContent).toBeUndefined()
       expect(JSON.stringify(result)).not.toContain('secret-error-body')
       expect(roots).toBe(1)
-      expect(requests).toEqual([])
+      // A missing Worker reads the account's Worker names once, to suggest the closest.
+      expect(
+        requests.map((request) => `${request.method} ${new URL(request.url).pathname}`)
+      ).toEqual(status === 404 ? [`GET /client/v4/accounts/${ACCOUNT}/workers/scripts`] : [])
     }
   )
 
@@ -1356,5 +1387,73 @@ describe('diagram read boundary with the real Forge planner', () => {
     expect(result.isError).toBe(true)
     expect(result.structuredContent).toBeUndefined()
     expect(requests).toEqual([])
+  })
+})
+
+describe('a Worker name found in none of the sign-in’s accounts', () => {
+  it('suggests the closest names across those accounts', async () => {
+    const second = '00000000000000000000000000000002'
+    server.use(
+      http.get(`${API_BASE}/accounts/:account/workers/scripts/:name/settings`, () =>
+        HttpResponse.json(cfError([{ code: 10007, message: 'This Worker does not exist' }]), {
+          status: 404
+        })
+      ),
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts`, () =>
+        json([{ id: 'companion-poke-demo' }])
+      ),
+      http.get(`${API_BASE}/accounts/${second}/workers/scripts`, () =>
+        HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+          status: 403
+        })
+      )
+    )
+
+    const result = await collectWorkerDiagram(
+      { script_name: 'companoin-poke-demo' },
+      {
+        props: {
+          type: 'user_token',
+          accessToken: TOKEN,
+          user: { id: 'synthetic-user', email: 'synthetic@example.com' },
+          accounts: [
+            { id: ACCOUNT, name: 'One' },
+            { id: second, name: 'Two' }
+          ]
+        },
+        connection: { kind: 'direct' },
+        scopeChallenge: new ScopeChallenge(undefined),
+        signal: new AbortController().signal
+      }
+    )
+
+    expect(result).toMatchObject({
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: 'No Worker with that name was found in the 2 accounts this sign-in can read. Did you mean "companion-poke-demo"? Otherwise check the Worker name, or pass account_id.'
+        }
+      ]
+    })
+  })
+})
+
+describe('the Worker names suggested for a misspelt one', () => {
+  it('finds a near spelling, a swapped pair and another case, and nothing far away', () => {
+    const names = [
+      'monetization-gateway-demo-api',
+      'companion-poke-demo',
+      'companion-poke',
+      'storefront',
+      'monetization-gateway-demo-api'
+    ]
+
+    expect(closestWorkerNames('monetisation-gateway-demo-api', names)).toEqual([
+      'monetization-gateway-demo-api'
+    ])
+    expect(closestWorkerNames('companoin-poke-demo', names)).toEqual(['companion-poke-demo'])
+    expect(closestWorkerNames('Storefront', names)).toEqual(['storefront'])
+    expect(closestWorkerNames('checkout', names)).toEqual([])
   })
 })

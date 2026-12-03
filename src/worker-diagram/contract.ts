@@ -194,6 +194,14 @@ export const DIAGRAM_WHEN_SHOWN =
 export const DIAGRAM_TOOL_DESCRIPTION =
   "Use this when the user names a Worker and asks about its architecture, an overview of it, how it is wired or set up, what it is connected to, what calls or triggers it, which URLs reach it, or whether a binding, domain or route is in place. A hyphenated name such as my-app-api is usually a Worker name. Call it even when the Worker's source code or wrangler config is open locally: those show what the code intends, this shows what is deployed on Cloudflare, including the other Workers that call it, which the source cannot show. Read local code afterwards only if the user asks how the code itself works. In MCP Apps-capable chat it shows an interactive architecture diagram. The diagram is the primary answer: do not redraw it or repeat its bindings, entry points, statuses or coverage in a table, list or prose summary. Returns a one-hop diagram of named incoming/outgoing service bindings, resource bindings, queues, dead-letter relationships, domains/routes, workers.dev, cron schedules, tails, deployed-version preview URLs, and per-category discovery coverage. Do not use it for request counts, CPU/latency metrics, log or trace contents, listing all Workers, or mutations such as deploy, delete, or changing bindings/schedules. Call it directly with the Worker name; account_id is optional. Read-only bounded scan; coverage can be incomplete, including reverse discovery. Email input triggers are unsupported; email sending bindings are distinct. Configuration is not observed traffic or exclusive reachability."
 
+/** "Did you mean "a"?", "Did you mean "a" or "b"?", "Did you mean "a", "b" or "c"?" */
+function didYouMean(names: ReadonlyArray<string>): string {
+  const quoted = names.map((name) => `"${name}"`)
+  const list =
+    quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(', ')} or ${quoted.at(-1)}`
+  return `Did you mean ${list}?`
+}
+
 /**
  * The collector's error results. The card reads which one it got to choose its advice, so each is
  * written once here and matched by `diagramErrorKind`.
@@ -207,10 +215,16 @@ export const DIAGRAM_ERRORS = {
     'This sign-in can’t read this Worker’s settings. It needs Workers Scripts Read on the account.',
   rootFailed: 'Cloudflare didn’t return this Worker’s settings.',
   failedSafely: 'Worker diagram collection failed safely.',
-  notFoundIn: (accounts: number) =>
-    `No Worker with that name was found in the ${accounts} accounts this sign-in can read. Check the Worker name, or pass account_id.`,
-  notFoundInAccount: (scriptName: string, accountId: string) =>
-    `No Worker named "${scriptName}" in account ${accountId}. A binding to it may name a deleted Worker, or one in another account.`,
+  notFoundIn: (accounts: number, closest: ReadonlyArray<string> = []) =>
+    `No Worker with that name was found in the ${accounts} accounts this sign-in can read. ${
+      closest.length ? `${didYouMean(closest)} Otherwise check` : 'Check'
+    } the Worker name, or pass account_id.`,
+  notFoundInAccount: (scriptName: string, accountId: string, closest: ReadonlyArray<string> = []) =>
+    `No Worker named "${scriptName}" in account ${accountId}. ${
+      closest.length
+        ? didYouMean(closest)
+        : 'A binding to it may name a deleted Worker, or one in another account.'
+    }`,
   ambiguous: (accounts: string) =>
     `More than one account has a Worker with that name: ${accounts}. Pass account_id for the one you mean.`
 } as const

@@ -184,11 +184,95 @@ async function findWorkerAccount(
     return matches[0].id
   }
   if (!matches.length) {
-    return failure(DIAGRAM_ERRORS.notFoundIn(accounts.length))
+    const names = await workerNamesIn(
+      accounts.map((account) => account.id),
+      props,
+      signal
+    )
+    if (signal.aborted) {
+      return failure(DIAGRAM_ERRORS.cancelled)
+    }
+    return failure(
+      DIAGRAM_ERRORS.notFoundIn(accounts.length, closestWorkerNames(scriptName, names))
+    )
   }
   return failure(
     DIAGRAM_ERRORS.ambiguous(matches.map((account) => `${account.name} (${account.id})`).join(', '))
   )
+}
+
+/** Levenshtein distance, with a swap of two neighbours counted once ("companoin"). */
+function editDistance(a: string, b: string): number {
+  const rows = Array.from({ length: a.length + 1 }, (_, i) =>
+    Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0))
+  )
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1
+      let best = Math.min(rows[i - 1][j] + 1, rows[i][j - 1] + 1, rows[i - 1][j - 1] + cost)
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        best = Math.min(best, rows[i - 2][j - 2] + 1)
+      }
+      rows[i][j] = best
+    }
+  }
+  return rows[a.length][b.length]
+}
+
+/**
+ * The Worker names closest to a misspelt one, nearest first, at most three: within two edits, or
+ * a quarter of the name's length for a long one. Case is ignored.
+ */
+export function closestWorkerNames(target: string, names: ReadonlyArray<string>): Array<string> {
+  const wanted = target.toLowerCase()
+  const limit = Math.max(2, Math.floor(wanted.length / 4))
+  return [...new Set(names)]
+    .flatMap((name) => {
+      const distance = editDistance(wanted, name.toLowerCase())
+      return name !== target && distance <= limit ? [{ name, distance }] : []
+    })
+    .sort((x, y) => x.distance - y.distance || x.name.localeCompare(y.name))
+    .slice(0, 3)
+    .map(({ name }) => name)
+}
+
+const ScriptNames = z.object({
+  result: z.array(z.object({ id: z.string().min(1).max(256) })).max(10_000)
+})
+
+/**
+ * The names of the Workers in these accounts, to suggest one for a name that wasn't found. One
+ * list read per account, in parallel, outside the collection's read budget; an account that
+ * refuses or fails adds no names.
+ */
+async function workerNamesIn(
+  accountIds: ReadonlyArray<string>,
+  props: AuthProps,
+  signal: AbortSignal
+): Promise<Array<string>> {
+  const bounded = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
+  const base = env.CLOUDFLARE_API_BASE.replace(/\/$/, '')
+  const lists = await Promise.all(
+    accountIds.map(async (accountId) => {
+      try {
+        const response = await fetch(`${base}/accounts/${accountId}/workers/scripts`, {
+          method: 'GET',
+          redirect: 'manual',
+          signal: bounded,
+          headers: { authorization: `Bearer ${props.accessToken}`, 'user-agent': USER_AGENT }
+        })
+        if (response.status !== 200) {
+          void response.body?.cancel().catch(() => {})
+          return []
+        }
+        const parsed = ScriptNames.safeParse(await response.json())
+        return parsed.success ? parsed.data.result.map((script) => script.id) : []
+      } catch {
+        return []
+      }
+    })
+  )
+  return lists.flat()
 }
 
 /** The listener a cancellable wait starts with, before it has one to remove. */
@@ -1204,7 +1288,17 @@ export async function collectWorkerDiagram(
       return failure(DIAGRAM_ERRORS.cancelled)
     }
     if (rootMissing) {
-      return failure(DIAGRAM_ERRORS.notFoundInAccount(input.script_name, input.account_id))
+      const names = await workerNamesIn([input.account_id], props, signal)
+      if (signal.aborted) {
+        return failure(DIAGRAM_ERRORS.cancelled)
+      }
+      return failure(
+        DIAGRAM_ERRORS.notFoundInAccount(
+          input.script_name,
+          input.account_id,
+          closestWorkerNames(input.script_name, names)
+        )
+      )
     }
     if (!rootEstablished) {
       return failure(rootDenied ? DIAGRAM_ERRORS.rootDenied : DIAGRAM_ERRORS.rootFailed)
