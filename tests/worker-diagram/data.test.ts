@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { collectWorkerDiagram } from '../../src/worker-diagram/collect'
 import { WorkerDiagramSchema } from '../../src/worker-diagram/contract'
-import { workerPresentation } from '../../src/worker-diagram/app/presentation'
+import { buildCompactModel } from '../../src/worker-diagram/app/model'
 import { ScopeChallenge } from '../../src/scope-challenge'
 import { server } from '../setup/msw'
 import { API_BASE, cfSuccess } from '../helpers/cloudflare-api'
@@ -41,8 +41,14 @@ let deploymentRequests: string[]
 let fixtures: Map<string, unknown>
 
 /** The view model the App renders from this result, as searchable text. */
+/** The model the card renders from this result (model.ts). */
+function modelOf(result: { structuredContent?: unknown }) {
+  return buildCompactModel(WorkerDiagramSchema.parse(result.structuredContent))
+}
+
+/** The model the card renders from this result, as searchable text. */
 function presented(result: { structuredContent?: unknown }): string {
-  return JSON.stringify(workerPresentation(WorkerDiagramSchema.parse(result.structuredContent)))
+  return JSON.stringify(modelOf(result))
 }
 
 beforeEach(() => {
@@ -166,9 +172,7 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
       versionPath(SECOND)
     ])
     expect(JSON.stringify(result)).not.toMatch(/latest|LATEST_UPLOAD_ONLY|not-deployed/)
-    expect(presented(result)).toContain(
-      'deployed version 20000000-0000-4000-8000-000000000002 · 25%'
-    )
+    expect(presented(result)).toContain('25% · version 20000000')
   })
 
   describe.each(['root', 'reverse'] as const)('%s deployment page provenance', (scope) => {
@@ -319,7 +323,7 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
           reads: 0,
           reason: 'dependency'
         })
-        expect(presented(result)).toContain('Deployment unknown')
+        expect(modelOf(result).deployment).toBeNull()
       }
     })
   })
@@ -379,7 +383,7 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
       versionPath(FIRST),
       versionPath(SECOND)
     ])
-    expect(presented(result)).toContain('1 active versions omitted')
+    expect(modelOf(result).deployment?.omittedVersions).toBe(1)
   })
 
   it('retains two D1 targets with the same binding name across a split deployment', async () => {
@@ -490,7 +494,7 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
         enabled: false
       }
     ])
-    expect(presented(result)).toContain('Deployment unknown')
+    expect(modelOf(result).deployment).toBeNull()
     expect(reads.filter((path) => path.includes('/versions/'))).toEqual([])
   })
 
@@ -548,9 +552,10 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
     ])
     for (const key of ['d1Names', 'kvNames', 'durableObjectNames'] as const)
       expect(diagram.coverage[key]).toEqual({ state: 'complete', reads: 1 })
-    expect(presented(result)).toContain(
-      'Campaign state · id namespace-id · class SameClass · script state-worker · environment staging'
-    )
+    expect(
+      modelOf(result).bindings.items.find((item) => item.primaryText === 'Campaign state')
+        ?.qualifiers
+    ).toEqual(['script state-worker', 'env: staging', 'class SameClass', 'id namespace-id'])
   })
 
   it.each(['denied', 'missing', 'paginated', 'ambiguous'])(
@@ -658,9 +663,10 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
     ])
     expect(diagram.coverage.deadLetters).toEqual({ state: 'complete', reads: 1 })
     expect(diagram.coverage.previews).toEqual({ state: 'complete', reads: 0 })
-    expect(presented(result)).toContain(
-      'source id queue-source → failed-jobs · target id queue-target'
-    )
+    expect(
+      modelOf(result).outputs.items.find((item) => item.primaryText === 'jobs → failed-jobs')
+        ?.qualifiers
+    ).toEqual(['source queue-source', 'target queue-target'])
   })
 
   it('marks missing dead-letter identity and missing preview state unknown rather than none', async () => {

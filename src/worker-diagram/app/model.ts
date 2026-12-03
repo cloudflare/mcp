@@ -912,6 +912,9 @@ function buildCompactItem(
       if (ep.className && ep.name && ep.className !== ep.name) {
         qualifiers.unshift(`class ${ep.className}`)
       }
+      if (ep.environment) {
+        qualifiers.unshift(`env: ${ep.environment}`)
+      }
       if (ep.scriptName) {
         qualifiers.unshift(`script ${ep.scriptName}`)
       }

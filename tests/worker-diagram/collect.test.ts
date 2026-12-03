@@ -9,7 +9,6 @@ import {
   WorkerDiagramSchema,
   diagramErrorKind
 } from '../../src/worker-diagram/contract'
-import { workerPresentation } from '../../src/worker-diagram/app/presentation'
 import { buildCompactModel } from '../../src/worker-diagram/app/model'
 import { ScopeChallenge } from '../../src/scope-challenge'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from '../helpers/cloudflare-api'
@@ -104,14 +103,12 @@ function boundary(signal = new AbortController().signal) {
   })
 }
 
-/** The Worker's own fields (Logs, Traces) in the view model the App renders. */
-function subjectFields(result: { structuredContent?: unknown }) {
-  return workerPresentation(WorkerDiagramSchema.parse(result.structuredContent)).subject.fields
-}
-
-/** The view model the App renders from this result, as searchable text. */
-function presented(result: { structuredContent?: unknown }): string {
-  return JSON.stringify(workerPresentation(WorkerDiagramSchema.parse(result.structuredContent)))
+/** The Worker's Logs and Traces as the card shows them (model.ts). */
+function observed(result: { structuredContent?: unknown }) {
+  const { logs, traces } = buildCompactModel(
+    WorkerDiagramSchema.parse(result.structuredContent)
+  ).observability
+  return [logs, traces]
 }
 
 beforeEach(async () => {
@@ -224,11 +221,12 @@ describe('Worker diagram collector through the real Worker', () => {
       bindingName: 'EMAIL',
       endpoint: { kind: 'resource', resourceType: 'email' }
     })
-    expect(presented(result)).toContain('Resource binding: email · binding EMAIL')
-    expect(subjectFields(result)).toEqual([
-      { label: 'Workers Logs', value: 'Enabled', status: 'success' },
-      { label: 'Workers Traces', value: 'Disabled', status: 'neutral' }
-    ])
+    expect(
+      buildCompactModel(WorkerDiagramSchema.parse(result.structuredContent)).bindings.items.find(
+        (item) => item.bindingName === 'EMAIL'
+      )
+    ).toMatchObject({ typeShort: 'Email', typeLabel: 'Email Service' })
+    expect(observed(result)).toEqual(['enabled', 'disabled'])
     expect(diagram.coverage.emailTriggers).toEqual({ state: 'unsupported', reads: 0 })
     expect(JSON.stringify(result)).not.toMatch(/private@example|never-export/)
   })
@@ -244,7 +242,7 @@ describe('Worker diagram collector through the real Worker', () => {
       logs: 'enabled',
       traces: 'enabled'
     })
-    expect(subjectFields(result).map((field) => field.value)).toEqual(['Enabled', 'Enabled'])
+    expect(observed(result)).toEqual(['enabled', 'enabled'])
   })
 
   it('names a Worker that is not in the account instead of a generic failure', async () => {
@@ -325,7 +323,7 @@ describe('Worker diagram collector through the real Worker', () => {
       const diagram = WorkerDiagramSchema.parse(result.structuredContent)
       expect(diagram.worker.logs).toBeUndefined()
       expect(diagram.worker.traces).toBeUndefined()
-      expect(subjectFields(result).map((field) => field.value)).toEqual(['Unknown', 'Unknown'])
+      expect(observed(result)).toEqual(['unknown', 'unknown'])
     }
   })
 
@@ -351,7 +349,7 @@ describe('Worker diagram collector through the real Worker', () => {
       ([, entry]) => entry.state !== 'complete' && entry.state !== 'unsupported'
     )
     expect(limited).toEqual([])
-    expect(subjectFields(result).map((field) => field.value)).toEqual(['Disabled', 'Disabled'])
+    expect(observed(result)).toEqual(['disabled', 'disabled'])
     expect(buildCompactModel(diagram).coverage.bannerText).toBeNull()
   })
 
