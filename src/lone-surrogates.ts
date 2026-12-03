@@ -14,13 +14,12 @@ import type { McpServer } from '@modelcontextprotocol/server'
 
 // Without the `u` flag a regular expression matches UTF-16 code units, so it
 // can find the halves of a pair that stand alone.
-// oxlint-disable-next-line require-unicode-regexp -- Lone surrogates are only visible as code units.
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g
 const REPLACEMENT_CHARACTER = '\uFFFD'
 
 /** `text` with each lone surrogate replaced by U+FFFD; well-formed text is returned as it is. */
 export function replaceLoneSurrogatesInText(text: string): string {
-  return text.replace(LONE_SURROGATE, REPLACEMENT_CHARACTER)
+  return text.replaceAll(LONE_SURROGATE, REPLACEMENT_CHARACTER)
 }
 
 /**
@@ -34,17 +33,19 @@ export function replaceLoneSurrogates<T>(value: T): T {
   return repair(value) as T
 }
 
+// oxlint-disable-next-line quality/no-unknown-returns -- Returns the value it is given, repaired; the public wrapper restores its type.
 function repair(value: unknown): unknown {
   if (typeof value === 'string') {
     return replaceLoneSurrogatesInText(value)
   }
   if (Array.isArray(value)) {
+    const items: ReadonlyArray<unknown> = value
     let copy: Array<unknown> | undefined
-    for (let i = 0; i < value.length; i++) {
-      const item: unknown = value[i]
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]
       const repaired = repair(item)
       if (repaired !== item) {
-        copy ??= [...value]
+        copy ??= [...items]
         copy[i] = repaired
       }
     }
@@ -87,14 +88,18 @@ export function replaceLoneSurrogatesInToolResults(server: McpServer): void {
     ...rest: Array<unknown>
   ) => void
   // The handler is the last argument: `(method, handler)` or `(method, schemas, handler)`.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- See above.
-  protocol.setRequestHandler = ((method: string, ...rest: Array<unknown>) => {
+  protocol.setRequestHandler = (method: string, ...rest: Array<unknown>) => {
     const handler = rest.at(-1)
-    if (method === 'tools/call' && typeof handler === 'function') {
+    if (method === 'tools/call' && isRequestHandler(handler)) {
       rest[rest.length - 1] = async (...args: Array<unknown>) =>
-        // oxlint-disable-next-line typescript/no-unsafe-call -- The SDK's own handler, called as registered.
         replaceLoneSurrogates(await handler(...args))
     }
     setRequestHandler(method, ...rest)
-  }) as typeof protocol.setRequestHandler
+  }
+}
+
+type RequestHandler = (...args: Array<unknown>) => unknown
+
+function isRequestHandler(value: unknown): value is RequestHandler {
+  return typeof value === 'function'
 }
