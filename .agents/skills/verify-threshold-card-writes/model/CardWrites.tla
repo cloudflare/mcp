@@ -56,14 +56,14 @@ Saving == madeId # None
 
 (* ---- Clicks ---- *)
 
-\* The button, with no setting made: Create (or "Create anyway", or "Try again").
+\* The button, with no setting made: Create (or "Create anyway"; after a refusal, Create again).
 YouClickCreate ==
     /\ Unlocked /\ ~Saving
     /\ phase' = "sending" /\ write' = "create"
     /\ anyway' = (anyway \/ phase = "failedCreateUnknown")
     /\ UNCHANGED <<madeId, cf, nextId, toldMaybe>>
 
-\* The button, on the setting the card made: Save (or "Save anyway", "Try again").
+\* The button, on the setting the card made: Save (or "Save anyway"; after a refusal, Save again).
 YouClickSave ==
     /\ Unlocked /\ Saving
     /\ phase' = "sending" /\ write' = "save"
@@ -197,7 +197,7 @@ OnMeansOn ==
 DeletedMeansNothingLeft ==
     phase = "deleted" => Live = {}
 
-\* "Try again" after a refused Save can work: the setting is still there.
+\* The button after a refused Save can work: the setting is still there.
 TryAgainCanWork ==
     phase = "failedSave" => Exists(madeId)
 

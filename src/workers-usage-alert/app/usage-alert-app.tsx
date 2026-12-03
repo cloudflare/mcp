@@ -34,7 +34,6 @@ import {
   afterSave,
   afterUndo,
   buttonLabel,
-  failureReason,
   handoffOf,
   hintFor,
   undoFailureLine,
@@ -612,7 +611,9 @@ function UsageAlertCard({
     settle(next.phase)
   }
   const hint = hintFor({ phase, noun, invalid, address })
-  const missedNote = unconfirmedNote(phase, noun)
+  // A write with no answer, or a refused one, says so where everyone sees it: touch can't open the hint's title (H4-02b).
+  const missedNote =
+    unconfirmedNote(phase, noun) ?? (phase.kind === 'failed' ? (hint?.say ?? null) : null)
   const submit = async () => {
     if (locked || !app) {
       return
@@ -984,7 +985,7 @@ function UsageAlertCard({
                 className="to-hint"
                 id={ids.hint}
                 data-tone={hint?.tone}
-                title={phase.kind === 'failed' ? failureReason(phase.reason) : undefined}
+                title={phase.kind === 'failed' ? hint?.say : undefined}
               >
                 {hint?.text}
               </span>

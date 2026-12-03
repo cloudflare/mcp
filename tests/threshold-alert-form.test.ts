@@ -50,7 +50,7 @@ describe('the card after Create', () => {
     expect(step !== 'handoff' && step.tell).toContain(`(${POLICY}) on account Usage Co`)
   })
 
-  it('refused: says it didn’t save and nothing was created, with Cloudflare’s reason', () => {
+  it('refused by the credential: says so in plain words, and offers no Try again (H4-02b)', () => {
     const step = afterCreate(REFUSED, context())
     expect(step).toMatchObject({ phase: { kind: 'failed', write: 'create', unconfirmed: false } })
     if (step === 'handoff') throw new Error('handed off')
@@ -59,7 +59,7 @@ describe('the card after Create', () => {
     ).toEqual({
       tone: 'bad',
       text: 'Didn’t save',
-      say: 'Didn’t save: Forbidden. Nothing was created. Try again.'
+      say: 'Didn’t save: this sign-in can’t change notifications. Nothing was changed.'
     })
     expect(
       buttonLabel({
@@ -68,7 +68,23 @@ describe('the card after Create', () => {
         saving: false,
         handoff: 'server'
       })
-    ).toBe('Try again')
+    ).toBe('Create alert')
+  })
+
+  it('refused for another reason: Cloudflare’s message, and no Try again', () => {
+    const step = afterCreate(
+      {
+        status: 'refused',
+        error:
+          'Cloudflare API error: POST … returned HTTP 400\n{"errors":[{"message":"Invalid filters"}]}',
+        httpStatus: 400
+      },
+      context()
+    )
+    if (step === 'handoff') throw new Error('handed off')
+    expect(
+      hintFor({ phase: step.phase, noun: 'alert', invalid: false, address: 'a@b.co' })?.say
+    ).toBe('Didn’t save: Invalid filters. Nothing was created.')
   })
 
   it('no answer: never says nothing was created, and tells the model to check first', () => {
@@ -104,11 +120,19 @@ describe('the card after Save, on the alert it made', () => {
     expect(step.tell).toContain(`${POLICY} updated on account Usage Co`)
   })
 
-  it('refused: says it wasn’t changed', () => {
+  it('refused: says it wasn’t changed, in plain words for the credential, with the button’s own name', () => {
     const step = afterSave(REFUSED, made, context())
     expect(
       hintFor({ phase: step.phase, noun: 'alert', invalid: false, address: 'a@b.co' })?.say
-    ).toBe('Didn’t save: Forbidden. The alert wasn’t changed. Try again.')
+    ).toBe('Didn’t save: this sign-in can’t change notifications. Nothing was changed.')
+    expect(
+      buttonLabel({
+        phase: step.phase,
+        action: WORKERS_REQUESTS_MONITOR.action,
+        saving: true,
+        handoff: 'server'
+      })
+    ).toBe('Save alert')
   })
 
   it('no answer: says it may have saved, never that it wasn’t changed, and tells the model', () => {

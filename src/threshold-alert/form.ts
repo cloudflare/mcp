@@ -302,7 +302,10 @@ export function hintFor(f: {
     return {
       tone: 'bad',
       text: 'Didn’t save',
-      say: `Didn’t save: ${failureReason(phase.reason)}. ${saving ? `The ${noun} wasn’t changed` : 'Nothing was created'}. Try again.`
+      // A refusal isn't an outage: sending the same write again gets the same answer, so no "Try again" (H4-02b).
+      say: readFailure(phase.reason).refused
+        ? 'Didn’t save: this sign-in can’t change notifications. Nothing was changed.'
+        : `Didn’t save: ${failureReason(phase.reason)}. ${saving ? `The ${noun} wasn’t changed` : 'Nothing was created'}.`
     }
   }
   if (phase.kind === 'editing' && phase.gone) {
@@ -341,7 +344,8 @@ export function buttonLabel(f: {
     if (phase.unconfirmed) {
       return phase.write === 'save' ? 'Save anyway' : 'Create anyway'
     }
-    return 'Try again'
+    // Refused: the button keeps its own name, not "Try again", which would promise another try helps (H4-02b).
+    return phase.write === 'save' ? action.save : action.create
   }
   if (f.saving) {
     return action.save
