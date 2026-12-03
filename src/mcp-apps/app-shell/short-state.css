@@ -29,6 +29,9 @@
   --mcp-ss-fg: var(--text-color-kumo-default, CanvasText);
   --mcp-ss-subtle: var(--text-color-kumo-subtle, color-mix(in srgb, CanvasText 62%, transparent));
   --mcp-ss-danger: var(--text-color-kumo-danger, #d92d20);
+  /* The card's two sizes, in px: not the host's or App's --text-* (ChatGPT's are in rem, so 12.25 px in the diagram). */
+  --mcp-ss-size: 14px;
+  --mcp-ss-small-size: 12px;
   container: mcp-ss / inline-size;
   position: relative;
   box-sizing: border-box;
@@ -45,7 +48,7 @@
   /* Inset: ChatGPT sizes the frame to the content, and a ring outside the box loses its top and bottom edges. */
   box-shadow: inset 0 0 0 1px var(--mcp-ss-ring);
   color: var(--mcp-ss-fg);
-  font-size: 14px;
+  font-size: var(--mcp-ss-size);
   line-height: 20px;
   text-align: start;
 }
@@ -64,7 +67,7 @@
   gap: 8px;
   margin: 0;
   color: var(--mcp-ss-fg);
-  font-size: var(--text-base, 14px);
+  font-size: var(--mcp-ss-size);
   font-weight: 500;
   line-height: 20px;
   text-wrap: balance;
@@ -78,7 +81,7 @@
 .mcp-ss-body {
   margin: 0;
   color: var(--mcp-ss-subtle);
-  font-size: var(--text-xs, 12px);
+  font-size: var(--mcp-ss-small-size);
   font-weight: 400;
   line-height: 16px;
   text-wrap: pretty;
@@ -100,6 +103,17 @@
   bottom: 0;
   display: flex;
   pointer-events: none;
+}
+/*
+ * Copy long enough to reach the drawing (a Worker's refusal: H4-01) puts the drawing under it instead, standing
+ * on the card's floor, and the card grows: text is never over the drawing. ShortState measures and sets
+ * data-art="below".
+ */
+.mcp-app-state[data-art='below'] .mcp-ss-stage {
+  position: static;
+  align-self: flex-end;
+  margin-block: -4px -16px;
+  margin-inline-end: -16px;
 }
 /* Ink enough to read as a drawing, faint enough that copy over its edge stays the thing you read. */
 .mcp-ss-art {
@@ -145,6 +159,9 @@
   }
   .mcp-ss-stage {
     inset-inline-end: -56px;
+  }
+  .mcp-app-state[data-art='below'] .mcp-ss-stage {
+    margin-inline-end: -72px;
   }
   .mcp-ss-art {
     height: 96px;
