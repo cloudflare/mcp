@@ -177,7 +177,7 @@ describe.each([DIRECT_URL, MCP_URL])('Worker diagram integration at %s', (url) =
         modernMcpRequest(TOKEN, 'resources/read', { uri: DIAGRAM_RESOURCE_URI }, { url })
       )
     )) as { result?: { contents?: Array<{ _meta?: unknown }> } }
-    expect(read.result?.contents?.[0]?._meta).toMatchObject({ ui: { prefersBorder: true } })
+    expect(read.result?.contents?.[0]?._meta).toMatchObject({ ui: { prefersBorder: false } })
   })
 
   it('tells a client that renders the card not to redraw it, and gives any other client the JSON', async () => {

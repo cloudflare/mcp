@@ -2309,11 +2309,16 @@ body {
 /*
  * Inline cards are Kumo's layered LayerCard: the card is the elevated surface, the content is the
  * Primary layer (base background, 8 px radius, its own ring) and the footer is the Secondary layer
- * on the elevated surface below it. The host draws the outer frame (prefersBorder), so the Primary
- * sits flush with it and only its bottom corners show, above the footer.
+ * on the elevated surface below it. The card draws its own frame, a 1 px inset ring in Kumo's line
+ * at 12 px, as the usage alert, D1 and the short states do: Codex and ChatGPT draw no frame for
+ * prefersBorder, so a card that left it to the host had no edges there (the resource no longer asks
+ * for one, so Claude doesn't draw a second). Full screen has no frame.
  */
 .wd:not(.wd-fs-root) {
+  border-radius: 12px;
   background: var(--tray);
+  box-shadow: inset 0 0 0 1px
+    var(--color-kumo-line, light-dark(oklch(14.5% 0 0 / 0.1), oklch(32% 0 0)));
 }
 
 .wd:not(.wd-fs-root) > :is(.wd-layer, .wd-receipt-body, .wd-skel-flow) {

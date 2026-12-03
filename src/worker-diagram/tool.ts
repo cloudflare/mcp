@@ -35,8 +35,9 @@ export const workerDiagramApp = defineMcpApp({
     uri: DIAGRAM_RESOURCE_URI,
     name: 'Worker architecture diagram',
     html: appHtml,
-    // The host draws the card's frame, radius and border (Claude's prefersBorder, ChatGPT's card).
-    prefersBorder: true
+    // The card draws its own frame (worker-diagram.css): Codex and ChatGPT draw none for
+    // prefersBorder, and Claude would draw a second.
+    prefersBorder: false
   },
   async run(input, { props, connection, scopeChallenge }, signal) {
     const result = await collectWorkerDiagram(input, { props, connection, scopeChallenge, signal })
