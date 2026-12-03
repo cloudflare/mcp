@@ -22,6 +22,18 @@
 :root {
   color-scheme: light dark;
 }
+/*
+ * Once a theme is set, the stylesheet says it: lightningcss compiles Kumo's
+ * light-dark() tokens into variables that only a stylesheet color-scheme
+ * switches (theme.ts's inline style doesn't), so without these the tokens
+ * would follow the system, not the host.
+ */
+:root[data-mode='light'] {
+  color-scheme: light;
+}
+:root[data-mode='dark'] {
+  color-scheme: dark;
+}
 html,
 body {
   margin: 0;
