@@ -26,7 +26,8 @@ const GET_DESCRIPTION =
   'A report secret is the only key to its report and is not linked to the user’s account: use only secrets from this user’s own submissions.'
 
 const DELETE_DESCRIPTION =
-  'Delete a feedback report that Cloudflare stored from submit_feedback, with its report secret. ' +
+  'Delete a feedback report that Cloudflare stored from submit_feedback. ' +
+  'Pass exactly one of `report_secret`, the secret submit_feedback returned, or `submission_id`, the ID of a report this login sent, as feedback_reports_list returns it. ' +
   'This removes the stored report. It does not recall anything already copied elsewhere. ' +
   'Call it only when the user asks to delete the report.'
 
@@ -56,12 +57,28 @@ const GetInputSchema = withCachedJsonSchema(
   })
 )
 
+const EXACTLY_ONE_DELETE_KEY =
+  'Pass exactly one of report_secret or submission_id, not both and not neither.'
+
 const DeleteInputSchema = withCachedJsonSchema(
-  z.strictObject({
-    report_secret: ReportSecretSchema.describe(
-      'The report secret of the report to delete, as returned by submit_feedback.'
+  z
+    .strictObject({
+      report_secret: ReportSecretSchema.optional().describe(
+        'The report secret of the report to delete, as returned by submit_feedback.'
+      ),
+      submission_id: z
+        .uuid()
+        .optional()
+        .describe(
+          'The submission ID of a report this login sent, as feedback_reports_list returns it. Needs no report secret.'
+        )
+    })
+    .refine(
+      (input) => (input.report_secret === undefined) !== (input.submission_id === undefined),
+      {
+        message: EXACTLY_ONE_DELETE_KEY
+      }
     )
-  })
 )
 
 const ListInputSchema = withCachedJsonSchema(
@@ -220,13 +237,25 @@ async function runDelete(
   if (!parsed.success) {
     return toolError(`Invalid arguments for tool ${DELETE_NAME}: ${parsed.error.message}`)
   }
-  const response = await post(url, { report_secret: parsed.data.report_secret }, props)
+  const { report_secret: reportSecret, submission_id: submissionId } = parsed.data
+  if (reportSecret === undefined && !ownerRoutesConfigured()) {
+    return toolError(
+      'This server is not configured to delete a report by submission ID: that needs the feedback service key. Pass the report secret instead.'
+    )
+  }
+  const response = await post(
+    url,
+    reportSecret === undefined ? { submission_id: submissionId } : { report_secret: reportSecret },
+    props
+  )
   if (!response) {
     return unreachable()
   }
   if (response.status === 404) {
     return toolError(
-      'No report was deleted: the report may already be deleted, or the report secret is wrong.'
+      reportSecret === undefined
+        ? 'No report was deleted: the report may already be deleted, or this login did not send it.'
+        : 'No report was deleted: the report may already be deleted, or the report secret is wrong.'
     )
   }
   if (response.status !== 200) {

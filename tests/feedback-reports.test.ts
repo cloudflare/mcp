@@ -191,8 +191,12 @@ describe('feedback report tool definitions', () => {
       properties: { report_secrets: { type: 'array', minItems: 1, maxItems: 20 } }
     })
     expect(FEEDBACK_REPORTS_DELETE.definition.inputSchema).toMatchObject({
-      required: ['report_secret'],
-      additionalProperties: false
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        report_secret: { type: 'string' },
+        submission_id: { type: 'string', format: 'uuid' }
+      }
     })
   })
 
@@ -398,6 +402,81 @@ describe.each(MODES)('feedback report tools in %s', (_mode, url) => {
     expect(received[0].headers).not.toHaveProperty('authorization')
     expect(received[0].headers['x-feedback-mcp-key']).toBe(SERVER_KEY)
     expect(received[0].url).not.toContain(SECRET)
+  })
+
+  it('delete a report by submission ID, with the key and user hash and no secret', async () => {
+    const received = answer(DELETE_URL, () =>
+      HttpResponse.json({ status: 'deleted', submission_id: SUBMISSION_ID })
+    )
+
+    const called = await call(url, 'feedback_reports_delete', { submission_id: SUBMISSION_ID })
+
+    expect(called.result?.isError).toBeUndefined()
+    expect(called.result?.structuredContent).toEqual({
+      status: 'deleted',
+      submission_id: SUBMISSION_ID
+    })
+    expect(received).toHaveLength(1)
+    expect(received[0].body).toEqual({ submission_id: SUBMISSION_ID })
+    expect(received[0].headers).not.toHaveProperty('authorization')
+    expect(received[0].headers['x-feedback-mcp-key']).toBe(SERVER_KEY)
+    expect(received[0].headers['x-feedback-mcp-user']).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it('report a delete by submission ID of a report that is not theirs as a 404 error', async () => {
+    answer(DELETE_URL, () => HttpResponse.json({ error: 'not_found' }, { status: 404 }))
+
+    const called = await call(url, 'feedback_reports_delete', { submission_id: SUBMISSION_ID })
+
+    expect(called.result?.isError).toBe(true)
+    expect(called.result?.content?.[0].text).toContain('may already be deleted')
+    expect(called.result?.content?.[0].text).toContain('this login did not send it')
+  })
+
+  it('refuse a delete with both a report secret and a submission ID, or neither, without sending', async () => {
+    const received = answer(DELETE_URL, () => HttpResponse.json({}))
+
+    const bad = [
+      await call(url, 'feedback_reports_delete', {
+        report_secret: SECRET,
+        submission_id: SUBMISSION_ID
+      }),
+      await call(url, 'feedback_reports_delete', {}),
+      await call(url, 'feedback_reports_delete', { submission_id: 'not-a-uuid' })
+    ]
+
+    expect(received).toHaveLength(0)
+    for (const result of bad) {
+      expect(result.result?.isError === true || result.error !== undefined).toBe(true)
+    }
+    expect(JSON.stringify(bad[0])).toContain('exactly one of report_secret or submission_id')
+    expect(JSON.stringify(bad[1])).toContain('exactly one of report_secret or submission_id')
+    expect(JSON.stringify(bad)).not.toContain(SECRET)
+  })
+
+  it('report a 403 mcp_key_required from a delete by submission ID as a server configuration error', async () => {
+    answer(DELETE_URL, () => HttpResponse.json({ error: 'mcp_key_required' }, { status: 403 }))
+
+    const called = await call(url, 'feedback_reports_delete', { submission_id: SUBMISSION_ID })
+
+    expect(called.result?.isError).toBe(true)
+    expect(called.result?.content?.[0].text).toContain('missing or was rejected')
+  })
+
+  it('without FEEDBACK_MCP_KEY, delete by secret only: an ID is refused with the reason, unsent', async () => {
+    Object.assign(env, { FEEDBACK_MCP_KEY: undefined })
+    const received = answer(DELETE_URL, () =>
+      HttpResponse.json({ status: 'deleted', submission_id: SUBMISSION_ID })
+    )
+
+    const byId = await call(url, 'feedback_reports_delete', { submission_id: SUBMISSION_ID })
+    const bySecret = await call(url, 'feedback_reports_delete', { report_secret: SECRET })
+
+    expect(byId.result?.isError).toBe(true)
+    expect(byId.result?.content?.[0].text).toContain('service key')
+    expect(byId.result?.content?.[0].text).toContain('report secret')
+    expect(bySecret.result?.isError).toBeUndefined()
+    expect(received.map((request) => request.body)).toEqual([{ report_secret: SECRET }])
   })
 
   it('answer a read of unknown secrets with an empty list, not an error', async () => {
