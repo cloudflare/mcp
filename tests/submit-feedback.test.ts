@@ -25,6 +25,7 @@ const FEEDBACK_URL = 'https://feedback.example.com/v1/feedback'
 const ACCOUNT_ID = '023e105f4ecef8ad9ca31a8372d0c353'
 const TOKEN = 'cfat_feedback'
 const REPORT = { type: 'bug', impact: 'friction' } as const
+const REPORT_SECRET = /^[A-Za-z0-9_-]{22}$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
 function freshUser(): AuthProps {
@@ -233,8 +234,81 @@ describe('submit_feedback report', () => {
 
     expect(result.isError).toBeUndefined()
     expect(result.structuredContent).toEqual({
-      submission_id: expect.stringMatching(UUID)
+      submission_id: expect.stringMatching(UUID),
+      report_secret: expect.stringMatching(REPORT_SECRET)
     })
+  })
+
+  it('mints a report secret per call, sends it in the body only, and returns it', async () => {
+    const received = acceptFeedback()
+    Object.assign(env, { FEEDBACK_MCP_KEY: 'feedback-key-for-tests' })
+    const user = freshUser()
+
+    const results = [
+      await runSubmitFeedbackTool({ ...REPORT, message: 'first' }, 'direct', user),
+      await runSubmitFeedbackTool({ ...REPORT, message: 'second' }, 'codemode', user)
+    ]
+
+    const secrets = results.map(
+      (result) =>
+        z.looseObject({ report_secret: z.string() }).parse(result.structuredContent).report_secret
+    )
+    expect(secrets[0]).toMatch(REPORT_SECRET)
+    expect(secrets[1]).toMatch(REPORT_SECRET)
+    expect(secrets[0]).not.toBe(secrets[1])
+    expect(received.map((r) => r.body.report_secret)).toEqual(secrets)
+    for (const [n, { headers }] of received.entries()) {
+      expect(JSON.stringify(headers)).not.toContain(secrets[n])
+    }
+    expect(received[0].body).not.toHaveProperty('fields.report_secret')
+  })
+
+  it('tells the agent to give the user the ID and the secret, and what the secret does', async () => {
+    acceptFeedback()
+
+    const result = await runSubmitFeedbackTool(
+      { ...REPORT, message: 'works great' },
+      'codemode',
+      freshUser()
+    )
+
+    const text = z.object({ content: z.tuple([z.object({ text: z.string() })]) }).parse(result)
+      .content[0].text
+    const { submission_id: id, report_secret: secret } = z
+      .object({ submission_id: z.string(), report_secret: z.string() })
+      .parse(result.structuredContent)
+    expect(text).toContain(`Submission ID: ${id}`)
+    expect(text).toContain(`Report secret: ${secret}`)
+    expect(text).toContain('Give the user both the submission ID and the report secret')
+    expect(text).toContain('reads or deletes this report later')
+    expect(text).toContain('not linked to their account')
+    expect(text).toContain('cannot be recovered')
+    expect(SUBMIT_FEEDBACK_TOOL.description).toContain('the report secret')
+  })
+
+  it('reports a taken submission ID or report secret as an error without the secret', async () => {
+    for (const error of ['submission_id_taken', 'report_secret_taken']) {
+      let sent: unknown
+      msw.use(
+        http.post(FEEDBACK_URL, async ({ request }) => {
+          sent = await request.json()
+          return HttpResponse.json({ error }, { status: 409 })
+        })
+      )
+
+      const result = await runSubmitFeedbackTool(
+        { ...REPORT, message: 'the docs search returned nothing' },
+        'codemode',
+        freshUser()
+      )
+
+      expect(result).toMatchObject({
+        isError: true,
+        content: [{ type: 'text', text: expect.stringContaining('HTTP 409') }]
+      })
+      const secret = z.object({ report_secret: z.string() }).parse(sent).report_secret
+      expect(JSON.stringify(result)).not.toContain(secret)
+    }
   })
 
   it('reports a rate limit with its retry time', async () => {
@@ -377,6 +451,7 @@ describe('submit_feedback report', () => {
     expect(trimmedMax.isError).toBeUndefined()
     expect(received[0].body).toEqual({
       schema_version: 1,
+      report_secret: expect.stringMatching(REPORT_SECRET),
       submission_id: expect.stringMatching(UUID),
       source: 'mcp',
       message: 'deleting unused container tags fails in bulk',

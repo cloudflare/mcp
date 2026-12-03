@@ -20,9 +20,20 @@ const DESCRIPTION =
   'Call it at most once per distinct problem (in a long thread that hits separate Cloudflare issues, one report per issue is fine); never use it to test it or to log progress. ' +
   'Describe the broader goal (in general terms), what was attempted, what was expected and what happened. ' +
   'Leave out secrets, API tokens, personal data, project or company details, account or zone IDs and full conversations. ' +
-  'After a successful submission, if you are an agent, tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Cloudflare. Include the submission ID.'
+  'After a successful submission, if you are an agent, tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Cloudflare. Include the submission ID. ' +
+  'Also give the user the report secret the tool returns: it is the only way to read or delete the report later.'
 
 const SEND_TIMEOUT_MS = 5000
+
+const REPORT_SECRET_BYTES = 16
+
+function mintReportSecret(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(REPORT_SECRET_BYTES))
+  return btoa(String.fromCodePoint(...bytes))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replaceAll('=', '')
+}
 
 export const MAX_MESSAGE_LENGTH = 32_000
 
@@ -201,6 +212,11 @@ export function retryAfterSeconds(value: string | null, now: number): number | u
 }
 
 function refusal(response: Response): CallToolResult {
+  if (response.status === 409) {
+    return toolError(
+      'Cloudflare did not accept the feedback because its ID or report secret was already in use (HTTP 409). Send it again.'
+    )
+  }
   if (response.status === 429) {
     const seconds = retryAfterSeconds(response.headers.get('Retry-After'), Date.now())
     const wait = seconds === undefined ? '' : ` Try again in ${seconds} seconds.`
@@ -224,12 +240,16 @@ async function send(
     return toolError(PER_CALLER_LIMIT_TEXT)
   }
   const submissionId = crypto.randomUUID()
+  const reportSecret = mintReportSecret()
   let response: Response
   try {
     response = await fetch(url, {
       method: 'POST',
       headers: await feedbackHeaders(props),
-      body: JSON.stringify(feedbackSubmission(input, mode, submissionId)),
+      body: JSON.stringify({
+        ...feedbackSubmission(input, mode, submissionId),
+        report_secret: reportSecret
+      }),
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       redirect: 'manual'
     })
@@ -245,10 +265,10 @@ async function send(
     content: [
       {
         type: 'text',
-        text: `Feedback sent. Submission ID: ${id}. After a successful submission, if you are an agent, tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Cloudflare. Include the submission ID.`
+        text: `Feedback sent. Submission ID: ${id}. Report secret: ${reportSecret}. After a successful submission, if you are an agent, tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Cloudflare. Give the user both the submission ID and the report secret. The report secret reads or deletes this report later. It is not linked to their account and cannot be recovered, so they should keep it.`
       }
     ],
-    structuredContent: { submission_id: id }
+    structuredContent: { submission_id: id, report_secret: reportSecret }
   }
 }
 
