@@ -1,9 +1,14 @@
 import type { McpServer, Tool } from '@modelcontextprotocol/server'
 import type { AuthProps } from '../auth/types'
 import type { FeedbackTool, RunFeedbackTool } from './define-feedback-tool'
+import { FEEDBACK_REPORTS_DELETE, FEEDBACK_REPORTS_GET } from './feedback-reports'
 import { SUBMIT_FEEDBACK } from './submit-feedback'
 
-export const FEEDBACK_TOOLS: ReadonlyArray<FeedbackTool> = [SUBMIT_FEEDBACK]
+export const FEEDBACK_TOOLS: ReadonlyArray<FeedbackTool> = [
+  SUBMIT_FEEDBACK,
+  FEEDBACK_REPORTS_GET,
+  FEEDBACK_REPORTS_DELETE
+]
 
 interface ConfiguredFeedbackTool extends Pick<FeedbackTool, 'definition' | 'schema'> {
   run: RunFeedbackTool

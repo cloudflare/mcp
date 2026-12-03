@@ -179,12 +179,10 @@ export async function feedbackUserHash(key: string, props: AuthProps): Promise<s
   )
 }
 
-export async function feedbackHeaders(props: AuthProps): Promise<Record<string, string>> {
-  // oxlint-disable-next-line quality/no-known-value-widening -- Authentication mode determines the final header names.
-  const headers: Record<string, string> = {
+export async function feedbackServerHeaders(props: AuthProps): Promise<Record<string, string>> {
+  const headers = {
     'Content-Type': 'application/json',
-    'User-Agent': USER_AGENT,
-    Authorization: `Bearer ${props.accessToken}`
+    'User-Agent': USER_AGENT
   }
   const key = feedbackServerKey()
   if (!key) {
@@ -194,6 +192,14 @@ export async function feedbackHeaders(props: AuthProps): Promise<Record<string, 
     ...headers,
     'X-Feedback-MCP-Key': key,
     'X-Feedback-MCP-User': await feedbackUserHash(key, props)
+  }
+}
+
+/** The headers of a report: the common ones and the caller's token, for the endpoint's logged-in check. */
+export async function submissionHeaders(props: AuthProps): Promise<Record<string, string>> {
+  return {
+    ...(await feedbackServerHeaders(props)),
+    Authorization: `Bearer ${props.accessToken}`
   }
 }
 
@@ -211,6 +217,12 @@ export function retryAfterSeconds(value: string | null, now: number): number | u
   return Math.max(0, Math.ceil((date - now) / 1000))
 }
 
+export function rateLimitRefusal(response: Response): CallToolResult {
+  const seconds = retryAfterSeconds(response.headers.get('Retry-After'), Date.now())
+  const wait = seconds === undefined ? '' : ` Try again in ${seconds} seconds.`
+  return toolError(`Cloudflare is receiving too much feedback right now.${wait}`)
+}
+
 function refusal(response: Response): CallToolResult {
   if (response.status === 409) {
     return toolError(
@@ -218,9 +230,7 @@ function refusal(response: Response): CallToolResult {
     )
   }
   if (response.status === 429) {
-    const seconds = retryAfterSeconds(response.headers.get('Retry-After'), Date.now())
-    const wait = seconds === undefined ? '' : ` Try again in ${seconds} seconds.`
-    return toolError(`Cloudflare is receiving too much feedback right now.${wait}`)
+    return rateLimitRefusal(response)
   }
   return toolError(`Cloudflare did not accept the feedback (HTTP ${response.status}).`)
 }
@@ -245,7 +255,7 @@ async function send(
   try {
     response = await fetch(url, {
       method: 'POST',
-      headers: await feedbackHeaders(props),
+      headers: await submissionHeaders(props),
       body: JSON.stringify({
         ...feedbackSubmission(input, mode, submissionId),
         report_secret: reportSecret

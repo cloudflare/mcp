@@ -1,7 +1,6 @@
 import { env, exports } from 'cloudflare:workers'
 import { Client } from '@modelcontextprotocol/client'
 import { InMemoryTransport, McpServer } from '@modelcontextprotocol/server'
-import type { CallToolResult } from '@modelcontextprotocol/server'
 import { http, HttpResponse } from 'msw'
 import { z } from 'zod'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -14,7 +13,9 @@ import {
   feedbackUserHash,
   retryAfterSeconds
 } from '../src/tools/submit-feedback'
+import type { ToolMode } from '../src/tools/define-feedback-tool'
 import { registerFeedbackTools } from '../src/tools/feedback-tools'
+import { runFeedbackTool } from './helpers/feedback'
 import { mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, mcpToolListRequest, modernMcpRequest, parseMcpResult } from './helpers/mcp'
@@ -57,16 +58,8 @@ function acceptFeedback(): Received[] {
   return received
 }
 
-async function runSubmitFeedback(
-  args: unknown,
-  mode: 'codemode' | 'direct',
-  props: AuthProps
-): Promise<CallToolResult> {
-  const run = SUBMIT_FEEDBACK.runner()
-  if (!run) {
-    throw new Error('FEEDBACK_URL is not configured')
-  }
-  return run(args, mode, props)
+function runSubmitFeedback(args: unknown, mode: ToolMode, props: AuthProps) {
+  return runFeedbackTool(SUBMIT_FEEDBACK, args, mode, props)
 }
 
 function respondWith(response: () => Response) {
@@ -97,7 +90,7 @@ afterEach(() => {
 
 describe('submit_feedback definition', () => {
   it('matches the definition the SDK generates for the Code Mode tool', async () => {
-    expect(await sdkListing()).toEqual([SUBMIT_FEEDBACK.definition])
+    expect(await sdkListing()).toContainEqual(SUBMIT_FEEDBACK.definition)
   })
 
   it('carries no output schema, so tools/list stays small', () => {
@@ -245,8 +238,8 @@ describe('submit_feedback report', () => {
     const user = freshUser()
 
     const results = [
-      await runSubmitFeedbackTool({ ...REPORT, message: 'first' }, 'direct', user),
-      await runSubmitFeedbackTool({ ...REPORT, message: 'second' }, 'codemode', user)
+      await runSubmitFeedback({ ...REPORT, message: 'first' }, 'direct', user),
+      await runSubmitFeedback({ ...REPORT, message: 'second' }, 'codemode', user)
     ]
 
     const secrets = results.map(
@@ -266,7 +259,7 @@ describe('submit_feedback report', () => {
   it('tells the agent to give the user the ID and the secret, and what the secret does', async () => {
     acceptFeedback()
 
-    const result = await runSubmitFeedbackTool(
+    const result = await runSubmitFeedback(
       { ...REPORT, message: 'works great' },
       'codemode',
       freshUser()
@@ -283,7 +276,7 @@ describe('submit_feedback report', () => {
     expect(text).toContain('reads or deletes this report later')
     expect(text).toContain('not linked to their account')
     expect(text).toContain('cannot be recovered')
-    expect(SUBMIT_FEEDBACK_TOOL.description).toContain('the report secret')
+    expect(SUBMIT_FEEDBACK.definition.description).toContain('the report secret')
   })
 
   it('reports a taken submission ID or report secret as an error without the secret', async () => {
@@ -296,7 +289,7 @@ describe('submit_feedback report', () => {
         })
       )
 
-      const result = await runSubmitFeedbackTool(
+      const result = await runSubmitFeedback(
         { ...REPORT, message: 'the docs search returned nothing' },
         'codemode',
         freshUser()
