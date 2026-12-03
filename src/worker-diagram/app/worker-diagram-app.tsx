@@ -11,6 +11,7 @@ import { hostAbilities } from './host-abilities'
 import type { HostAbilities } from './host-abilities'
 import { errorAdvice, resultView } from './result-view'
 import type { ErrorKind } from './result-view'
+import '../../mcp-apps/app-shell/short-state.css'
 import './worker-diagram.css'
 
 /** Tool arguments as the host bridge types them. */
@@ -229,7 +230,7 @@ function WorkerDiagramApp() {
               }
             : undefined
         }
-        hint={advice.hint}
+        kind={state.errorKind}
         onSendList={
           advice.listWorkers && abilities.canSendMessage
             ? (text) => host.sendMessage(text)

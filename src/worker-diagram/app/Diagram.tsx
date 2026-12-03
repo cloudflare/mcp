@@ -23,6 +23,9 @@ import type {
 import type { WorkerDiagram } from '../contract'
 import { FullscreenWires } from './wires'
 import { InlineFlow } from './InlineFlow'
+import { ShortState } from '../../mcp-apps/app-shell/short-state'
+import { shortStateCopy } from './result-view'
+import type { ErrorKind } from './result-view'
 import { actionAvailable } from './host-abilities'
 import type { HostAbilities } from './host-abilities'
 
@@ -1685,27 +1688,26 @@ export function PendingCard({ scriptName }: { scriptName?: string }) {
 
 export function ErrorCard({
   scriptName,
+  kind,
   message,
-  hint,
   onRetry,
   onSendList
 }: {
   scriptName?: string
+  kind: ErrorKind
   message: string
-  /** A line under the message for this kind of error, or none where the message says it all. */
-  hint: string | null
   onRetry?: () => void
   onSendList?: (draftMessage: string) => Promise<void>
 }) {
   const [listState, setListState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle')
-  const cardRef = useRef<HTMLElement>(null)
+  const copy = shortStateCopy(kind, safeText(message))
 
   const listMessage = scriptName
     ? `List the Workers in my Cloudflare account so I can find the right Worker name instead of "${scriptName}".`
     : 'List the Workers in my Cloudflare account so I can choose which Worker to inspect.'
 
   const handleList = () => {
-    if (!onSendList || listState === 'sending') {
+    if (!onSendList || listState === 'sending' || listState === 'sent') {
       return
     }
     setListState('sending')
@@ -1714,62 +1716,29 @@ export function ErrorCard({
       .catch(() => setListState('error'))
   }
 
+  const action = onRetry
+    ? { label: 'Try again', onClick: onRetry }
+    : onSendList
+      ? {
+          label:
+            listState === 'sending'
+              ? 'Asking…'
+              : listState === 'sent'
+                ? 'Asked in chat'
+                : 'List my Workers',
+          onClick: handleList
+        }
+      : undefined
+
   return (
-    <section
-      ref={cardRef}
-      className="wd wd-state wd-err-card"
-      aria-label="Worker architecture error"
-    >
-      <div className="wd-err-body" role="alert">
-        <WarningCircleIcon
-          size={16}
-          weight="bold"
-          className="wd-glyph-danger wd-err-ico"
-          aria-hidden="true"
-        />
-        <p className="wd-err-msg">{safeText(message)}</p>
-      </div>
-      {hint || onRetry || onSendList ? (
-        <footer className="wd-footer">
-          <span className="wd-footer-note" role="status">
-            {listState === 'sent'
-              ? 'Asked in chat to list your Workers.'
-              : listState === 'error'
-                ? 'Could not send message to chat.'
-                : hint}
-          </span>
-          <div className="wd-footer-acts">
-            {onRetry ? (
-              <button
-                type="button"
-                className="wd-btn wd-btn-ghost wd-tap-target"
-                data-action="callServerTool"
-                onClick={onRetry}
-              >
-                Try again
-              </button>
-            ) : null}
-            {onSendList ? (
-              <button
-                type="button"
-                className="wd-btn wd-btn-primary wd-tap-target"
-                data-action="sendMessage"
-                disabled={listState === 'sending' || listState === 'sent'}
-                onClick={handleList}
-              >
-                <PaperPlaneRightIcon size={12} weight="bold" aria-hidden="true" />
-                <span>
-                  {listState === 'sending'
-                    ? 'Asking…'
-                    : listState === 'sent'
-                      ? 'Asked in chat'
-                      : 'List my Workers'}
-                </span>
-              </button>
-            ) : null}
-          </div>
-        </footer>
-      ) : null}
-    </section>
+    <ShortState
+      state={kind}
+      tone={copy.tone}
+      live={copy.tone === 'danger' ? 'alert' : 'status'}
+      title={copy.title}
+      subject={scriptName ? safeText(scriptName) : undefined}
+      body={listState === 'error' ? `${copy.body} Couldn’t send the message to chat.` : copy.body}
+      action={action}
+    />
   )
 }

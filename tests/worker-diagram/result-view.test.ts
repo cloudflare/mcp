@@ -5,7 +5,8 @@ import {
   UNREADABLE_RESULT_MESSAGE,
   STEP_UP_META_KEY,
   errorAdvice,
-  resultView
+  resultView,
+  shortStateCopy
 } from '../../src/worker-diagram/app/result-view'
 
 const diagram = WorkerDiagramSchema.parse({
@@ -98,5 +99,43 @@ describe('what an error card offers', () => {
     expect(errorAdvice('refused').hint).toMatch(/admin/)
     expect(errorAdvice('notFound').listWorkers).toBe(true)
     expect(errorAdvice('disconnected').listWorkers).toBe(false)
+  })
+})
+
+describe('what an error card says', () => {
+  it('says a cancel was the user’s stop, without the danger tone', () => {
+    expect(shortStateCopy('cancelled', DIAGRAM_ERRORS.cancelled)).toEqual({
+      title: 'Diagram stopped',
+      tone: 'neutral',
+      body: 'Reading it was cancelled before it finished. Nothing in your account changed.'
+    })
+  })
+
+  it('puts the catch-all failure in the user’s words, not the collector’s', () => {
+    const copy = shortStateCopy('failed', DIAGRAM_ERRORS.failedSafely)
+
+    expect(copy).toEqual({
+      title: 'Couldn’t map this Worker',
+      tone: 'danger',
+      body: 'Something went wrong reading it. Nothing in your account changed.'
+    })
+    expect(DIAGRAM_ERRORS.failedSafely).not.toMatch(/collection|safely/)
+  })
+
+  it('keeps a failure’s own message, with its hint', () => {
+    expect(shortStateCopy('failed', DIAGRAM_ERRORS.rootFailed).body).toBe(
+      `${DIAGRAM_ERRORS.rootFailed} This is often temporary.`
+    )
+    expect(shortStateCopy('refused', DIAGRAM_ERRORS.rootDenied)).toMatchObject({
+      tone: 'danger',
+      body: `${DIAGRAM_ERRORS.rootDenied} Ask an account admin for it, or sign in with an account that has it.`
+    })
+  })
+
+  it('draws a lost host connection as a failure that points at the text result', () => {
+    expect(shortStateCopy('disconnected', 'ignored')).toMatchObject({
+      tone: 'danger',
+      body: 'The assistant still has the result.'
+    })
   })
 })

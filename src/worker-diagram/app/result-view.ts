@@ -1,4 +1,4 @@
-import { WorkerDiagramSchema, diagramErrorKind } from '../contract'
+import { DIAGRAM_ERRORS, WorkerDiagramSchema, diagramErrorKind } from '../contract'
 import type { DiagramErrorKind, WorkerDiagram } from '../contract'
 
 /**
@@ -46,6 +46,60 @@ export const STEP_UP_META_KEY = 'mcp/www_authenticate'
 
 export function errorAdvice(kind: ErrorKind): ErrorAdvice {
   return ADVICE[kind]
+}
+
+/** What a short state (`ShortState`) says for an error: its title, tone and one sentence. */
+export interface ShortStateCopy {
+  readonly title: string
+  /** `danger` for a failure; `neutral` for a stop the user chose or an answer that isn't a failure. */
+  readonly tone: 'neutral' | 'danger'
+  readonly body: string
+}
+
+/**
+ * The card's words for an error, with the Worker's name shown above them as the subject. The
+ * tool's message is the body where it says what happened in the user's words; the collector's
+ * cancel and catch-all answers, and the card's own errors, get the card's sentence instead.
+ */
+export function shortStateCopy(kind: ErrorKind, message: string): ShortStateCopy {
+  const hint = ADVICE[kind].hint
+  const withHint = hint ? `${message} ${hint}` : message
+  switch (kind) {
+    case 'cancelled':
+      return {
+        title: 'Diagram stopped',
+        tone: 'neutral',
+        body: 'Reading it was cancelled before it finished. Nothing in your account changed.'
+      }
+    case 'disconnected':
+      return {
+        title: 'Couldn’t connect to the chat app',
+        tone: 'danger',
+        body: 'The assistant still has the result.'
+      }
+    case 'unreadable':
+      return {
+        title: 'This diagram couldn’t be displayed',
+        tone: 'danger',
+        body: 'The assistant still has the details.'
+      }
+    case 'notFound':
+      return { title: 'Worker not found', tone: 'neutral', body: message }
+    case 'needsAccount':
+      return { title: 'Which account?', tone: 'neutral', body: message }
+    case 'refused':
+      return { title: 'Can’t read this Worker', tone: 'danger', body: withHint }
+    case 'failed':
+    case 'other':
+      return {
+        title: 'Couldn’t map this Worker',
+        tone: 'danger',
+        body:
+          message === DIAGRAM_ERRORS.failedSafely
+            ? 'Something went wrong reading it. Nothing in your account changed.'
+            : withHint
+      }
+  }
 }
 
 export const UNREADABLE_RESULT_MESSAGE =
