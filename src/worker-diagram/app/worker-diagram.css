@@ -1711,7 +1711,7 @@ body {
   box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-line2);
   color: var(--wd-fg);
   font: inherit;
-  font-size: var(--wd-t-body);
+  font-size: var(--mcp-ss-small-size, 12px);
   font-weight: var(--wd-w-em);
   cursor: pointer;
 }
