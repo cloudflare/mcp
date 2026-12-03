@@ -229,17 +229,20 @@ describe('routing', () => {
     expect(usage).toMatch(/`r2_storage_billing_period`:[^`]*R2 storage passes 1 TB/)
   })
 
-  it('says usage_alert never blocks or measures dollars, and that no tool takes a dollar amount', () => {
+  it('says usage_alert never blocks or measures dollars, and sends dollar amounts to a spend policy through the API', () => {
     expect(usage).toMatch(/never blocks traffic/)
     expect(usage).toMatch(/not dollar cost/)
     expect(usage).toContain(
       'Don’t offer it for a bill, budget or charges without a request count or storage amount.'
     )
     expect(usage).toMatch(/Don’t call it to shut off, pause, cap/)
-    expect(usage).toMatch(/No tool stops Workers, at a dollar amount/)
-    expect(usage).toMatch(/For a dollar amount[^.]*no tool applies/)
+    expect(usage).toMatch(/To warn or stop Workers at a dollar amount, create a spend policy/)
+    expect(usage).toContain('It isn’t for dollar amounts')
     expect(usage).toContain('alert me if R2 costs more than $20')
-    expect(usage).toContain('don’t turn a dollar amount into requests or storage')
+    expect(usage).toContain('don’t turn one into requests or storage')
+    expect(usage).toContain('/accounts/{account_id}/billing/spend-policies')
+    expect(usage).toContain('billing_spendPolicies_create')
+    expect(usage).not.toContain('spend_policy')
   })
 
   it('claims “is there a way to get told” questions about spikes, so they don’t go to a web search', () => {
