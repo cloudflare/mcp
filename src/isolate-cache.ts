@@ -5,6 +5,7 @@ import bundledPermissions from './generated/spec/permissions.json.txt'
 import bundledProducts from './generated/spec/products.json.txt'
 import { SKILLS_MANIFEST_KEY, SkillsManifest, skillFileKey } from './skills/types'
 import type { Skill, SkillFile } from './skills/types'
+import { FEEDBACK_TOOL_NAMES } from './tools/feedback-tools'
 
 /**
  * In-isolate cache for the two spec artifacts this Worker reads,
@@ -71,15 +72,19 @@ export function getPermissionPaths(): PermissionPaths {
   return permissionPaths()
 }
 
-const forgeToolList = artifact(
+/** Parses a forge listing, leaving out the tools our feedback tools replace, once per load. */
+function parseForgeToolList(json: string): Array<Tool> {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The pinned release ships this generated JSON shape.
-  async (): Promise<Array<Tool>> => JSON.parse(await env.FORGE_TOOLS.listJson()) as Array<Tool>
+  const tools = JSON.parse(json) as Array<Tool>
+  return tools.filter((tool) => !FEEDBACK_TOOL_NAMES.has(tool.name))
+}
+
+const forgeToolList = artifact(async (): Promise<Array<Tool>> =>
+  parseForgeToolList(await env.FORGE_TOOLS.listJson())
 )
 
-const forgeToolListWithOutput = artifact(
-  async (): Promise<Array<Tool>> =>
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The pinned release ships this generated JSON shape.
-    JSON.parse(await env.FORGE_TOOLS.listJson({ outputSchema: true })) as Array<Tool>
+const forgeToolListWithOutput = artifact(async (): Promise<Array<Tool>> =>
+  parseForgeToolList(await env.FORGE_TOOLS.listJson({ outputSchema: true }))
 )
 
 /**
@@ -87,6 +92,7 @@ const forgeToolListWithOutput = artifact(
  * `tools/list` sends them, from the forge tools service. The service sends one
  * JSON string, which is parsed here once per isolate: decoding ~3,000 nested
  * objects over RPC costs every `tools/list` hundreds of milliseconds of CPU.
+ * Tools named like one of our feedback tools are left out (`FEEDBACK_TOOL_NAMES`).
  *
  * @param outputSchema - Include each tool's generated output schema, a
  *   separate listing that is loaded only when asked for.

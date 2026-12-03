@@ -88,6 +88,22 @@ describe('direct tools/list fast path', () => {
     })
   }
 
+  it('lists the feedback tools after whoami, as the SDK does', async () => {
+    Object.assign(env, { FEEDBACK_URL: 'https://feedback.example.com/v1/feedback' })
+    try {
+      const fast = await listTools('?codemode=false', { id: 7 })
+      const sdk = await listTools('?codemode=false', { id: 7, params: { cursor: 'all' } })
+
+      expect(fast.message).toEqual(sdk.message)
+      const names = (fast.message.result as { tools: Array<{ name: string }> }).tools.map(
+        (tool) => tool.name
+      )
+      expect(names.slice(0, 3)).toEqual(['docs', 'whoami', 'submit_feedback'])
+    } finally {
+      Object.assign(env, { FEEDBACK_URL: undefined })
+    }
+  })
+
   it('echoes a string id and serves repeat requests from the cached listing', async () => {
     const first = await listTools('?codemode=false', { id: 'a"b' })
     const second = await listTools('?codemode=false', { id: 'a"b', params: { _meta: {} } })

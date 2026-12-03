@@ -4,7 +4,7 @@ import { registerForgeTools } from './tools/forge-tools'
 import { registerSearchTool } from './tools/search'
 import { registerExecuteTool } from './tools/execute'
 import { registerWhoamiTool } from './tools/whoami'
-import { registerSubmitFeedbackTool } from './tools/submit-feedback'
+import { registerFeedbackTools } from './tools/feedback-tools'
 import { registerSkills } from './skills/handlers'
 import { attachMetrics } from './metrics'
 import { SERVER_INFO } from './constants'
@@ -99,7 +99,7 @@ export function createServer(
   registerSearchTool(server, truncateToolResult)
   registerExecuteTool(server, props, truncateToolResult, connection, scopeChallenge)
   registerWhoamiTool(server, props)
-  registerSubmitFeedbackTool(server, props)
+  registerFeedbackTools(server, props)
 
   return server
 }

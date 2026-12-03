@@ -1,9 +1,11 @@
 import { z } from 'zod'
 import { env } from 'cloudflare:workers'
-import type { CallToolResult, McpServer, Tool } from '@modelcontextprotocol/server'
+import type { CallToolResult } from '@modelcontextprotocol/server'
 import type { AuthProps } from '../auth/types'
 import { USER_AGENT } from '../constants'
 import { withCachedJsonSchema } from '../lib/isolate-json-schema'
+import { defineFeedbackTool } from './define-feedback-tool'
+import type { ToolMode } from './define-feedback-tool'
 import { toolError } from './tool-error'
 
 const NAME = 'submit_feedback'
@@ -18,9 +20,20 @@ const DESCRIPTION =
   'Call it at most once per distinct problem (in a long thread that hits separate Cloudflare issues, one report per issue is fine); never use it to test it or to log progress. ' +
   'Describe the broader goal (in general terms), what was attempted, what was expected and what happened. ' +
   'Leave out secrets, API tokens, personal data, project or company details, account or zone IDs and full conversations. ' +
-  'After a successful submission, if you are an agent, tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Cloudflare. Include the submission ID.'
+  'After a successful submission, if you are an agent, tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Cloudflare. Include the submission ID. ' +
+  'Also give the user the report secret the tool returns: it is the only way to read or delete the report later.'
 
 const SEND_TIMEOUT_MS = 5000
+
+const REPORT_SECRET_BYTES = 16
+
+function mintReportSecret(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(REPORT_SECRET_BYTES))
+  return btoa(String.fromCodePoint(...bytes))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replaceAll('=', '')
+}
 
 export const MAX_MESSAGE_LENGTH = 32_000
 
@@ -90,8 +103,6 @@ const InputSchema = withCachedJsonSchema(
 )
 
 type FeedbackInput = z.infer<typeof InputSchema>
-
-export type ToolMode = 'codemode' | 'direct'
 
 const ANNOTATIONS = {
   title: TITLE,
@@ -168,12 +179,10 @@ export async function feedbackUserHash(key: string, props: AuthProps): Promise<s
   )
 }
 
-export async function feedbackHeaders(props: AuthProps): Promise<Record<string, string>> {
-  // oxlint-disable-next-line quality/no-known-value-widening -- Authentication mode determines the final header names.
-  const headers: Record<string, string> = {
+export async function feedbackServerHeaders(props: AuthProps): Promise<Record<string, string>> {
+  const headers = {
     'Content-Type': 'application/json',
-    'User-Agent': USER_AGENT,
-    Authorization: `Bearer ${props.accessToken}`
+    'User-Agent': USER_AGENT
   }
   const key = feedbackServerKey()
   if (!key) {
@@ -183,6 +192,14 @@ export async function feedbackHeaders(props: AuthProps): Promise<Record<string, 
     ...headers,
     'X-Feedback-MCP-Key': key,
     'X-Feedback-MCP-User': await feedbackUserHash(key, props)
+  }
+}
+
+/** The headers of a report: the common ones and the caller's token, for the endpoint's logged-in check. */
+export async function submissionHeaders(props: AuthProps): Promise<Record<string, string>> {
+  return {
+    ...(await feedbackServerHeaders(props)),
+    Authorization: `Bearer ${props.accessToken}`
   }
 }
 
@@ -200,11 +217,20 @@ export function retryAfterSeconds(value: string | null, now: number): number | u
   return Math.max(0, Math.ceil((date - now) / 1000))
 }
 
+export function rateLimitRefusal(response: Response): CallToolResult {
+  const seconds = retryAfterSeconds(response.headers.get('Retry-After'), Date.now())
+  const wait = seconds === undefined ? '' : ` Try again in ${seconds} seconds.`
+  return toolError(`Cloudflare is receiving too much feedback right now.${wait}`)
+}
+
 function refusal(response: Response): CallToolResult {
+  if (response.status === 409) {
+    return toolError(
+      'Cloudflare did not accept the feedback because its ID or report secret was already in use (HTTP 409). Send it again.'
+    )
+  }
   if (response.status === 429) {
-    const seconds = retryAfterSeconds(response.headers.get('Retry-After'), Date.now())
-    const wait = seconds === undefined ? '' : ` Try again in ${seconds} seconds.`
-    return toolError(`Cloudflare is receiving too much feedback right now.${wait}`)
+    return rateLimitRefusal(response)
   }
   return toolError(`Cloudflare did not accept the feedback (HTTP ${response.status}).`)
 }
@@ -224,12 +250,16 @@ async function send(
     return toolError(PER_CALLER_LIMIT_TEXT)
   }
   const submissionId = crypto.randomUUID()
+  const reportSecret = mintReportSecret()
   let response: Response
   try {
     response = await fetch(url, {
       method: 'POST',
-      headers: await feedbackHeaders(props),
-      body: JSON.stringify(feedbackSubmission(input, mode, submissionId)),
+      headers: await submissionHeaders(props),
+      body: JSON.stringify({
+        ...feedbackSubmission(input, mode, submissionId),
+        report_secret: reportSecret
+      }),
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       redirect: 'manual'
     })
@@ -245,60 +275,25 @@ async function send(
     content: [
       {
         type: 'text',
-        text: `Feedback sent. Submission ID: ${id}. After a successful submission, if you are an agent, tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Cloudflare. Include the submission ID.`
+        text: `Feedback sent. Submission ID: ${id}. Report secret: ${reportSecret}. After a successful submission, if you are an agent, tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Cloudflare. Give the user both the submission ID and the report secret. The report secret reads or deletes this report later. It is not linked to their account and cannot be recovered, so they should keep it.`
       }
     ],
-    structuredContent: { submission_id: id }
+    structuredContent: { submission_id: id, report_secret: reportSecret }
   }
 }
 
-export async function runSubmitFeedbackTool(
-  args: unknown,
-  mode: ToolMode,
-  props: AuthProps
-): Promise<CallToolResult> {
-  const url = feedbackUrl()
-  if (!url) {
-    return toolError(`Unknown tool: ${NAME}`)
-  }
-  const parsed = InputSchema.safeParse(args)
-  if (!parsed.success) {
-    return toolError(`Invalid arguments for tool ${NAME}: ${parsed.error.message}`)
-  }
-  return send(parsed.data, mode, url, props)
-}
-
-const ListedInputSchema = z.looseObject({ type: z.literal('object') })
-
-function listedInputSchema(): Tool['inputSchema'] {
-  return ListedInputSchema.parse(z.toJSONSchema(InputSchema, { target: 'draft-2020-12' }))
-}
-
-export const SUBMIT_FEEDBACK_TOOL: Tool = {
+export const SUBMIT_FEEDBACK = defineFeedbackTool({
   name: NAME,
   title: TITLE,
   description: DESCRIPTION,
-  inputSchema: listedInputSchema(),
-  annotations: ANNOTATIONS
-}
-
-export function feedbackTools(): Array<Tool> {
-  return feedbackUrl() ? [SUBMIT_FEEDBACK_TOOL] : []
-}
-
-export function registerSubmitFeedbackTool(server: McpServer, props: AuthProps): void {
-  const url = feedbackUrl()
-  if (!url) {
-    return
+  annotations: ANNOTATIONS,
+  schema: InputSchema,
+  configured: feedbackUrl,
+  run: async (args, mode, props, url) => {
+    const parsed = InputSchema.safeParse(args)
+    if (!parsed.success) {
+      return toolError(`Invalid arguments for tool ${NAME}: ${parsed.error.message}`)
+    }
+    return send(parsed.data, mode, url, props)
   }
-  server.registerTool(
-    NAME,
-    {
-      title: TITLE,
-      description: DESCRIPTION,
-      inputSchema: InputSchema,
-      annotations: { ...ANNOTATIONS }
-    },
-    (input) => send(input, 'codemode', url, props)
-  )
-}
+})
