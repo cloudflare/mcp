@@ -25,7 +25,7 @@ export const tools: readonly Tool[] = [
   {
     name: "containers_applications_versions_list",
     title: "List all application versions",
-    description: "Returns all versions for a scheduler-backed application with\n`scheduling_policy: \"default\"`. Versions and rollouts do not apply to\napplications with `scheduling_policy: \"durable_object\"`.\n\nGET /accounts/{account_id}/containers/applications/{application_id}/versions",
+    description: "Returns configuration history for applications with `scheduling_policy: \"default\"`\nand for Durable Object applications with versioning enabled.\n\nGET /accounts/{account_id}/containers/applications/{application_id}/versions",
     inputSchema: {
       type: "object",
       properties: {
@@ -101,6 +101,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Workers Containers Write",
           "Workers Containers Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "containers.read",
+          "containers.write"
         ]
       },
       responses: {

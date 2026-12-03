@@ -16,6 +16,7 @@ import {
   spectrum$$config_app_config_single,
   spectrum$$config_base_app_config,
   spectrum$$config_dns,
+  spectrum$$config_edge_alpn_protocols,
   spectrum$$config_edge_ips,
   spectrum$$config_origin_direct,
   spectrum$$config_origin_dns,
@@ -25,6 +26,7 @@ import {
   spectrum$$config_app_config as spectrum$$config_app_config$,
   spectrum$$config_base_app_config as spectrum$$config_base_app_config$,
   spectrum$$config_dns as spectrum$$config_dns$,
+  spectrum$$config_edge_alpn_protocols as spectrum$$config_edge_alpn_protocols$,
   spectrum$$config_edge_ips as spectrum$$config_edge_ips$,
   spectrum$$config_origin_direct as spectrum$$config_origin_direct$,
   spectrum$$config_origin_dns as spectrum$$config_origin_dns$,
@@ -69,6 +71,7 @@ export const tools: readonly Tool[] = [
         "spectrum-config_app_config": spectrum$$config_app_config$,
         "spectrum-config_base_app_config": spectrum$$config_base_app_config$,
         "spectrum-config_dns": spectrum$$config_dns$,
+        "spectrum-config_edge_alpn_protocols": spectrum$$config_edge_alpn_protocols$,
         "spectrum-config_edge_ips": spectrum$$config_edge_ips$,
         "spectrum-config_origin_direct": spectrum$$config_origin_direct$,
         "spectrum-config_origin_dns": spectrum$$config_origin_dns$,
@@ -79,11 +82,13 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/spectrum-config_app_config_single",
       $defs: {
+        "spectrum-config_api-response-common": spectrum$$config_api$$response$$common,
         "spectrum-config_api-response-single": spectrum$$config_api$$response$$single,
         "spectrum-config_app_config": spectrum$$config_app_config,
         "spectrum-config_app_config_single": spectrum$$config_app_config_single,
         "spectrum-config_base_app_config": spectrum$$config_base_app_config,
         "spectrum-config_dns": spectrum$$config_dns,
+        "spectrum-config_edge_alpn_protocols": spectrum$$config_edge_alpn_protocols,
         "spectrum-config_edge_ips": spectrum$$config_edge_ips,
         "spectrum-config_messages": spectrum$$config_messages,
         "spectrum-config_origin_direct": spectrum$$config_origin_direct,
@@ -106,6 +111,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Zone Settings Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "zone-settings.write"
         ]
       },
       responses: {
@@ -118,12 +126,14 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "spectrum-config_api-response-common": spectrum$$config_api$$response$$common,
           "spectrum-config_api-response-common-failure": spectrum$$config_api$$response$$common$$failure,
           "spectrum-config_api-response-single": spectrum$$config_api$$response$$single,
           "spectrum-config_app_config": spectrum$$config_app_config,
           "spectrum-config_app_config_single": spectrum$$config_app_config_single,
           "spectrum-config_base_app_config": spectrum$$config_base_app_config,
           "spectrum-config_dns": spectrum$$config_dns,
+          "spectrum-config_edge_alpn_protocols": spectrum$$config_edge_alpn_protocols,
           "spectrum-config_edge_ips": spectrum$$config_edge_ips,
           "spectrum-config_messages": spectrum$$config_messages,
           "spectrum-config_origin_direct": spectrum$$config_origin_direct,
@@ -186,6 +196,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Zone Settings Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "zone-settings.write"
         ]
       },
       responses: {
@@ -240,11 +253,13 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/spectrum-config_app_config_single",
       $defs: {
+        "spectrum-config_api-response-common": spectrum$$config_api$$response$$common,
         "spectrum-config_api-response-single": spectrum$$config_api$$response$$single,
         "spectrum-config_app_config": spectrum$$config_app_config,
         "spectrum-config_app_config_single": spectrum$$config_app_config_single,
         "spectrum-config_base_app_config": spectrum$$config_base_app_config,
         "spectrum-config_dns": spectrum$$config_dns,
+        "spectrum-config_edge_alpn_protocols": spectrum$$config_edge_alpn_protocols,
         "spectrum-config_edge_ips": spectrum$$config_edge_ips,
         "spectrum-config_messages": spectrum$$config_messages,
         "spectrum-config_origin_direct": spectrum$$config_origin_direct,
@@ -267,6 +282,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Zone Settings Write",
           "Zone Settings Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "zone-settings.read",
+          "zone-settings.write"
         ]
       },
       responses: {
@@ -279,12 +298,14 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "spectrum-config_api-response-common": spectrum$$config_api$$response$$common,
           "spectrum-config_api-response-common-failure": spectrum$$config_api$$response$$common$$failure,
           "spectrum-config_api-response-single": spectrum$$config_api$$response$$single,
           "spectrum-config_app_config": spectrum$$config_app_config,
           "spectrum-config_app_config_single": spectrum$$config_app_config_single,
           "spectrum-config_base_app_config": spectrum$$config_base_app_config,
           "spectrum-config_dns": spectrum$$config_dns,
+          "spectrum-config_edge_alpn_protocols": spectrum$$config_edge_alpn_protocols,
           "spectrum-config_edge_ips": spectrum$$config_edge_ips,
           "spectrum-config_messages": spectrum$$config_messages,
           "spectrum-config_origin_direct": spectrum$$config_origin_direct,
@@ -365,6 +386,7 @@ export const tools: readonly Tool[] = [
         "spectrum-config_app_config_collection": spectrum$$config_app_config_collection,
         "spectrum-config_base_app_config": spectrum$$config_base_app_config,
         "spectrum-config_dns": spectrum$$config_dns,
+        "spectrum-config_edge_alpn_protocols": spectrum$$config_edge_alpn_protocols,
         "spectrum-config_edge_ips": spectrum$$config_edge_ips,
         "spectrum-config_messages": spectrum$$config_messages,
         "spectrum-config_origin_direct": spectrum$$config_origin_direct,
@@ -393,6 +415,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Zone Settings Write",
           "Zone Settings Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "zone-settings.read",
+          "zone-settings.write"
         ]
       },
       responses: {
@@ -412,6 +438,7 @@ export const tools: readonly Tool[] = [
           "spectrum-config_app_config_collection": spectrum$$config_app_config_collection,
           "spectrum-config_base_app_config": spectrum$$config_base_app_config,
           "spectrum-config_dns": spectrum$$config_dns,
+          "spectrum-config_edge_alpn_protocols": spectrum$$config_edge_alpn_protocols,
           "spectrum-config_edge_ips": spectrum$$config_edge_ips,
           "spectrum-config_messages": spectrum$$config_messages,
           "spectrum-config_origin_direct": spectrum$$config_origin_direct,
@@ -459,6 +486,7 @@ export const tools: readonly Tool[] = [
         "spectrum-config_app_config": spectrum$$config_app_config$,
         "spectrum-config_base_app_config": spectrum$$config_base_app_config$,
         "spectrum-config_dns": spectrum$$config_dns$,
+        "spectrum-config_edge_alpn_protocols": spectrum$$config_edge_alpn_protocols$,
         "spectrum-config_edge_ips": spectrum$$config_edge_ips$,
         "spectrum-config_origin_direct": spectrum$$config_origin_direct$,
         "spectrum-config_origin_dns": spectrum$$config_origin_dns$,
@@ -469,11 +497,13 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/spectrum-config_app_config_single",
       $defs: {
+        "spectrum-config_api-response-common": spectrum$$config_api$$response$$common,
         "spectrum-config_api-response-single": spectrum$$config_api$$response$$single,
         "spectrum-config_app_config": spectrum$$config_app_config,
         "spectrum-config_app_config_single": spectrum$$config_app_config_single,
         "spectrum-config_base_app_config": spectrum$$config_base_app_config,
         "spectrum-config_dns": spectrum$$config_dns,
+        "spectrum-config_edge_alpn_protocols": spectrum$$config_edge_alpn_protocols,
         "spectrum-config_edge_ips": spectrum$$config_edge_ips,
         "spectrum-config_messages": spectrum$$config_messages,
         "spectrum-config_origin_direct": spectrum$$config_origin_direct,
@@ -496,6 +526,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Zone Settings Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "zone-settings.write"
         ]
       },
       responses: {
@@ -508,12 +541,14 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "spectrum-config_api-response-common": spectrum$$config_api$$response$$common,
           "spectrum-config_api-response-common-failure": spectrum$$config_api$$response$$common$$failure,
           "spectrum-config_api-response-single": spectrum$$config_api$$response$$single,
           "spectrum-config_app_config": spectrum$$config_app_config,
           "spectrum-config_app_config_single": spectrum$$config_app_config_single,
           "spectrum-config_base_app_config": spectrum$$config_base_app_config,
           "spectrum-config_dns": spectrum$$config_dns,
+          "spectrum-config_edge_alpn_protocols": spectrum$$config_edge_alpn_protocols,
           "spectrum-config_edge_ips": spectrum$$config_edge_ips,
           "spectrum-config_messages": spectrum$$config_messages,
           "spectrum-config_origin_direct": spectrum$$config_origin_direct,

@@ -8,6 +8,7 @@ import { AUTH_PROPS_VERSION, type AuthProps } from '../src/auth/types'
 import { DIRECT_CONNECTION, type Connection } from '../src/api-permissions'
 import { ScopeChallenge } from '../src/scope-challenge'
 import { stringifyResponse, truncateResponse } from '../src/truncate'
+import { NOT_SENT_META } from '../src/tools/tool-error'
 import {
   APP_TOOL_CALL_REFUSED,
   compactJsonSchema,
@@ -285,6 +286,7 @@ describe('registerAppGeneratedTools', () => {
     expect(result.content).toEqual([
       { type: 'text', text: 'Reads only: send one statement as body.sql.' }
     ])
+    expect(result._meta?.[NOT_SENT_META]).toBe(true)
     expect(sent).toBe(0)
   })
 
@@ -332,6 +334,7 @@ describe('registerAppGeneratedTools', () => {
 
       const refused = await client.callTool({ name: 'd1_raw', arguments: args })
       expect(refused.content).toEqual([{ type: 'text', text: 'Only the scratch database.' }])
+      expect(refused._meta?.[NOT_SENT_META]).toBe(true)
       expect(writes.sent).toBe(0)
 
       name = 'scratch'
@@ -355,6 +358,20 @@ describe('registerAppGeneratedTools', () => {
       expect(JSON.stringify(result.content)).toContain(
         `GET /accounts/${ACCOUNT_ID}/d1/database/db-1 returned HTTP 403`
       )
+      expect(result._meta?.[NOT_SENT_META]).toBe(true)
+      expect(writes.sent).toBe(0)
+    })
+
+    it.each([
+      ['a 503', () => HttpResponse.json(cfError([{ code: 1, message: 'down' }]), { status: 503 })],
+      ['a network failure', () => HttpResponse.error()]
+    ])('marks the refused write as never sent when the read fails with %s', async (_, answer) => {
+      server.use(http.get(database, answer))
+      const writes = countWrites()
+      const client = await viewClient(scratchOnly)
+      const result = await client.callTool({ name: 'd1_raw', arguments: args })
+      expect(result.isError).toBe(true)
+      expect(result._meta?.[NOT_SENT_META]).toBe(true)
       expect(writes.sent).toBe(0)
     })
 
@@ -365,6 +382,7 @@ describe('registerAppGeneratedTools', () => {
       const result = await client.callTool({ name: 'd1_raw', arguments: args })
       expect(result.isError).toBe(true)
       expect(JSON.stringify(result.content)).toContain('Checking this call failed')
+      expect(result._meta?.[NOT_SENT_META]).toBe(true)
       expect(writes.sent).toBe(0)
     })
   })
@@ -662,6 +680,31 @@ describe('apiReader', () => {
     expect(error).toBeInstanceOf(ApiReadError)
     expect((error as ApiReadError).status).toBe(0)
     expect((error as ApiReadError).text).toContain('failed before Cloudflare answered')
+  })
+
+  it.each([
+    ['as plain text', () => new HttpResponse('denied', { status: 403 })],
+    ['over the read limit', () => new HttpResponse('x'.repeat(1024 * 1024 + 1), { status: 403 })]
+  ])('reviews a refusal whose body is %s, naming the scope to grant', async (_, answer) => {
+    server.use(http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, answer))
+    const error = await apiReader(context({ kind: 'oauth', scopes: [] }), signal, 'test')
+      .get(`/accounts/${ACCOUNT_ID}/workers/scripts`, z.unknown())
+      .catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ApiReadError)
+    expect((error as ApiReadError).status).toBe(403)
+    expect((error as ApiReadError).text).toContain('workers-scripts.read')
+  })
+
+  it('still refuses a successful answer that is not JSON', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () => new HttpResponse('ok'))
+    )
+    await expect(
+      apiReader(context(), signal, 'test').get(
+        `/accounts/${ACCOUNT_ID}/workers/scripts`,
+        z.unknown()
+      )
+    ).rejects.toBeInstanceOf(ApiReadUnsupported)
   })
 
   it('refuses a body over the read limit', async () => {

@@ -7,26 +7,7 @@ import type { JSONObject } from "@modelcontextprotocol/server";
  * The schema of `spectrum-config_api-response-single` in responses.
  */
 export const spectrum$$config_api$$response$$single: JSONObject = {
-  "properties": {
-    "errors": {
-      "$ref": "#/$defs/spectrum-config_messages"
-    },
-    "messages": {
-      "$ref": "#/$defs/spectrum-config_messages"
-    },
-    "success": {
-      "enum": [
-        true
-      ],
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "errors",
-    "messages",
-    "success"
-  ],
-  "type": "object"
+  "$ref": "#/$defs/spectrum-config_api-response-common"
 };
 
 /**
@@ -78,6 +59,9 @@ export const spectrum$$config_app_config: JSONObject = {
         },
         "dns": {
           "$ref": "#/$defs/spectrum-config_dns"
+        },
+        "edge_alpn_protocols": {
+          "$ref": "#/$defs/spectrum-config_edge_alpn_protocols"
         },
         "edge_ips": {
           "$ref": "#/$defs/spectrum-config_edge_ips"
@@ -261,6 +245,16 @@ export const spectrum$$config_dns: JSONObject = {
     }
   },
   "type": "object"
+};
+
+/**
+ * The schema of `spectrum-config_edge_alpn_protocols` in responses.
+ */
+export const spectrum$$config_edge_alpn_protocols: JSONObject = {
+  "items": {
+    "type": "string"
+  },
+  "type": "array"
 };
 
 /**

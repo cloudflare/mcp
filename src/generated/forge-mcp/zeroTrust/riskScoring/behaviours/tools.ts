@@ -3,19 +3,19 @@
 
 import { OPERATION, type Tool, encodePath } from "../../../_/tool.js";
 import {
-  dlp_api$$response$$common$$failure,
-  dlp_api$$response$$single,
-  dlp_messages,
-} from "../../outputs.js";
+  risk$$scoring_api$$response$$common,
+  risk$$scoring_api$$response$$common$$failure,
+  risk$$scoring_api$$response$$single,
+  risk$$scoring_messages,
+} from "../outputs.js";
 import {
-  dlp_Behavior,
-  dlp_Behaviors,
-  dlp_UpdateBehavior,
-  dlp_UpdateBehaviors,
+  risk$$scoring_Behavior,
+  risk$$scoring_Behaviors,
+  risk$$scoring_BehaviorsResponse,
 } from "./outputs.js";
 import {
-  dlp_UpdateBehavior as dlp_UpdateBehavior$,
-  dlp_UpdateBehaviors as dlp_UpdateBehaviors$,
+  risk$$scoring_UpdateBehavior,
+  risk$$scoring_UpdateBehaviors,
 } from "./schemas.js";
 
 /**
@@ -25,7 +25,7 @@ export const tools: readonly Tool[] = [
   {
     name: "zeroTrust_riskScoring_behaviours_get",
     title: "Get all behaviors and associated configuration",
-    description: "Retrieves configured risk score behaviors that define how user actions affect their overall risk score.\n\nGET /accounts/{account_id}/zt_risk_scoring/behaviors",
+    description: "Gets all risk behaviors for an account and their configuration. The response omits a disabled\nbehavior when the account does not have the gates or entitlements for that behavior.\n\nGET /accounts/{account_id}/zt_risk_scoring/behaviors",
     inputSchema: {
       type: "object",
       properties: {
@@ -33,6 +33,7 @@ export const tools: readonly Tool[] = [
           "additionalProperties": false,
           "properties": {
             "account_id": {
+              "description": "Cloudflare account tag.",
               "type": "string"
             }
           },
@@ -48,24 +49,14 @@ export const tools: readonly Tool[] = [
       additionalProperties: false,
     },
     outputSchema: {
-      "allOf": [
-        {
-          "$ref": "#/$defs/dlp_api-response-single"
-        },
-        {
-          "properties": {
-            "result": {
-              "$ref": "#/$defs/dlp_Behaviors"
-            }
-          },
-          "type": "object"
-        }
-      ],
+      "$ref": "#/$defs/risk-scoring_BehaviorsResponse",
       $defs: {
-        "dlp_Behavior": dlp_Behavior,
-        "dlp_Behaviors": dlp_Behaviors,
-        "dlp_api-response-single": dlp_api$$response$$single,
-        "dlp_messages": dlp_messages,
+        "risk-scoring_Behavior": risk$$scoring_Behavior,
+        "risk-scoring_Behaviors": risk$$scoring_Behaviors,
+        "risk-scoring_BehaviorsResponse": risk$$scoring_BehaviorsResponse,
+        "risk-scoring_api-response-common": risk$$scoring_api$$response$$common,
+        "risk-scoring_api-response-single": risk$$scoring_api$$response$$single,
+        "risk-scoring_messages": risk$$scoring_messages,
       },
     },
     annotations: {
@@ -83,35 +74,29 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Zero Trust Read",
           "Zero Trust Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams.read",
+          "teams.write"
         ]
       },
       responses: {
         schemas: {
           "200": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/dlp_api-response-single"
-              },
-              {
-                "properties": {
-                  "result": {
-                    "$ref": "#/$defs/dlp_Behaviors"
-                  }
-                },
-                "type": "object"
-              }
-            ]
+            "$ref": "#/$defs/risk-scoring_BehaviorsResponse"
           },
           "4XX": {
-            "$ref": "#/$defs/dlp_api-response-common-failure"
+            "$ref": "#/$defs/risk-scoring_api-response-common-failure"
           }
         },
         $defs: {
-          "dlp_Behavior": dlp_Behavior,
-          "dlp_Behaviors": dlp_Behaviors,
-          "dlp_api-response-common-failure": dlp_api$$response$$common$$failure,
-          "dlp_api-response-single": dlp_api$$response$$single,
-          "dlp_messages": dlp_messages,
+          "risk-scoring_Behavior": risk$$scoring_Behavior,
+          "risk-scoring_Behaviors": risk$$scoring_Behaviors,
+          "risk-scoring_BehaviorsResponse": risk$$scoring_BehaviorsResponse,
+          "risk-scoring_api-response-common": risk$$scoring_api$$response$$common,
+          "risk-scoring_api-response-common-failure": risk$$scoring_api$$response$$common$$failure,
+          "risk-scoring_api-response-single": risk$$scoring_api$$response$$single,
+          "risk-scoring_messages": risk$$scoring_messages,
         },
       },
     },
@@ -119,19 +104,18 @@ export const tools: readonly Tool[] = [
   {
     name: "zeroTrust_riskScoring_behaviours_update",
     title: "Update configuration for risk behaviors",
-    description: "Updates risk score behavior configurations, defining weights and thresholds for risk calculation.\n\nPUT /accounts/{account_id}/zt_risk_scoring/behaviors",
+    description: "Updates the configuration of one or more risk behaviors for an account. The server skips an\nunknown behavior, and a behavior that the account does not have the gates or entitlements for.\nThe response contains all behaviors for the account.\n\nPUT /accounts/{account_id}/zt_risk_scoring/behaviors",
     inputSchema: {
       type: "object",
       properties: {
         "body": {
-          "$ref": "#/$defs/dlp_UpdateBehaviors",
-          "description": "Behaviors."
+          "$ref": "#/$defs/risk-scoring_UpdateBehaviors"
         },
         "path": {
           "additionalProperties": false,
           "properties": {
             "account_id": {
-              "description": "Account ID.",
+              "description": "Cloudflare account tag.",
               "type": "string"
             }
           },
@@ -147,29 +131,19 @@ export const tools: readonly Tool[] = [
       ],
       additionalProperties: false,
       $defs: {
-        "dlp_UpdateBehavior": dlp_UpdateBehavior$,
-        "dlp_UpdateBehaviors": dlp_UpdateBehaviors$,
+        "risk-scoring_UpdateBehavior": risk$$scoring_UpdateBehavior,
+        "risk-scoring_UpdateBehaviors": risk$$scoring_UpdateBehaviors,
       },
     },
     outputSchema: {
-      "allOf": [
-        {
-          "$ref": "#/$defs/dlp_api-response-single"
-        },
-        {
-          "properties": {
-            "result": {
-              "$ref": "#/$defs/dlp_UpdateBehaviors"
-            }
-          },
-          "type": "object"
-        }
-      ],
+      "$ref": "#/$defs/risk-scoring_BehaviorsResponse",
       $defs: {
-        "dlp_UpdateBehavior": dlp_UpdateBehavior,
-        "dlp_UpdateBehaviors": dlp_UpdateBehaviors,
-        "dlp_api-response-single": dlp_api$$response$$single,
-        "dlp_messages": dlp_messages,
+        "risk-scoring_Behavior": risk$$scoring_Behavior,
+        "risk-scoring_Behaviors": risk$$scoring_Behaviors,
+        "risk-scoring_BehaviorsResponse": risk$$scoring_BehaviorsResponse,
+        "risk-scoring_api-response-common": risk$$scoring_api$$response$$common,
+        "risk-scoring_api-response-single": risk$$scoring_api$$response$$single,
+        "risk-scoring_messages": risk$$scoring_messages,
       },
     },
     annotations: {
@@ -187,35 +161,28 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Zero Trust Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams.write"
         ]
       },
       responses: {
         schemas: {
           "200": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/dlp_api-response-single"
-              },
-              {
-                "properties": {
-                  "result": {
-                    "$ref": "#/$defs/dlp_UpdateBehaviors"
-                  }
-                },
-                "type": "object"
-              }
-            ]
+            "$ref": "#/$defs/risk-scoring_BehaviorsResponse"
           },
           "4XX": {
-            "$ref": "#/$defs/dlp_api-response-common-failure"
+            "$ref": "#/$defs/risk-scoring_api-response-common-failure"
           }
         },
         $defs: {
-          "dlp_UpdateBehavior": dlp_UpdateBehavior,
-          "dlp_UpdateBehaviors": dlp_UpdateBehaviors,
-          "dlp_api-response-common-failure": dlp_api$$response$$common$$failure,
-          "dlp_api-response-single": dlp_api$$response$$single,
-          "dlp_messages": dlp_messages,
+          "risk-scoring_Behavior": risk$$scoring_Behavior,
+          "risk-scoring_Behaviors": risk$$scoring_Behaviors,
+          "risk-scoring_BehaviorsResponse": risk$$scoring_BehaviorsResponse,
+          "risk-scoring_api-response-common": risk$$scoring_api$$response$$common,
+          "risk-scoring_api-response-common-failure": risk$$scoring_api$$response$$common$$failure,
+          "risk-scoring_api-response-single": risk$$scoring_api$$response$$single,
+          "risk-scoring_messages": risk$$scoring_messages,
         },
       },
     },

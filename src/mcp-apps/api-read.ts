@@ -90,7 +90,12 @@ const GraphqlEnvelope = z.object({
   )
 })
 
-/** A JSON response body, read up to {@link MAX_READ_BYTES}. Callers parse it with a schema. */
+/**
+ * A JSON response body, read up to {@link MAX_READ_BYTES}. Callers parse it
+ * with a schema. An error response (a refusal the edge sends as text or HTML)
+ * is still reviewed, so it is read leniently: its text when it isn't JSON, and
+ * null when it is over the limit.
+ */
 // oxlint-disable-next-line quality/no-unknown-returns -- Every caller parses the JSON body with its schema.
 async function readBounded(response: Response): Promise<unknown> {
   const reader: ReadableStreamDefaultReader<Uint8Array> | undefined = response.body?.getReader()
@@ -105,6 +110,9 @@ async function readBounded(response: Response): Promise<unknown> {
       bytes += part.value.byteLength
       if (bytes > MAX_READ_BYTES) {
         await reader.cancel()
+        if (!response.ok) {
+          return null
+        }
         throw new ApiReadUnsupported('Response exceeded the 1 MB App read limit.')
       }
       chunks.push(part.value)
@@ -116,9 +124,13 @@ async function readBounded(response: Response): Promise<unknown> {
     raw.set(chunk, offset)
     offset += chunk.length
   }
+  const text = new TextDecoder().decode(raw)
   try {
-    return JSON.parse(new TextDecoder().decode(raw))
+    return JSON.parse(text)
   } catch {
+    if (!response.ok) {
+      return text
+    }
     throw new ApiReadUnsupported('Cloudflare returned a non-JSON response.')
   }
 }

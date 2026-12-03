@@ -259,6 +259,7 @@ describe('explainRefusal', () => {
     const text = explain(403, oauth('dns.read'), DNS)
     expect(text).toContain('already has `dns.read` (DNS Read)')
     expect(text).toContain('reconnecting will not help')
+    expect(text).toContain('a permission the endpoint needs that the API spec does not list')
     expect(text).not.toContain('dns.write')
   })
 

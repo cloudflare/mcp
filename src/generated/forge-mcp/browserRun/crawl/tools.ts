@@ -2,6 +2,7 @@
 /* eslint-disable */
 
 import { OPERATION, type Tool, encodePath } from "../../_/tool.js";
+import { brapi_CrawlJsonValue } from "./outputs.js";
 
 /**
  * The tools of `browserRun.crawl`.
@@ -781,7 +782,9 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
-          "Browser Rendering Write"
+          "AI Search Index Engine",
+          "Auto Rag Write Run Engine",
+          "Browser Run Write"
         ],
         "x-cfPermissionsRequired": {
           "enum": [
@@ -794,7 +797,12 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "browser-rendering.write",
+          "ai-search.index",
+          "rag.run"
+        ]
       },
       responses: {
         schemas: {
@@ -832,6 +840,35 @@ export const tools: readonly Tool[] = [
             "type": "object"
           },
           "400": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "success": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "success"
+            ],
+            "type": "object"
+          },
+          "413": {
             "properties": {
               "errors": {
                 "items": {
@@ -1263,23 +1300,46 @@ export const tools: readonly Tool[] = [
               "items": {
                 "properties": {
                   "html": {
-                    "type": "string"
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "json": {
-                    "additionalProperties": {
-                      "oneOf": [
-                        {
-                          "type": "object"
+                    "anyOf": [
+                      {
+                        "additionalProperties": {
+                          "$ref": "#/$defs/brapi_CrawlJsonValue"
                         },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "type": "object"
+                        "type": "object"
+                      },
+                      {
+                        "items": {
+                          "$ref": "#/$defs/brapi_CrawlJsonValue"
+                        },
+                        "type": "array"
+                      },
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "markdown": {
-                    "type": "string"
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "metadata": {
                     "properties": {
@@ -1415,6 +1475,9 @@ export const tools: readonly Tool[] = [
         "success"
       ],
       "type": "object",
+      $defs: {
+        "brapi_CrawlJsonValue": brapi_CrawlJsonValue,
+      },
     },
     annotations: {
       "destructiveHint": false,
@@ -1435,8 +1498,11 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
-          "Browser Rendering Write",
-          "Browser Rendering Read"
+          "Browser Run Metadata Read",
+          "AI Search Index Engine",
+          "Auto Rag Write Run Engine",
+          "Browser Run Write",
+          "Browser Run Read"
         ],
         "x-cfPermissionsRequired": {
           "enum": [
@@ -1449,7 +1515,13 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "browser-rendering.read",
+          "browser-rendering.write",
+          "ai-search.index",
+          "rag.run"
+        ]
       },
       responses: {
         schemas: {
@@ -1491,23 +1563,46 @@ export const tools: readonly Tool[] = [
                     "items": {
                       "properties": {
                         "html": {
-                          "type": "string"
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "json": {
-                          "additionalProperties": {
-                            "oneOf": [
-                              {
-                                "type": "object"
+                          "anyOf": [
+                            {
+                              "additionalProperties": {
+                                "$ref": "#/$defs/brapi_CrawlJsonValue"
                               },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "type": "object"
+                              "type": "object"
+                            },
+                            {
+                              "items": {
+                                "$ref": "#/$defs/brapi_CrawlJsonValue"
+                              },
+                              "type": "array"
+                            },
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "markdown": {
-                          "type": "string"
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "metadata": {
                           "properties": {
@@ -1673,6 +1768,35 @@ export const tools: readonly Tool[] = [
             ],
             "type": "object"
           },
+          "404": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "success": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "success"
+            ],
+            "type": "object"
+          },
           "500": {
             "properties": {
               "errors": {
@@ -1702,6 +1826,9 @@ export const tools: readonly Tool[] = [
             ],
             "type": "object"
           }
+        },
+        $defs: {
+          "brapi_CrawlJsonValue": brapi_CrawlJsonValue,
         },
       },
     },

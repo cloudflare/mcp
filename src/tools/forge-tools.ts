@@ -38,7 +38,8 @@ import type { AuthProps } from '../auth/types'
 import { acceptedPermissions } from '../api-permissions'
 import type { Connection } from '../api-permissions'
 import { apiCallResult } from './api-call-result'
-import { toolError } from './tool-error'
+import { permissionsToAskFor, requestPermissions } from '../ruleset-permissions'
+import { NOT_SENT_META, notSentError, toolError } from './tool-error'
 import { binaryContent, bodyValue, readResponse } from './response-body'
 import type { ScopeChallenge } from '../scope-challenge'
 import type { CallPlan } from '../forge-tools/plan'
@@ -68,7 +69,7 @@ function forgeTools() {
 }
 
 /**
- * Serve the direct tools forge generates from `openapi.forge.json`
+ * Serve the direct tools forge generates from the pinned `openapi.json`
  * (`?codemode=false`), alongside `docs` and `whoami`.
  *
  * The generated tools live in the forge tools service, a Worker of their own,
@@ -205,12 +206,14 @@ export function registerAppGeneratedTools(
         try {
           refused = await refusal(tool.name, args, { reader })
         } catch (error) {
-          // A read the check needed was refused: its explained error, with the step-up.
+          // A read the check needed failed: its explained error, with the step-up. The write was never sent.
           if (error instanceof ApiReadError) {
-            return error.result
+            return { ...error.result, _meta: { ...error.result._meta, [NOT_SENT_META]: true } }
           }
           const why = error instanceof Error ? error.message : String(error)
-          return toolError(`${APP_TOOL_CALL_REFUSED(tool.name)} Checking this call failed: ${why}`)
+          return notSentError(
+            `${APP_TOOL_CALL_REFUSED(tool.name)} Checking this call failed: ${why}`
+          )
         }
         return refused === undefined
           ? callGeneratedTool(tool.name, args, context.props, stringifyResponse, ctx, {
@@ -218,7 +221,7 @@ export function registerAppGeneratedTools(
               scopeChallenge: context.scopeChallenge,
               structured: false
             })
-          : toolError(refused)
+          : notSentError(refused)
       }
     )
   }
@@ -314,12 +317,18 @@ async function callForgeTool(
     })
   }
 
+  const path = new URL(plan.url).pathname.slice(new URL(env.CLOUDFLARE_API_BASE).pathname.length)
   const toolResult = apiCallResult(
     {
       method: plan.method,
-      path: new URL(plan.url).pathname.slice(new URL(env.CLOUDFLARE_API_BASE).pathname.length),
+      path,
       template: plan.template,
-      permissions: acceptedPermissions({ [PERMISSIONS_EXTENSION]: plan.permissions }),
+      permissions: requestPermissions(
+        plan.method,
+        path,
+        acceptedPermissions({ [PERMISSIONS_EXTENSION]: plan.permissions })
+      ),
+      askFor: permissionsToAskFor(plan.method, path),
       status: response.status,
       body: result
     },
