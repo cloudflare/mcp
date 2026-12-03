@@ -14,13 +14,14 @@ INVARIANTs in `model/AppLifecycle.tla`:
 | Rule                       | The view promises                                                              | Harm when broken                                                                                        |
 | -------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
 | `TryAgainOnlyWhenItCanRun` | Try again appears only when the host calls server tools and has named the tool | A button that does nothing, or calls no tool                                                            |
-| `TryAgainWhenItCan`        | An error offers Try again as soon as the tool name, input and server tools are all known, in any order | An outage the user could retry shows no way to retry                                          |
+| `TryAgainWhenItCan`        | An error, or a cancelled call, offers Try again as soon as the tool name, input and server tools are all known, in any order | An outage the user could retry shows no way to retry                                          |
 | `TryAgainReplaysTheCall`   | Try again runs the tool with the call's own arguments                          | The retry reads another account (the session's default) or a different limit, and the card writes to it |
 | `ViewMatchesTool`          | Once the host names the tool, the pending and error views are drawn for it     | An R2 card loading with the requests alert's copy                                                       |
 | `NoPendingWithoutWork`     | A pending view shows only while the host's call or a retry is running          | A card stuck on "Reading usage…" forever                                                                |
-| `NoTryAgainThatCantHelp`   | Try again appears only on an error another try can change (not a refusal)      | A button that gives the same refusal again, and a user who keeps pressing it                            |
+| `NoTryAgainThatCantHelp`   | On an error, Try again appears only when another try can change it (not a refusal) | A button that gives the same refusal again, and a user who keeps pressing it                        |
+| `NoTryAgainAfterCancelWhenOff` | An App that set `retryCancelled: false` never shows Try again on its cancelled view | A call the App shouldn't start again from the card, started again                                  |
 
-Configs: `model/Spec.cfg` assumes what the ext-apps docs say (`ontoolinput`: "sent after a tool call begins and before the tool result is available"). `model/NoInput.cfg` drops that assumption, for a host that sends the result without the input. Both leave `AppGatesRetry` off: every error is retryable, mount's own assumption. `model/Gated.cfg` and `model/NoInput-Gated.cfg` are the same with `AppGatesRetry` on, for an App whose `renderError` hides Try again on an error another try can't change (the threshold view on a refusal, D1 on a missing database or a refused write): each new error is then retryable or not (`retryable`), and `retryShown` needs it. The state hunt (`conform.mjs`) checks D1 and usage walks against `Gated.cfg`.
+Configs: `model/Spec.cfg` assumes what the ext-apps docs say (`ontoolinput`: "sent after a tool call begins and before the tool result is available"). `model/NoInput.cfg` drops that assumption, for a host that sends the result without the input. Both leave `AppGatesRetry` off: every error is retryable, mount's own assumption. `model/Gated.cfg` and `model/NoInput-Gated.cfg` are the same with `AppGatesRetry` on, for an App whose `renderError` hides Try again on an error another try can't change (the threshold view on a refusal, D1 on a missing database or a refused write): each new error is then retryable or not (`retryable`), and `retryShown` needs it. `RetryCancelled` is mount's `retryCancelled` (default true: the cancelled view offers Try again too); every config above sets it, and `model/NoCancelRetry.cfg` is Spec with it off. The state hunt (`conform.mjs`) checks D1 and usage walks against `Gated.cfg`.
 
 ## Run it
 
@@ -56,7 +57,7 @@ Read every TLC result with the pstack `/statechart` skill: it gives a counterexa
 
 ## Findings (at the sync commit)
 
-Every rule holds under all four configs, and each of the 10 mutants is caught (N2-01 added the App's retry gate). The default views are now `StateNotice` (H1-13, H2-07); the lifecycle is unchanged. The hardening the first run suggested is in `mount.tsx`: Try again needs the call's input (`name && input && serverTools`), and a late `ontoolinput` redraws a settled error so Try again appears then. A late cancel or a failed connect no longer replaces a result already drawn (`answered`).
+Every rule holds under all five configs, and each of the 12 mutants is caught (N2-01 added the App's retry gate; qa-found's RetryCancelled update, for foundation 4142a3ec, added Try again after a cancel). The default views are now `ShortState`, drawn by mount's `state()` (H1-13, H2-07, 4142a3ec); the lifecycle is unchanged otherwise. The hardening the first run suggested is in `mount.tsx`: Try again needs the call's input (`name && input && serverTools`), and a late `ontoolinput` redraws a settled error so Try again appears then. A late cancel or a failed connect no longer replaces a result already drawn (`answered`).
 
 ## Coverage record
 
@@ -68,10 +69,10 @@ Every rule holds under all four configs, and each of the 10 mutants is caught (N
 | `retryShown`, `YouClickTryAgain`, `RetryAnswers`        | `retryFor` in `show`; `renderPending`, `renderError` and `pending.retry` in `src/workers-usage-alert/app/usage-alert-app.tsx` |
 | `AppGatesRetry`, `retryable`                            | `renderError` in `src/workers-usage-alert/app/usage-alert-app.tsx`: Try again only when `pending.retry && !pending.failure.refused` |
 
-**Sync commit: `46590be9`.** Check for drift with:
+**Sync commit: `1b7efe6d`.** Check for drift with:
 
 ```sh
-git diff --stat 46590be9 -- src/mcp-apps/app-shell/mount.tsx src/workers-usage-alert/app/usage-alert-app.tsx
+git diff --stat 1b7efe6d -- src/mcp-apps/app-shell/mount.tsx src/workers-usage-alert/app/usage-alert-app.tsx
 ```
 
 Move the sync commit forward only after you've read those changes, confirmed that the model still describes them (or changed it), and `check.sh` passes.

@@ -14,8 +14,9 @@ EXTENDS Naturals
 CONSTANTS
     HostSendsInput,  \* the host sends tool-input before the result (ext-apps: "sent after a tool call begins and before the tool result")
     MaxRetries,      \* bound on Try again clicks
-    AppGatesRetry    \* the App's renderError hides Try again on an error another try can't change
+    AppGatesRetry,   \* the App's renderError hides Try again on an error another try can't change
                      \* (D1: a missing database, a refused write; the threshold view: a refusal)
+    RetryCancelled   \* mount's cancelled view offers Try again (MountOptions.retryCancelled, default true)
 
 VARIABLES
     connected,   \* "connecting", "yes", "failed"
@@ -43,7 +44,7 @@ Retryable == IF AppGatesRetry THEN BOOLEAN ELSE {TRUE}
 DrawGated(view, tk, in, ok) ==
     /\ drawn' = view
     /\ drawnFor' = tk
-    /\ retryShown' = (view = "error" /\ tk /\ in /\ serverTools /\ ok)
+    /\ retryShown' = (((view = "error" /\ ok) \/ (view = "cancelled" /\ RetryCancelled)) /\ tk /\ in /\ serverTools)
 DrawWith(view, tk, in) == DrawGated(view, tk, in, retryable) /\ UNCHANGED retryable
 Draw(view, tk) == DrawWith(view, tk, input = "args")
 \* A new answer: an error is retryable or not, anything else leaves nothing to retry.
@@ -108,7 +109,7 @@ ToolCancelled ==
 
 \* The error view's Try again: pending(), then callServerTool with `input ?? {}`.
 YouClickTryAgain ==
-    /\ drawn = "error" /\ retryShown /\ retry = "none" /\ retries < MaxRetries
+    /\ drawn \in {"error", "cancelled"} /\ retryShown /\ retry = "none" /\ retries < MaxRetries
     /\ retry' = IF input = "args" THEN "args" ELSE "empty"
     /\ retryArgs' = retry'
     /\ retries' = retries + 1
@@ -134,7 +135,7 @@ Next ==
 
 \* Try again is offered only when it can run: the host calls server tools and named the tool.
 TryAgainOnlyWhenItCanRun ==
-    retryShown => (drawn = "error" /\ serverTools /\ toolKnown)
+    retryShown => (drawn \in {"error", "cancelled"} /\ serverTools /\ toolKnown)
 
 \* Try again runs the tool with the call's own arguments, never with none.
 TryAgainReplaysTheCall ==
@@ -154,11 +155,16 @@ NoPendingWithoutWork ==
 \* tool and sent the call's arguments, whichever of those came last.
 \* (With an App gate: whenever another try could also answer differently.)
 TryAgainWhenItCan ==
-    (drawn = "error" /\ serverTools /\ toolKnown /\ input = "args" /\ retryable) => retryShown
+    (serverTools /\ toolKnown /\ input = "args"
+        /\ ((drawn = "error" /\ retryable) \/ (drawn = "cancelled" /\ RetryCancelled))) => retryShown
 
 \* An error another try can't change (a missing database, a refused write, a missing permission)
 \* offers no Try again: it would only show the same error again.
 NoTryAgainThatCantHelp ==
-    retryShown => retryable
+    (retryShown /\ drawn = "error") => retryable
+
+\* An App that turned the cancelled view's Try again off never shows it there.
+NoTryAgainAfterCancelWhenOff ==
+    (drawn = "cancelled" /\ ~RetryCancelled) => ~retryShown
 
 =============================================================================

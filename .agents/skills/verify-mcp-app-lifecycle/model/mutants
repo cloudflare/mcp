@@ -1,11 +1,13 @@
 # <cfg>|<rule>|<perl substitution on AppLifecycle.tla>|<the mount.tsx change it stands for>
-Spec|TryAgainOnlyWhenItCanRun|s/\(view = "error" \/\\ tk \/\\ in \/\\ serverTools \/\\ ok\)/(view = "error" \/\\ tk \/\\ in \/\\ ok)/|retryFor drops the `app.getHostCapabilities()?.serverTools` check
-Spec|TryAgainOnlyWhenItCanRun|s/\(view = "error" \/\\ tk \/\\ in \/\\ serverTools \/\\ ok\)/(view = "error" \/\\ in \/\\ serverTools \/\\ ok)/|retryFor drops the `name &&` check (Try again before toolInfo is known)
-NoInput|TryAgainReplaysTheCall|s/\(view = "error" \/\\ tk \/\\ in \/\\ serverTools \/\\ ok\)/(view = "error" \/\\ tk \/\\ serverTools \/\\ ok)/|retryFor drops the `input &&` check (Try again before the arguments arrive)
+Spec|TryAgainOnlyWhenItCanRun|s/\(\(\(view = "error" \/\\ ok\) \\\/ \(view = "cancelled" \/\\ RetryCancelled\)\) \/\\ tk \/\\ in \/\\ serverTools\)/(((view = "error" \/\\ ok) \\\/ (view = "cancelled" \/\\ RetryCancelled)) \/\\ tk \/\\ in)/|retryFor drops the `app.getHostCapabilities()?.serverTools` check
+Spec|TryAgainOnlyWhenItCanRun|s/\(\(\(view = "error" \/\\ ok\) \\\/ \(view = "cancelled" \/\\ RetryCancelled\)\) \/\\ tk \/\\ in \/\\ serverTools\)/(((view = "error" \/\\ ok) \\\/ (view = "cancelled" \/\\ RetryCancelled)) \/\\ in \/\\ serverTools)/|retryFor drops the `name &&` check (Try again before toolInfo is known)
+NoInput|TryAgainReplaysTheCall|s/\(\(\(view = "error" \/\\ ok\) \\\/ \(view = "cancelled" \/\\ RetryCancelled\)\) \/\\ tk \/\\ in \/\\ serverTools\)/(((view = "error" \/\\ ok) \\\/ (view = "cancelled" \/\\ RetryCancelled)) \/\\ tk \/\\ serverTools)/|retryFor drops the `input &&` check (Try again before the arguments arrive)
 NoInput|TryAgainWhenItCan|s/IF Settled THEN DrawWith\(drawn, toolKnown, TRUE\)/IF Settled THEN UNCHANGED <<drawn, drawnFor, retryShown, retryable>>/|ontoolinput stops redrawing a settled view, so a late input never brings Try again
 Spec|ViewMatchesTool|s/(ToolInfoArrives ==.*?)\/\\ Draw\(drawn, TRUE\)/$1\/\\ UNCHANGED <<drawn, drawnFor, retryShown, retryable>>/s|followHost stops redrawing when `toolName() !== drawnFor`
 Spec|NoPendingWithoutWork|s/(ToolInfoArrives ==.*?)Draw\(drawn, TRUE\)/$1Draw("pending", TRUE)/s|followHost draws pending() instead of `last`
 Spec|NoPendingWithoutWork|s/\{"result", "malformed", "error"\} : Draw/{"result", "malformed", "error", "pending"} : Draw/|the retry drops its .catch, so a rejected callServerTool leaves the pending view up
 Spec|TryAgainReplaysTheCall|s/retry' = IF input = "args" THEN "args" ELSE "empty"/retry' = "empty"/|Try again calls the tool with {} instead of the call's `input`
-Gated|NoTryAgainThatCantHelp|s/serverTools \/\\ ok\)/serverTools)/|the App's renderError shows mount's Try again on every error, also one another try can't change
-Gated|TryAgainWhenItCan|s/retryShown' = \(view = "error" \/\\ tk \/\\ in \/\\ serverTools \/\\ ok\)/retryShown' = FALSE/|the App's renderError hides Try again on every error, also a retryable one
+Gated|NoTryAgainThatCantHelp|s/\(view = \"error\" \/\\ ok\)/(view = \"error\")/|the App's renderError shows mount's Try again on every error, also one another try can't change
+Gated|TryAgainWhenItCan|s/\(\(view = "error" \/\\ ok\) \\\/ /((FALSE) \\\/ /|the App's renderError hides Try again on every error, also a retryable one
+Spec|TryAgainWhenItCan|s/ \\\/ \(view = "cancelled" \/\\ RetryCancelled\)//|the cancelled view offers no Try again even when it can run
+NoCancelRetry|NoTryAgainAfterCancelWhenOff|s/\(view = "cancelled" \/\\ RetryCancelled\)/(view = "cancelled")/|the cancelled view ignores retryCancelled: false

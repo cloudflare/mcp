@@ -26,7 +26,12 @@ const lines: ReadonlyArray<[string, string, string]> = [
   [
     'ConnectFails: draws disconnected, unless answered',
     mount,
-    'if (!answered) {\n        draw(() => <StateNotice state="disconnected" text={copy.disconnected} />)'
+    "      }\n        draw(() => state('disconnected'))\n      }\n    }\n  )"
+  ],
+  [
+    'ConnectFails: only while nothing is answered',
+    mount,
+    'if (!answered) {\n        // No host context, so no theme'
   ],
   ['ToolInput: keeps the arguments', mount, 'input = params.arguments'],
   [
@@ -56,14 +61,19 @@ const lines: ReadonlyArray<[string, string, string]> = [
     'return draw(() => renderError(text, retryFor(toolName()), toolName(), input))'
   ],
   [
+    'Draw(cancelled) / RetryCancelled: the cancelled view offers retryFor unless the App set retryCancelled: false',
+    mount,
+    "const retry = options.retryCancelled === false ? undefined : retryFor(toolName())"
+  ],
+  [
     'YouClickTryAgain: pending, then the call with `input ?? {}`',
     mount,
-    'pending()\n              app\n                .callServerTool({ name, arguments: input ?? {} })'
+    'pending()\n          app\n            .callServerTool({ name, arguments: input ?? {} })'
   ],
   [
     'RetryAnswers: a result or a rejection is shown',
     mount,
-    '.then(show)\n                .catch((error: unknown) =>'
+    '.then(show)\n            .catch((error: unknown) =>'
   ],
   [
     'the threshold view keys its pending and error placeholders by tool name',
