@@ -316,7 +316,14 @@ describe('re-runs from the view (Code Mode)', () => {
       }
     ],
     ['two statements', { sql: 'SELECT 1; DROP TABLE t' }],
-    ['a batch', { batch: [{ sql: 'SELECT 1' }, { sql: 'DELETE FROM t' }] }]
+    ['a batch', { batch: [{ sql: 'SELECT 1' }, { sql: 'DELETE FROM t' }] }],
+    // The view never binds params; a TCL-style one hid a CTE write from the lexer (#444).
+    ['params', { sql: 'SELECT $a', params: ['x'] }],
+    [
+      'a write behind a TCL-style parameter',
+      { sql: 'WITH x AS (SELECT $a(/*)) DELETE FROM t --*/' }
+    ],
+    ['an unknown key', { sql: 'SELECT 1', other: true }]
   ])('refuses %s from the view before anything reaches D1', async (_, body) => {
     mockD1(() => HttpResponse.json(raw(['n'], [[1]])))
     const response = await exports.default.fetch(

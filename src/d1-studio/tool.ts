@@ -21,8 +21,8 @@ export const D1_RUN_TOOL = 'd1_raw'
 
 /**
  * Why the view's `d1_raw` call may not run: D1's `/raw` has no read-only
- * mode, so in Code Mode the view may send only one statement
- * `classifyStatement` proves is a read, never a `batch`. Writes go to the
+ * mode, so in Code Mode the view may send only `{ sql }` with one statement
+ * `classifyStatement` proves is a read, never a `batch` or `params`. Writes go to the
  * chat for the agent to run once the user agrees.
  */
 export function rawCallRefusal(tool: string, args: AppToolArguments): string | undefined {
@@ -30,12 +30,16 @@ export function rawCallRefusal(tool: string, args: AppToolArguments): string | u
     return undefined
   }
   const body = args.body
+  // Only what the view sends: `{ sql }`. No `batch`, and no `params`, which would bind values the check can't see.
   const sql =
-    body && typeof body === 'object' && !Array.isArray(body) && !('batch' in body)
+    body &&
+    typeof body === 'object' &&
+    !Array.isArray(body) &&
+    Object.keys(body).every((key) => key === 'sql')
       ? (body as { sql?: unknown }).sql
       : undefined
   if (typeof sql !== 'string') {
-    return 'D1 Studio runs one read from the view, as `body.sql`; a batch or another body is refused.'
+    return 'D1 Studio runs one read from the view, as `body: { sql }`; a batch, params or another body is refused.'
   }
   const statement = classifyStatement(sql)
   if (statement.kind === 'read') {
