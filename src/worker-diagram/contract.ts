@@ -214,7 +214,8 @@ export const DIAGRAM_ERRORS = {
   rootDenied:
     'This sign-in can’t read this Worker’s settings. It needs Workers Scripts Read on the account.',
   rootFailed: 'Cloudflare didn’t return this Worker’s settings.',
-  failedSafely: 'Worker diagram collection failed safely.',
+  failedSafely:
+    'Couldn’t map this Worker: something went wrong reading it. Nothing in your account changed.',
   notFoundIn: (accounts: number, closest: ReadonlyArray<string> = []) =>
     `No Worker with that name was found in the ${accounts} accounts this sign-in can read. ${
       closest.length ? `${didYouMean(closest)} Otherwise check` : 'Check'
