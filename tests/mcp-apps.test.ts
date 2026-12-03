@@ -120,6 +120,22 @@ describe('defineMcpApp', () => {
     })
   })
 
+  it('lists an output that is a union of objects as an object schema, as MCP requires', () => {
+    const union = defineMcpApp({
+      ...fixtureDefinition,
+      output: z.discriminatedUnion('kind', [
+        z.object({ kind: z.literal('a'), names: z.array(z.string()) }),
+        z.object({ kind: z.literal('b'), count: z.number() })
+      ]),
+      run: async () => ({ ok: true, value: { kind: 'b' as const, count: 0 } })
+    })
+    const output = union.tool.outputSchema as { type?: string; oneOf?: unknown[] }
+    expect(output.type).toBe('object')
+    expect(output.oneOf).toHaveLength(2)
+    // An object schema already has its type, and keeps it unchanged.
+    expect(fixture.tool.inputSchema.type).toBe('object')
+  })
+
   it('asks the host to draw the frame only when the App says so', () => {
     const framed = defineMcpApp({
       ...fixtureDefinition,
