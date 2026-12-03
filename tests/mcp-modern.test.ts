@@ -159,14 +159,21 @@ describe('MCP 2026-07-28 stateless handler', () => {
 
     // Codex shows the model only about the first 250 characters of the description.
     it.each(modes)(
-      'say in the first 200 characters to look up named resources here in $mode',
+      'say in the first 200 characters to look here for what is deployed in $mode',
       ({ instructions }) => {
         const lead = instructions.slice(0, 200)
 
         expect(lead).toMatch(/deployed Cloudflare resources/)
-        expect(lead).toMatch(/names a Worker, database, bucket or domain/)
-        expect(lead).toMatch(/not in local files/)
-        expect(lead).not.toMatch(/`search`|`execute`|one tool per API method/i)
+        expect(lead).toMatch(
+          /For what is deployed, how it's set up or what it's connected to, look here/
+        )
+        // Local files stay in play: the Worker's repo shows what's intended.
+        expect(lead).toMatch(/local files show only what's intended/)
+        expect(lead).not.toMatch(/not in local files/)
+        // The whole routing lead fits, and how the tools work only follows it.
+        const leadEnd = instructions.indexOf("what's intended.") + "what's intended.".length
+        expect(leadEnd).toBeLessThanOrEqual(200)
+        expect(instructions.search(/`search`|one tool per API method/i)).toBeGreaterThan(leadEnd)
       }
     )
 

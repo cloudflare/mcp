@@ -20,11 +20,11 @@ export const SERVER_INFO: ServerInfo = { name: 'cloudflare-api', version: '0.1.0
  * no per-request data.
  *
  * The lead decides routing and stays within 200 characters: Codex shows the model only about
- * the first 250, and an agent that doesn't see these are the user's deployed resources searches
- * local files instead. How the tools work comes after it.
+ * the first 250, and an agent that doesn't see these are the user's deployed resources reads only
+ * local files, which show what's intended, not what is deployed. How the tools work comes after it.
  */
 const SERVER_SCOPE =
-  "The user's deployed Cloudflare resources (Workers, D1, R2, KV, DNS). When the user names a Worker, database, bucket or domain, or asks how it's set up or connected, look here, not in local files."
+  "The user's deployed Cloudflare resources (Workers, D1, R2, KV, DNS). For what is deployed, how it's set up or what it's connected to, look here; local files show only what's intended."
 
 const REFUSALS = 'A refused call explains why and names the scope or permission to grant.'
 
