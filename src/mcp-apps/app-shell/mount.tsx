@@ -10,6 +10,7 @@ import { isChatGptHost } from './host-name'
 import { ShortState } from './short-state'
 import type { ShortStateAction } from './short-state'
 import { resolveLocale } from './locale'
+import { followTheme } from './theme'
 
 /** How the host's state reaches the App's view. */
 export interface MountedApp {
@@ -92,14 +93,6 @@ export interface MountOptions<Output extends z.ZodType> {
    * frame could never shrink back to it.
    */
   readonly measure?: () => number
-}
-
-function applyTheme(mode: string | undefined) {
-  if (!mode) {
-    return
-  }
-  document.documentElement.dataset.mode = mode
-  document.documentElement.style.colorScheme = mode
 }
 
 /**
@@ -198,6 +191,11 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
   if (!container) {
     throw new Error('MCP App HTML has no #root element')
   }
+  // The system's theme until the host sends its own, so the first and disconnected views aren't light in a dark host.
+  const theme = followTheme(
+    document.documentElement,
+    window.matchMedia('(prefers-color-scheme: dark)')
+  )
   const root = createRoot(container)
   const app = new App(
     { name: options.name, version: options.version ?? '1.0.0' },
@@ -220,7 +218,7 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
   let drawnFor: string | undefined
   const followHost = () => {
     const context = app.getHostContext()
-    applyTheme(context?.theme)
+    theme.host(context?.theme)
     applyHostName(app)
     applyHostStyles(context)
     const relocalised = applyLocale(resolveLocale(context?.locale, options.languages ?? ['en']))
@@ -316,10 +314,7 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
     // Only the connect failing: a throw in the redraw above isn't a lost host.
     () => {
       if (!answered) {
-        // No host context, so no theme: the system's, which the host's usually follows, rather than always light.
-        if (!document.documentElement.dataset.mode) {
-          applyTheme(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-        }
+        // No host context, so no theme: still the system's (`followTheme`).
         draw(() => state('disconnected'))
       }
     }
