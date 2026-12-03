@@ -127,7 +127,8 @@ describe('defineMcpApp', () => {
         z.object({ kind: z.literal('a'), names: z.array(z.string()) }),
         z.object({ kind: z.literal('b'), count: z.number() })
       ]),
-      run: async () => ({ ok: true, value: { kind: 'b' as const, count: 0 } })
+      run: async () => ({ ok: true, value: { kind: 'b' as const, count: 0 } }),
+      modelText: undefined
     })
     const output = union.tool.outputSchema as { type?: string; oneOf?: unknown[] }
     expect(output.type).toBe('object')
