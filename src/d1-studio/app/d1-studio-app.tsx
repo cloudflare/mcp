@@ -1136,9 +1136,11 @@ function Head({
       >
         <span className="dq-titletext">{title}</span>
       </span>
-      <span className="dq-count" role={kind === 'running' ? 'status' : undefined}>
-        {countNode}
-      </span>
+      {countNode !== null && (
+        <span className="dq-count" role={kind === 'running' ? 'status' : undefined}>
+          {countNode}
+        </span>
+      )}
     </div>
   )
 }
@@ -2582,7 +2584,8 @@ function ToolError({ text, retry }: { text: string; retry?: () => void }) {
         <Head
           kind="error"
           title="D1 Studio couldn’t run the query"
-          count={<CountText kind="error" rows={0} />}
+          // No red "Failed" under it: the title and its red icon already say so.
+          count={null}
         />
         <p className="dq-line2 dq-line2-act" role="alert">
           <span className="dq-line2-text dq-errtext">{said.text}</span>

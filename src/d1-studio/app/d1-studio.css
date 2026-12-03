@@ -978,6 +978,11 @@ button.dq-glyph {
   .dq-receipt .dq-glyph {
     height: 26px;
   }
+  /* The tool's error has no count: its title line is the head's only line. */
+  .dq-toolerror .dq-receipt .dq-head {
+    grid-template-areas: 'glyph title';
+    grid-template-rows: 26px;
+  }
   /* A count with no action (no rows, no tables) stays on the title line. */
   .dq-receipt:is([data-kind='none'], [data-kind='empty-db']) .dq-head {
     grid-template-columns: var(--text) minmax(0, 1fr) auto;
