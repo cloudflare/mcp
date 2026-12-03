@@ -21,6 +21,19 @@ const script = `${account}/workers/scripts/${WORKER}`
 const shared = { type: 'service', name: 'AUTH', service: 'auth-worker' }
 const canaryOnly = { type: 'r2_bucket', name: 'ASSETS', bucket_name: 'next-assets' }
 const workflow = { type: 'workflow', name: 'FLOW', workflow_name: 'checkout-flow' }
+// Durable Object bindings whose namespace the account's namespace list (served empty) doesn't have.
+const gone = {
+  type: 'durable_object_namespace',
+  name: 'GONE',
+  class_name: 'Gone',
+  namespace_id: 'gone-ns'
+}
+const goneElsewhere = {
+  ...gone,
+  name: 'ELSEWHERE',
+  namespace_id: 'other-ns',
+  script_name: 'other-worker'
+}
 
 /** A Worker split 90/10 whose versions share AUTH, and whose canary alone binds ASSETS. */
 async function splitDiagram() {
@@ -53,7 +66,7 @@ async function splitDiagram() {
     [`${account}/workers/workers/${WORKER}/versions/${STABLE}`, version(STABLE, [shared])],
     [
       `${account}/workers/workers/${WORKER}/versions/${CANARY}`,
-      version(CANARY, [shared, canaryOnly, workflow])
+      version(CANARY, [shared, canaryOnly, workflow, gone, goneElsewhere])
     ]
   ])
   server.use(
@@ -296,5 +309,21 @@ describe('a resource binding’s dashboard link, from what the collector sends',
     const workers = buildCompactModel(diagram).inputs.find((group) => group.id === 'workers')
 
     expect(workers?.dashboardAction).toBeUndefined()
+  })
+
+  it('links no 404 for a Durable Object namespace that isn’t in the account', async () => {
+    const diagram = await splitDiagram()
+
+    const items = buildCompactModel(diagram).bindings.items
+    const byName = (name: string) => items.find((item) => item.bindingName === name)
+
+    expect(diagram.coverage.durableObjectNames).toEqual({ state: 'complete', reads: 1 })
+    expect(byName('GONE')).toMatchObject({ secondaryText: 'not in this account', actions: [] })
+    expect(byName('ELSEWHERE')?.actions).toEqual([
+      expect.objectContaining({
+        label: 'Open Worker',
+        url: `https://dash.cloudflare.com/${ACCOUNT}/workers/services/view/other-worker/production`
+      })
+    ])
   })
 })

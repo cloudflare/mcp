@@ -592,10 +592,11 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
         bindingName: 'DB'
       })
       // A paginated list that still names every bound ID is complete: the names are all it's for.
+      // A whole list without the bound ID is complete too: that database isn't in the account.
       expect(diagram.coverage.d1Names).toEqual(
         state === 'denied'
           ? { state: 'denied', reads: 1 }
-          : state === 'paginated'
+          : state === 'paginated' || state === 'missing'
             ? { state: 'complete', reads: 1 }
             : { state: 'partial', reads: 1, reasons: ['unprovenEnumeration'] }
       )

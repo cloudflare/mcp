@@ -862,6 +862,7 @@ export async function collectWorkerDiagram(
         // The list is read only to name the bound IDs, so naming every one of them is complete
         // whatever the list's size; only an ID left unnamed needs the list proven whole.
         let unnamed = false
+        let ambiguous = false
         for (const edge of edges) {
           if (edge.kind !== 'resourceBinding') {
             continue
@@ -871,13 +872,25 @@ export async function collectWorkerDiagram(
             edge.endpoint.name = name
           } else {
             unnamed = true
+            ambiguous ||= Boolean(edge.endpoint.id && names.has(edge.endpoint.id))
           }
         }
         if (!unnamed) {
           return
         }
-        partial('unprovenEnumeration')
         const info = NamePage.safeParse(body.result_info)
+        if (
+          !ambiguous &&
+          info.success &&
+          info.data.total_count === rows.length &&
+          (info.data.total_pages ?? 1) <= 1 &&
+          (info.data.count === undefined || info.data.count === rows.length)
+        ) {
+          // The whole list was read and has none of the unnamed IDs, so they aren't in the
+          // account: the binding points at a deleted resource, and the card must not link to it.
+          return
+        }
+        partial('unprovenEnumeration')
         if (info.success) {
           if (info.data.total_pages !== undefined && info.data.total_pages > 1) {
             partial('unsupportedPagination')

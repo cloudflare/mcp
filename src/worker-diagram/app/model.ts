@@ -876,6 +876,9 @@ function buildCompactItem(
       const unresolvedName =
         !ep.name && !ep.className && Boolean(ep.id) && Boolean(nameCov && isCoverageGap(nameCov))
       const unresolvedReason = unresolvedName && nameCov ? describeCoverage(nameCov) : undefined
+      // Its names list was read in full and doesn't have this id: the binding points at a
+      // resource that isn't in the account, and its dashboard page would be a 404.
+      const notInAccount = !ep.name && Boolean(ep.id) && nameCov?.state === 'complete'
       // An `other` binding is named by its type; its target id, when it has one, is a qualifier.
       const targetLabel = other ? other.label : (ep.name ?? ep.className ?? ep.id ?? meta.label)
       if (ep.id && (other || ep.name || ep.className)) {
@@ -891,16 +894,22 @@ function buildCompactItem(
         qualifiers.unshift(`script ${ep.scriptName}`)
       }
 
-      const dashLink = resourceDashboardUrl(accountId, workerName, ep)
-      const actions: Array<GroundedAction> = [
-        {
-          id: `${id}-dash`,
-          label: dashLink.label,
-          kind: 'open-link',
-          url: dashLink.url,
-          primary: true
-        }
-      ]
+      const dashLink = notInAccount
+        ? ep.scriptName
+          ? { url: workerUrlsFor(accountId, ep.scriptName).overview, label: 'Open Worker' }
+          : undefined
+        : resourceDashboardUrl(accountId, workerName, ep)
+      const actions: Array<GroundedAction> = dashLink
+        ? [
+            {
+              id: `${id}-dash`,
+              label: dashLink.label,
+              kind: 'open-link',
+              url: dashLink.url,
+              primary: true
+            }
+          ]
+        : []
 
       return {
         id,
@@ -911,7 +920,11 @@ function buildCompactItem(
         typeLabel: meta.label,
         bindingName: safeText(edge.bindingName),
         primaryText: safeText(targetLabel),
-        secondaryText: unresolvedName ? 'name unknown' : undefined,
+        secondaryText: unresolvedName
+          ? 'name unknown'
+          : notInAccount
+            ? 'not in this account'
+            : undefined,
         unresolvedName,
         unresolvedReason,
         qualifiers,
