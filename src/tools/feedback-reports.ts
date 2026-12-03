@@ -23,7 +23,7 @@ const GET_DESCRIPTION =
   'Read what Cloudflare stored from feedback reports sent with submit_feedback. ' +
   'Pass the report secrets that submit_feedback returned, up to 20 at once. ' +
   'Returns `reports`, everything Cloudflare holds about each report, in the order given, and `not_found`, the number of secrets that matched no report. ' +
-  'A report secret is the only key to its report and is not linked to the user’s account: use only secrets from this user’s own submissions.'
+  'A report secret opens its report without a login: use only secrets from this user’s own submissions.'
 
 const DELETE_DESCRIPTION =
   'Delete a feedback report that Cloudflare stored from submit_feedback. ' +

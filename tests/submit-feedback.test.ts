@@ -274,9 +274,26 @@ describe('submit_feedback report', () => {
     expect(text).toContain(`Report secret: ${secret}`)
     expect(text).toContain('Give the user both the submission ID and the report secret')
     expect(text).toContain('reads or deletes this report later')
-    expect(text).toContain('not linked to their account')
-    expect(text).toContain('cannot be recovered')
+    expect(text).toContain('cannot be recovered, so they should keep it')
+    expect(text).not.toContain('feedback_reports_list')
     expect(SUBMIT_FEEDBACK.definition.description).toContain('the report secret')
+  })
+
+  it('points the agent at feedback_reports_list only when the list is available', async () => {
+    Object.assign(env, { FEEDBACK_MCP_KEY: 'feedback-key-for-tests' })
+    acceptFeedback()
+
+    const result = await runSubmitFeedback(
+      { ...REPORT, message: 'works great' },
+      'codemode',
+      freshUser()
+    )
+
+    const text = z.object({ content: z.tuple([z.object({ text: z.string() })]) }).parse(result)
+      .content[0].text
+    expect(text).toContain(
+      'While signed in with the same login, they can also find this report with feedback_reports_list.'
+    )
   })
 
   it('reports a taken submission ID or report secret as an error without the secret', async () => {
