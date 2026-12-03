@@ -26,7 +26,7 @@ const lines: ReadonlyArray<[string, string, string]> = [
   [
     'ConnectFails: draws disconnected, unless answered',
     mount,
-    "      }\n        draw(() => state('disconnected'))\n      }\n    }\n  )"
+    "theme: still the system's (`followTheme`).\n        draw(() => state('disconnected'))\n      }\n    }\n  )"
   ],
   [
     'ConnectFails: only while nothing is answered',
