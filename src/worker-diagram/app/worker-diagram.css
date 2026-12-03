@@ -2319,8 +2319,22 @@ body {
 .wd:not(.wd-fs-root) {
   border-radius: 12px;
   background: var(--tray);
+}
+
+/*
+ * The ring is drawn over the card's content, not as its own inset shadow: the Primary layer sits
+ * flush with the card's top and sides, and would paint over a shadow there, its 8 px corners
+ * filling the card's 12 px ones, so only the bottom corners looked rounded.
+ */
+.wd:not(.wd-fs-root)::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  border-radius: inherit;
   box-shadow: inset 0 0 0 1px
     var(--color-kumo-line, light-dark(oklch(14.5% 0 0 / 0.1), oklch(32% 0 0)));
+  pointer-events: none;
 }
 
 .wd:not(.wd-fs-root) > :is(.wd-layer, .wd-receipt-body, .wd-skel-flow) {
