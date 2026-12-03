@@ -676,6 +676,31 @@ describe.each([
   })
 
   it.runIf(mode === 'Code Mode')(
+    'reads a Save whose guard read failed as refused, since nothing was sent',
+    async () => {
+      const id = 'e'.repeat(32)
+      let puts = 0
+      server.use(
+        http.get(`${ALERTING}/policies/${id}`, () =>
+          HttpResponse.json(cfError([{ code: 10001, message: 'Service unavailable' }]), {
+            status: 503
+          })
+        ),
+        http.put(`${ALERTING}/policies/${id}`, () => {
+          puts++
+          return HttpResponse.json(cfSuccess({ id }))
+        })
+      )
+
+      const result = await updatePolicy(callTool, ACCOUNT, id, policy)
+
+      // Not "May have saved": the guard never sent the write.
+      expect(result.status).toBe('refused')
+      expect(puts).toBe(0)
+    }
+  )
+
+  it.runIf(mode === 'Code Mode')(
     'refuses an Undo on a policy no card made, and sends nothing (review: write-guard.ts:61)',
     async () => {
       const id = 'd'.repeat(32)
