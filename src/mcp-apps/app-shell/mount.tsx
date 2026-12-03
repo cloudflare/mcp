@@ -10,6 +10,8 @@ import { isChatGptHost } from './host-name'
 import { ShortState } from './short-state'
 import type { ShortStateAction } from './short-state'
 import { resolveLocale } from './locale'
+import { usageHost, usageLanguage, usageWidth } from './usage-event-fields'
+import { recordHostCalls, usageEvents } from './usage-events'
 import { followTheme } from './theme'
 
 /** How the host's state reaches the App's view. */
@@ -181,8 +183,10 @@ const drawNothing = (): ReactNode => null
  * Mount an MCP App into `#root`: connect to the host, follow its theme and locale, and
  * render each tool result that matches the output schema.
  *
- * Apps hold no credentials and make no network requests; everything they show
- * comes from the tool result. A result that fails validation, a cancelled call
+ * Apps hold no credentials, and everything they show comes from the tool
+ * result. Their only network requests are anonymous usage events to this
+ * Worker, when a result turns them on (`./usage-events.ts`): what the user did
+ * with the card, never what it shows. A result that fails validation, a cancelled call
  * and a lost host connection each get a plain message pointing at the tool's
  * text result, which every host shows ({@link ShortState}).
  */
@@ -203,6 +207,28 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
     { autoResize: !options.measure }
   )
   const mounted: MountedApp = { app }
+  // Anonymous usage events: off until a tool result turns them on. Recorded from the host calls the view makes
+  // and from what mount draws; recording never throws, waits or redraws.
+  const events = usageEvents({
+    context: () => {
+      const context = app.getHostContext()
+      return {
+        app: toolName() ?? '',
+        host: usageHost(app.getHostVersion()?.name, context?.userAgent),
+        display: context?.displayMode,
+        theme: context?.theme,
+        width: usageWidth(window.innerWidth),
+        language: usageLanguage(context?.locale)
+      }
+    }
+  })
+  const callServerTool = recordHostCalls(app, events)
+  window.addEventListener('pagehide', () => events.flush())
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      events.flush()
+    }
+  })
 
   // The last thing drawn, so a locale change re-renders it in the new formats and direction.
   let last: () => ReactNode = drawNothing
@@ -255,10 +281,11 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
   const retryFor = (name: string | undefined) =>
     name && input && app.getHostCapabilities()?.serverTools
       ? () => {
+          events.record('retry')
           settled = false
           pending()
-          app
-            .callServerTool({ name, arguments: input ?? {} })
+          // Unwrapped: Try again is recorded as itself, not as one of the view's own tool calls.
+          callServerTool({ name, arguments: input ?? {} })
             .then(show)
             .catch((error: unknown) =>
               show({ isError: true, content: [{ type: 'text', text: String(error) }] })
@@ -268,13 +295,17 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
   const show = (result: CallToolResult) => {
     settled = true
     answered = true
+    events.enable(result)
     const { renderError } = options
     if (result.isError && renderError) {
       const text = result.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('\n')
-      return draw(() => renderError(text, retryFor(toolName()), toolName(), input))
+      draw(() => renderError(text, retryFor(toolName()), toolName(), input))
+      events.record('view', { outcome: 'error' })
+      return
     }
     const parsed = options.output.safeParse(result.structuredContent)
     draw(() => (parsed.success ? options.render(parsed.data, mounted) : state('malformed')))
+    events.record('view', { outcome: parsed.success ? 'result' : 'malformed' })
   }
 
   pending()

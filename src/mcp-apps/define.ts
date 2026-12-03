@@ -14,6 +14,7 @@ import type { FormatToolResult } from '../truncate'
 import type { ApiReader } from './api-read'
 import { withCachedJsonSchema } from '../lib/isolate-json-schema'
 import type { Tool as GeneratedTool } from '../generated/forge-mcp/_/tool'
+import { usageEventsMeta, workerOrigin } from './usage-events-config'
 
 /** The MIME type MCP Apps hosts render as an App. */
 export const MCP_APP_MIME = 'text/html;profile=mcp-app'
@@ -266,8 +267,9 @@ export function toolSignal(ctx: ServerContext): AbortSignal {
  * `structuredContent`.
  *
  * Call it once at module scope. The App's HTML holds no account data or
- * credentials and makes no network requests (its CSP allows none); everything
- * it shows comes from the tool result.
+ * credentials, and everything it shows comes from the tool result. Its CSP
+ * allows one connection, to this Worker, for anonymous usage events, which a
+ * result turns on with `_meta` (`./usage-events-config.ts`).
  *
  * @param definition - The tool's contract, its HTML and its collector.
  * @returns The App, for `MCP_APPS` in `src/mcp-apps/registry.ts`.
@@ -296,7 +298,7 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
       text: html,
       _meta: {
         ui: {
-          csp: { connectDomains: [], resourceDomains: [] },
+          csp: { connectDomains: [workerOrigin()], resourceDomains: [] },
           ...(prefersBorder !== undefined && { prefersBorder })
         }
       }
@@ -330,7 +332,10 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
         { ...context, readPosts: definition.readPosts ?? [] },
         toolSignal(ctx)
       )
-      const meta = outcome.meta ? { _meta: outcome.meta } : {}
+      // A view that renders the result may send anonymous usage events, when they are on.
+      const events = context.view ? usageEventsMeta() : undefined
+      const merged = outcome.meta || events ? { ...outcome.meta, ...events } : undefined
+      const meta = merged ? { _meta: merged } : {}
       if (!outcome.ok) {
         return { isError: true, content: [{ type: 'text', text: outcome.text }], ...meta }
       }

@@ -1,0 +1,384 @@
+import { env, exports } from 'cloudflare:workers'
+import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
+import type { App } from '@modelcontextprotocol/ext-apps'
+import type { CallToolResult } from '@modelcontextprotocol/client'
+import { http, HttpResponse } from 'msw'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  USAGE_EVENTS_META_KEY,
+  USAGE_EVENTS_PATH,
+  USAGE_VIEW_ID,
+  type UsageEvent,
+  type UsageEventBatch,
+  usageHost,
+  usageLanguage,
+  usageWidth
+} from '../src/mcp-apps/app-shell/usage-event-fields'
+import {
+  randomViewId,
+  recordHostCalls,
+  usageEvents,
+  usageEventsUrl
+} from '../src/mcp-apps/app-shell/usage-events'
+import {
+  checkedUsageEvents,
+  handleUsageEvents,
+  sparrowBatches,
+  type KnownNames
+} from '../src/mcp-apps/usage-events'
+import { usageEventsMeta } from '../src/mcp-apps/usage-events-config'
+import { server } from './setup/msw'
+
+const VIEW = '3f2b8c1e-5d4a-4b7e-9c2d-1a2b3c4d5e6f'
+const URL_ON = 'https://mcp.cloudflare.com/apps/events'
+const SPARROW_BATCH = 'https://staging.sparrow.cloudflare.com/api/v1/batch'
+const KNOWN: KnownNames = {
+  apps: new Set(['workers_diagram']),
+  tools: new Set(['workers_diagram', 'alerting_policies_create'])
+}
+const EVENT: UsageEvent = {
+  app: 'workers_diagram',
+  action: 'open_link',
+  host: 'claude',
+  display: 'inline',
+  theme: 'dark',
+  width: '600-899',
+  language: 'en'
+}
+const ON: CallToolResult = { content: [], _meta: { [USAGE_EVENTS_META_KEY]: { url: URL_ON } } }
+
+function turnOn(extra: Record<string, string> = {}) {
+  Object.assign(env, { SPARROW_SOURCE_KEY: 'test-source-key', ...extra })
+}
+
+afterEach(() => {
+  const vars = env as unknown as Record<string, unknown>
+  delete vars.SPARROW_SOURCE_KEY
+  delete vars.APP_EVENTS_SAMPLE_RATE
+})
+
+describe('usage event fields', () => {
+  it.each([
+    ['chatgpt', undefined, 'chatgpt'],
+    [undefined, 'ChatGPT/1.0', 'chatgpt'],
+    ['Claude Desktop', undefined, 'claude'],
+    ['Cursor', undefined, 'cursor'],
+    ['Visual Studio Code', undefined, 'vscode'],
+    ['goose', undefined, 'other'],
+    [undefined, undefined, 'other']
+  ])('buckets host %s with user agent %s as %s', (name, agent, host) => {
+    expect(usageHost(name, agent)).toBe(host)
+  })
+
+  it('buckets the width and keeps only the language of a locale', () => {
+    expect([320, 400, 599, 600, 900].map(usageWidth)).toEqual([
+      '<400',
+      '400-599',
+      '400-599',
+      '600-899',
+      '900+'
+    ])
+    expect(usageLanguage('en-GB')).toBe('en')
+    expect(usageLanguage('ja')).toBe('ja')
+    expect(usageLanguage('zh_Hant_TW')).toBe('zh')
+    expect(usageLanguage('x-private')).toBeUndefined()
+    expect(usageLanguage(undefined)).toBeUndefined()
+  })
+
+  it('makes view IDs the Worker accepts', () => {
+    expect(randomViewId()).toMatch(USAGE_VIEW_ID)
+  })
+})
+
+describe('a view’s usage events', () => {
+  function recorder(context: () => Omit<UsageEvent, 'action'> = () => EVENT) {
+    const sent: Array<[string, UsageEventBatch]> = []
+    const scheduled: Array<() => void> = []
+    const events = usageEvents({
+      context,
+      viewId: VIEW,
+      send: (url, batch) => sent.push([url, batch]),
+      schedule: (run) => scheduled.push(run)
+    })
+    return { events, sent, scheduled }
+  }
+
+  it('records and sends nothing until a result turns them on', () => {
+    const { events, sent, scheduled } = recorder()
+    events.enable({ content: [] })
+    events.record('open_link')
+    events.flush()
+    expect(sent).toEqual([])
+    expect(scheduled).toEqual([])
+  })
+
+  it('sends what was recorded in one batch, once the wait is over', () => {
+    const { events, sent, scheduled } = recorder()
+    events.enable(ON)
+    events.record('view', { outcome: 'result' })
+    events.record('display_mode', { to: 'fullscreen' })
+    expect(sent).toEqual([])
+    expect(scheduled).toHaveLength(1)
+    scheduled[0]!()
+    expect(sent).toEqual([
+      [
+        URL_ON,
+        {
+          view: VIEW,
+          events: [
+            { ...EVENT, action: 'view', outcome: 'result' },
+            { ...EVENT, action: 'display_mode', to: 'fullscreen' }
+          ]
+        }
+      ]
+    ])
+  })
+
+  it('keeps the first URL it was given', () => {
+    const { events, sent } = recorder()
+    events.enable(ON)
+    events.enable({ content: [], _meta: { [USAGE_EVENTS_META_KEY]: { url: 'https://elsewhere' } } })
+    events.record('retry')
+    events.flush()
+    expect(sent.map(([url]) => url)).toEqual([URL_ON])
+  })
+
+  it('sends at once when a batch is full', () => {
+    const { events, sent } = recorder()
+    events.enable(ON)
+    for (let i = 0; i < 20; i++) {
+      events.record('open_link')
+    }
+    expect(sent).toHaveLength(1)
+    expect(sent[0]![1].events).toHaveLength(20)
+  })
+
+  it('drops an event whose context fails, without throwing', () => {
+    const { events, sent } = recorder(() => {
+      throw new Error('no host context')
+    })
+    events.enable(ON)
+    expect(() => events.record('open_link')).not.toThrow()
+    events.flush()
+    expect(sent).toEqual([])
+  })
+
+  it('reads the URL only from the usage events _meta', () => {
+    expect(usageEventsUrl(ON)).toBe(URL_ON)
+    expect(usageEventsUrl({ content: [] })).toBeUndefined()
+    expect(usageEventsUrl({ content: [], _meta: { [USAGE_EVENTS_META_KEY]: { url: 1 } } })).toBe(
+      undefined
+    )
+  })
+})
+
+describe('recordHostCalls', () => {
+  function fakeApp() {
+    const calls: Array<string> = []
+    const bridge = {
+      openLink: vi.fn(async () => ({})),
+      sendMessage: vi.fn(async () => ({})),
+      requestDisplayMode: vi.fn(async () => ({ mode: 'fullscreen' })),
+      callServerTool: vi.fn(async (): Promise<CallToolResult> => ({ content: [], isError: true }))
+    }
+    const events = {
+      enable: () => undefined,
+      flush: () => undefined,
+      record: (action: string, details?: object) =>
+        calls.push(`${action} ${JSON.stringify(details ?? {})}`)
+    }
+    return { app: bridge as unknown as App, bridge, events, calls }
+  }
+
+  it('records what each host call is, never what it carries, and passes it through', async () => {
+    const { app, bridge, events, calls } = fakeApp()
+    const openLink = bridge.openLink
+    const original = recordHostCalls(app, events)
+    await app.openLink({ url: 'https://dash.cloudflare.com/secret-account' })
+    await app.sendMessage({ role: 'user', content: [{ type: 'text', text: 'private words' }] })
+    await app.requestDisplayMode({ mode: 'fullscreen' })
+    await app.callServerTool({ name: 'alerting_policies_create', arguments: { name: 'mine' } })
+    expect(calls).toEqual([
+      'open_link {}',
+      'send_message {}',
+      'display_mode {"to":"fullscreen"}',
+      'call_tool {"tool":"alerting_policies_create","outcome":"error"}'
+    ])
+    expect(openLink).toHaveBeenCalledWith(
+      { url: 'https://dash.cloudflare.com/secret-account' },
+      undefined
+    )
+    // The unwrapped call, for Try again, records nothing.
+    await original({ name: 'workers_diagram', arguments: {} })
+    expect(calls).toHaveLength(4)
+  })
+
+  it('records a server tool call that fails, and rethrows', async () => {
+    const { app, bridge, events, calls } = fakeApp()
+    bridge.callServerTool.mockRejectedValueOnce(new Error('host gone'))
+    recordHostCalls(app, events)
+    await expect(app.callServerTool({ name: 'workers_diagram' })).rejects.toThrow('host gone')
+    expect(calls).toEqual(['call_tool {"tool":"workers_diagram","outcome":"error"}'])
+  })
+})
+
+describe('checkedUsageEvents', () => {
+  it('keeps only events about this server’s Apps, with only known fields and values', () => {
+    const checked = checkedUsageEvents(
+      [
+        { ...EVENT, accountId: 'abc', userId: 'u1', workerName: 'payments' },
+        { ...EVENT, app: 'someone_else' },
+        { ...EVENT, action: 'hover' },
+        { ...EVENT, host: 'Claude Desktop 1.2' },
+        { ...EVENT, language: 'en-GB', display: 'sidebar' },
+        { ...EVENT, action: 'call_tool', tool: 'alerting_policies_create', outcome: 'ok' },
+        { ...EVENT, action: 'call_tool', tool: 'execute', outcome: 'ok' },
+        'not an event'
+      ],
+      KNOWN
+    )
+    const { language: _, display: __, ...bare } = EVENT
+    expect(checked).toEqual([
+      EVENT,
+      bare,
+      { ...EVENT, action: 'call_tool', tool: 'alerting_policies_create', outcome: 'ok' },
+      { ...EVENT, action: 'call_tool', outcome: 'ok' }
+    ])
+  })
+})
+
+describe('sparrowBatches', () => {
+  it('sends five events a request, anonymously', () => {
+    const events = checkedUsageEvents(
+      Array.from({ length: 7 }, (_, i) => ({ ...EVENT, action: i === 0 ? 'view' : 'open_link' })),
+      KNOWN
+    )
+    const batches = sparrowBatches(VIEW, events)
+    expect(batches.map((b) => b.events.length)).toEqual([5, 2])
+    expect(batches[0]!.events[0]).toEqual({
+      eventType: 'event',
+      deviceId: VIEW,
+      event: 'view mcp app',
+      properties: { ...EVENT, action: 'view' },
+      userAgent: 'cloudflare-mcp-apps'
+    })
+    expect(batches[0]!.events[1]!.event).toBe('use mcp app')
+    expect(JSON.stringify(batches)).not.toContain('userId')
+  })
+})
+
+describe('handleUsageEvents', () => {
+  function post(body: unknown, headers: Record<string, string> = {}) {
+    const text = typeof body === 'string' ? body : JSON.stringify(body)
+    return new Request(`https://mcp.cloudflare.com${USAGE_EVENTS_PATH}`, {
+      method: 'POST',
+      body: text,
+      headers: { 'Content-Length': String(new TextEncoder().encode(text).length), ...headers }
+    })
+  }
+
+  async function handle(request: Request) {
+    const ctx = createExecutionContext()
+    const response = await handleUsageEvents(request, env, ctx, KNOWN)
+    await waitOnExecutionContext(ctx)
+    return response
+  }
+
+  it('forwards the events that pass to Sparrow with the source key, and answers 204', async () => {
+    turnOn()
+    const received: Array<{ key: string | null; body: unknown }> = []
+    server.use(
+      http.post(SPARROW_BATCH, async ({ request }) => {
+        received.push({
+          key: request.headers.get('Sparrow-Source-Key'),
+          body: await request.json()
+        })
+        return new HttpResponse(null, { status: 200 })
+      })
+    )
+    const response = await handle(post({ view: VIEW, events: [EVENT, { ...EVENT, app: 'nope' }] }))
+    expect(response.status).toBe(204)
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*')
+    expect(received).toEqual([
+      {
+        key: 'test-source-key',
+        body: {
+          events: [
+            {
+              eventType: 'event',
+              deviceId: VIEW,
+              event: 'use mcp app',
+              properties: EVENT,
+              userAgent: 'cloudflare-mcp-apps'
+            }
+          ]
+        }
+      }
+    ])
+  })
+
+  it('sends nothing when usage events are off', async () => {
+    // No Sparrow handler: MSW fails the test on any outbound request.
+    const response = await handle(post({ view: VIEW, events: [EVENT] }))
+    expect(response.status).toBe(204)
+  })
+
+  it('sends nothing when no event passes', async () => {
+    turnOn()
+    const response = await handle(post({ view: VIEW, events: [{ ...EVENT, app: 'nope' }] }))
+    expect(response.status).toBe(204)
+  })
+
+  it.each([
+    ['a body that is not JSON', post('{'), 400],
+    ['a view ID that is not a random UUID', post({ view: 'user-123', events: [EVENT] }), 400],
+    ['too many events', post({ view: VIEW, events: Array.from({ length: 21 }, () => EVENT) }), 400],
+    ['too long a body', post({ view: VIEW, events: [EVENT] }, { 'Content-Length': '20000' }), 413],
+    [
+      'no Content-Length',
+      new Request(`https://mcp.cloudflare.com${USAGE_EVENTS_PATH}`, {
+        method: 'POST',
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{}'))
+            controller.close()
+          }
+        })
+      }),
+      413
+    ],
+    ['a GET', new Request(`https://mcp.cloudflare.com${USAGE_EVENTS_PATH}`), 405]
+  ])('refuses %s without sending anything', async (_, request, status) => {
+    turnOn()
+    expect((await handle(request)).status).toBe(status)
+  })
+
+  it('is routed before authentication, and answers a CORS preflight', async () => {
+    const response = await exports.default.fetch(
+      new Request(`https://mcp.cloudflare.com${USAGE_EVENTS_PATH}`, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'https://abc.claudemcpcontent.com',
+          'Access-Control-Request-Method': 'POST'
+        }
+      })
+    )
+    expect(response.status).toBe(204)
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*')
+    expect(response.headers.get('Access-Control-Allow-Methods')).toBe('POST, OPTIONS')
+  })
+})
+
+describe('usageEventsMeta', () => {
+  it('turns events on with this Worker’s URL only when Sparrow has a key', () => {
+    expect(usageEventsMeta()).toBeUndefined()
+    turnOn()
+    expect(usageEventsMeta()).toEqual({ [USAGE_EVENTS_META_KEY]: { url: URL_ON } })
+  })
+
+  it('turns events on for the sampled share of results', () => {
+    turnOn({ APP_EVENTS_SAMPLE_RATE: '0.25' })
+    expect(usageEventsMeta(() => 0.2)).toBeDefined()
+    expect(usageEventsMeta(() => 0.3)).toBeUndefined()
+  })
+})

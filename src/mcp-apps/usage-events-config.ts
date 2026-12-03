@@ -1,0 +1,57 @@
+import { env } from 'cloudflare:workers'
+import { z } from 'zod'
+import type { CallToolResult } from '@modelcontextprotocol/server'
+import { USAGE_EVENTS_META_KEY, USAGE_EVENTS_PATH } from './app-shell/usage-event-fields'
+
+/**
+ * Where the MCP Apps' anonymous usage events go, read from the Worker's
+ * environment. Absent `SPARROW_SOURCE_KEY` (a secret), they are off: no tool
+ * result turns them on and `/apps/events` sends nothing. See "MCP Apps usage
+ * events" in `docs/mcp-apps.md`.
+ */
+const UsageEventsEnv = z.object({
+  /** The MCP Apps server source's key in Sparrow (cloudflare/onb/workers). */
+  SPARROW_SOURCE_KEY: z.string().min(1),
+  /** `https://staging.sparrow.cloudflare.com` or `https://sparrow.cloudflare.com`. */
+  SPARROW_API_URL: z.url(),
+  /** The share of App results that turn usage events on, 0–1. Unset, every one. */
+  APP_EVENTS_SAMPLE_RATE: z.coerce.number().min(0).max(1).optional()
+})
+
+export interface UsageEventsConfig {
+  readonly sourceKey: string
+  readonly sparrowUrl: string
+  readonly sampleRate: number
+}
+
+export function usageEventsConfig(from: unknown = env): UsageEventsConfig | undefined {
+  const parsed = UsageEventsEnv.safeParse(from)
+  if (!parsed.success) {
+    return undefined
+  }
+  return {
+    sourceKey: parsed.data.SPARROW_SOURCE_KEY,
+    sparrowUrl: parsed.data.SPARROW_API_URL,
+    sampleRate: parsed.data.APP_EVENTS_SAMPLE_RATE ?? 1
+  }
+}
+
+/** This deployment's origin (`https://mcp.cloudflare.com`), from `MCP_RESOURCE`. */
+export function workerOrigin(): string {
+  return new URL(env.MCP_RESOURCE).origin
+}
+
+/**
+ * The `_meta` that turns usage events on for one App result's view, or
+ * `undefined`: when they are off, or the call isn't sampled in. Only a client
+ * that renders the view gets it.
+ */
+export function usageEventsMeta(
+  random: () => number = Math.random
+): CallToolResult['_meta'] | undefined {
+  const config = usageEventsConfig()
+  if (!config || random() >= config.sampleRate) {
+    return undefined
+  }
+  return { [USAGE_EVENTS_META_KEY]: { url: `${workerOrigin()}${USAGE_EVENTS_PATH}` } }
+}
