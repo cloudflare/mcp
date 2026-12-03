@@ -4332,6 +4332,15 @@ export const load$$balancing_load_shedding: JSONObject = {
           ],
           "type": "string"
         },
+        "mode": {
+          "enum": [
+            "dynamic"
+          ],
+          "type": "string"
+        },
+        "scaling_factor": {
+          "type": "number"
+        },
         "session_percent": {
           "type": "number"
         },
@@ -4340,6 +4349,9 @@ export const load$$balancing_load_shedding: JSONObject = {
             "hash"
           ],
           "type": "string"
+        },
+        "target_load": {
+          "type": "number"
         }
       },
       "type": "object"

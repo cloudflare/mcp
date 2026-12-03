@@ -60,6 +60,8 @@ import { tools as aiGateway_gateways_providersTools } from "./aiGateway/gateways
 import { tools as aiGateway_gatewaysTools } from "./aiGateway/gateways/tools.js";
 import { tools as aiGateway_logsTools } from "./aiGateway/logs/tools.js";
 import { tools as aiGateway_modelAliasesTools } from "./aiGateway/modelAliases/tools.js";
+import { tools as aiGateway_policiesTools } from "./aiGateway/policies/tools.js";
+import { tools as aiGateway_policies_usageTools } from "./aiGateway/policies/usage/tools.js";
 import { tools as aiSearch_itemsTools } from "./aiSearch/items/tools.js";
 import { tools as aiSearch_jobsTools } from "./aiSearch/jobs/tools.js";
 import { tools as aiSearch_namespaceTools } from "./aiSearch/namespace/tools.js";
@@ -254,6 +256,7 @@ import { tools as containers_applications_versionsTools } from "./containers/app
 import { tools as containers_imagesTools } from "./containers/images/tools.js";
 import { tools as containers_registries_credentialsTools } from "./containers/registries/credentials/tools.js";
 import { tools as containers_registriesTools } from "./containers/registries/tools.js";
+import { tools as containers_snapshotsTools } from "./containers/snapshots/tools.js";
 import { tools as containersTools } from "./containers/tools.js";
 import { tools as contentScan_expressionsTools } from "./contentScan/expressions/tools.js";
 import { tools as contentScanTools } from "./contentScan/tools.js";
@@ -1118,6 +1121,8 @@ export const tools: readonly Tool[] = [
   ...aiGateway_gateways_providersTools,
   ...aiGateway_logsTools,
   ...aiGateway_modelAliasesTools,
+  ...aiGateway_policiesTools,
+  ...aiGateway_policies_usageTools,
   ...aiSearchTools,
   ...aiSearch_itemsTools,
   ...aiSearch_jobsTools,
@@ -1313,6 +1318,7 @@ export const tools: readonly Tool[] = [
   ...containers_imagesTools,
   ...containers_registriesTools,
   ...containers_registries_credentialsTools,
+  ...containers_snapshotsTools,
   ...contentScanTools,
   ...contentScan_expressionsTools,
   ...cpsTools,
