@@ -13,6 +13,7 @@ import { server } from './setup/msw'
 
 const ACCOUNT_ID = '00000000000000000000000000000001'
 const API_TOKEN = 'test-api-token-api-requests'
+const DIRECT_URL = `${MCP_URL}?codemode=false`
 const BASELINE = ['user:read', 'account:read']
 const ZONE_IDS = [
   '11111111111111111111111111111111',
@@ -252,5 +253,105 @@ describe('execute', () => {
     } finally {
       Object.defineProperty(env, 'API_REQUESTS', { value: binding, configurable: true })
     }
+  })
+})
+
+describe('direct tools', () => {
+  function callDirect(name: string, args: Record<string, unknown>) {
+    return exports.default
+      .fetch(
+        modernMcpRequest(API_TOKEN, 'tools/call', { name, arguments: args }, { url: DIRECT_URL })
+      )
+      .then(parseMcpResult)
+  }
+
+  it('records one row for a call, as a run of one', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+
+    const result = await callDirect('accounts_list', {})
+
+    expect(result.result?.isError).toBeFalsy()
+    const recorded = sentRowsMatchingSchema()
+    expect(recorded).toHaveLength(1)
+    expect(recorded[0]).toMatchObject({
+      run_kind: 'direct',
+      method: 'GET',
+      template: '/accounts',
+      product: 'accounts',
+      status: 200,
+      not_sent: false,
+      error_kind: '',
+      tool_mode: 'direct',
+      connection: 'direct',
+      harness: 'cloudflare-mcp-tests'
+    })
+    expect(recorded[0].t_ms).toBeGreaterThanOrEqual(0)
+  })
+
+  it('gives each call its own run', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+
+    await callDirect('accounts_list', {})
+    await callDirect('accounts_list', {})
+
+    expect(new Set(sentRowsMatchingSchema().map((row) => row.run_id)).size).toBe(2)
+  })
+
+  it('records a failed answer with its kind', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/d1/database`, () =>
+        HttpResponse.json(cfError([{ code: 7000, message: 'No route' }]), { status: 404 })
+      )
+    )
+
+    const result = await callDirect('d1_list', {})
+
+    expect(result.result?.isError).toBe(true)
+    expect(sentRowsMatchingSchema()).toMatchObject([
+      { template: '/accounts/{account_id}/d1/database', status: 404, error_kind: 'api_4xx' }
+    ])
+    expect(JSON.stringify(sentRowsMatchingSchema())).not.toContain(ACCOUNT_ID)
+  })
+
+  it('records a call this server refused as not sent, with status 0', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+
+    const result = await callDirect('accounts_billing_paymentMethods_create', {
+      path: { account_id: ACCOUNT_ID },
+      body: {}
+    })
+
+    expect(toolText(result)).toContain('spend money')
+    expect(sentRowsMatchingSchema()).toMatchObject([
+      {
+        run_kind: 'direct',
+        method: 'POST',
+        template: '/accounts/{account_id}/payment-methods',
+        status: 0,
+        not_sent: true,
+        error_kind: 'policy_refused'
+      }
+    ])
+  })
+
+  it('records nothing for a call that sends no request', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+
+    const result = await callDirect('accounts_list', { nonsense: true })
+
+    expect(result.result?.isError).toBe(true)
+    expect(sentRowsMatchingSchema()).toEqual([])
+  })
+
+  it('leaves the tool result as it is when the send rejects', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    const baseline = toolText(await callDirect('accounts_list', {}))
+    sent.mockRejectedValue(new Error('boom'))
+
+    const result = await callDirect('accounts_list', {})
+
+    expect(result.result?.isError).toBeFalsy()
+    expect(toolText(result)).toBe(baseline)
   })
 })

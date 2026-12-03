@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { env } from 'cloudflare:workers'
+import { env, waitUntil } from 'cloudflare:workers'
 import { PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/server'
 import type {
   McpServer,
@@ -20,6 +20,8 @@ import {
 } from '../auth/account-access'
 import { recordToolCall, toolCallClient } from '../metrics'
 import type { RequestClient } from '../metrics'
+import { apiRequestRow, outcomeOf, recordApiRequest, startApiRun } from '../api-requests'
+import type { ApiRequestOutcome, ApiRun } from '../api-requests'
 import { checkResponse } from '../response-validation'
 import { DOCS_TOOL, runDocsTool } from './docs-search'
 import { WHOAMI_TOOL, WhoamiInputSchema, runWhoamiTool } from './whoami'
@@ -143,7 +145,8 @@ export function registerForgeTools(
         result = await callGeneratedTool(name, args, props, formatResult, ctx, {
           connection,
           scopeChallenge,
-          structured: outputSchema && isModern(ctx)
+          structured: outputSchema && isModern(ctx),
+          run: client && startApiRun('direct', toolCallClient(client, ctx))
         })
       }
     } catch (error) {
@@ -171,7 +174,12 @@ export async function callGeneratedTool(
   props: AuthProps,
   formatResult: FormatToolResult,
   ctx: ServerContext,
-  options: { connection: Connection; scopeChallenge: ScopeChallenge; structured: boolean }
+  options: {
+    connection: Connection
+    scopeChallenge: ScopeChallenge
+    structured: boolean
+    run: ApiRun | undefined
+  }
 ): Promise<CallToolResult | InputRequiredResult> {
   const sessionAccountId = autoResolvedAccountId(props)
   const plan = await forgeTools().plan(name, args, {
@@ -235,7 +243,8 @@ export function registerAppGeneratedTools(
           ? callGeneratedTool(tool.name, args, context.props, stringifyResponse, ctx, {
               connection: context.connection,
               scopeChallenge: context.scopeChallenge,
-              structured: false
+              structured: false,
+              run: undefined
             })
           : notSentError(refused, 'policy_refused')
       }
@@ -269,8 +278,14 @@ async function callForgeTool(
   {
     connection,
     scopeChallenge,
-    structured
-  }: { connection: Connection; scopeChallenge: ScopeChallenge; structured: boolean }
+    structured,
+    run
+  }: {
+    connection: Connection
+    scopeChallenge: ScopeChallenge
+    structured: boolean
+    run: ApiRun | undefined
+  }
 ): Promise<CallToolResult | InputRequiredResult> {
   switch (plan.kind) {
     case 'unknown':
@@ -300,9 +315,18 @@ async function callForgeTool(
   }
   const refusal = await policyRefusalHint(request, subscription)
   if (refusal) {
+    const now = Date.now()
+    recordRequest(run, plan, {
+      status: 0,
+      notSent: true,
+      errorKind: 'policy_refused',
+      arrivedAt: now,
+      answeredAt: now
+    })
     return toolError(refusal, 'policy_refused')
   }
 
+  const arrivedAt = Date.now()
   const response = await fetchWithRetry(
     plan.url,
     {
@@ -316,6 +340,7 @@ async function callForgeTool(
       retryNetworkErrors: !['POST', 'PATCH'].includes(plan.method.toUpperCase())
     }
   )
+  recordRequest(run, plan, outcomeOf(response, arrivedAt, Date.now()))
   // A 429's headers say how long to wait; the agent only sees the body.
   const rateLimit = rateLimitHint(response.status, response.headers)
   const body = await readResponse(response)
@@ -366,6 +391,19 @@ async function callForgeTool(
   }
   // The output schema describes the whole body, as the API sends it.
   return { ...toolResult, structuredContent: result }
+}
+
+function recordRequest(
+  run: ApiRun | undefined,
+  { method, template }: { method: string; template: string },
+  outcome: ApiRequestOutcome
+): void {
+  if (!run) {
+    return
+  }
+  recordApiRequest({ waitUntil }, env.API_REQUESTS, () =>
+    apiRequestRow(run, { method, template }, outcome)
+  )
 }
 
 /**
