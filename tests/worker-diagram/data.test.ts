@@ -908,10 +908,14 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
       undefined
     ],
     [{ enabled: false, logs: { enabled: true }, traces: { enabled: true } }, 'enabled', 'enabled'],
-    [{ enabled: false, logs: { enabled: false } }, 'disabled', undefined],
-    // The top-level flag is shorthand for logs.enabled only.
-    [{ enabled: true }, 'enabled', undefined],
-    [{ enabled: false }, 'disabled', undefined],
+    [{ enabled: false, logs: { enabled: false } }, 'disabled', 'disabled'],
+    // The top-level flag is shorthand for logs.enabled only. Traces are opt-in: with no traces
+    // object they are off, as the dashboard reads them.
+    [{ enabled: true }, 'enabled', 'disabled'],
+    [{ enabled: false }, 'disabled', 'disabled'],
+    [{ enabled: true, traces: null }, 'enabled', 'disabled'],
+    // A traces object that doesn't say whether traces are on stays unknown.
+    [{ enabled: true, traces: {} }, 'enabled', undefined],
     // Settings leave observability out for a Worker that never configured it.
     [undefined, 'disabled', 'disabled'],
     [null, 'disabled', 'disabled']

@@ -51,7 +51,10 @@ export const ACTIVE_VERSION_LIMIT = 2
  * on only `logs`, and those Workers do log.
  *
  * Settings leave `observability` out for a Worker that never configured it (when present, the
- * spec requires its `enabled`), so both are off. `null` is read the same way.
+ * spec requires its `enabled`), so both are off. `null` is read the same way. Traces are opt-in:
+ * with no `traces` object (or `null`) they are off, as the dashboard reads them
+ * (`observabilitySettings?.traces?.enabled ?? false`). A `traces` object that doesn't say is
+ * unknown.
  */
 export function observabilityState(value: unknown, field: 'logs' | 'traces') {
   if (value === undefined || value === null) {
@@ -60,6 +63,9 @@ export function observabilityState(value: unknown, field: 'logs' | 'traces') {
   const parsed = z.object({ enabled: z.boolean().optional() }).safeParse(value)
   if (!parsed.success) {
     return 'unknown' as const
+  }
+  if (field === 'traces' && z.object({ traces: z.null().optional() }).safeParse(value).success) {
+    return 'disabled' as const
   }
   const detail = z.object({ [field]: z.object({ enabled: z.boolean() }) }).safeParse(value)
   const enabled =
