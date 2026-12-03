@@ -996,8 +996,7 @@ body {
   z-index: 1;
 }
 
-.wd-fs-wire-path,
-.wd-fs-wire-arrow {
+.wd-fs-wire-path {
   fill: none;
   stroke: var(--wire);
   stroke-width: 1.35;

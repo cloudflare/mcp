@@ -233,18 +233,27 @@ function FlowWires({ edges, depKey }: { edges: ReadonlyArray<Edge>; depKey: stri
       viewBox={`0 0 ${state.w || 1} ${state.h || 1}`}
       aria-hidden="true"
     >
-      {state.wires.map((w) => (
-        <path key={w.id} d={w.d} className="wd-fl-wire" data-empty={w.empty ? '' : undefined} />
-      ))}
-      {/* Converging edges share one arrowhead; it dims only when every edge into it is empty. */}
-      {Array.from(new Set(state.wires.map((w) => w.arrow))).map((arrow) => (
-        <path
-          key={arrow}
-          d={arrow}
-          className="wd-fl-wire"
-          data-empty={state.wires.every((o) => o.arrow !== arrow || o.empty) ? '' : undefined}
-        />
-      ))}
+      {/*
+       * One path per style: a stroke is painted once, so wires that share a segment don't draw it
+       * darker in the host's translucent line colour. Converging edges share one arrowhead; it
+       * dims only when every edge into it is empty.
+       */}
+      {[false, true].map((empty) => {
+        const d = [
+          ...state.wires.filter((w) => w.empty === empty).map((w) => w.d),
+          ...Array.from(new Set(state.wires.map((w) => w.arrow))).filter(
+            (arrow) => state.wires.every((o) => o.arrow !== arrow || o.empty) === empty
+          )
+        ].join('')
+        return d ? (
+          <path
+            key={String(empty)}
+            d={d}
+            className="wd-fl-wire"
+            data-empty={empty ? '' : undefined}
+          />
+        ) : null
+      })}
     </svg>
   )
 }

@@ -131,12 +131,13 @@ export function FullscreenWires({ depKey }: { depKey: string }) {
       viewBox={`0 0 ${layout.w || 1} ${layout.h || 1}`}
       aria-hidden="true"
     >
-      {layout.wires.map((w) => (
-        <path key={w.id} d={w.d} className="wd-fs-wire-path" />
-      ))}
-      {arrows.map((a, idx) => (
-        <path key={idx} d={a} className="wd-fs-wire-arrow" />
-      ))}
+      {/* One path, painted once: wires sharing a trunk don't draw it darker where they overlap. */}
+      {layout.wires.length ? (
+        <path
+          d={[...layout.wires.map((w) => w.d), ...arrows].join('')}
+          className="wd-fs-wire-path"
+        />
+      ) : null}
     </svg>
   )
 }
