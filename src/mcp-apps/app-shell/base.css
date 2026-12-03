@@ -62,3 +62,15 @@ body {
   justify-content: center;
   min-height: var(--mcp-app-min-height);
 }
+/*
+ * Without a host connection the App can't report its size, so the frame keeps whatever height the host gave it
+ * (~160 px): the card fills it instead of leaving empty host background under a 50 px card.
+ */
+#root:has(> .mcp-app-state[data-state='disconnected']) {
+  box-sizing: border-box;
+  display: flex;
+  min-height: 100vh;
+}
+.mcp-app-state[data-state='disconnected'] {
+  flex: 1;
+}
