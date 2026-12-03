@@ -8,7 +8,7 @@ import { ApiReadUnsupported } from '../mcp-apps/api-read'
 import type { ApiReader } from '../mcp-apps/api-read'
 import type { D1Outcome } from './contract'
 import { rawOutcome } from './raw'
-import { blankLiterals, closest } from './statement'
+import { blankLiterals, closest, quoteIdentifier } from './statement'
 
 /** The table listing the tool runs when the agent gives no SQL, and the source of table names for highlighting. */
 export const TABLES_SQL = `SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY name;`
@@ -127,7 +127,7 @@ export async function withFix(
         reader,
         accountId,
         databaseId,
-        `PRAGMA table_info(${JSON.stringify(table)});`
+        `PRAGMA table_info(${quoteIdentifier(table)});`
       )
       if (info.status !== 'rows') {
         continue

@@ -126,6 +126,9 @@ export function classifyStatement(sql: string): StatementKind {
   return { kind: 'write', keyword: first ?? (explain ? 'EXPLAIN' : statement.slice(0, 12)) }
 }
 
+/** `name` as an SQLite quoted identifier: in double quotes, each `"` doubled. */
+export const quoteIdentifier = (name: string) => `"${name.replaceAll('"', '""')}"`
+
 const escapeRegExp = (s: string) => s.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)
 
 /**

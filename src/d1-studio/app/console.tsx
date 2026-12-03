@@ -48,7 +48,7 @@ import {
 import type { CardEvent, CardState } from './machines'
 import { readRows, runRead } from './run'
 import { highlightSql } from './sql'
-import { hasIdentifier, replaceIdentifier } from '../statement'
+import { hasIdentifier, quoteIdentifier, replaceIdentifier } from '../statement'
 import { markOf, verdictOf } from './verdict'
 
 /**
@@ -198,8 +198,6 @@ export function useConsoleHistory(result: D1StudioResult): ConsoleHistory {
 }
 
 const linesOf = (sql: string) => Math.max(1, sql.split('\n').length)
-/** A table name as SQL: always quoted, so a keyword (`index`) or a leading digit (`2024_orders`) still reads. */
-const quote = (t: string) => `"${t.replaceAll('"', '""')}"`
 /** A query you wrote gets a title from its first table: there is no agent's title for it. */
 export const titleOf = (sql: string) => {
   const t = sql.match(/\bFROM\s+"?(\w+)"?/i)?.[1]
@@ -259,7 +257,8 @@ export function Console({
     if (!env.host.run) {
       return
     }
-    const sql = `SELECT * FROM ${quote(t)} LIMIT 100;`
+    // Always quoted, so a keyword (`index`) or a leading digit (`2024_orders`) still reads.
+    const sql = `SELECT * FROM ${quoteIdentifier(t)} LIMIT 100;`
     track({
       title: `${t}, first 100 rows`,
       sql,
