@@ -154,6 +154,11 @@ function WorkerDiagramApp() {
       })
       .catch(() => {
         if (!settled) {
+          // No host context, so no theme: the system's, which the host's usually follows, as
+          // mountMcpApp does, rather than always light.
+          if (!document.documentElement.dataset.mode) {
+            applyTheme(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+          }
           setState({
             kind: 'error',
             scriptName: currentScript,
