@@ -1,7 +1,14 @@
 import { z } from 'zod'
 import { env } from 'cloudflare:workers'
 import type { CallToolResult } from '@modelcontextprotocol/server'
-import { acceptedPermissions, authorize, explainRefusal, findOperation } from '../api-permissions'
+import {
+  acceptedPermissions,
+  authorize,
+  explainRefusal,
+  findOperation,
+  GRAPHQL_PERMISSIONS,
+  GRAPHQL_REQUEST
+} from '../api-permissions'
 import { refusalFor } from '../api-refusals'
 import { getPermissionPaths } from '../isolate-cache'
 import { apiCallResult } from '../tools/api-call-result'
@@ -40,12 +47,6 @@ export function isUnsupportedRead(error: unknown): boolean {
   // oxlint-disable-next-line @nkzw/no-instanceof -- Reads report these failures through their error classes.
   return error instanceof ApiReadUnsupported || error instanceof z.ZodError
 }
-
-/** The GraphQL Analytics API, which the spec doesn't list, and the permission each dataset kind needs. */
-const GRAPHQL_PERMISSIONS = {
-  zone: ['Analytics Read'],
-  account: ['Account Analytics Read']
-} as const
 
 /**
  * Whether GraphQL errors say the credential lacks the dataset's analytics
@@ -310,11 +311,7 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
       // does a quota or a bad query, so only a permission message is a refusal.
       const refused = graphqlRefused(messages, dataset)
       const authorization = refused
-        ? authorize(
-            context.connection,
-            { method: 'POST', path: '/graphql' },
-            GRAPHQL_PERMISSIONS[dataset]
-          )
+        ? authorize(context.connection, GRAPHQL_REQUEST, GRAPHQL_PERMISSIONS[dataset])
         : undefined
       const text = [
         `Cloudflare API error: POST /graphql returned HTTP ${response.status} with ${(body?.data ?? null) === null ? 'no data' : 'partial data'}.`,
