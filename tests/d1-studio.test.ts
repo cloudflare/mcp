@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Tool } from '@modelcontextprotocol/server'
 import type { D1StudioResult } from '../src/d1-studio/contract'
-import { d1StudioApp, shownNote } from '../src/d1-studio/tool'
+import { d1StudioApp, shownNote, textResult } from '../src/d1-studio/tool'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, modernMcpRequest, parseMcpResult } from './helpers/mcp'
@@ -119,6 +119,39 @@ describe('shownNote', () => {
   })
 })
 
+describe('textResult', () => {
+  it('gives a client without the view the first 20 rows and the count, with no word of a card', () => {
+    const many = Array.from({ length: 200 }, (_, i) => [i])
+    const text = textResult({
+      kind: 'd1_studio',
+      database: { accountId: 'a', id: 'd', name: 'bench' },
+      tables: [],
+      answer: {
+        purpose: 'query',
+        title: 'Numbers',
+        sql: 'SELECT n FROM t',
+        outcome: {
+          status: 'rows',
+          columns: ['n'],
+          rows: many,
+          rowCount: 1284,
+          meta: { durationMs: null, rowsRead: null, rowsWritten: null }
+        }
+      },
+      steps: []
+    })
+    const parsed = JSON.parse(text)
+    expect(parsed.answer.rows).toHaveLength(20)
+    expect(parsed.answer).toMatchObject({
+      columns: ['n'],
+      rowCount: 1284,
+      note: 'First 20 of 1284 rows.'
+    })
+    expect(text).not.toMatch(/view|card|table above/)
+    expect(parsed).not.toHaveProperty('steps')
+  })
+})
+
 describe('d1_studio', () => {
   it('runs the answer and the steps in order and shows each outcome', async () => {
     mockD1((sql) =>
@@ -190,6 +223,21 @@ describe('d1_studio', () => {
     expect(value.tables).toEqual([])
   })
 
+  it('makes a D1 outage a tool error, not a SQL error card', async () => {
+    // Arrange
+    mockD1(() =>
+      HttpResponse.json(cfError([{ code: 7000, message: 'Internal error' }]), { status: 503 })
+    )
+
+    // Act
+    const result = await call({ database_id: DB, sql: 'SELECT 1' })
+
+    // Assert
+    expect(result.isError).toBe(true)
+    expect(result.content![0]!.text).toMatch(/503/)
+    expect(result.structuredContent).toBeUndefined()
+  })
+
   it('refuses a write or several statements without sending anything', async () => {
     mockD1(() => HttpResponse.json(raw([], [])))
     for (const sql of [
@@ -243,10 +291,13 @@ describe('d1_studio', () => {
     const outcome = withView.structuredContent!.answer.outcome
     expect(outcome.status === 'rows' && outcome.rows.length).toBe(150)
 
-    // A client without Apps gets the whole result as text.
+    // A client without Apps gets the same bounded text (textResult), with no word of a view; structuredContent stays whole.
     const textOnly = await call(args)
-    expect(JSON.parse(textOnly.content![0]!.text)).toEqual(textOnly.structuredContent)
+    const bounded = JSON.parse(textOnly.content![0]!.text) as { answer: { rows: unknown[] } }
+    expect(bounded.answer.rows).toHaveLength(20)
     expect(textOnly.content![0]!.text).not.toContain('do not repeat the rows')
+    const whole = textOnly.structuredContent!.answer.outcome
+    expect(whole.status === 'rows' && whole.rows.length).toBe(150)
   })
 
   it('serves its App resource without account data', async () => {

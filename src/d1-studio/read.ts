@@ -19,7 +19,7 @@ const DatabaseBody = z.object({ result: z.object({ name: z.string() }) })
  * Run one read with `/raw`. A SQL error is an outcome; a refusal throws, so
  * the whole call becomes the explained tool error with its step-up.
  *
- * @throws {ApiReadError} when Cloudflare refuses the credential.
+ * @throws {ApiReadError} when Cloudflare refuses the credential, or answers anything but a 2xx or the 400 of a query D1 can't run (a 5xx, 404, 429, or no answer): readPosts in tool.ts.
  */
 export async function runRead(
   reader: ApiReader,

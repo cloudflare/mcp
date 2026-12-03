@@ -25,7 +25,10 @@ export const D1_RUN_TOOL = 'd1_raw'
  * `classifyStatement` proves is a read, never a `batch` or `params`. Writes go to the
  * chat for the agent to run once the user agrees.
  */
-export function rawCallRefusal(tool: string, args: AppToolArguments): string | undefined {
+export async function rawCallRefusal(
+  tool: string,
+  args: AppToolArguments
+): Promise<string | undefined> {
   if (tool !== D1_RUN_TOOL) {
     return undefined
   }
@@ -79,7 +82,7 @@ export function shownNote(result: D1StudioResult): string {
 }
 
 /** One query as the model reads it: its outcome with at most {@link MODEL_ROWS} rows. */
-function brief(q: D1Query) {
+function brief(q: D1Query, view = true) {
   const o = q.outcome
   if (o.status === 'failed') {
     return { title: q.title, sql: q.sql, error: o.error }
@@ -91,7 +94,9 @@ function brief(q: D1Query) {
     rows: o.rows.slice(0, MODEL_ROWS),
     rowCount: o.rowCount,
     ...(o.rowCount > MODEL_ROWS && {
-      note: `First ${MODEL_ROWS} of ${o.rowCount} rows; the user sees up to ${o.rows.length} in the view.`
+      note: view
+        ? `First ${MODEL_ROWS} of ${o.rowCount} rows; the user sees up to ${o.rows.length} in the view.`
+        : `First ${MODEL_ROWS} of ${o.rowCount} rows.`
     }),
     meta: o.meta
   }
@@ -107,7 +112,20 @@ export function modelText(result: D1StudioResult): string {
     shown: shownNote(result),
     database: result.database,
     answer: brief(result.answer),
-    ...(result.steps.length && { steps: result.steps.map(brief) })
+    ...(result.steps.length && { steps: result.steps.map((s) => brief(s)) })
+  })
+}
+
+/**
+ * The text for a client without the view, which has nothing else: the same
+ * bounded queries as {@link modelText} (at most {@link MODEL_ROWS} rows each),
+ * with no word of a card, so the model shows the user what it needs itself.
+ */
+export function textResult(result: D1StudioResult): string {
+  return JSON.stringify({
+    database: result.database,
+    answer: brief(result.answer, false),
+    ...(result.steps.length && { steps: result.steps.map((s) => brief(s, false)) })
   })
 }
 
@@ -120,7 +138,11 @@ export const d1StudioApp = defineMcpApp({
   resource: { uri: D1_STUDIO_RESOURCE_URI, name: 'D1 Studio', html: appHtml, prefersBorder: false },
   appTools: d1Tools.filter((tool) => tool.name === D1_RUN_TOOL),
   appToolCallRefusal: rawCallRefusal,
+  // The one POST the tool reads with, only with a body classifyStatement proved is one read. D1 answers a query it
+  // can't run (a typo, an unknown column) with 400: that is the answer, a SQL error card; anything else is a tool error.
+  readPosts: [{ template: '/accounts/{account_id}/d1/database/{database_id}/raw', answers: [400] }],
   modelText,
+  textResult,
   async run(input, context, signal) {
     const accountId = input.account_id ?? autoResolvedAccountId(context.props)
     if (!accountId) {
