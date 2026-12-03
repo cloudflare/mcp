@@ -11,6 +11,7 @@ import type { Connection } from '../api-permissions'
 import type { ScopeChallenge } from '../scope-challenge'
 import type { StaticResource } from '../skills/handlers'
 import type { FormatToolResult } from '../truncate'
+import type { ApiReader } from './api-read'
 import { withCachedJsonSchema } from '../lib/isolate-json-schema'
 import type { Tool as GeneratedTool } from '../generated/forge-mcp/_/tool'
 
@@ -63,6 +64,28 @@ export interface ReadPost {
 export const APP_TOOL_CALL_REFUSED = (name: string): string =>
   `${name} is served here only for the MCP App views that write with it, and only with the bodies those views send. Use execute for any other call.`
 
+/** What an App's {@link McpAppDefinition.appToolCallRefusal} may use to decide. */
+export interface AppToolCallCheck {
+  /**
+   * The session's read-only reader, to look at what the call would change
+   * (that a policy is one this App made). It refuses and steps up like any
+   * App read. It has no `readPosts`, so `postRead` throws.
+   */
+  readonly reader: ApiReader
+}
+
+/**
+ * Why Code Mode refuses a call to one of an App's `appTools`, or `undefined` to
+ * serve it. A read that fails refuses the call: a refusal becomes the read's
+ * explained tool error, with its step-up.
+ */
+export type AppToolCallRefusal = (
+  name: string,
+  // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- The generated tool's input schema owns these arguments.
+  args: AppToolArguments,
+  check: AppToolCallCheck
+) => Promise<string | undefined>
+
 /** A call's arguments to one of an App's `appTools`, as the view sent them. */
 // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- The generated tool's input schema owns these arguments.
 export type AppToolArguments = Record<string, unknown>
@@ -81,7 +104,7 @@ export interface McpApp {
   /** The generated tools the App's view calls with `callServerTool`; see {@link McpAppDefinition.appTools}. */
   readonly appTools: ReadonlyArray<GeneratedTool>
   /** Why Code Mode refuses this call to one of the `appTools`, or `undefined` to serve it; see {@link McpAppDefinition.appToolCallRefusal}. */
-  appToolCallRefusal(name: string, args: AppToolArguments): string | undefined
+  readonly appToolCallRefusal: AppToolCallRefusal
   /** The zod schemas Code Mode registers, JSON Schema conversion cached per isolate. */
   readonly inputSchema: z.ZodObject
   readonly outputSchema: z.ZodType
@@ -127,12 +150,13 @@ export interface McpAppDefinition<Input extends z.ZodObject, Output extends z.Zo
    * model, or `undefined` to serve it. App-only visibility hides the tools
    * from the model but doesn't limit them, so an App whose view writes only a
    * few shapes says which: anything else is refused, with this reason, before
-   * it is planned. Defaults to refusing every call
-   * ({@link APP_TOOL_CALL_REFUSED}): serving them all takes a deliberate
-   * `() => undefined`. The direct tools list every generated tool anyway, so
-   * they don't ask.
+   * it is planned. It may read what the call targets with `check.reader`
+   * (a body alone doesn't say which policy an update overwrites). Defaults to
+   * refusing every call ({@link APP_TOOL_CALL_REFUSED}): serving them all
+   * takes a deliberate `async () => undefined`. The direct tools list every
+   * generated tool anyway, so they don't ask.
    */
-  readonly appToolCallRefusal?: (name: string, args: AppToolArguments) => string | undefined
+  readonly appToolCallRefusal?: AppToolCallRefusal
   /**
    * The POST endpoints that only read with the body this App sends, by their
    * spec template, and the error statuses that are the product's answer (D1
@@ -284,7 +308,8 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
     appTools: definition.appTools ?? [],
     // Refuse by default: an App that writes and names no refusal serves nothing, so serving every call takes a
     // deliberate `() => undefined`, and one App's missing guard can't open a tool another App guards.
-    appToolCallRefusal: definition.appToolCallRefusal ?? ((name) => APP_TOOL_CALL_REFUSED(name)),
+    appToolCallRefusal:
+      definition.appToolCallRefusal ?? (async (name) => APP_TOOL_CALL_REFUSED(name)),
     inputSchema: withCachedJsonSchema(definition.input, asListed),
     outputSchema: withCachedJsonSchema(definition.output, asListed),
     async call(args, context, ctx) {

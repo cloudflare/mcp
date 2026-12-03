@@ -14,6 +14,7 @@ import {
   defineMcpApp,
   MCP_APP_MIME,
   type AppContext,
+  type AppToolCallRefusal,
   type McpAppDefinition,
   type ReadPost
 } from '../src/mcp-apps/define'
@@ -261,7 +262,7 @@ describe('registerAppGeneratedTools', () => {
   const path = `${API_BASE}/accounts/${ACCOUNT_ID}/d1/database/db-1/raw`
   const args = { path: { database_id: 'db-1' }, body: { sql: 'DELETE FROM users' } }
 
-  async function viewClient(refusal: (name: string) => string | undefined) {
+  async function viewClient(refusal: AppToolCallRefusal) {
     const mcp = new McpServer({ name: 'apps-test', version: '1.0.0' })
     registerAppGeneratedTools(mcp, context(), raw, refusal)
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
@@ -278,7 +279,7 @@ describe('registerAppGeneratedTools', () => {
         return HttpResponse.json(cfSuccess([]))
       })
     )
-    const client = await viewClient(() => 'Reads only: send one statement as body.sql.')
+    const client = await viewClient(async () => 'Reads only: send one statement as body.sql.')
     const result = await client.callTool({ name: 'd1_raw', arguments: args })
     expect(result.isError).toBe(true)
     expect(result.content).toEqual([
@@ -295,10 +296,77 @@ describe('registerAppGeneratedTools', () => {
         return HttpResponse.json(cfSuccess([{ results: [] }]))
       })
     )
-    const client = await viewClient(() => undefined)
+    const client = await viewClient(async () => undefined)
     const result = await client.callTool({ name: 'd1_raw', arguments: args })
     expect(result.isError).toBeFalsy()
     expect(sent).toBe(1)
+  })
+  describe('a refusal that reads what the call targets', () => {
+    const database = `${API_BASE}/accounts/${ACCOUNT_ID}/d1/database/db-1`
+    // Serves writes only to a database named scratch, which it reads first.
+    const scratchOnly: AppToolCallRefusal = async (_name, callArgs, { reader }) => {
+      const id = (callArgs.path as { database_id: string }).database_id
+      const body = await reader.get(
+        `/accounts/${ACCOUNT_ID}/d1/database/${id}`,
+        z.object({ result: z.object({ name: z.string() }) })
+      )
+      return body.result.name === 'scratch' ? undefined : 'Only the scratch database.'
+    }
+
+    function countWrites() {
+      const writes = { sent: 0 }
+      server.use(
+        http.post(path, () => {
+          writes.sent++
+          return HttpResponse.json(cfSuccess([{ results: [] }]))
+        })
+      )
+      return writes
+    }
+
+    it('serves or refuses by what it read', async () => {
+      let name = 'prod'
+      server.use(http.get(database, () => HttpResponse.json(cfSuccess({ name }))))
+      const writes = countWrites()
+      const client = await viewClient(scratchOnly)
+
+      const refused = await client.callTool({ name: 'd1_raw', arguments: args })
+      expect(refused.content).toEqual([{ type: 'text', text: 'Only the scratch database.' }])
+      expect(writes.sent).toBe(0)
+
+      name = 'scratch'
+      const served = await client.callTool({ name: 'd1_raw', arguments: args })
+      expect(served.isError).toBeFalsy()
+      expect(writes.sent).toBe(1)
+    })
+
+    it("refuses the call with the read's explained error when Cloudflare refuses the read", async () => {
+      server.use(
+        http.get(database, () =>
+          HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+            status: 403
+          })
+        )
+      )
+      const writes = countWrites()
+      const client = await viewClient(scratchOnly)
+      const result = await client.callTool({ name: 'd1_raw', arguments: args })
+      expect(result.isError).toBe(true)
+      expect(JSON.stringify(result.content)).toContain(
+        `GET /accounts/${ACCOUNT_ID}/d1/database/db-1 returned HTTP 403`
+      )
+      expect(writes.sent).toBe(0)
+    })
+
+    it('refuses the call when the check fails any other way', async () => {
+      server.use(http.get(database, () => HttpResponse.json(cfSuccess({ unexpected: true }))))
+      const writes = countWrites()
+      const client = await viewClient(scratchOnly)
+      const result = await client.callTool({ name: 'd1_raw', arguments: args })
+      expect(result.isError).toBe(true)
+      expect(JSON.stringify(result.content)).toContain('Checking this call failed')
+      expect(writes.sent).toBe(0)
+    })
   })
 })
 
@@ -308,7 +376,7 @@ describe('appToolCallRefusal', () => {
     ...fixtureDefinition,
     name: 'reads_only',
     appTools: raw,
-    appToolCallRefusal: (_name, args) =>
+    appToolCallRefusal: async (_name, args) =>
       args.body && typeof args.body === 'object' && 'sql' in args.body
         ? undefined
         : 'Reads only: send one statement as body.sql.'
@@ -317,40 +385,45 @@ describe('appToolCallRefusal', () => {
     ...fixtureDefinition,
     name: 'anything',
     appTools: raw,
-    appToolCallRefusal: () => undefined
+    appToolCallRefusal: async () => undefined
   })
   const unguarded = defineMcpApp({ ...fixtureDefinition, name: 'unguarded', appTools: raw })
+  const check = { reader: apiReader(context(), new AbortController().signal, 'test') }
 
-  it("serves a call one App's view would send", () => {
-    expect(appToolCallRefusal('d1_raw', { body: { sql: 'SELECT 1' } }, [readsOnly])).toBeUndefined()
-  })
-
-  it("refuses with the App's own reason", () => {
-    expect(appToolCallRefusal('d1_raw', { body: { batch: [] } }, [readsOnly])).toBe(
-      'Reads only: send one statement as body.sql.'
-    )
-  })
-
-  it('refuses every call of an App that writes and names no refusal', () => {
-    expect(appToolCallRefusal('d1_raw', { body: { sql: 'SELECT 1' } }, [unguarded])).toBe(
-      APP_TOOL_CALL_REFUSED('d1_raw')
-    )
-  })
-
-  it("keeps another App's guard when one App names no refusal", () => {
-    expect(appToolCallRefusal('d1_raw', { body: { batch: [] } }, [readsOnly, unguarded])).toBe(
-      'Reads only: send one statement as body.sql.'
-    )
-  })
-
-  it('serves a call any App that writes with the tool deliberately allows', () => {
+  it("serves a call one App's view would send", async () => {
     expect(
-      appToolCallRefusal('d1_raw', { body: { batch: [] } }, [readsOnly, anything])
+      await appToolCallRefusal('d1_raw', { body: { sql: 'SELECT 1' } }, check, [readsOnly])
     ).toBeUndefined()
   })
 
-  it('refuses a tool no App writes with, with the generic reason', () => {
-    expect(appToolCallRefusal('d1_raw', {}, [fixture])).toBe(APP_TOOL_CALL_REFUSED('d1_raw'))
+  it("refuses with the App's own reason", async () => {
+    expect(await appToolCallRefusal('d1_raw', { body: { batch: [] } }, check, [readsOnly])).toBe(
+      'Reads only: send one statement as body.sql.'
+    )
+  })
+
+  it('refuses every call of an App that writes and names no refusal', async () => {
+    expect(
+      await appToolCallRefusal('d1_raw', { body: { sql: 'SELECT 1' } }, check, [unguarded])
+    ).toBe(APP_TOOL_CALL_REFUSED('d1_raw'))
+  })
+
+  it("keeps another App's guard when one App names no refusal", async () => {
+    expect(
+      await appToolCallRefusal('d1_raw', { body: { batch: [] } }, check, [readsOnly, unguarded])
+    ).toBe('Reads only: send one statement as body.sql.')
+  })
+
+  it('serves a call any App that writes with the tool deliberately allows', async () => {
+    expect(
+      await appToolCallRefusal('d1_raw', { body: { batch: [] } }, check, [readsOnly, anything])
+    ).toBeUndefined()
+  })
+
+  it('refuses a tool no App writes with, with the generic reason', async () => {
+    expect(await appToolCallRefusal('d1_raw', {}, check, [fixture])).toBe(
+      APP_TOOL_CALL_REFUSED('d1_raw')
+    )
   })
 })
 
