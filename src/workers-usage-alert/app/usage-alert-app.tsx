@@ -629,7 +629,12 @@ function UsageAlertCard({
     }
     settle(next.phase)
   }
-  const hint = hintFor({ phase, noun, invalid, address })
+  const hinted = hintFor({ phase, noun, invalid, address })
+  // After Undo, "Deleted" is the footer's status line, not a hint inside the email field (R-13): it is about the
+  // alert, not the address.
+  const deleted =
+    phase.kind === 'editing' && phase.deleted && !phase.gone && !invalid ? hinted : null
+  const hint = deleted ? null : hinted
   // A write with no answer, or a refused one, says so where everyone sees it: touch can't open the hint's title (H4-02b).
   const missedNote =
     unconfirmedNote(phase, noun) ?? (phase.kind === 'failed' ? (hint?.say ?? null) : null)
@@ -960,6 +965,12 @@ function UsageAlertCard({
       {view !== 'unavailable' && view !== 'error' && (
         <div className="foot">
           <div className="f-layer f-form" inert={done}>
+            {deleted && (
+              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An explicit live region is announced in every screen reader, as `.done`.
+              <p className="f-status" role="status">
+                {deleted.say}
+              </p>
+            )}
             <label className="to">
               <span className="to-l">To</span>
               <input

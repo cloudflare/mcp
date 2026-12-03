@@ -834,6 +834,18 @@ body {
     translate 150ms var(--ease-out),
     filter 150ms var(--ease-out);
 }
+/* After Undo: the status line over the form's row, which wraps under it. */
+.f-form:has(.f-status) {
+  flex-wrap: wrap;
+}
+.f-status {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 16px;
+  color: var(--text-color-kumo-subtle);
+  unicode-bidi: plaintext;
+}
 .f-done {
   opacity: 0;
   translate: 0 8px;
@@ -1020,6 +1032,13 @@ body {
     align-items: stretch;
     justify-content: center;
     gap: 8px;
+  }
+  /* A column needs no wrapping: the status line is just its first row. */
+  .f-form:has(.f-status) {
+    flex-wrap: nowrap;
+  }
+  .f-status {
+    flex: none;
   }
   .to,
   .done {
