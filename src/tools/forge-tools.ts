@@ -26,6 +26,7 @@ import { acceptedPermissions } from '../api-permissions'
 import type { Connection } from '../api-permissions'
 import { apiCallResult } from './api-call-result'
 import { permissionsToAskFor, requestPermissions } from '../ruleset-permissions'
+import { spendPolicyPermissions } from '../spend-policy-permissions'
 import { toolError } from './tool-error'
 import { binaryContent, bodyValue, readResponse } from './response-body'
 import type { ScopeChallenge } from '../scope-challenge'
@@ -192,7 +193,8 @@ async function callForgeTool(
       permissions: requestPermissions(
         plan.method,
         path,
-        acceptedPermissions({ [PERMISSIONS_EXTENSION]: plan.permissions })
+        acceptedPermissions({ [PERMISSIONS_EXTENSION]: plan.permissions }) ??
+          spendPolicyPermissions(plan.method, path)
       ),
       askFor: permissionsToAskFor(plan.method, path),
       status: response.status,
