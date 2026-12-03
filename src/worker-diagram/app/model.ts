@@ -334,7 +334,7 @@ const GAP_NAMES: Record<CoverageKey, string> = {
   emailTriggers: 'email triggers'
 }
 
-type GapCause = 'denied' | 'failed' | 'stopped' | 'partial'
+type GapCause = 'denied' | 'failed' | 'readFailure' | 'stopped' | 'partial'
 
 function gapCause(entry: CoverageEntry): GapCause {
   switch (entry.state) {
@@ -344,7 +344,7 @@ function gapCause(entry: CoverageEntry): GapCause {
       return 'failed'
     case 'partial':
       return entry.reasons.includes('readFailure')
-        ? 'failed'
+        ? 'readFailure'
         : entry.reasons.some((r) => r === 'budget' || r === 'deadline')
           ? 'stopped'
           : 'partial'
@@ -374,7 +374,7 @@ function capitalised(text: string): string {
 export function coverageBannerText(graph: WorkerDiagram): string {
   const byCause = new Map<GapCause, Array<string>>()
   const named = new Set<string>()
-  const causes: ReadonlyArray<GapCause> = ['denied', 'failed', 'stopped', 'partial']
+  const causes: ReadonlyArray<GapCause> = ['denied', 'failed', 'readFailure', 'stopped', 'partial']
   for (const cause of causes) {
     for (const key of Object.keys(GAP_NAMES)) {
       const entry = isCoverageKey(key) ? graph.coverage[key] : undefined
@@ -392,6 +392,8 @@ export function coverageBannerText(graph: WorkerDiagram): string {
         return `${capitalised(list)} not shown: this sign-in can’t read ${names.length === 1 ? list : 'them'}.`
       case 'failed':
         return `Couldn’t read ${list}.`
+      case 'readFailure':
+        return `Some reads failed: part of ${list} wasn’t read.`
       case 'stopped':
         return `Stopped early: part of ${list} wasn’t read.`
       case 'partial':

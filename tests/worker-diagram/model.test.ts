@@ -161,6 +161,21 @@ describe('the coverage banner and gap notes', () => {
     expect(model.traffic.customDomainsCoverageNote).toBe('Custom domains: couldn’t read')
   })
 
+  it('says a partly read area had failed reads, as its row says it was not fully read', async () => {
+    const diagram = await fullyReadDiagram()
+    const coverage = {
+      ...diagram.coverage,
+      deployedBindings: { state: 'partial' as const, reads: 2, reasons: ['readFailure' as const] }
+    }
+
+    const model = buildCompactModel({ ...diagram, coverage })
+
+    expect(model.coverage.bannerText).toBe(
+      'Some reads failed: part of bindings wasn’t read. Everything else was read in full.'
+    )
+    expect(model.bindings.coverageNote).toBe('Bindings: not fully read')
+  })
+
   it('names three areas at most, and claims nothing else was read only when something was', async () => {
     const diagram = await splitDiagram()
     const coverage = Object.fromEntries(
