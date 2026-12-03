@@ -873,9 +873,10 @@ body {
 
 .wd-cov-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 6px;
+  gap: 0 6px;
   padding: 3px 7px;
   border-radius: var(--wd-r-sm);
   background: var(--bg);
@@ -890,9 +891,12 @@ body {
 }
 
 .wd-cov-label {
-  /* A narrow inspector wraps the label rather than cutting it: these are its only words. */
+  /*
+   * The label is the row's only words: it wraps between words, never cut. A status that leaves
+   * it no room drops under it (the row wraps), so a label never breaks letter by letter.
+   */
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   font-weight: var(--wd-w-em);
   color: var(--wd-fg);
 }
