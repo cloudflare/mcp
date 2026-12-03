@@ -8,10 +8,11 @@ import type { AuthProps } from '../src/auth/types'
 import {
   FEEDBACK_REPORTS_DELETE,
   FEEDBACK_REPORTS_GET,
+  FEEDBACK_REPORTS_LIST,
   feedbackReportsUrl
 } from '../src/tools/feedback-reports'
 import { feedbackToolList, registerFeedbackTools } from '../src/tools/feedback-tools'
-import { feedbackCallerKey, feedbackUserHash } from '../src/tools/submit-feedback'
+import { SUBMIT_FEEDBACK, feedbackCallerKey, feedbackUserHash } from '../src/tools/submit-feedback'
 import { runFeedbackTool } from './helpers/feedback'
 import { mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
@@ -23,12 +24,14 @@ import { server as msw } from './setup/msw'
 const FEEDBACK_URL = 'https://feedback.example.com/v1/feedback'
 const LOOKUP_URL = `${FEEDBACK_URL}/reports/lookup`
 const DELETE_URL = `${FEEDBACK_URL}/reports/delete`
+const LIST_URL = `${FEEDBACK_URL}/reports/list`
 const ACCOUNT_ID = '023e105f4ecef8ad9ca31a8372d0c353'
 const TOKEN = 'cfat_feedback_reports'
 const SERVER_KEY = 'feedback-key-for-tests'
 const SECRET = 'Zx9_Qw3-LmN7pRt2VbYc8A'
 const OTHER_SECRET = 'aaaaaaaaaaaaaaaaaaaaaa'
 const SUBMISSION_ID = '7f0c2b8e-2f43-4c1a-9a51-0d3f6c1e8b2a'
+const OTHER_SUBMISSION_ID = '2b5e9d4a-6c1f-4e3b-8a70-9f1d2c3b4a5e'
 
 const MODES = [
   ['Code Mode', MCP_URL],
@@ -150,6 +153,18 @@ describe('feedbackReportsUrl', () => {
   })
 })
 
+describe('feedbackReportsUrl for the list', () => {
+  it('adds /reports/list under either path', () => {
+    expect(feedbackReportsUrl('https://feedback.example.com/v1/feedback', 'list')).toBe(
+      'https://feedback.example.com/v1/feedback/reports/list'
+    )
+    expect(feedbackReportsUrl('https://api.example.com/feedback/send', 'list')).toBe(
+      'https://api.example.com/feedback/reports/list'
+    )
+    expect(feedbackReportsUrl('https://feedback.example.com/submit', 'list')).toBeUndefined()
+  })
+})
+
 describe('feedback report tool definitions', () => {
   it('match the definitions the SDK generates for the Code Mode tools', async () => {
     expect(await sdkListing()).toEqual(feedbackToolList())
@@ -181,8 +196,22 @@ describe('feedback report tool definitions', () => {
     })
   })
 
+  it('list is read-only and takes only an optional cursor', () => {
+    expect(FEEDBACK_REPORTS_LIST.definition.annotations).toMatchObject({
+      readOnlyHint: true,
+      openWorldHint: true
+    })
+    expect(FEEDBACK_REPORTS_LIST.definition.inputSchema).toMatchObject({
+      type: 'object',
+      additionalProperties: false,
+      properties: { cursor: { type: 'string' } }
+    })
+    expect(FEEDBACK_REPORTS_LIST.definition.inputSchema).not.toHaveProperty('required')
+  })
+
   it('carry no output schema', () => {
     expect(FEEDBACK_REPORTS_GET.definition).not.toHaveProperty('outputSchema')
+    expect(FEEDBACK_REPORTS_LIST.definition).not.toHaveProperty('outputSchema')
     expect(FEEDBACK_REPORTS_DELETE.definition).not.toHaveProperty('outputSchema')
   })
 })
@@ -193,7 +222,111 @@ describe.each(MODES)('feedback report tools in %s', (_mode, url) => {
 
     expect(
       names.filter((name) => name === 'submit_feedback' || name.startsWith('feedback_reports_'))
-    ).toEqual(['submit_feedback', 'feedback_reports_get', 'feedback_reports_delete'])
+    ).toEqual([
+      'submit_feedback',
+      'feedback_reports_get',
+      'feedback_reports_list',
+      'feedback_reports_delete'
+    ])
+  })
+
+  it('leave the list unlisted, and refuse a call to it, without FEEDBACK_MCP_KEY', async () => {
+    Object.assign(env, { FEEDBACK_MCP_KEY: undefined })
+    const received = answer(LIST_URL, () => HttpResponse.json({ reports: [] }))
+
+    const names = (await toolNames(url)) ?? []
+    const called = await call(url, 'feedback_reports_list', {})
+
+    expect(names).toContain('feedback_reports_get')
+    expect(names).toContain('feedback_reports_delete')
+    expect(names).not.toContain('feedback_reports_list')
+    expect(JSON.stringify(called)).toMatch(/not found/i)
+    expect(received).toHaveLength(0)
+  })
+
+  it('list reports, page by page with the cursor, with the key and user hash and no Authorization', async () => {
+    const first = { submission_id: SUBMISSION_ID, type: 'bug', message: 'it broke' }
+    const second = { submission_id: OTHER_SUBMISSION_ID, type: 'other', message: 'it slowed' }
+    const received = answer(LIST_URL, () => {
+      const cursor = (received.at(-1)?.body as { cursor?: string }).cursor
+      return cursor === undefined
+        ? HttpResponse.json({ reports: [first], next_cursor: 'page-2-cursor' })
+        : HttpResponse.json({ reports: [second] })
+    })
+
+    const page1 = await call(url, 'feedback_reports_list', {})
+    const next = z
+      .object({ next_cursor: z.string() })
+      .parse(page1.result?.structuredContent).next_cursor
+    const page2 = await call(url, 'feedback_reports_list', { cursor: next })
+
+    expect(page1.result?.isError).toBeUndefined()
+    expect(page1.result?.structuredContent).toEqual({
+      reports: [first],
+      next_cursor: 'page-2-cursor'
+    })
+    expect(JSON.parse(page1.result?.content?.[0].text ?? '')).toEqual({
+      reports: [first],
+      next_cursor: 'page-2-cursor'
+    })
+    expect(page2.result?.structuredContent).toEqual({ reports: [second] })
+    expect(received.map((request) => request.body)).toEqual([{}, { cursor: 'page-2-cursor' }])
+    expect(received[0].url).toBe(LIST_URL)
+    const { headers } = received[0]
+    expect(headers).not.toHaveProperty('authorization')
+    expect(headers['x-feedback-mcp-key']).toBe(SERVER_KEY)
+    expect(headers['x-feedback-mcp-user']).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it('answer a list with no reports with an empty list, not an error', async () => {
+    answer(LIST_URL, () => HttpResponse.json({ reports: [] }))
+
+    const called = await call(url, 'feedback_reports_list', {})
+
+    expect(called.result?.isError).toBeUndefined()
+    expect(called.result?.structuredContent).toEqual({ reports: [] })
+  })
+
+  it('report a 403 mcp_key_required from the list as a server configuration error, not a refusal', async () => {
+    answer(LIST_URL, () => HttpResponse.json({ error: 'mcp_key_required' }, { status: 403 }))
+
+    const called = await call(url, 'feedback_reports_list', {})
+    const text = called.result?.content?.[0].text ?? ''
+
+    expect(called.result?.isError).toBe(true)
+    expect(text).toContain('missing or was rejected')
+    expect(text).not.toMatch(/scope|permission|reconnect|authenticat/i)
+    expect(called.result?._meta).not.toHaveProperty('mcp/www_authenticate')
+  })
+
+  it('report a 429 from the list with its retry time', async () => {
+    answer(LIST_URL, () =>
+      HttpResponse.json(
+        { error: 'rate_limited' },
+        { status: 429, headers: { 'Retry-After': '30' } }
+      )
+    )
+
+    const called = await call(url, 'feedback_reports_list', {})
+
+    expect(called.result?.isError).toBe(true)
+    expect(called.result?.content?.[0].text).toContain('too much feedback')
+    expect(called.result?.content?.[0].text).toContain('30 seconds')
+  })
+
+  it('refuse a list argument that is not a cursor without sending', async () => {
+    const received = answer(LIST_URL, () => HttpResponse.json({ reports: [] }))
+
+    const bad = [
+      await call(url, 'feedback_reports_list', { cursor: '' }),
+      await call(url, 'feedback_reports_list', { cursor: 3 }),
+      await call(url, 'feedback_reports_list', { limit: 5 })
+    ]
+
+    expect(received).toHaveLength(0)
+    for (const result of bad) {
+      expect(result.result?.isError === true || result.error !== undefined).toBe(true)
+    }
   })
 
   it('are unlisted, and submit_feedback stays, for an endpoint of an unknown shape', async () => {
@@ -432,6 +565,34 @@ describe('feedback report requests', () => {
     await runFeedbackTool(FEEDBACK_REPORTS_GET, { report_secrets: [SECRET] }, 'direct', user)
 
     expect(feedbackCallerKey(user)).toBe(`user:${user.user.id}`)
+    expect(received[0].headers['x-feedback-mcp-user']).toBe(
+      await feedbackUserHash(SERVER_KEY, user)
+    )
+  })
+
+  it('hash the caller in a list as submit_feedback does, so a login lists what it sent', async () => {
+    const user = freshUser()
+    const sentHeaders: Array<Record<string, string>> = []
+    msw.use(
+      http.post(FEEDBACK_URL, ({ request }) => {
+        sentHeaders.push(Object.fromEntries(request.headers))
+        return HttpResponse.json(
+          { status: 'accepted', submission_id: SUBMISSION_ID },
+          { status: 202 }
+        )
+      })
+    )
+    const received = answer(LIST_URL, () => HttpResponse.json({ reports: [] }))
+
+    await runFeedbackTool(
+      SUBMIT_FEEDBACK,
+      { message: 'the docs search returned nothing', type: 'bug', impact: 'friction' },
+      'direct',
+      user
+    )
+    await runFeedbackTool(FEEDBACK_REPORTS_LIST, {}, 'direct', user)
+
+    expect(received[0].headers['x-feedback-mcp-user']).toBe(sentHeaders[0]['x-feedback-mcp-user'])
     expect(received[0].headers['x-feedback-mcp-user']).toBe(
       await feedbackUserHash(SERVER_KEY, user)
     )

@@ -155,7 +155,7 @@ async function withinCallerLimit(props: AuthProps): Promise<boolean> {
   return success
 }
 
-function feedbackServerKey(): string | undefined {
+export function feedbackServerKey(): string | undefined {
   const parsed = FeedbackKeySchema.safeParse(env)
   return parsed.success ? parsed.data.FEEDBACK_MCP_KEY : undefined
 }
