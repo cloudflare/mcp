@@ -18,15 +18,19 @@ export const SERVER_INFO: ServerInfo = { name: 'cloudflare-api', version: '0.1.0
  * description (Codex uses it as the tool namespace's description), so it says what the server is
  * for. One string per tool mode, so it never names a tool the connection doesn't have. Static:
  * no per-request data.
+ *
+ * The lead decides routing and stays within 200 characters: Codex shows the model only about
+ * the first 250, and an agent that doesn't see these are the user's deployed resources searches
+ * local files instead. How the tools work comes after it.
  */
 const SERVER_SCOPE =
-  'The Cloudflare API, acting on the signed-in account: Workers, D1, R2, KV, DNS, zones and every other Cloudflare product. Use these tools to read or change Cloudflare resources'
+  "The user's deployed Cloudflare resources (Workers, D1, R2, KV, DNS). When the user names a Worker, database, bucket or domain, or asks how it's set up or connected, look here, not in local files."
 
 const REFUSALS = 'A refused call names the permission to grant; reconnecting rarely helps.'
 
-export const CODE_MODE_INSTRUCTIONS = `${SERVER_SCOPE}: \`search\` the OpenAPI spec for an endpoint, then \`execute\` JavaScript that calls it. Use \`docs\` for how a product works. ${REFUSALS}`
+export const CODE_MODE_INSTRUCTIONS = `${SERVER_SCOPE} \`search\` the OpenAPI spec for an endpoint, then \`execute\` JavaScript that calls it. Use \`docs\` for how a product works. ${REFUSALS}`
 
-export const DIRECT_TOOLS_INSTRUCTIONS = `${SERVER_SCOPE}: one tool per API method, named by product and method, with arguments in \`path\`, \`query\`, \`headers\` and \`body\`. Use \`docs\` for how a product works. ${REFUSALS}`
+export const DIRECT_TOOLS_INSTRUCTIONS = `${SERVER_SCOPE} One tool per API method, named by product and method, with arguments in \`path\`, \`query\`, \`headers\` and \`body\`. Use \`docs\` for how a product works. ${REFUSALS}`
 
 /**
  * User-Agent sent on every outbound request to Cloudflare: the product name and, in an RFC 9110

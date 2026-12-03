@@ -118,7 +118,7 @@ describe('MCP 2026-07-28 stateless handler', () => {
         mode: 'non-Code-Mode',
         url: `${MCP_URL}?codemode=false`,
         instructions: DIRECT_TOOLS_INSTRUCTIONS,
-        tools: /one tool per API method/
+        tools: /one tool per API method/i
       }
     ]
 
@@ -141,9 +141,9 @@ describe('MCP 2026-07-28 stateless handler', () => {
     })
 
     it.each(modes)(
-      'describe the Cloudflare API and only the $mode tools',
+      'describe Cloudflare resources and only the $mode tools',
       ({ instructions, tools }) => {
-        expect(instructions).toMatch(/Cloudflare API/)
+        expect(instructions).toMatch(/Cloudflare resources/)
         expect(instructions).toMatch(tools)
         expect(instructions).toContain('`docs`')
         expect(instructions).not.toMatch(/\bapps?\b/i)
@@ -151,8 +151,21 @@ describe('MCP 2026-07-28 stateless handler', () => {
       }
     )
 
+    // Codex shows the model only about the first 250 characters of the description.
+    it.each(modes)(
+      'say in the first 200 characters to look up named resources here in $mode',
+      ({ instructions }) => {
+        const lead = instructions.slice(0, 200)
+
+        expect(lead).toMatch(/deployed Cloudflare resources/)
+        expect(lead).toMatch(/names a Worker, database, bucket or domain/)
+        expect(lead).toMatch(/not in local files/)
+        expect(lead).not.toMatch(/`search`|`execute`|one tool per API method/i)
+      }
+    )
+
     it('name neither mode in the other', () => {
-      expect(CODE_MODE_INSTRUCTIONS).not.toMatch(/one tool per API method/)
+      expect(CODE_MODE_INSTRUCTIONS).not.toMatch(/one tool per API method/i)
       expect(DIRECT_TOOLS_INSTRUCTIONS).not.toMatch(/`search`|`execute`/)
     })
   })
