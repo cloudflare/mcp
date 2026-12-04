@@ -147,7 +147,7 @@ export function readFailure(text: string): ReadFailure {
   const explained = paragraphs.some((p) => REFUSAL_EXPLANATION.test(p))
   const refused = explained || /returned HTTP (401|403)\b/.test(paragraphs[0] ?? '')
   const message = /"message"\s*:\s*"([^"]+)"/.exec(text)?.[1]
-  const fromApi = /^Cloudflare API error:/.test(paragraphs[0] ?? '')
+  const fromApi = (paragraphs[0] ?? '').startsWith('Cloudflare API error:')
   const between = fromApi
     ? paragraphs.slice(1).find((p) => !REFUSAL_EXPLANATION.test(p))
     : undefined
