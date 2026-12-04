@@ -17,7 +17,7 @@ import {
   modernMcpRequest,
   parseMcpResult
 } from './helpers/mcp'
-import { CODE_MODE_INSTRUCTIONS, DIRECT_TOOLS_INSTRUCTIONS } from '../src/constants'
+import { CODE_MODE_INSTRUCTIONS, DIRECT_TOOLS_INSTRUCTIONS, SERVER_SCOPE } from '../src/constants'
 import { clearSpec, seedSpec } from './helpers/spec'
 import { server } from './setup/msw'
 import { MCP_APP_TOOLS } from '../src/mcp-apps/registry'
@@ -162,19 +162,18 @@ describe('MCP 2026-07-28 stateless handler', () => {
     it.each(modes)(
       'say in the first 200 characters to look here for what is deployed in $mode',
       ({ instructions }) => {
-        const lead = instructions.slice(0, 200)
-
-        expect(lead).toMatch(/deployed Cloudflare resources/)
-        expect(lead).toMatch(
+        // The routing lead opens the string and ends within 200 characters; how the tools work
+        // only follows it.
+        expect(instructions.startsWith(SERVER_SCOPE)).toBe(true)
+        expect(SERVER_SCOPE.length).toBeLessThanOrEqual(200)
+        expect(SERVER_SCOPE).toMatch(/deployed Cloudflare resources/)
+        expect(SERVER_SCOPE).toMatch(
           /For what is deployed, how it's set up or what it's connected to, look here/
         )
         // Local files stay in play: the Worker's repo shows what's intended.
-        expect(lead).toMatch(/local files show only what's intended/)
-        expect(lead).not.toMatch(/not in local files/)
-        // The whole routing lead fits, and how the tools work only follows it.
-        const leadEnd = instructions.indexOf("what's intended.") + "what's intended.".length
-        expect(leadEnd).toBeLessThanOrEqual(200)
-        expect(instructions.search(/`search`|one tool per API operation/i)).toBeGreaterThan(leadEnd)
+        expect(SERVER_SCOPE).toMatch(/local files show only what's intended/)
+        expect(SERVER_SCOPE).not.toMatch(/not in local files/)
+        expect(SERVER_SCOPE).not.toMatch(/`search`|`execute`|`docs`|one tool per API operation/i)
       }
     )
 
