@@ -16,7 +16,13 @@ import {
 } from '../auth/account-access'
 import type { AuthProps } from '../auth/types'
 import type { Connection } from '../api-permissions'
-import { authorize, explainRefusal, isCatalogScope } from '../api-permissions'
+import {
+  authorize,
+  explainRefusal,
+  GRAPHQL_PERMISSIONS,
+  GRAPHQL_REQUEST,
+  isCatalogScope
+} from '../api-permissions'
 import {
   ERROR_KIND_HEADER,
   MISSING_SCOPE_HEADER,
@@ -738,15 +744,6 @@ function challengeableScope(
   }
   return isCatalogScope(scope) && !connection.scopes.includes(scope) ? scope : undefined
 }
-
-/** The GraphQL Analytics API, which the spec doesn't list. */
-const GRAPHQL_REQUEST = { method: 'POST', path: '/graphql' }
-
-/** The permission each kind of GraphQL dataset needs. */
-const GRAPHQL_PERMISSIONS = {
-  zone: ['Analytics Read'],
-  account: ['Account Analytics Read']
-} as const
 
 /**
  * The account in the path of the refused request a failure names, such as

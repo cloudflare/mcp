@@ -1,15 +1,17 @@
 import { McpServer } from '@modelcontextprotocol/server'
 import { registerDocsTool } from './tools/docs-search'
-import { registerForgeTools } from './tools/forge-tools'
+import { registerAppGeneratedTools, registerForgeTools } from './tools/forge-tools'
 import { registerSearchTool } from './tools/search'
 import { registerExecuteTool } from './tools/execute'
 import { registerWhoamiTool } from './tools/whoami'
 import { registerSubmitFeedbackTool } from './tools/submit-feedback'
 import { registerSkills } from './skills/handlers'
+import { MCP_APP_RESOURCES, registerMcpApps } from './mcp-apps/registry'
+import { MCP_APPS_EXTENSION_ID } from './mcp-apps/capability'
 import { attachMetrics } from './metrics'
 import type { RequestClient } from './metrics'
 import { SERVER_INFO } from './constants'
-import { stringifyResponse, truncateResponse } from './truncate'
+import { formatterFor, stringifyResponse, truncateResponse } from './truncate'
 import type { AuthProps } from './auth/types'
 import { registerEventMethods } from './events/methods'
 import type { EventEnvironment } from './events/state'
@@ -21,8 +23,9 @@ import { ScopeChallenge } from './scope-challenge'
 export interface ServerOptions {
   /**
    * Register the Code Mode tools (`search`, `execute`). When `false`, register
-   * the direct tools forge generates, one per API method, instead. `docs` and
-   * `whoami` are registered in both modes. Defaults to `true`.
+   * the direct tools forge generates, one per API method, instead. `docs`,
+   * `whoami` and the MCP Apps (`src/mcp-apps/registry.ts`) are registered in
+   * both modes; see {@link RequestContext.mcpApps}. Defaults to `true`.
    */
   readonly codemode?: boolean
   /**
@@ -53,6 +56,13 @@ export interface RequestContext {
   readonly events?: { readonly env: EventEnvironment; readonly bearer: string }
   /** What the HTTP request says about its client, for `tool_call` metrics. */
   readonly client?: { readonly userAgent?: string; readonly protocolVersion?: string }
+  /**
+   * Whether the request's client declared MCP Apps (`declaresMcpApps`). Only
+   * then are the Apps' views linked, their `ui://` pages listed and, in Code
+   * Mode, the generated tools their views write with registered. Defaults to
+   * `false`.
+   */
+  readonly mcpApps?: boolean
 }
 
 /** A request whose credential can't step up and that serves no events, e.g. in tests. */
@@ -75,7 +85,13 @@ export function createServer(
     experimentalOutputSchema = false,
     truncateToolResult = codemode
   }: ServerOptions = {},
-  { connection, scopeChallenge, events, client }: RequestContext = directRequestContext()
+  {
+    connection,
+    scopeChallenge,
+    events,
+    client,
+    mcpApps = false
+  }: RequestContext = directRequestContext()
 ): McpServer {
   const requestClient: RequestClient = {
     ...client,
@@ -86,9 +102,17 @@ export function createServer(
   // The tool set is fixed for the life of each per-request server, so this
   // server never sends notifications/tools/list_changed. Declare that before
   // registerTool can default the capability to true.
-  server.server.registerCapabilities({ tools: { listChanged: false } })
+  // MCP Apps are declared to every client; what each request gets depends on
+  // whether its client declared them too (`mcpApps`).
+  server.server.registerCapabilities({
+    tools: { listChanged: false },
+    extensions: { [MCP_APPS_EXTENSION_ID]: {} }
+  })
   // Skills (io.modelcontextprotocol/skills) are served in both tool modes.
-  registerSkills(server)
+  // MCP Apps' HTML resources are served next to the skills' files, listed only
+  // to clients that declared MCP Apps. Reading one always works: the HTML is
+  // static and the same for everyone.
+  registerSkills(server, MCP_APP_RESOURCES, { listStatic: mcpApps })
   if (events) {
     registerEventMethods(server, events.env, props, events.bearer)
   }
@@ -96,7 +120,8 @@ export function createServer(
     const formatResult = truncateToolResult ? truncateResponse : stringifyResponse
     registerForgeTools(server, props, formatResult, connection, scopeChallenge, {
       outputSchema: experimentalOutputSchema,
-      client: requestClient
+      client: requestClient,
+      mcpApps
     })
     return server
   }
@@ -109,6 +134,23 @@ export function createServer(
   registerExecuteTool(server, props, truncateToolResult, connection, scopeChallenge)
   registerWhoamiTool(server, props)
   registerSubmitFeedbackTool(server, props)
+  // Without MCP Apps, the Apps' tools are plain tools whose JSON text result is
+  // the text-only fallback, and the writes only their views make aren't
+  // registered: about 25 KB of `tools/list` the model must not call.
+  registerMcpApps(
+    server,
+    {
+      props,
+      connection,
+      scopeChallenge,
+      formatResult: formatterFor(undefined, truncateToolResult)
+    },
+    undefined,
+    { view: mcpApps }
+  )
+  if (mcpApps) {
+    registerAppGeneratedTools(server, { props, connection, scopeChallenge })
+  }
 
   return server
 }

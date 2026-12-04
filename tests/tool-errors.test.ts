@@ -1,8 +1,10 @@
+import type { CallToolResult } from '@modelcontextprotocol/server'
 import { describe, expect, it } from 'vitest'
 import { DIRECT_CONNECTION } from '../src/api-permissions'
 import type { Connection } from '../src/api-permissions'
 import { executionErrorKind } from '../src/tools/execute'
 import { formatError } from '../src/utils/errors'
+import { NOT_SENT_META, notSentError } from '../src/tools/tool-error'
 import {
   apiFailureKind,
   classified,
@@ -10,6 +12,7 @@ import {
   isHttpStatus,
   isToolErrorKind,
   refusalKind,
+  taggedLike,
   toolErrorOf
 } from '../src/tool-errors'
 
@@ -30,6 +33,19 @@ describe('toolErrorOf', () => {
     const result = formatError('refused', 'api_4xx', 404)
     expect(toolErrorOf(result)).toEqual({ kind: 'api_4xx', status: 404 })
     expect(result.content[0].text).toBe('Error: refused')
+  })
+
+  it('copies a tag onto a result copied from a tagged one', () => {
+    const failure: CallToolResult = classified({ content: [], isError: true }, 'api_5xx', 502)
+    const copy = taggedLike({ ...failure, _meta: { note: 1 } }, failure)
+    expect(toolErrorOf(copy)).toEqual({ kind: 'api_5xx', status: 502 })
+    expect(toolErrorOf({ ...failure })).toEqual({ kind: 'other' })
+  })
+
+  it('tags a not-sent error with its kind, keeping the not-sent mark', () => {
+    const result = notSentError('refused', 'policy_refused')
+    expect(toolErrorOf(result)).toEqual({ kind: 'policy_refused' })
+    expect(result._meta).toEqual({ [NOT_SENT_META]: true })
   })
 
   it('keeps the tag off the result itself, so it never reaches the client', () => {

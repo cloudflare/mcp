@@ -62,6 +62,18 @@ export function classified<T extends object>(result: T, kind: ToolErrorKind, sta
 }
 
 /**
+ * Give `result` the tag `source` has, for a result copied from a tagged one
+ * (`{ ...failure, _meta }`): the tag is kept by object, so a copy has none.
+ */
+export function taggedLike<T extends object>(result: T, source: T): T {
+  const error = errors.get(source)
+  if (error) {
+    errors.set(result, error)
+  }
+  return result
+}
+
+/**
  * Why a tool result failed: its tag, or `other` for an untagged error result.
  * `undefined` for a result that isn't an error.
  */
