@@ -87,6 +87,12 @@ export async function runRead(
       { signal, timeout: READ_TIMEOUT_MS }
     )
     .catch((error: unknown) => {
+      // ChatGPT rejects a view's tools/call whose result is an error, rather than resolving it with isError
+      // (C-02): the result, or its text, rides on the rejection, so a SQL error still reads as D1's.
+      const carried = signal?.aborted ? undefined : rejectedResult(error)
+      if (carried) {
+        return carried
+      }
       // The SDK's "Request timed out", in the view's words; an abort (Revert, a newer read) stays as it is.
       if (
         !signal?.aborted &&
@@ -267,6 +273,71 @@ export async function readSlice(
     throw new Error(outcome.error)
   }
   return outcome.rows
+}
+
+/** Where a host may nest the result on a rejection's `data`. */
+const NestedResult = z
+  .object({
+    result: z.unknown(),
+    toolResult: z.unknown(),
+    call_tool_result: z.unknown(),
+    mcp_tool_result: z.unknown()
+  })
+  .partial()
+
+/** What a rejected call can carry: a tool result, or the server's `{ status, body }`. */
+const CarriedResult = z.object({
+  content: z.array(z.object({ type: z.string(), text: z.string().optional() })).optional(),
+  structuredContent: z.unknown().optional()
+})
+
+/**
+ * The error result a host put on a rejected tools/call (the SDK's McpError: `message`, and `data` from the
+ * JSON-RPC error): the result itself or nested under a key, the server's `{ status, body }`, or the result's
+ * text as the message. `undefined` when it carries none of D1's answer: a timeout, the host's own failure.
+ */
+function rejectedResult(
+  error: unknown
+):
+  | { isError: true; content: Array<{ type: 'text'; text: string }>; structuredContent?: unknown }
+  | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined
+  }
+  const data: unknown = 'data' in error ? error.data : undefined
+  const keys = NestedResult.safeParse(data)
+  const nested = keys.success
+    ? [
+        data,
+        keys.data.result,
+        keys.data.toolResult,
+        keys.data.call_tool_result,
+        keys.data.mcp_tool_result
+      ]
+    : []
+  for (const candidate of nested) {
+    if (ErrorAnswer.safeParse(candidate).success) {
+      return { isError: true, content: [], structuredContent: candidate }
+    }
+    const result = CarriedResult.safeParse(candidate)
+    if (
+      result.success &&
+      (result.data.content?.length || result.data.structuredContent !== undefined)
+    ) {
+      const text = textOf({ content: result.data.content ?? [] })
+      return {
+        isError: true,
+        content: text ? [{ type: 'text', text }] : [],
+        ...(result.data.structuredContent !== undefined && {
+          structuredContent: result.data.structuredContent
+        })
+      }
+    }
+  }
+  const message = error instanceof Error ? error.message.replace(/^MCP error -?\d+:\s*/, '') : ''
+  return /returned HTTP \d{3}/.test(message)
+    ? { isError: true, content: [{ type: 'text', text: message }] }
+    : undefined
 }
 
 /** The server's `{ status, body }` for a view's failed call; rawOutcome parses the body. */

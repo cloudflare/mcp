@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { HOST_FAILED } from '../src/d1-studio/app/error-text'
 import type { D1Outcome, D1Query } from '../src/d1-studio/contract'
 import {
   arrivalRows,
@@ -881,6 +882,51 @@ describe('runRead', () => {
       'SELECT * FROM nope'
     )
     expect(o.status === 'failed' && o.error).toBe('no such table: nope')
+  })
+
+  describe('a host that rejects the call for an error result (ChatGPT, C-02)', () => {
+    const d1Error = {
+      success: false,
+      errors: [{ code: 7500, message: 'no such column: nope: SQLITE_ERROR' }],
+      result: []
+    }
+    const toolText = `Cloudflare API error: POST /accounts/a/d1/database/d/raw returned HTTP 400.\n\n${JSON.stringify(d1Error)}`
+    const rejecting = (error: unknown) =>
+      ({ callServerTool: () => Promise.reject(error) }) as unknown as Parameters<typeof runRead>[0]
+    /** The SDK's McpError: message and the JSON-RPC error's data. */
+    const mcpError = (message: string, data?: unknown) =>
+      Object.assign(new Error(`MCP error -32603: ${message}`), { code: -32603, data })
+
+    it.each([
+      [
+        'the server’s { status, body } as data',
+        mcpError('Tool call failed', { status: 400, body: d1Error })
+      ],
+      [
+        'the result as data',
+        mcpError('Tool call failed', {
+          isError: true,
+          content: [],
+          structuredContent: { status: 400, body: d1Error }
+        })
+      ],
+      [
+        'the result nested in data',
+        mcpError('Tool call failed', {
+          result: { isError: true, content: [{ type: 'text', text: toolText }] }
+        })
+      ],
+      ['the result’s text as the message', mcpError(toolText)]
+    ])('reads D1’s error from %s', async (_, error) => {
+      const o = await runRead(rejecting(error), database, 'SELECT nope FROM runs')
+      expect(o.status === 'failed' && o.error).toBe('no such column: nope')
+    })
+
+    it('still says the host failed when the rejection carries no answer', async () => {
+      await expect(
+        runRead(rejecting(mcpError('Internal error')), database, 'SELECT 1')
+      ).rejects.toThrow(HOST_FAILED)
+    })
   })
 
   it('says plainly when neither carries D1’s body', async () => {
