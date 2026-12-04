@@ -95,23 +95,82 @@ export function isPresetWrite(preset: ThresholdAlertPreset, call: ToolCall): boo
   if (call.name === remove) {
     return body === undefined
   }
-  const found = settingOf(body)
-  const limit = found ? preset.recognise(found.setting)?.limit : undefined
-  if (
-    !found ||
-    limit === undefined ||
-    !Number.isFinite(limit) ||
-    limit <= 0 ||
-    !EMAIL.test(found.email)
-  ) {
-    return false
-  }
+  const card = cardThreshold(preset, body)
   // Everything but the name compares exactly; the name is checked by its number.
   const given = NamedBody.safeParse(body)
-  if (!given.success) {
+  if (!card || !given.success) {
     return false
   }
   const { name, ...rest } = given.data
-  const { name: _built, ...built } = preset.policy(path.account_id, limit, found.email)
-  return canonical(built) === canonical(rest) && nameFits(preset, name, limit)
+  const { name: _built, ...built } = preset.policy(path.account_id, card.limit, card.email)
+  return canonical(built) === canonical(rest) && nameFits(preset, name, card.limit)
+}
+
+/** The threshold and recipient a policy or body would have as one of the preset's, or `null`. */
+function cardThreshold(
+  preset: ThresholdAlertPreset,
+  policy: unknown
+): { readonly limit: number; readonly email: string } | null {
+  const found = settingOf(policy)
+  const limit = found ? preset.recognise(found.setting)?.limit : undefined
+  return found &&
+    limit !== undefined &&
+    Number.isFinite(limit) &&
+    limit > 0 &&
+    EMAIL.test(found.email)
+    ? { limit, email: found.email }
+    : null
+}
+
+/** A notification policy as Cloudflare stores and returns it, as far as a card's policy has it. */
+const StoredPolicy = z.looseObject({
+  name: z.unknown(),
+  alert_type: z.string(),
+  alert_interval: z.string().optional(),
+  filters: z.record(z.string(), z.array(z.string())).optional(),
+  mechanisms: z.record(z.string(), z.array(z.looseObject({ id: z.string() })))
+})
+
+/** A record without its empty lists: Cloudflare may return a mechanism or filter a policy doesn't use as `[]`. */
+const withoutEmpty = <V>(record: Readonly<Record<string, ReadonlyArray<V>>> = {}) =>
+  Object.fromEntries(Object.entries(record).filter(([, list]) => list.length > 0))
+
+/**
+ * Whether a policy on the account is one the preset's card made: what
+ * `preset.policy` builds for its own threshold and recipient, so one email
+ * and nothing else, the card's exact filters (the monitor's exact selector)
+ * and a name that reads as its threshold. `recognise` alone only says "an
+ * alert on the same number": a hand-made monitor that pages PagerDuty, or a
+ * dashboard billing alert routed to a webhook, is one of those but not a
+ * card's (#421 review, sam-huckaby). What Cloudflare adds when it stores a
+ * policy (its id, times, description, empty lists) and `enabled`, which the
+ * dashboard can toggle, aren't compared.
+ */
+export function isCardPolicy(
+  preset: ThresholdAlertPreset,
+  accountId: string,
+  policy: unknown
+): boolean {
+  const card = cardThreshold(preset, policy)
+  const stored = StoredPolicy.safeParse(policy)
+  if (!card || !stored.success) {
+    return false
+  }
+  const {
+    name: _name,
+    enabled: _enabled,
+    ...built
+  } = preset.policy(accountId, card.limit, card.email)
+  const mechanisms = withoutEmpty(stored.data.mechanisms)
+  const seen = {
+    alert_type: stored.data.alert_type,
+    filters: withoutEmpty(stored.data.filters),
+    mechanisms: Object.fromEntries(
+      Object.entries(mechanisms).map(([kind, list]) => [kind, list.map(({ id }) => ({ id }))])
+    ),
+    // Only when the card sets one: otherwise Cloudflare's default is not the card's to judge
+    // (`undefined` drops out of the comparison).
+    alert_interval: 'alert_interval' in built ? stored.data.alert_interval : undefined
+  }
+  return canonical(built) === canonical(seen) && nameFits(preset, stored.data.name, card.limit)
 }

@@ -40,7 +40,7 @@ const reader = () =>
   )
 
 /** Answer the policy GET with `policy` (its alert_type and filters), and record the paths read. */
-function existing(policy: { alert_type: string; filters?: unknown }, read: Array<string> = []) {
+function existing(policy: object, read: Array<string> = []) {
   server.use(
     http.get(`${API_BASE}/accounts/${ACCOUNT}/alerting/v3/policies/:id`, ({ request }) => {
       read.push(new URL(request.url).pathname)
@@ -81,6 +81,46 @@ describe('the write guard reads the policy an update or delete targets', () => {
     expect(await refusal(update, { path, body: billingBody })).toBe(NOT_THIS_APPS_POLICY(update))
     existing(billingBody)
     expect(await refusal(update, { path, body: r2Body })).toBe(NOT_THIS_APPS_POLICY(update))
+  })
+
+  it('serves a card policy as Cloudflare stores it, also once the dashboard disabled it', async () => {
+    const stored = {
+      ...monitorBody,
+      description: '',
+      created: '2026-12-01T00:00:00Z',
+      modified: '2026-12-01T00:00:00Z',
+      mechanisms: { ...monitorBody.mechanisms, webhooks: [], pagerduty: [] }
+    }
+    existing(stored)
+    expect(await refusal(update, { path, body: monitorBody })).toBeUndefined()
+    existing({ ...stored, enabled: false })
+    expect(await refusal(remove, { path })).toBeUndefined()
+  })
+
+  it('refuses a policy of the same kind that no card made (review, round 2)', async () => {
+    // A hand-made monitor on the same dataset that pages PagerDuty: same kind, not a card's.
+    existing({
+      ...monitorBody,
+      name: 'Workers on fire',
+      mechanisms: { pagerduty: [{ id: 'pd-1' }] }
+    })
+    expect(await refusal(remove, { path })).toBe(NOT_THIS_APPS_POLICY(remove))
+    // A dashboard billing alert routed to a webhook: a PUT would replace that routing with one email.
+    existing({ ...billingBody, mechanisms: { webhooks: [{ id: 'wh-1' }] } })
+    expect(await refusal(update, { path, body: billingBody })).toBe(NOT_THIS_APPS_POLICY(update))
+  })
+
+  it('refuses a card-like policy with another selector, a second recipient or a name for another threshold', async () => {
+    const filters = monitorBody.filters as Record<string, ReadonlyArray<string>>
+    const selectors = filters.selectors ?? []
+    for (const policy of [
+      { ...monitorBody, filters: { ...filters, selectors: [`${selectors[0]} -- edited`] } },
+      { ...monitorBody, mechanisms: { email: [{ id: 'a@b.co' }, { id: 'c@d.co' }] } },
+      { ...monitorBody, name: monitorBody.name.replace('50M', '60M') }
+    ]) {
+      existing(policy)
+      expect(await refusal(remove, { path })).toBe(NOT_THIS_APPS_POLICY(remove))
+    }
   })
 
   it('serves a write to a policy that is gone, so the card reads its own 404 as already deleted', async () => {

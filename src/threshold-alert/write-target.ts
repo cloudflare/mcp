@@ -8,16 +8,11 @@ import { ApiReadError } from '../mcp-apps/api-read'
 import type { ApiReader } from '../mcp-apps/api-read'
 import { APP_TOOL_CALL_REFUSED } from '../mcp-apps/define'
 import type { AppToolArguments } from '../mcp-apps/define'
-import type { ListedSetting, ThresholdAlertPreset } from './presets'
-import { isPresetWrite, WriteArgs } from './write-guard'
+import type { ThresholdAlertPreset } from './presets'
+import { isCardPolicy, isPresetWrite, WriteArgs } from './write-guard'
 
-/** One policy, as `GET …/alerting/v3/policies/{policy_id}` answers, as far as recognising it needs. */
-const OnePolicy = z.object({
-  result: z.object({
-    alert_type: z.string(),
-    filters: z.record(z.string(), z.array(z.string())).optional()
-  })
-})
+/** One policy, as `GET …/alerting/v3/policies/{policy_id}` answers: `isCardPolicy` reads the rest. */
+const OnePolicy = z.object({ result: z.unknown() })
 
 /** Code Mode's refusal of an update or delete of a policy no card of this App made. */
 export const NOT_THIS_APPS_POLICY = (name: string): string =>
@@ -26,8 +21,8 @@ export const NOT_THIS_APPS_POLICY = (name: string): string =>
 /**
  * Why Code Mode refuses this call to one of the presets' write tools, or
  * `undefined` to serve it. The body must be one a card builds
- * ({@link isPresetWrite}), and an update or delete must name a policy that
- * the same presets recognise: the guard reads it first, with the session's
+ * ({@link isPresetWrite}), and an update or delete must name a policy one
+ * of those presets' cards made ({@link isCardPolicy}): the guard reads it first, with the session's
  * read-only reader, so a card's Save or Undo can't be replayed on any other
  * policy (#421 review, write-guard.ts:61). A 404 is served: the write then
  * answers its own 404, which the card reads as already deleted, and nothing
@@ -61,9 +56,8 @@ export async function presetWriteRefusal(
     }
     throw error
   }
-  const setting: ListedSetting = { target: 'alerting_policy', ...existing.result }
-  // A Save keeps its preset: the body's preset must recognise the policy it replaces.
-  return writers.some((preset) => preset.recognise(setting) !== null)
+  // A Save keeps its preset: the policy it replaces must be one the body's preset's card made.
+  return writers.some((preset) => isCardPolicy(preset, accountId, existing.result))
     ? undefined
     : NOT_THIS_APPS_POLICY(name)
 }
