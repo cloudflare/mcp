@@ -9,6 +9,7 @@ import {
   D1StudioResultSchema,
   D1_STUDIO_RESOURCE_URI,
   D1_STUDIO_TOOL,
+  D1_STUDIO_DESCRIPTION_WITHOUT_VIEW,
   D1_STUDIO_TOOL_CONFIG,
   MODEL_ROWS
 } from './contract'
@@ -132,6 +133,7 @@ export function textResult(result: D1StudioResult): string {
 export const d1StudioApp = defineMcpApp({
   name: D1_STUDIO_TOOL,
   ...D1_STUDIO_TOOL_CONFIG,
+  descriptionWithoutView: D1_STUDIO_DESCRIPTION_WITHOUT_VIEW,
   input: D1StudioInputSchema,
   output: D1StudioResultSchema,
   // The card draws its own frame (d1-studio.css): Codex draws none for prefersBorder, Claude would draw a second.

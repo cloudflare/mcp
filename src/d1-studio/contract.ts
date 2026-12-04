@@ -133,6 +133,12 @@ export const D1StudioResultSchema = z.object({
 })
 export type D1StudioResult = z.infer<typeof D1StudioResultSchema>
 
+/**
+ * The description for a client without MCP Apps, which draws nothing: the same
+ * routing, with no word of a table, card or view the user would see.
+ */
+export const D1_STUDIO_DESCRIPTION_WITHOUT_VIEW = `Run read-only SQL against a D1 database and return the rows for you to show the user: the columns, the first ${MODEL_ROWS} rows and the row count, or D1's error. Use it instead of d1_query to show the user rows that answer their question. Call it once per question, with the query that answers it: look up tables and columns first with d1_query (in Code Mode, execute on the D1 query endpoint), then pass those earlier queries as steps, which run first and come back with the answer. Omit sql to list the tables when the user asks what is in the database. To count the rows of several tables, count each table in its own step (SELECT count(*) FROM t), the last as the answer, not one UNION ALL query: D1 refuses a long compound SELECT (too many terms in compound SELECT). Only reads run: a write (INSERT, UPDATE, DELETE, DDL, transactions, most PRAGMAs) or more than one statement is refused without being sent; use d1_query for those, after the user agrees.`
+
 export const D1_STUDIO_TOOL_CONFIG = {
   title: 'D1 Studio',
   description: `Run read-only SQL against a D1 database and show the result as a compact, sortable table the user can copy, edit and re-run. Use it instead of d1_query to show the user rows that answer their question. Every call shows the user a new table, so call it once per question, with the query that answers it: look up tables and columns first with d1_query (in Code Mode, execute on the D1 query endpoint), then pass those earlier queries as steps, so the user sees how you got there. Show the answer with this tool even when a lookup already returned the rows. Omit sql to list the tables when the user asks what is in the database. To count the rows of several tables, count each table in its own step (SELECT count(*) FROM t), the last as the answer, not one UNION ALL query: D1 refuses a long compound SELECT (too many terms in compound SELECT). Only reads run: a write (INSERT, UPDATE, DELETE, DDL, transactions, most PRAGMAs) or more than one statement is refused without being sent; use d1_query for those, after the user agrees. The text result holds the first ${MODEL_ROWS} rows; the view shows up to ${MAX_ROWS}.`,

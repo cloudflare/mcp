@@ -300,6 +300,39 @@ describe('d1_studio', () => {
     expect(whole.status === 'rows' && whole.rows.length).toBe(150)
   })
 
+  it.each([
+    ['Code Mode', MCP_URL],
+    ['the direct tools', `${MCP_URL}?codemode=false`]
+  ])(
+    'tells a client without MCP Apps nothing of a table or card it never sees (%s)',
+    async (_, url) => {
+      // Arrange
+      const viewWords = /\b(card|view|above|table shown|shows the user|sees)\b/i
+      mockD1((sql) =>
+        sql.includes('nope')
+          ? HttpResponse.json(cfError([{ code: 7500, message: 'D1_ERROR: no such table: nope' }]), {
+              status: 400
+            })
+          : HttpResponse.json(raw(['n'], [[1]]))
+      )
+
+      // Act
+      const listed = await exports.default.fetch(modernMcpRequest(TOKEN, 'tools/list', {}, { url }))
+      const tools = ((await parseMcpResult(listed)) as { result: { tools: Tool[] } }).result.tools
+      const rows = await call({ database_id: DB, sql: 'SELECT n FROM t' }, { url })
+      const failed = await call({ database_id: DB, sql: 'SELECT * FROM nope' }, { url })
+
+      // Assert
+      const d1 = tools.find((t) => t.name === 'd1_studio')!
+      expect(d1.description).toMatch(/^Run read-only SQL against a D1 database and return the rows/)
+      expect(d1.description).not.toMatch(viewWords)
+      expect(d1._meta?.ui).toBeUndefined()
+      expect(rows.content![0]!.text).not.toMatch(viewWords)
+      expect(failed.content![0]!.text).toContain('no such table: nope')
+      expect(failed.content![0]!.text).not.toMatch(viewWords)
+    }
+  )
+
   it('serves its App resource without account data', async () => {
     const response = await exports.default.fetch(
       modernMcpRequest(TOKEN, 'resources/read', { uri: 'ui://cloudflare/d1-studio.html' })
