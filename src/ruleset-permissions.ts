@@ -1,19 +1,16 @@
+import type { EndpointAccess } from './api-permissions'
+
 /**
- * The permissions a zone Rulesets API request needs, where the spec's are wrong.
+ * The permissions a zone Rulesets API request needs, where the spec's are too broad.
  *
- * Forge merges endpoints that exist under both accounts and zones into one
- * `/{account_or_zone}/{account_or_zone_id}/…` operation, and keeps only the
- * account variant's `x-api-token-group` (checked against `openapi@5d6f585`:
- * `cloudflare/api-schemas` lists Cache Settings, Zone WAF and the other zone
- * permissions for `/zones/{zone_id}/rulesets/…`, and forge's merged operation
- * lists none of them). The zone paths `processSpec` splits back out therefore
- * claim the account permissions, such as Account Rulesets and Account WAF.
- *
- * And the spec lists one permission set for every phase, when each phase
- * belongs to one product: the Cache Rules entry point needs Cache Settings,
- * not Transform Rules. Since any one listed permission counts as enough, a
- * connection asked for `account-rulesets.read` on a Cache Rules request, and
- * one holding it was told its refusal was the user's role.
+ * In `cloudflare/api-schemas`, `/zones/{zone_id}/rulesets/…` lists 48 OAuth
+ * scopes (including `account-rulesets.*`, `magic-firewall.*`, and
+ * `l4-ddos-managed-ruleset.*`) across every phase, while the Rulesets service
+ * checks each phase's own permission downstream. Each phase belongs to one
+ * product: the Cache Rules entry point needs Cache Settings, not Transform
+ * Rules. Since any one listed scope counts as enough, a connection asked for
+ * `account-rulesets.read` on a Cache Rules request, and one holding it was told
+ * its refusal was the user's role.
  *
  * Each phase is granted by its own API token permissions (and the OAuth scopes
  * of the same names), and a ruleset fetched by ID needs the permission for its
@@ -26,15 +23,15 @@
  *   permissions that grant the phase replace the spec's;
  * - to any other zone ruleset endpoint (the phase isn't in the path, or isn't
  *   mapped), the permissions that grant zone rulesets in general
- *   ({@link ZONE_RULESET_PERMISSIONS}) replace the spec's. The spec's are the
- *   account variant's (Account Rulesets, Magic Firewall…), and keeping them
- *   made the step-up ask for `account-rulesets.*` on a zone path, which matched
- *   it by name and didn't help. No single permission wins, so the refusal lists
- *   them and asks for none. The cost: since the phase isn't known, any of them
- *   counts there (`zone-waf.read` on a Cache Rules ruleset fetched by ID), so a
- *   refusal by a connection holding one is still explained as something other
- *   than a missing scope. And an empty list from a connection holding none is
- *   refused as unproven.
+ *   ({@link ZONE_RULESET_PERMISSIONS}) replace the spec's. The spec's list
+ *   includes account scopes (Account Rulesets, Magic Firewall…), and keeping
+ *   them made the step-up ask for `account-rulesets.*` on a zone path, which
+ *   matched it by name and didn't help. No single permission wins, so the
+ *   refusal lists them and asks for none. The cost: since the phase isn't
+ *   known, any of them counts there (`zone-waf.read` on a Cache Rules ruleset
+ *   fetched by ID), so a refusal by a connection holding one is still
+ *   explained as something other than a missing scope. And an empty list from
+ *   a connection holding none is refused as unproven.
  *
  * A request the spec has no permissions for keeps none: it is left to the
  * explanation of an unlisted endpoint rather than guessed.
@@ -125,31 +122,26 @@ function zonePhaseProducts(path: string): readonly [string, ...Array<string>] | 
 }
 
 /**
- * The permissions a request needs: the spec's, corrected for zone Rulesets API
- * requests (see the module comment). Any one of them is enough.
- *
- * @param method - The request method.
- * @param path - The request path below the API base, such as
- *   `/zones/abc/rulesets/phases/http_request_cache_settings/entrypoint`.
- * @param permissions - What the spec lists, from `acceptedPermissions`.
- * @returns The permission names, or `undefined` when there are none to go by.
+ * The access a request accepts: the spec's `x-api-token-group` and
+ * `x-forge-oauth-scopes`, replaced on zone Rulesets API paths so the spec's
+ * cross-phase and account-implied scopes do not leak onto zone requests.
  */
-export function requestPermissions(
+export function requestAccess(
   method: string,
   path: string,
-  permissions: ReadonlyArray<string> | undefined
-): ReadonlyArray<string> | undefined {
-  if (permissions === undefined) {
+  access: EndpointAccess | undefined
+): EndpointAccess | undefined {
+  if (!access || (!access.permissions?.length && !access.scopes?.length)) {
     return undefined
   }
   const products = zonePhaseProducts(path)
   if (products) {
-    return withAccess(method, products)
+    return { permissions: withAccess(method, products) }
   }
   if (ZONE_RULESETS.test(path)) {
-    return withAccess(method, ZONE_RULESET_PERMISSIONS)
+    return { permissions: withAccess(method, ZONE_RULESET_PERMISSIONS) }
   }
-  return permissions
+  return access
 }
 
 /**

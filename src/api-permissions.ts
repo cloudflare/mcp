@@ -32,20 +32,64 @@ export function connectionFromAuth(auth: unknown): Connection {
   return issued.success ? { kind: 'oauth', scopes: issued.data.scope } : DIRECT_CONNECTION
 }
 
-const PermissionLabels = z.array(z.string().min(1)).min(1)
+const NonEmptyStrings = z.array(z.string().min(1)).min(1)
 
 /**
  * The API token permissions an operation accepts, from its `x-api-token-group`.
  * Any one of them is enough.
- *
- * @param operation - The operation, or anything carrying its `x-api-token-group`.
- * @returns The permission names, or `undefined` when the spec lists none.
  */
-export function acceptedPermissions(
+function acceptedPermissions(
   operation: { readonly 'x-api-token-group'?: unknown } | undefined
 ): Array<string> | undefined {
-  const labels = PermissionLabels.safeParse(operation?.['x-api-token-group'])
+  const labels = NonEmptyStrings.safeParse(operation?.['x-api-token-group'])
   return labels.success ? [...new Set(labels.data)] : undefined
+}
+
+/**
+ * The OAuth scopes an operation accepts, from its `x-forge-oauth-scopes`.
+ * Preserves the spec's least-to-most-privileged order; any one of them is enough.
+ */
+function acceptedOAuthScopes(
+  operation: { readonly 'x-forge-oauth-scopes'?: unknown } | undefined
+): Array<string> | undefined {
+  const scopes = NonEmptyStrings.safeParse(operation?.['x-forge-oauth-scopes'])
+  return scopes.success ? [...new Set(scopes.data)] : undefined
+}
+
+/**
+ * What an endpoint accepts: API token permissions (`x-api-token-group`) and
+ * OAuth scopes (`x-forge-oauth-scopes`). Any one of them is enough.
+ */
+export interface EndpointAccess {
+  /** From `x-api-token-group`: API token permission names. */
+  readonly permissions?: ReadonlyArray<string>
+  /** From `x-forge-oauth-scopes`: OAuth scope IDs, least to most privileged. */
+  readonly scopes?: ReadonlyArray<string>
+}
+
+/**
+ * Read an operation's accepted permissions and OAuth scopes from the spec.
+ *
+ * @param operation - The operation, or anything carrying its auth extensions.
+ * @returns The access metadata, or `undefined` when the spec lists neither.
+ */
+export function endpointAccess(
+  operation:
+    | {
+        readonly 'x-api-token-group'?: unknown
+        readonly 'x-forge-oauth-scopes'?: unknown
+      }
+    | undefined
+): EndpointAccess | undefined {
+  const permissions = acceptedPermissions(operation)
+  const scopes = acceptedOAuthScopes(operation)
+  if (!permissions && !scopes) {
+    return undefined
+  }
+  return {
+    ...(permissions && { permissions }),
+    ...(scopes && { scopes })
+  }
 }
 
 const SCOPE_NAMES: ReadonlyMap<string, string> = new Map(
@@ -65,7 +109,7 @@ export function isCatalogScope(scope: string): boolean {
   return SCOPE_NAMES.has(scope)
 }
 
-/** OAuth scope IDs by permission name. OAuth scopes share API token permission names. */
+/** OAuth scope IDs by permission name. Used when `x-forge-oauth-scopes` is absent. */
 const SCOPES_BY_PERMISSION: ReadonlyMap<string, ReadonlyArray<string>> = (() => {
   const scopes = new Map<string, Array<string>>()
   for (const [scope, name] of SCOPE_NAMES) {
@@ -75,17 +119,29 @@ const SCOPES_BY_PERMISSION: ReadonlyMap<string, ReadonlyArray<string>> = (() => 
 })()
 
 /**
- * Spec permission names that drifted from the catalog's. `/zones` uses the
- * dashboard's "Zone > Zone > Read" style (`Zone Zone Read`, and `Zone Zone
- * Edit` and `Zone DNS Edit` for the Write permissions), and Browser Rendering
- * was renamed Browser Run, so none would otherwise match the scope that covers it.
+ * Internal OAuth scopes (`billing:read`, `billing:write`) by permission name.
+ * `x-forge-oauth-scopes` only lists external dot-notation scopes, so endpoints
+ * that also accept internal colon-notation billing scopes keep those via their
+ * permission name.
+ */
+const INTERNAL_SCOPES_BY_PERMISSION: ReadonlyMap<string, ReadonlyArray<string>> = (() => {
+  const scopes = new Map<string, Array<string>>()
+  for (const [scope, { name }] of Object.entries(INTERNAL_OAUTH_SCOPES)) {
+    scopes.set(name, [...(scopes.get(name) ?? []), scope])
+  }
+  return scopes
+})()
+
+/**
+ * Spec permission names that drifted from the catalog's, used only when an
+ * endpoint lacks `x-forge-oauth-scopes`. `/zones` uses the dashboard's
+ * "Zone > Zone > Read" style (`Zone Zone Read`, `Zone Zone Edit`, and
+ * `Zone DNS Edit`).
  */
 const PERMISSION_ALIASES: ReadonlyMap<string, string> = new Map([
   ['Zone Zone Read', 'Zone Read'],
   ['Zone Zone Edit', 'Zone Write'],
-  ['Zone DNS Edit', 'DNS Write'],
-  ['Browser Rendering Read', 'Browser Run Read'],
-  ['Browser Rendering Write', 'Browser Run Write']
+  ['Zone DNS Edit', 'DNS Write']
 ])
 
 /** The catalog scopes named after a spec permission. */
@@ -163,6 +219,21 @@ export function findOperation<Operation>(
   return best && { template: best.entry.template, operation: best.entry.operation as Operation }
 }
 
+const ACCOUNT_OR_ZONE_PREFIX = '/{account_or_zone}/{account_or_zone_id}'
+
+/**
+ * Resolve a tool's path template to its concrete key in `permissions.json`:
+ * `/{account_or_zone}/{account_or_zone_id}/…` becomes `/accounts/{account_id}/…`
+ * or `/zones/{zone_id}/…` according to the request `path`.
+ */
+export function concreteTemplate(template: string, path: string): string {
+  if (!template.startsWith(ACCOUNT_OR_ZONE_PREFIX)) {
+    return template
+  }
+  const rest = template.slice(ACCOUNT_OR_ZONE_PREFIX.length)
+  return path.startsWith('/zones/') ? `/zones/{zone_id}${rest}` : `/accounts/{account_id}${rest}`
+}
+
 const MAX_LISTED = 8
 
 function list(items: ReadonlyArray<string>): string {
@@ -176,19 +247,23 @@ function scopeLabel(scope: string): string {
 }
 
 /**
- * Whether a connection may use an endpoint, as far as its permissions in the
- * spec and the connection's OAuth scopes tell.
+ * Whether a connection may use an endpoint, as far as its permissions and
+ * OAuth scopes in the spec and the connection's OAuth scopes tell.
  *
- * - `unlisted`: the spec lists no permissions for the endpoint.
+ * - `unlisted`: the spec lists neither permissions nor OAuth scopes for the endpoint.
  * - `direct`: the credential's permissions are unknown here.
- * - `unreachable`: no OAuth scope covers any permission the endpoint accepts.
+ * - `unreachable`: no OAuth scope available to this server covers the endpoint.
  * - `granted`: the connection holds a scope the endpoint accepts.
  * - `missing`: it holds none. `options` would each satisfy the endpoint;
  *   `scope` is the one to ask for, unless none stands out.
  */
 export type Authorization =
   | { readonly kind: 'unlisted'; readonly connection: Connection['kind'] }
-  | { readonly kind: 'direct'; readonly permissions: ReadonlyArray<string> }
+  | {
+      readonly kind: 'direct'
+      readonly permissions: ReadonlyArray<string>
+      readonly scopes?: ReadonlyArray<string>
+    }
   | { readonly kind: 'unreachable'; readonly permissions: ReadonlyArray<string> }
   | { readonly kind: 'granted'; readonly held: ReadonlyArray<string> }
   | {
@@ -209,17 +284,12 @@ function words(text: string): Set<string> {
 }
 
 /**
- * The scopes that satisfy `permissions` for a request to `path`: the account or
- * zone variant matching the path when one permission name is both
- * (`access.read` and `zone-access.read`, `account-logs.read` and `logs.read`).
- *
- * `path` is the request path, which always starts with `/accounts` or `/zones`.
- * Forge merges endpoints that exist for both into one
- * `/{account_or_zone}/{account_or_zone_id}/...` template. `src/spec-processor.ts`
- * and `src/forge-tools/plan.ts` split those back, but reading the request keeps
- * this correct without relying on them.
+ * Fallback mapping from `x-api-token-group` names to catalog OAuth scopes when
+ * `x-forge-oauth-scopes` is absent. Picks the account or zone variant matching
+ * `path` when one permission name maps to both (`access.read` and
+ * `zone-access.read`, `account-logs.read` and `logs.read`).
  */
-function acceptedScopes(path: string, permissions: ReadonlyArray<string>): Array<string> {
+function scopesFromPermissions(path: string, permissions: ReadonlyArray<string>): Array<string> {
   const [own, other] =
     path.split('/')[1] === 'zones' ? ['zone-', 'account-'] : ['account-', 'zone-']
   const accepted = new Set<string>()
@@ -232,6 +302,40 @@ function acceptedScopes(path: string, permissions: ReadonlyArray<string>): Array
     }
   }
   return [...accepted].sort()
+}
+
+interface ResolvedOAuthScopes {
+  readonly accepted: ReadonlyArray<string>
+  readonly requestable: ReadonlyArray<string>
+}
+
+/**
+ * The OAuth scopes an endpoint accepts:
+ * - `accepted`: every OAuth scope the endpoint accepts (used to check whether
+ *   the connection already holds one), including internal scopes (`billing:read`,
+ *   `billing:write`) that `x-forge-oauth-scopes` omits because it only lists
+ *   external dot-notation scopes.
+ * - `requestable`: the subset in this server's catalog ({@link isCatalogScope}),
+ *   which are the only scopes this server can offer or challenge for.
+ *
+ * Uses `x-forge-oauth-scopes` directly when present, keeping the spec's
+ * least-to-most-privileged order. Falls back to `x-api-token-group` name
+ * matching only when `x-forge-oauth-scopes` is absent (such as billing
+ * endpoints, `/zones`, and routes where the spec omits it).
+ */
+function oauthScopesFor(path: string, access: EndpointAccess): ResolvedOAuthScopes {
+  if (access.scopes && access.scopes.length > 0) {
+    const accepted = new Set(access.scopes)
+    for (const permission of access.permissions ?? []) {
+      for (const scope of INTERNAL_SCOPES_BY_PERMISSION.get(permission) ?? []) {
+        accepted.add(scope)
+      }
+    }
+    const all = [...accepted]
+    return { accepted: all, requestable: all.filter(isCatalogScope) }
+  }
+  const derived = access.permissions ? scopesFromPermissions(path, access.permissions) : []
+  return { accepted: derived, requestable: derived }
 }
 
 /**
@@ -267,7 +371,7 @@ export interface EndpointRequest {
   /** The request path below the API base, such as `/zones/abc/access/apps`. */
   readonly path: string
   /**
-   * The endpoint's path template, such as `/{account_or_zone}/{account_or_zone_id}/access/apps`.
+   * The endpoint's path template, such as `/zones/{zone_id}/access/apps`.
    * Defaults to `path` when the endpoint isn't known.
    */
   readonly template?: string
@@ -281,36 +385,40 @@ export interface EndpointRequest {
 /**
  * Decide whether a connection may use an endpoint.
  *
- * The request path picks the account or zone variant of a scope; the template
- * picks between alternatives by name, without IDs or resource names in the way.
+ * Uses `x-forge-oauth-scopes` directly when listed, falling back to
+ * `x-api-token-group` name mapping when absent. The template picks between
+ * alternatives by name, without IDs or resource names in the way.
  *
  * @param connection - The credential that made the request.
  * @param request - The method, request path and endpoint template.
- * @param permissions - What the endpoint accepts, from {@link acceptedPermissions}.
+ * @param access - What the endpoint accepts, from {@link endpointAccess}.
  * @returns The decision.
  */
 export function authorize(
   connection: Connection,
   { method, path, template = path, askFor }: EndpointRequest,
-  permissions: ReadonlyArray<string> | undefined
+  access: EndpointAccess | undefined
 ): Authorization {
-  if (!permissions) {
+  const permissions = access?.permissions?.length ? access.permissions : undefined
+  const scopes = access?.scopes?.length ? access.scopes : undefined
+  if (!permissions && !scopes) {
     return { kind: 'unlisted', connection: connection.kind }
   }
   if (connection.kind === 'direct') {
-    return { kind: 'direct', permissions }
+    return { kind: 'direct', permissions: permissions ?? [], ...(scopes && { scopes }) }
   }
-  const options = acceptedScopes(path, permissions)
-  if (options.length === 0) {
-    return { kind: 'unreachable', permissions }
-  }
-  const held = options.filter((scope) => connection.scopes.includes(scope))
+  const { accepted, requestable } = oauthScopesFor(path, { permissions, scopes })
+  const held = accepted.filter((scope) => connection.scopes.includes(scope))
   if (held.length > 0) {
     return { kind: 'granted', held }
   }
-  const preferred = askFor && acceptedScopes(path, askFor).filter((s) => options.includes(s))
-  const pool = preferred && preferred.length > 0 ? preferred : options
-  return { kind: 'missing', options, scope: scopeToAskFor(method, template, pool) }
+  if (requestable.length === 0) {
+    return { kind: 'unreachable', permissions: permissions ?? [] }
+  }
+  const preferred =
+    askFor && scopesFromPermissions(path, askFor).filter((s) => requestable.includes(s))
+  const pool = preferred && preferred.length > 0 ? preferred : requestable
+  return { kind: 'missing', options: requestable, scope: scopeToAskFor(method, template, pool) }
 }
 
 /** Whether Cloudflare refused the request. It answers a missing scope with 401 or 403, inconsistently. */
@@ -350,18 +458,26 @@ export function explainRefusal(status: 401 | 403, authorization: Authorization):
       return 'The API spec lists no permissions for this endpoint. HTTP 403 means the credential was accepted but is not allowed to do this, so reconnecting with the same permissions will not help. Check the endpoint’s documentation.'
 
     case 'direct': {
-      const named = authorization.permissions.map((name) => {
-        const ids = scopesForPermission(name)
-        return ids.length > 0 ? `${name} (${ids.map((id) => `\`${id}\``).join(' or ')})` : name
-      })
-      const needs = `This endpoint needs one of these permissions: ${list(named)}. Add one to the token.`
+      const needs =
+        authorization.permissions.length > 0
+          ? `This endpoint needs one of these permissions: ${list(
+              authorization.permissions.map((name) => {
+                const ids = scopesForPermission(name)
+                return ids.length > 0
+                  ? `${name} (${ids.map((id) => `\`${id}\``).join(' or ')})`
+                  : name
+              })
+            )}. Add one to the token.`
+          : `This endpoint needs one of these OAuth scopes: ${list((authorization.scopes ?? []).map(scopeLabel))}.`
       return status === 401
         ? `${needs} If the token already has one, check that it is valid and has not expired.`
         : needs
     }
 
     case 'unreachable':
-      return `No OAuth scope covers this endpoint, so OAuth connections cannot use it. Connect with an API token that has one of these permissions instead: ${list(authorization.permissions)}.`
+      return authorization.permissions.length > 0
+        ? `No OAuth scope covers this endpoint, so OAuth connections cannot use it. Connect with an API token that has one of these permissions instead: ${list(authorization.permissions)}.`
+        : 'No OAuth scope covers this endpoint, so OAuth connections cannot use it. Connect with an API token instead.'
 
     case 'missing':
       return `This connection was not granted a scope this endpoint accepts. Reconnect and grant one of: ${list(authorization.options.map(scopeLabel))}.`
@@ -376,17 +492,18 @@ export function explainRefusal(status: 401 | 403, authorization: Authorization):
 }
 
 /**
- * Permissions that the baseline `user:read` and `account:read` scopes, which
- * sit outside the catalog, grant for some endpoints. Measured with a connection
- * holding only those: `/accounts/{account_id}/members` and `/roles` (Account
- * Settings Read), `/memberships` and `/user/invites` (Memberships Read), and
- * `/user` (User Details Read) all answer with data. Other endpoints accepting
- * the same permissions refuse, so these never count as held for a refusal.
+ * Scopes whose endpoints the baseline `user:read` and `account:read` scopes
+ * (which sit outside the catalog) grant in some cases. Measured with a
+ * connection holding only those: `/accounts/{account_id}/members` and `/roles`
+ * (`account-settings.read`), `/memberships` and `/user/invites`
+ * (`memberships.read`), and `/user` (`user-details.read`) all answer with data.
+ * Other endpoints accepting the same scopes refuse, so these never count as
+ * held for a refusal.
  */
-const SOMETIMES_BASELINE_PERMISSIONS: ReadonlySet<string> = new Set([
-  'Account Settings Read',
-  'Memberships Read',
-  'User Details Read'
+const SOMETIMES_BASELINE_SCOPES: ReadonlySet<string> = new Set([
+  'account-settings.read',
+  'memberships.read',
+  'user-details.read'
 ])
 
 /**
@@ -404,17 +521,12 @@ const SOMETIMES_BASELINE_PERMISSIONS: ReadonlySet<string> = new Set([
  *
  * @param method - The request method.
  * @param authorization - The decision for the request, from {@link authorize}.
- * @param permissions - What the endpoint accepts, from {@link acceptedPermissions}.
  * @returns `true` when an empty list proves nothing.
  */
-export function emptyListProvesNothing(
-  method: string,
-  authorization: Authorization,
-  permissions: ReadonlyArray<string> | undefined
-): boolean {
+export function emptyListProvesNothing(method: string, authorization: Authorization): boolean {
   return (
     method.toUpperCase() === 'GET' &&
     authorization.kind === 'missing' &&
-    !permissions?.some((permission) => SOMETIMES_BASELINE_PERMISSIONS.has(permission))
+    !authorization.options.some((scope) => SOMETIMES_BASELINE_SCOPES.has(scope))
   )
 }

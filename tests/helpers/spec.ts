@@ -22,9 +22,14 @@ export async function seedSpec(paths: SpecPaths, products: string[] = ['workers'
           Object.fromEntries(
             Object.entries(operations).map(([method, operation]) => [
               method,
-              operation['x-api-token-group']
-                ? { 'x-api-token-group': operation['x-api-token-group'] }
-                : {}
+              {
+                ...(operation['x-api-token-group'] && {
+                  'x-api-token-group': operation['x-api-token-group']
+                }),
+                ...(operation['x-forge-oauth-scopes'] && {
+                  'x-forge-oauth-scopes': operation['x-forge-oauth-scopes']
+                })
+              }
             ])
           )
         ])

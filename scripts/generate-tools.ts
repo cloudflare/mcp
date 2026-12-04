@@ -51,19 +51,27 @@ function buildSpecArtifacts(rawSpec: Record<string, unknown>): Record<SpecArtifa
   }
 }
 
-/** Each operation's `x-api-token-group`, by path template and method. */
+/** Each operation's `x-api-token-group` and `x-forge-oauth-scopes`, by path template and method. */
 function permissionPaths(
   paths: Record<string, Record<string, OperationInfo>>
-): Record<string, Record<string, Pick<OperationInfo, 'x-api-token-group'>>> {
+): Record<
+  string,
+  Record<string, Pick<OperationInfo, 'x-api-token-group' | 'x-forge-oauth-scopes'>>
+> {
   return Object.fromEntries(
     Object.entries(paths).map(([path, operations]) => [
       path,
       Object.fromEntries(
         Object.entries(operations).map(([method, operation]) => [
           method,
-          operation['x-api-token-group']
-            ? { 'x-api-token-group': operation['x-api-token-group'] }
-            : {}
+          {
+            ...(operation['x-api-token-group'] && {
+              'x-api-token-group': operation['x-api-token-group']
+            }),
+            ...(operation['x-forge-oauth-scopes'] && {
+              'x-forge-oauth-scopes': operation['x-forge-oauth-scopes']
+            })
+          }
         ])
       )
     ])
@@ -121,7 +129,8 @@ try {
   forge(['generate', normalized, '--target', 'mcp', '--out', out])
 
   const before = toolNames(OUT)
-  const permissionsBefore = withPermissions(OUT)
+  const permissionsBefore = withExtension(OUT, 'x-api-token-group')
+  const scopesBefore = withExtension(OUT, 'x-forge-oauth-scopes')
   rmSync(OUT, { recursive: true, force: true })
   renameSync(out, OUT)
   writeFileSync(join(OUT, 'source.json'), `${JSON.stringify({ commit }, null, 2)}\n`)
@@ -132,16 +141,24 @@ try {
     writeFileSync(join(SPEC_OUT, `${name}.txt`), asciiJson(text))
   }
   const after = toolNames(OUT)
-  const permissionsAfter = withPermissions(OUT)
+  const permissionsAfter = withExtension(OUT, 'x-api-token-group')
+  const scopesAfter = withExtension(OUT, 'x-forge-oauth-scopes')
 
   const added = [...after].filter((name) => !before.has(name)).sort()
   const removed = [...before].filter((name) => !after.has(name)).sort()
   console.log(`${after.size} tools: ${added.length} added, ${removed.length} removed`)
   console.log(`Tools with permissions: ${permissionsBefore} -> ${permissionsAfter}`)
+  console.log(`Tools with OAuth scopes: ${scopesBefore} -> ${scopesAfter}`)
   if (values.summary) {
     writeFileSync(
       values.summary,
-      summary(after.size, added, removed, { before: permissionsBefore, after: permissionsAfter })
+      summary(
+        after.size,
+        added,
+        removed,
+        { before: permissionsBefore, after: permissionsAfter },
+        { before: scopesBefore, after: scopesAfter }
+      )
     )
   }
 } finally {
@@ -206,14 +223,15 @@ function inheritAccountOrZonePermissions(spec: Record<string, unknown>): void {
   }
 }
 
-/** How many generated tools in `dir` list the permissions they accept. */
-function withPermissions(dir: string): number {
+/** How many generated tools in `dir` carry `extension`. */
+function withExtension(dir: string, extension: string): number {
   let count = 0
   if (!existsSync(dir)) return count
+  const pattern = new RegExp(`^ {8}"${extension}": `, 'gm')
   for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
     if (entry.isFile() && entry.name === 'tools.ts') {
       const source = readFileSync(join(entry.parentPath, entry.name), 'utf8')
-      count += source.match(/^ {8}"x-api-token-group": /gm)?.length ?? 0
+      count += source.match(pattern)?.length ?? 0
     }
   }
   return count
@@ -236,17 +254,22 @@ function summary(
   count: number,
   added: string[],
   removed: string[],
-  permissions: { before: number; after: number }
+  permissions: { before: number; after: number },
+  scopes: { before: number; after: number }
 ): string {
   const list = (names: string[]) => names.map((name) => `- \`${name}\``).join('\n')
-  // Refusal explanations and scope step-up read each tool's permissions, so a
-  // spec that drops them breaks both. The Forge release openapi@67443a2 dropped 90%.
-  const dropped = permissions.after < permissions.before * PERMISSIONS_DROP_WARNING
+  // Refusal explanations and scope step-up read each tool's permissions and
+  // OAuth scopes, so a spec that drops them breaks both. The Forge release
+  // openapi@67443a2 dropped 90%.
+  const dropped =
+    permissions.after < permissions.before * PERMISSIONS_DROP_WARNING ||
+    scopes.after < scopes.before * PERMISSIONS_DROP_WARNING
   return [
     `${count} tools: ${added.length} added, ${removed.length} removed.`,
     `Tools with permissions (\`x-api-token-group\`): ${permissions.before} → ${permissions.after}.`,
+    `Tools with OAuth scopes (\`x-forge-oauth-scopes\`): ${scopes.before} → ${scopes.after}.`,
     dropped
-      ? "\n**Warning:** this commit drops the permissions of many tools. Refusal explanations and scope step-up need them, in Code Mode too. Don't merge it until the spec is fixed."
+      ? "\n**Warning:** this commit drops the permissions or OAuth scopes of many tools. Refusal explanations and scope step-up need them, in Code Mode too. Don't merge it until the spec is fixed."
       : '',
     removed.length > 0
       ? `\n**Removed** (clients calling these will get "not found"):\n\n${list(removed)}`

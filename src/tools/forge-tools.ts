@@ -10,7 +10,7 @@ import type {
 import type { FormatToolResult } from '../truncate'
 import { fetchWithRetry } from '../utils/fetch-retry'
 import { rateLimitHint } from '../rate-limit'
-import { getForgeToolList } from '../isolate-cache'
+import { getForgeToolList, getPermissionPaths } from '../isolate-cache'
 import {
   autoResolvedAccountId,
   missingAccountMessage,
@@ -22,15 +22,15 @@ import { DOCS_TOOL, runDocsTool } from './docs-search'
 import { WHOAMI_TOOL, WhoamiInputSchema, runWhoamiTool } from './whoami'
 import { SUBMIT_FEEDBACK_TOOL, feedbackTools, runSubmitFeedbackTool } from './submit-feedback'
 import type { AuthProps } from '../auth/types'
-import { acceptedPermissions } from '../api-permissions'
+import { concreteTemplate, endpointAccess, findOperation } from '../api-permissions'
 import type { Connection } from '../api-permissions'
 import { apiCallResult } from './api-call-result'
-import { permissionsToAskFor, requestPermissions } from '../ruleset-permissions'
+import { permissionsToAskFor, requestAccess } from '../ruleset-permissions'
 import { toolError } from './tool-error'
 import { binaryContent, bodyValue, readResponse } from './response-body'
 import type { ScopeChallenge } from '../scope-challenge'
 import type { CallPlan } from '../forge-tools/plan'
-import { FORGE_ACCOUNT_DISCOVERY_GUIDANCE, PERMISSIONS_EXTENSION } from '../forge-tools/policy'
+import { FORGE_ACCOUNT_DISCOVERY_GUIDANCE } from '../forge-tools/policy'
 import { policyRefusalHint, subscriptionCreate } from '../policy-guards'
 import { DECLINED_HINT, askToConfirm, canConfirm, confirmationOf } from '../charge-confirmation'
 
@@ -184,16 +184,21 @@ async function callForgeTool(
   }
 
   const path = new URL(plan.url).pathname.slice(new URL(env.CLOUDFLARE_API_BASE).pathname.length)
+  // Resolve the tool's concrete route in permissions.json so merged
+  // /{account_or_zone} tools get the account or zone route's own
+  // x-forge-oauth-scopes and partial-segment templates (such as `{scan_id}.png`)
+  // match directly without scanning.
+  const paths = getPermissionPaths()
+  const template = concreteTemplate(plan.template, path)
+  const operation =
+    paths[template]?.[plan.method.toLowerCase()] ??
+    findOperation(paths, plan.method, path)?.operation
   const toolResult = apiCallResult(
     {
       method: plan.method,
       path,
-      template: plan.template,
-      permissions: requestPermissions(
-        plan.method,
-        path,
-        acceptedPermissions({ [PERMISSIONS_EXTENSION]: plan.permissions })
-      ),
+      template,
+      access: requestAccess(plan.method, path, endpointAccess(operation)),
       askFor: permissionsToAskFor(plan.method, path),
       status: response.status,
       body: result
