@@ -33,7 +33,7 @@ import {
   type CardState
 } from '../src/d1-studio/app/machines'
 import { foldSql, wrapOnlyAtClauses } from '../src/d1-studio/app/sql-fold'
-import { canReadMore, sliceSql } from '../src/d1-studio/app/run'
+import { canReadMore, runRead, sliceSql } from '../src/d1-studio/app/run'
 import { rawOutcome } from '../src/d1-studio/raw'
 import {
   classifyStatement,
@@ -816,5 +816,29 @@ describe('the console’s schema read', () => {
       }
     ])
     expect(schema.more).toBe(210)
+  })
+})
+
+describe('runRead', () => {
+  it('says the server’s 1 MB App cap in D1’s terms: what to change in the query', async () => {
+    // Arrange
+    const app = {
+      callServerTool: () =>
+        Promise.resolve({
+          isError: true,
+          content: [
+            { type: 'text', text: 'The response was larger than 1 MB, the most an App reads.' }
+          ]
+        })
+    } as unknown as Parameters<typeof runRead>[0]
+    const database = { accountId: 'a', id: 'd', name: 'bench' }
+
+    // Act
+    const read = runRead(app, database, 'SELECT * FROM events')
+
+    // Assert
+    await expect(read).rejects.toThrow(
+      'D1 answered more than 1 MB. Add a LIMIT or select fewer columns.'
+    )
   })
 })

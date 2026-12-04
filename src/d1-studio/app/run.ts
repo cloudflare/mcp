@@ -114,6 +114,10 @@ export async function runRead(
       return outcome
     }
   }
+  // The server's cap on what an App reads (MAX_READ_BYTES), in D1's terms: what to change in the query.
+  if (/^The response was larger than \d+ MB, the most an App reads\./.test(text)) {
+    throw new Error('D1 answered more than 1 MB. Add a LIMIT or select fewer columns.')
+  }
   // The server's error is written for the model (the request, Cloudflare's JSON): the view says it plainly.
   throw new Error(errorSentence(text).text)
 }

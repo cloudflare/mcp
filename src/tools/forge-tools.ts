@@ -318,7 +318,7 @@ async function callForgeTool(
   const read = maxBytes === undefined ? response : await bufferedWithin(response, maxBytes)
   if (!read) {
     return toolError(
-      `The response was larger than ${(maxBytes ?? 0) / (1024 * 1024)} MB, the most an App reads. Ask for fewer rows or columns (a LIMIT).`
+      `The response was larger than ${(maxBytes ?? 0) / (1024 * 1024)} MB, the most an App reads.`
     )
   }
   const body = await readResponse(read)

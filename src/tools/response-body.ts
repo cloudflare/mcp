@@ -56,7 +56,13 @@ export async function bufferedWithin(
       chunks.push(part.value)
     }
   }
-  return new Response(new Blob(chunks), { status: response.status, headers: response.headers })
+  // A 204, 205 or 304 can't carry a body, not even an empty one.
+  const noBody = [204, 205, 304].includes(response.status)
+  return new Response(noBody ? null : new Blob(chunks), {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers
+  })
 }
 
 export async function readResponse(response: Response): Promise<ResponseBody> {
