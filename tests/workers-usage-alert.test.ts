@@ -289,6 +289,12 @@ describe.each([
     expect(result?.structuredContent).toMatchObject({ userEmail: 'me@example.com' })
   })
 
+  it('names the account the card writes to, from the session’s account list (review, acoyfellow)', async () => {
+    mockApi()
+    const named = await call({ as_of: AS_OF }, url)
+    expect(named?.structuredContent).toMatchObject({ accountId: ACCOUNT, accountName: 'Usage Co' })
+  })
+
   it('starts the threshold at a limit the user named', async () => {
     mockApi()
     const result = await call({ as_of: AS_OF, limit: 2_000_000_000 }, url)
