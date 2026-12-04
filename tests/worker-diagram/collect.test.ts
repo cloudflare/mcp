@@ -1,7 +1,13 @@
 import { env, exports } from 'cloudflare:workers'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { closestWorkerNames, collectWorkerDiagram } from '../../src/worker-diagram/collect'
+import {
+  closestWorkerNames,
+  collectWorkerDiagram,
+  DIAGRAM_DEADLINE_MS,
+  LOOKUP_TIMEOUT_MS,
+  lookupWindow
+} from '../../src/worker-diagram/collect'
 import worker from '../../src/index'
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import {
@@ -1529,6 +1535,18 @@ describe('a Worker name found in none of the sign-in’s accounts', () => {
         }
       ]
     })
+  })
+})
+
+describe('one deadline for the whole call', () => {
+  // Sam's review: the account lookup ran before the 45 s collection deadline started, so a
+  // slow call could reach ~55 s, close to the TS SDK's 60 s timeout.
+  it('gives a lookup its own cap, cut to what is left of the call', () => {
+    const start = 1_000_000
+    const deadlineAt = start + DIAGRAM_DEADLINE_MS
+    expect(lookupWindow(deadlineAt, start)).toBe(LOOKUP_TIMEOUT_MS)
+    expect(lookupWindow(deadlineAt, deadlineAt - 3_000)).toBe(3_000)
+    expect(lookupWindow(deadlineAt, deadlineAt + 1)).toBe(0)
   })
 })
 

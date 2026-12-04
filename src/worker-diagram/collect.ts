@@ -196,7 +196,8 @@ async function inParallel<T>(items: Array<T>, limit: number, run: (item: T) => P
 async function findWorkerAccount(
   scriptName: string,
   context: CollectorContext,
-  signal: AbortSignal
+  signal: AbortSignal,
+  deadlineAt: number
 ): Promise<string | CallToolResult> {
   const { props, scopeChallenge } = context
   if (props.type === 'account_token') {
@@ -207,7 +208,7 @@ async function findWorkerAccount(
     // The grant keeps no list for a sign-in with too many accounts, only their count.
     return failure(props.accountCount ? DIAGRAM_ERRORS.tooManyAccounts : DIAGRAM_ERRORS.noAccounts)
   }
-  const reader = apiReader(context, AbortSignal.any([signal, AbortSignal.timeout(10_000)]), CALLER)
+  const reader = apiReader(context, lookupSignal(signal, deadlineAt), CALLER)
   const probes = await Promise.all(
     accounts.map(async (account) => {
       try {
@@ -259,7 +260,8 @@ async function findWorkerAccount(
   const names = await workerNamesIn(
     accounts.map((account) => account.id),
     context,
-    signal
+    signal,
+    deadlineAt
   )
   if (signal.aborted) {
     return failure(DIAGRAM_ERRORS.cancelled)
@@ -327,11 +329,12 @@ const ScriptNames = z.object({
 async function workerNamesIn(
   accountIds: ReadonlyArray<string>,
   context: CollectorContext,
-  signal: AbortSignal
+  signal: AbortSignal,
+  deadlineAt: number
 ): Promise<Array<string>> {
   const reader = apiReader(
     { ...context, scopeChallenge: new ScopeChallenge(undefined) },
-    AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+    lookupSignal(signal, deadlineAt),
     CALLER
   )
   const lists = await Promise.all(
@@ -415,14 +418,31 @@ const WorkerServiceReferences = z.object({ workers: z.array(z.object({ name: Lab
 const WORKER_INVENTORY_PAGE_SIZE = 100
 const WORKER_INVENTORY_PAGE_LIMIT = 5
 
+/** How long one call may take, account lookup included: well inside the TS SDK's 60 s timeout. */
+export const DIAGRAM_DEADLINE_MS = 45_000
+/** The most an account lookup or a name lookup may take, within what's left of the deadline. */
+export const LOOKUP_TIMEOUT_MS = 10_000
+
+/** The ms a lookup may take now: its own cap, cut to what's left of the call's deadline. */
+export function lookupWindow(deadlineAt: number, now = Date.now()): number {
+  return Math.max(0, Math.min(LOOKUP_TIMEOUT_MS, deadlineAt - now))
+}
+
+function lookupSignal(signal: AbortSignal, deadlineAt: number): AbortSignal {
+  return AbortSignal.any([signal, AbortSignal.timeout(lookupWindow(deadlineAt))])
+}
+
 /** Request-local bounds only. An external admission gate must enforce any run-wide approval. */
 export async function collectWorkerDiagram(
   requested: DiagramInput,
   { signal, ...context }: CollectorContext & { signal: AbortSignal }
 ): Promise<CallToolResult> {
   const { props, connection, scopeChallenge } = context
+  // One deadline for the whole call: the account lookup spends from it (sam-huckaby's review).
+  const deadlineAt = Date.now() + DIAGRAM_DEADLINE_MS
   const account =
-    requested.account_id ?? (await findWorkerAccount(requested.script_name, context, signal))
+    requested.account_id ??
+    (await findWorkerAccount(requested.script_name, context, signal, deadlineAt))
   if (typeof account !== 'string') {
     return account
   }
@@ -432,10 +452,9 @@ export async function collectWorkerDiagram(
   }
 
   const controller = new AbortController()
-  const deadlineAt = Date.now() + 45_000
   const abort = () => controller.abort()
   signal.addEventListener('abort', abort, { once: true })
-  const timer = setTimeout(abort, 45_000)
+  const timer = setTimeout(abort, Math.max(0, deadlineAt - Date.now()))
   const rootReader = apiReader({ props, connection, scopeChallenge }, controller.signal, CALLER)
   // A scratch challenge: a refused secondary read explains itself but records no step-up.
   const reader = apiReader(
@@ -1314,7 +1333,7 @@ export async function collectWorkerDiagram(
       return failure(DIAGRAM_ERRORS.cancelled)
     }
     if (rootMissing) {
-      const names = await workerNamesIn([input.account_id], context, signal)
+      const names = await workerNamesIn([input.account_id], context, signal, deadlineAt)
       if (signal.aborted) {
         return failure(DIAGRAM_ERRORS.cancelled)
       }
