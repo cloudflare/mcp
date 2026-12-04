@@ -38,7 +38,16 @@ const Coverage = z.discriminatedUnion('state', [
     reasons: z.array(IncompleteReason).min(1).max(8),
     omittedVersions: z.number().int().positive().max(3200).optional()
   }),
-  z.strictObject({ state: z.literal('denied'), reads: Reads }),
+  z.strictObject({
+    state: z.literal('denied'),
+    reads: Reads,
+    /** The OAuth scope that would let this connection read the category, when one stands out. */
+    scope: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9._:-]*$/)
+      .max(64)
+      .optional()
+  }),
   z.strictObject({ state: z.literal('unsupported'), reads: z.literal(0) }),
   z.strictObject({ state: z.literal('failed'), reads: Reads }),
   z.strictObject({

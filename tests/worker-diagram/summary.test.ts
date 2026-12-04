@@ -112,6 +112,13 @@ describe('workers_diagram for a client that draws no view', () => {
     expect(text).not.toMatch(PICTURE_WORDING)
   })
 
+  it('says which scope to grant for a refused category', () => {
+    const text = workerDiagramText(
+      diagram({ coverage: { d1Names: { state: 'denied', reads: 1, scope: 'd1.read' } } })
+    )
+    expect(text).toContain('not readable with this sign-in; grant d1.read')
+  })
+
   it('says when everything was read in full', () => {
     const text = workerDiagramText(diagram())
     expect(text).toContain('Every category was read in full.')

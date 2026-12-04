@@ -831,6 +831,33 @@ describe('Worker diagram collector through the real Worker', () => {
     expect(JSON.stringify(result)).not.toContain('secret-error-body')
   })
 
+  it.each([DIRECT_URL, MCP_URL])(
+    'names the scope an OAuth connection lacks for a refused optional read at %s',
+    async (url) => {
+      const token = await connectWithOAuth(
+        ['user:read', 'account:read', 'workers-scripts.read', 'zone.read'],
+        { id: ACCOUNT, name: 'Synthetic' }
+      )
+      configured({ bindings: [{ type: 'd1', name: 'DB', database_id: 'synthetic-d1' }] })
+      const refused = () =>
+        HttpResponse.json(cfError([{ code: 10000, message: 'secret-error-body' }]), {
+          status: 403
+        })
+      server.use(
+        http.get(`${API_BASE}/accounts/${ACCOUNT}/d1/database`, refused),
+        // Custom domains accept workers-scripts.read, which the connection holds: a role refusal.
+        http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/domains`, refused)
+      )
+      const result = (await call(token, input, '', url)).result!
+      const diagram = WorkerDiagramSchema.parse(result.structuredContent)
+      // Sam's review: a refused category says what to grant, since only root reads step up.
+      expect(diagram.coverage.d1Names).toEqual({ state: 'denied', reads: 1, scope: 'd1.read' })
+      expect(diagram.coverage.customDomains).toEqual({ state: 'denied', reads: 1 })
+      expect(result._meta?.['mcp/www_authenticate']).toBeUndefined()
+      expect(JSON.stringify(result)).not.toContain('secret-error-body')
+    }
+  )
+
   it.each([401, 403])(
     'keeps a bounded non-JSON direct-token HTTP %i denial safe',
     async (status) => {

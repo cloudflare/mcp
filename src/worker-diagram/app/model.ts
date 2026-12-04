@@ -303,7 +303,7 @@ function describeCoverage(entry: CoverageEntry): string {
     case 'partial':
       return `Partial (${entry.reasons.join(', ')}${entry.omittedVersions ? `, ${entry.omittedVersions} omitted` : ''})`
     case 'denied':
-      return 'No access'
+      return entry.scope ? `No access (needs ${entry.scope})` : 'No access'
     case 'unsupported':
       return 'Not read by this tool'
     case 'failed':
@@ -431,9 +431,25 @@ export function coverageBannerText(graph: WorkerDiagram): string {
         return `Part of ${list} wasn’t read.`
     }
   }
+  // The scopes the refused categories ask for: granting them fills those categories in.
+  const scopes = [
+    ...new Set(
+      Object.values(graph.coverage).flatMap((entry) =>
+        entry.state === 'denied' && entry.scope ? [entry.scope] : []
+      )
+    )
+  ]
   const sentences = causes.flatMap((cause) => {
     const names = byCause.get(cause)
-    return names ? [sentence(cause, names)] : []
+    if (!names) {
+      return []
+    }
+    return cause === 'denied' && scopes.length
+      ? [
+          sentence(cause, names),
+          `Grant ${listOf(scopes)} to see ${names.length === 1 && SINGULAR_GAP_NAMES.has(names[0]) ? 'it' : 'them'}.`
+        ]
+      : [sentence(cause, names)]
   })
   const anyReadInFull = Object.values(graph.coverage).some((entry) => entry.state === 'complete')
   return [...sentences, ...(anyReadInFull ? ['Everything else was read in full.'] : [])].join(' ')

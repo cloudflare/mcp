@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { env } from 'cloudflare:workers'
 import type { CallToolResult } from '@modelcontextprotocol/server'
 import type { AuthProps } from '../auth/types'
+import { authorize, isCatalogScope } from '../api-permissions'
 import type { Connection } from '../api-permissions'
 import type { CallPlan } from '../forge-tools/plan'
 import { ApiReadError, apiReader } from '../mcp-apps/api-read'
@@ -96,7 +97,9 @@ class RateLimited extends Error {
 class ReadFailure extends Error {
   constructor(
     readonly denied = false,
-    readonly status?: number
+    readonly status?: number,
+    /** For a refused read, the OAuth scope the connection lacks, as authorize() names it. */
+    readonly scope?: string
   ) {
     super('readFailure')
   }
@@ -509,7 +512,7 @@ export async function collectWorkerDiagram(
   /**
    * One budgeted GET. A refusal of a `root` read (the account, the Worker's settings) steps up
    * when the connection lacks a scope, since nothing can be drawn without it; any other read's
-   * refusal is its category's `denied`, which names the scope, and keeps the rest of the map.
+   * refusal is its category's `denied`, which names the scope the connection lacks when one stands out, and keeps the rest of the map.
    */
   async function read(
     op: Operation,
@@ -581,7 +584,12 @@ export async function collectWorkerDiagram(
         // fetchWithRetry already waited out a short hold; a longer one ends the run with its wait.
         throw new RateLimited(capped(error.result))
       }
-      throw new ReadFailure(error.status === 401 || error.status === 403, error.status)
+      const denied = error.status === 401 || error.status === 403
+      throw new ReadFailure(
+        denied,
+        error.status,
+        denied ? missingScope(plan, expectedPath) : undefined
+      )
     }
     if (signal.aborted) {
       throw new Stop('cancelled')
@@ -593,6 +601,20 @@ export async function collectWorkerDiagram(
       throw new ReadFailure()
     }
     return envelope
+  }
+
+  /** The one catalog scope a refused read asks for, so a `denied` category can say what to grant. */
+  function missingScope(plan: Extract<CallPlan, { kind: 'request' }>, path: string) {
+    const authorization = authorize(
+      connection,
+      { method: 'GET', path, template: plan.template },
+      plan.permissions
+    )
+    return authorization.kind === 'missing' &&
+      authorization.scope &&
+      isCatalogScope(authorization.scope)
+      ? authorization.scope
+      : undefined
   }
 
   const accountPath = { account_id: input.account_id }
@@ -695,7 +717,9 @@ export async function collectWorkerDiagram(
                   reasons: [...new Set<Reason>([...reasons, 'readFailure'])]
                 }
               : {
-                  state: isReadFailure(error) && error.denied ? 'denied' : 'failed',
+                  ...(isReadFailure(error) && error.denied
+                    ? { state: 'denied', ...(error.scope && { scope: error.scope }) }
+                    : { state: 'failed' }),
                   reads: attempts - start
                 }
         }

@@ -139,7 +139,7 @@ function gap(coverage: Coverage): string | undefined {
     case 'partial':
       return `partly read: ${coverage.reasons.map((reason) => REASONS[reason]).join(', ')}`
     case 'denied':
-      return 'not readable with this sign-in'
+      return `not readable with this sign-in${coverage.scope ? `; grant ${coverage.scope}` : ''}`
     case 'failed':
       return 'could not be read'
     case 'notAttempted':

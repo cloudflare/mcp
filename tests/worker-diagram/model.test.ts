@@ -155,6 +155,25 @@ describe('the coverage banner and gap notes', () => {
     expect(model.coverage.footerPrimary).toBe('Configuration, not live traffic')
   })
 
+  it('says which scope to grant for a refused category that names one', async () => {
+    const diagram = await fullyReadDiagram()
+    const denied = {
+      ...diagram,
+      coverage: {
+        ...diagram.coverage,
+        queues: { state: 'denied' as const, reads: 1, scope: 'queues.read' },
+        d1Names: { state: 'denied' as const, reads: 1, scope: 'd1.read' },
+        deadLetters: { state: 'denied' as const, reads: 1, scope: 'queues.read' }
+      }
+    }
+
+    const model = buildCompactModel(denied)
+
+    expect(model.coverage.bannerText).toBe(
+      'Queues, dead-letter queues and D1 names aren’t shown: this sign-in can’t read them. Grant d1.read and queues.read to see them. Everything else was read in full.'
+    )
+  })
+
   it('puts each cause in its own sentence: no access, couldn’t read, stopped early', async () => {
     const diagram = await fullyReadDiagram()
     const mixed = {
