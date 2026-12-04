@@ -66,7 +66,7 @@ import {
   hostAbilities,
   readRows,
   readSlice,
-  runRead,
+  runViewRead,
   sendToChat,
   studioUrl
 } from './run'
@@ -401,7 +401,7 @@ export function useRunEffects(
     if (run.status === 'running') {
       const abort = new AbortController()
       const startedAt = Date.now()
-      const outcome = runRead(env.app, env.database, run.sql, abort.signal)
+      const outcome = runViewRead(env.app, env.database, run.sql, abort.signal)
       outcome.then(
         (o) => {
           if (mounted.current) {

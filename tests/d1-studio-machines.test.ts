@@ -33,7 +33,13 @@ import {
   type CardState
 } from '../src/d1-studio/app/machines'
 import { foldSql, wrapOnlyAtClauses } from '../src/d1-studio/app/sql-fold'
-import { canReadMore, runRead, sliceSql } from '../src/d1-studio/app/run'
+import {
+  canReadMore,
+  runRead,
+  runViewRead,
+  sliceSql,
+  unwrappedColumns
+} from '../src/d1-studio/app/run'
 import { rawOutcome } from '../src/d1-studio/raw'
 import {
   classifyStatement,
@@ -847,5 +853,102 @@ describe('runRead', () => {
     await expect(read).rejects.toThrow(
       'D1 answered more than 1 MB. Add a LIMIT or select fewer columns.'
     )
+  })
+})
+
+describe('runViewRead', () => {
+  const database = { accountId: 'a', id: 'd', name: 'bench' }
+  /** A host whose d1_raw answers by SQL, recording what the view sent. */
+  const host = (answer: (sql: string) => { columns: string[]; rows: unknown[][] } | string) => {
+    const sent: string[] = []
+    const app = {
+      callServerTool: ({ arguments: args }: { arguments: { body: { sql: string } } }) => {
+        sent.push(args.body.sql)
+        const a = answer(args.body.sql)
+        return Promise.resolve(
+          typeof a === 'string'
+            ? {
+                isError: true,
+                content: [
+                  {
+                    type: 'text',
+                    text: `Cloudflare API error: POST /raw returned HTTP 400.\n\n${JSON.stringify({ success: false, errors: [{ code: 7500, message: a }], result: [] })}`
+                  }
+                ]
+              }
+            : {
+                content: [
+                  {
+                    type: 'text',
+                    text: JSON.stringify({
+                      success: true,
+                      errors: [],
+                      result: [{ results: a, meta: { duration: 1 }, success: true }]
+                    })
+                  }
+                ]
+              }
+        )
+      }
+    } as unknown as Parameters<typeof runViewRead>[0]
+    return { app, sent }
+  }
+
+  it('reads at most MAX_ROWS + 1 rows of a query, and counts the rest for the band (#444)', async () => {
+    // Arrange: a join with a repeated name, 1,284 rows in D1.
+    const { app, sent } = host((sql) =>
+      sql.startsWith('SELECT count(*)')
+        ? { columns: ['count(*)'], rows: [[1284]] }
+        : { columns: ['id', 'id:1'], rows: Array.from({ length: 201 }, (_, i) => [i, i]) }
+    )
+
+    // Act
+    const o = await runViewRead(app, database, 'SELECT a.id, b.id FROM a JOIN b USING (k);')
+
+    // Assert
+    expect(sent).toEqual([
+      'SELECT * FROM (\nSELECT a.id, b.id FROM a JOIN b USING (k)\n) LIMIT 201 OFFSET 0',
+      'SELECT count(*) FROM (\nSELECT a.id, b.id FROM a JOIN b USING (k)\n)'
+    ])
+    expect(o.status === 'rows' && [o.columns, o.rows.length, o.rowCount]).toEqual([
+      ['id', 'id'],
+      200,
+      1284
+    ])
+  })
+
+  it('reads a short result once, with no count', async () => {
+    const { app, sent } = host(() => ({ columns: ['n'], rows: [[1], [2]] }))
+    const o = await runViewRead(app, database, 'SELECT n FROM t')
+    expect(sent).toHaveLength(1)
+    expect(o.status === 'rows' && o.rowCount).toBe(2)
+  })
+
+  it('sends a PRAGMA as typed: a subquery can’t hold it', async () => {
+    const { app, sent } = host(() => ({ columns: ['cid'], rows: [[0]] }))
+    await runViewRead(app, database, 'PRAGMA table_info(t)')
+    expect(sent).toEqual(['PRAGMA table_info(t)'])
+  })
+
+  it('sends a query D1 refuses again as typed, so the error is about the user’s SQL', async () => {
+    const { app, sent } = host((sql) =>
+      sql.startsWith('SELECT * FROM (') ? 'near ")": syntax error' : 'incomplete input'
+    )
+    const o = await runViewRead(app, database, 'SELECT * FROM t ORDER BY')
+    expect(sent).toHaveLength(2)
+    expect(o.status === 'failed' && o.error).toContain('incomplete input')
+  })
+})
+
+describe('unwrappedColumns', () => {
+  it('takes off the :N SQLite gives a repeated name inside a subquery, case-insensitively', () => {
+    expect(unwrappedColumns(['id', 'id:1', 'id:2', 'x', 'X:1', 'ratio:3'])).toEqual([
+      'id',
+      'id',
+      'id',
+      'x',
+      'X',
+      'ratio:3'
+    ])
   })
 })

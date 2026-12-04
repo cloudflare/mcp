@@ -48,7 +48,7 @@ import {
   shownSql
 } from './machines'
 import type { CardEvent, CardState } from './machines'
-import { canReadMore, readRows, runRead } from './run'
+import { canReadMore, readRows, runRead, runViewRead } from './run'
 import { highlightSql } from './sql'
 import { hasIdentifier, quoteIdentifier, replaceIdentifier } from '../statement'
 import { markOf, verdictOf } from './verdict'
@@ -254,7 +254,7 @@ export function Console({
     track({
       title: `${t}, first 100 rows`,
       sql,
-      outcome: runRead(env.app, env.database, sql),
+      outcome: runViewRead(env.app, env.database, sql),
       open: true
     })
   }

@@ -135,12 +135,8 @@ export function sliceSql(
   sql: string,
   { sort, limit, offset }: { sort: Sort; limit: number; offset: number }
 ): string | undefined {
-  // Without its final `;`, also when a comment follows it (comments and strings are blanked to find it).
-  const code = blankLiterals(sql).trimEnd()
-  const inner = sql.slice(0, code.endsWith(';') ? code.length - 1 : code.length).trim()
-  if (
-    !/^(?:SELECT|VALUES|WITH)\b/i.test(inner.replace(/^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)+/, ''))
-  ) {
+  const inner = innerOf(sql)
+  if (inner === undefined) {
     return undefined
   }
   const order = sort
@@ -148,6 +144,68 @@ export function sliceSql(
     : ''
   const out = `SELECT * FROM (\n${inner}\n)${order} LIMIT ${limit} OFFSET ${offset}`
   return isReadStatement(out) ? out : undefined
+}
+
+/** `sql` without its final `;` when it is a query a subquery can hold (SELECT, VALUES or WITH), else `undefined`. */
+function innerOf(sql: string): string | undefined {
+  // Without its final `;`, also when a comment follows it (comments and strings are blanked to find it).
+  const code = blankLiterals(sql).trimEnd()
+  const inner = sql.slice(0, code.endsWith(';') ? code.length - 1 : code.length).trim()
+  return /^(?:SELECT|VALUES|WITH)\b/i.test(
+    inner.replace(/^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)+/, '')
+  )
+    ? inner
+    : undefined
+}
+
+/**
+ * The column names a query has, from the names SQLite gives them inside a subquery: a repeated name there becomes
+ * `name:1`, `name:2` (case-insensitively), so `a.id, b.id` reads `id, id:1`. Those suffixes come off again.
+ */
+export function unwrappedColumns(columns: ReadonlyArray<string>): Array<string> {
+  const seen = new Map<string, number>()
+  return columns.map((column) => {
+    const [, base, n] = column.match(/^(.+):(\d+)$/) ?? []
+    const name = base !== undefined && seen.get(base.toLowerCase()) === Number(n) ? base : column
+    seen.set(name.toLowerCase(), (seen.get(name.toLowerCase()) ?? 0) + 1)
+    return name
+  })
+}
+
+/**
+ * Run a read the user typed in the view (the card's Run, the console's): bounded like the tool's own reads,
+ * whatever it asks for. A query is read as a subquery, `MAX_ROWS + 1` rows of it, and past `MAX_ROWS` a
+ * `count(*)` of it gives the band its total. SQL a subquery can't hold (a PRAGMA, EXPLAIN) is sent as typed:
+ * the server's 1 MB cap still bounds it in Code Mode. A query D1 refuses is sent again as typed, so its error
+ * is D1's about the user's SQL, not about the wrapper.
+ *
+ * @throws {Error} like {@link runRead}.
+ */
+export async function runViewRead(
+  app: App,
+  database: D1StudioResult['database'],
+  sql: string,
+  signal?: AbortSignal
+): Promise<D1Outcome> {
+  const inner = innerOf(sql)
+  const bounded = sliceSql(sql, { sort: null, limit: MAX_ROWS + 1, offset: 0 })
+  if (inner === undefined || bounded === undefined) {
+    return runRead(app, database, sql, signal)
+  }
+  const first = await runRead(app, database, bounded, signal)
+  if (first.status === 'failed') {
+    return runRead(app, database, sql, signal)
+  }
+  const columns = unwrappedColumns(first.columns)
+  if (first.rowCount <= MAX_ROWS) {
+    return { ...first, columns }
+  }
+  const counted = await runRead(app, database, `SELECT count(*) FROM (\n${inner}\n)`, signal)
+  const total = counted.status === 'rows' ? counted.rows[0]?.[0] : undefined
+  if (typeof total !== 'number') {
+    throw new Error(counted.status === 'failed' ? counted.error : 'D1 didn’t count the rows.')
+  }
+  return { ...first, columns, rowCount: Math.max(total, first.rows.length) }
 }
 
 /**
