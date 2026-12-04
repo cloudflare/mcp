@@ -391,6 +391,39 @@ describe('re-runs from the view (Code Mode)', () => {
     expect(JSON.parse(body!)).toMatchObject({ success: false, errors: [{ code: 7500 }] })
   })
 
+  it('stops reading a view read past 1 MB, like the tool’s own reads', async () => {
+    // Arrange: a whole table, about 2 MB.
+    const big = [...Array(20_000)].map((_, i) => [i, 'x'.repeat(90)])
+    mockD1(() => HttpResponse.json(raw(['id', 'note'], big)))
+
+    // Act
+    const response = await exports.default.fetch(
+      modernMcpRequest(
+        TOKEN,
+        'tools/call',
+        {
+          name: 'd1_raw',
+          arguments: {
+            path: { account_id: ACCOUNT, database_id: DB },
+            body: { sql: 'SELECT * FROM events' }
+          }
+        },
+        { mcpApps: true }
+      )
+    )
+    const result = (
+      (await parseMcpResult(response)) as {
+        result: { isError?: boolean; content: { text: string }[] }
+      }
+    ).result
+
+    // Assert
+    expect(result.isError).toBe(true)
+    expect(result.content[0]!.text).toMatch(
+      /^The response was larger than 1 MB, the most an App reads/
+    )
+  })
+
   it.each([
     ['a write', { sql: 'DELETE FROM appointments' }],
     [

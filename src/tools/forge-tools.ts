@@ -32,7 +32,7 @@ import {
 } from '../mcp-apps/registry'
 import { APP_TOOL_CALL_REFUSED, toolSignal } from '../mcp-apps/define'
 import type { AppContext, AppToolCallCheck } from '../mcp-apps/define'
-import { ApiReadError, apiReader } from '../mcp-apps/api-read'
+import { ApiReadError, MAX_READ_BYTES, apiReader } from '../mcp-apps/api-read'
 import { stringifyResponse } from '../truncate'
 import type { AuthProps } from '../auth/types'
 import { acceptedPermissions } from '../api-permissions'
@@ -40,7 +40,7 @@ import type { Connection } from '../api-permissions'
 import { apiCallResult } from './api-call-result'
 import { permissionsToAskFor, requestPermissions } from '../ruleset-permissions'
 import { NOT_SENT_META, notSentError, toolError } from './tool-error'
-import { binaryContent, bodyValue, readResponse } from './response-body'
+import { binaryContent, bodyValue, bufferedWithin, readResponse } from './response-body'
 import type { ScopeChallenge } from '../scope-challenge'
 import type { CallPlan } from '../forge-tools/plan'
 import { FORGE_ACCOUNT_DISCOVERY_GUIDANCE, PERMISSIONS_EXTENSION } from '../forge-tools/policy'
@@ -159,7 +159,12 @@ export async function callGeneratedTool(
   props: AuthProps,
   formatResult: FormatToolResult,
   ctx: ServerContext,
-  options: { connection: Connection; scopeChallenge: ScopeChallenge; structured: boolean }
+  options: {
+    connection: Connection
+    scopeChallenge: ScopeChallenge
+    structured: boolean
+    maxBytes?: number
+  }
 ): Promise<CallToolResult | InputRequiredResult> {
   const sessionAccountId = autoResolvedAccountId(props)
   const plan = await forgeTools().plan(name, args, {
@@ -219,7 +224,9 @@ export function registerAppGeneratedTools(
           ? callGeneratedTool(tool.name, args, context.props, stringifyResponse, ctx, {
               connection: context.connection,
               scopeChallenge: context.scopeChallenge,
-              structured: false
+              structured: false,
+              // The App's view reads through these too (D1 Studio's Run): capped like the App's own reads.
+              maxBytes: MAX_READ_BYTES
             })
           : notSentError(refused)
       }
@@ -253,8 +260,15 @@ async function callForgeTool(
   {
     connection,
     scopeChallenge,
-    structured
-  }: { connection: Connection; scopeChallenge: ScopeChallenge; structured: boolean }
+    structured,
+    maxBytes
+  }: {
+    connection: Connection
+    scopeChallenge: ScopeChallenge
+    structured: boolean
+    /** The most of the response read; past it the call is an error. An App's own tools cap it (MAX_READ_BYTES). */
+    maxBytes?: number
+  }
 ): Promise<CallToolResult | InputRequiredResult> {
   switch (plan.kind) {
     case 'unknown':
@@ -301,7 +315,13 @@ async function callForgeTool(
   )
   // A 429's headers say how long to wait; the agent only sees the body.
   const rateLimit = rateLimitHint(response.status, response.headers)
-  const body = await readResponse(response)
+  const read = maxBytes === undefined ? response : await bufferedWithin(response, maxBytes)
+  if (!read) {
+    return toolError(
+      `The response was larger than ${(maxBytes ?? 0) / (1024 * 1024)} MB, the most an App reads. Ask for fewer rows or columns (a LIMIT).`
+    )
+  }
+  const body = await readResponse(read)
   const result = bodyValue(body)
 
   // Background check against the spec's response schema; never affects the result.

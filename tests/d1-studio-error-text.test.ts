@@ -41,6 +41,12 @@ describe('errorSentence', () => {
     expect(errorSentence(apiError(429)).lasting).toBe(false)
   })
 
+  it('says a view read past the 1 MB cap as the server wrote it', () => {
+    const text =
+      'The response was larger than 1 MB, the most an App reads. Ask for fewer rows or columns (a LIMIT).'
+    expect(errorSentence(text).text).toBe(text)
+  })
+
   it('turns the tool’s refusals into the user’s words', () => {
     expect(
       errorSentence(
