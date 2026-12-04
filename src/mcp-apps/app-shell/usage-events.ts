@@ -1,7 +1,13 @@
 import type { App } from '@modelcontextprotocol/ext-apps'
 import type { CallToolResult } from '@modelcontextprotocol/client'
 import { MOST_USAGE_EVENTS_PER_REQUEST, USAGE_EVENTS_META_KEY } from './usage-event-fields'
-import type { UsageAction, UsageEvent, UsageEventBatch, UsageEventsTag } from './usage-event-fields'
+import type {
+  UsageAction,
+  UsageEvent,
+  UsageEventBatch,
+  UsageEventsTag,
+  UsageOutcome
+} from './usage-event-fields'
 
 /** How long a recorded event waits for others before it is sent, in ms. */
 const FLUSH_AFTER_MS = 5000
@@ -88,6 +94,18 @@ export function usageEventsUrl(result: CallToolResult): string | undefined {
 export function usageEventsApp(result: CallToolResult): string | undefined {
   const meta = usageEventsMetaOf(result)
   return meta && 'app' in meta && typeof meta.app === 'string' && meta.app ? meta.app : undefined
+}
+
+/**
+ * How a drawn result ended, for its `view` event: a tool error is `error`
+ * whether or not the App draws errors itself, never `malformed`, which means
+ * a result that fails the output schema.
+ */
+export function viewOutcome(result: CallToolResult, parsed: boolean): UsageOutcome {
+  if (result.isError) {
+    return 'error'
+  }
+  return parsed ? 'result' : 'malformed'
 }
 
 /** A random v4 UUID, also where `crypto.randomUUID` is missing (it needs a secure context). */

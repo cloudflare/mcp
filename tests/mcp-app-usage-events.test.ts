@@ -20,7 +20,8 @@ import {
   usageEvents,
   usageEventsApp,
   usageEventsTag,
-  usageEventsUrl
+  usageEventsUrl,
+  viewOutcome
 } from '../src/mcp-apps/app-shell/usage-events'
 import {
   checkedUsageEvents,
@@ -251,6 +252,15 @@ describe('a view’s usage events', () => {
     expect(usageEventsUrl({ content: [], _meta: { [USAGE_EVENTS_META_KEY]: { url: 1 } } })).toBe(
       undefined
     )
+  })
+})
+
+describe('viewOutcome', () => {
+  it('counts a tool error as an error, also for an App that draws no error of its own', () => {
+    // Without renderError an error result falls through to the output parse, which it fails.
+    expect(viewOutcome({ isError: true, content: [] }, false)).toBe('error')
+    expect(viewOutcome({ content: [], structuredContent: {} }, true)).toBe('result')
+    expect(viewOutcome({ content: [] }, false)).toBe('malformed')
   })
 })
 

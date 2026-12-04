@@ -11,7 +11,7 @@ import { ShortState } from './short-state'
 import type { ShortStateAction } from './short-state'
 import { resolveLocale } from './locale'
 import { USAGE_EVENTS_TAG_NAME, usageHost, usageLanguage, usageWidth } from './usage-event-fields'
-import { recordHostCalls, usageEvents } from './usage-events'
+import { recordHostCalls, usageEvents, viewOutcome } from './usage-events'
 import { followTheme } from './theme'
 
 /** How the host's state reaches the App's view. */
@@ -307,7 +307,7 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
     }
     const parsed = options.output.safeParse(result.structuredContent)
     draw(() => (parsed.success ? options.render(parsed.data, mounted) : state('malformed')))
-    events.record('view', { outcome: parsed.success ? 'result' : 'malformed' })
+    events.record('view', { outcome: viewOutcome(result, parsed.success) })
   }
 
   pending()
