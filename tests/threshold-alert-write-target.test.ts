@@ -66,6 +66,57 @@ describe('the write guard reads the policy an update or delete targets', () => {
     expect(await refusal(remove, { path })).toBeUndefined()
   })
 
+  it('serves a Save and an Undo on policies exactly as a real GET returned them (review, round 3)', async () => {
+    // Recorded from Cloudflare after a card's Save, with the id, account and email replaced: the
+    // filters come back with their keys sorted, and id, created and modified are added.
+    const stored = {
+      monitor: {
+        id: POLICY,
+        name: 'Workers requests over 800T in 7 days',
+        enabled: true,
+        alert_type: 'custom_analytics',
+        mechanisms: { email: [{ id: 'owner@example.com' }] },
+        created: '2026-12-04T19:17:44.90692Z',
+        modified: '2026-12-04T19:17:46.817211Z',
+        filters: {
+          alert_trigger_preferences: ['threshold'],
+          alert_trigger_preferences_operator: ['>='],
+          alert_trigger_preferences_short_window: ['168h'],
+          alert_trigger_preferences_value: ['800000000000000'],
+          execution_interval: ['1h'],
+          selectors: [
+            `SELECT COUNT(*) AS value\nFROM events.workersInvocations\nWHERE accountTag = '${ACCOUNT}'\n  AND timestamp >= NOW() - INTERVAL '7' DAY`
+          ],
+          source: ['sql_api']
+        },
+        alert_interval: '168h'
+      },
+      r2: {
+        id: POLICY,
+        name: 'Billed R2 storage over 800 TB',
+        enabled: true,
+        alert_type: 'billing_usage_alert',
+        mechanisms: { email: [{ id: 'owner@example.com' }] },
+        created: '2026-12-04T19:17:49.844689Z',
+        modified: '2026-12-04T19:17:52.794321Z',
+        filters: { limit: ['800000000000000'], product: ['r2_storage'] }
+      }
+    }
+    for (const [preset, policy] of [
+      [WORKERS_REQUESTS_MONITOR, stored.monitor],
+      [R2_STORAGE_BILLING, stored.r2]
+    ] as const) {
+      // The card builds the same policy, so the recording is what its own Save leaves behind.
+      const { id: _id, created: _c, modified: _m, ...asStored } = policy
+      expect(asStored).toEqual(preset.policy(ACCOUNT, 8e14, 'owner@example.com'))
+      existing(policy)
+      const [, save, undo] = preset.target.tools
+      const body = preset.policy(ACCOUNT, 9e14, 'owner@example.com')
+      expect(await refusal(save, { path, body })).toBeUndefined()
+      expect(await refusal(undo, { path })).toBeUndefined()
+    }
+  })
+
   it('refuses a Save body on a policy no card made', async () => {
     existing(FOREIGN)
     expect(await refusal(update, { path, body: monitorBody })).toBe(NOT_THIS_APPS_POLICY(update))
