@@ -170,7 +170,34 @@ describe('the coverage banner and gap notes', () => {
     const model = buildCompactModel(denied)
 
     expect(model.coverage.bannerText).toBe(
-      'Queues, dead-letter queues and D1 names aren’t shown: this sign-in can’t read them. Grant d1.read and queues.read to see them. Everything else was read in full.'
+      'Queues, dead-letter queues and D1 names aren’t shown: this sign-in can’t read them. Grant queues.read to see queues and dead-letter queues. Grant d1.read to see D1 names. Everything else was read in full.'
+    )
+  })
+
+  it('never says a scope shows a category refused for another reason', async () => {
+    // sandmich's review: KV refused despite a held scope (the role) isn't shown by d1.read.
+    const diagram = await fullyReadDiagram()
+    const mixed = {
+      ...diagram,
+      coverage: {
+        ...diagram.coverage,
+        d1Names: { state: 'denied' as const, reads: 1, scope: 'd1.read' },
+        kvNames: { state: 'denied' as const, reads: 1 }
+      }
+    }
+    const onlyD1 = {
+      ...diagram,
+      coverage: {
+        ...diagram.coverage,
+        d1Names: { state: 'denied' as const, reads: 1, scope: 'd1.read' }
+      }
+    }
+
+    expect(buildCompactModel(mixed).coverage.bannerText).toBe(
+      'D1 names and KV names aren’t shown: this sign-in can’t read them. Grant d1.read to see D1 names. Everything else was read in full.'
+    )
+    expect(buildCompactModel(onlyD1).coverage.bannerText).toBe(
+      'D1 names aren’t shown: this sign-in can’t read them. Grant d1.read to see them. Everything else was read in full.'
     )
   })
 

@@ -431,24 +431,34 @@ export function coverageBannerText(graph: WorkerDiagram): string {
         return `Part of ${list} wasn’t read.`
     }
   }
-  // The scopes the refused categories ask for: granting them fills those categories in.
-  const scopes = [
-    ...new Set(
-      Object.values(graph.coverage).flatMap((entry) =>
-        entry.state === 'denied' && entry.scope ? [entry.scope] : []
-      )
-    )
-  ]
+  // Each scope a refused category asks for, with the categories granting it fills in. A category
+  // refused despite a held scope (the user's role) names none, so no scope claims to show it.
+  const byScope = new Map<string, Array<string>>()
+  for (const key of Object.keys(GAP_NAMES)) {
+    const entry = isCoverageKey(key) ? graph.coverage[key] : undefined
+    if (isCoverageKey(key) && entry?.state === 'denied' && entry.scope) {
+      const names = byScope.get(entry.scope) ?? []
+      if (!names.includes(GAP_NAMES[key])) {
+        byScope.set(entry.scope, [...names, GAP_NAMES[key]])
+      }
+    }
+  }
+  const grants = (denied: ReadonlyArray<string>): Array<string> => {
+    const [only] = byScope.entries()
+    // One scope for every refused category: "Grant d1.read to see them."
+    if (byScope.size === 1 && only[1].length === denied.length) {
+      const pronoun = denied.length === 1 && SINGULAR_GAP_NAMES.has(denied[0]) ? 'it' : 'them'
+      return [`Grant ${only[0]} to see ${pronoun}.`]
+    }
+    return [...byScope].map(([scope, names]) => `Grant ${scope} to see ${listOf(names)}.`)
+  }
   const sentences = causes.flatMap((cause) => {
     const names = byCause.get(cause)
     if (!names) {
       return []
     }
-    return cause === 'denied' && scopes.length
-      ? [
-          sentence(cause, names),
-          `Grant ${listOf(scopes)} to see ${names.length === 1 && SINGULAR_GAP_NAMES.has(names[0]) ? 'it' : 'them'}.`
-        ]
+    return cause === 'denied'
+      ? [sentence(cause, names), ...grants(names)]
       : [sentence(cause, names)]
   })
   const anyReadInFull = Object.values(graph.coverage).some((entry) => entry.state === 'complete')
