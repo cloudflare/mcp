@@ -58,7 +58,8 @@ import {
   keptOutcome,
   moved,
   shownOutcome,
-  shownSql
+  shownSql,
+  foldedRunLine
 } from './machines'
 import type { CardEvent, CardKind, CardState, Sort } from './machines'
 import {
@@ -673,7 +674,7 @@ function Card({
           ) : (
             <StateLine outcome={outcome} kind={kind} env={env} />
           ))}
-        {!editorOpen && <RunLine state={state} />}
+        {!editorOpen && <FoldedRunLine state={state} />}
         {rowsBlock && (
           <div className="dq-rows" id={rowsId} inert={!rowsOpen || undefined}>
             <div className="dq-rows-in">
@@ -1615,6 +1616,35 @@ function Editor({
         }}
       />
     </div>
+  )
+}
+
+/**
+ * The run's state under the folded query, once the editor is closed (Cancel after a failed Run, a write sent to the
+ * chat): the reason line's form, its icon and the SQL's inset, as D1's own state line beside it.
+ */
+function FoldedRunLine({ state }: { state: CardState }) {
+  const { run } = state
+  const shown = foldedRunLine(run)
+  if (!shown) {
+    return null
+  }
+  return (
+    <p
+      className="s5-line dq-runline-folded"
+      role={run.status === 'failed' ? 'alert' : 'status'}
+      data-tone={shown.tone}
+      data-status={run.status}
+    >
+      <span className="s5-ico">
+        {shown.tone === 'danger' ? (
+          <WarningCircleIcon size={13} weight="fill" aria-hidden="true" />
+        ) : (
+          <InfoIcon size={13} weight="bold" aria-hidden="true" />
+        )}
+      </span>
+      <span className="s5-text">{shown.text}</span>
+    </p>
   )
 }
 

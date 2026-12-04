@@ -16,6 +16,7 @@ import {
   cardReducer,
   compareOutcomes,
   copyReducer,
+  foldedRunLine,
   foundWords,
   heldRows,
   initialCard,
@@ -183,6 +184,23 @@ describe('noRowsLine', () => {
     expect(noRowsLine(1204)).toBe('No rows matched (1,204 read).')
     expect(noRowsLine(0)).toBe('No rows matched.')
     expect(noRowsLine(null)).toBe('No rows matched.')
+  })
+})
+
+describe('foldedRunLine (C-03: the line under a folded query)', () => {
+  it('keeps a failed Run’s error after Cancel, in the danger tone', () => {
+    expect(foldedRunLine({ status: 'failed', error: 'no such column: nope' })).toEqual({
+      tone: 'danger',
+      text: 'no such column: nope'
+    })
+  })
+
+  it('says a write went to the chat', () => {
+    expect(foldedRunLine({ status: 'sent', sql: 'DELETE FROM t' })?.tone).toBe('note')
+  })
+
+  it('says nothing when there was no Run', () => {
+    expect(foldedRunLine({ status: 'idle' })).toBeUndefined()
   })
 })
 

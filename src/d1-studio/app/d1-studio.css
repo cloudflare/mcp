@@ -1506,6 +1506,10 @@ button.dq-diff {
   line-height: 18px;
   color: var(--text-color-kumo-subtle);
 }
+/* Under the folded query (FoldedRunLine): the SQL's inset, as D1's state line (.dq-line2). */
+.dq-receipt > .dq-runline-folded {
+  padding: 0 var(--pad-r) 0 var(--text);
+}
 .s5-line[data-tone='danger'] .s5-text,
 .s5-line[data-tone='danger'] .s5-ico {
   color: var(--text-color-kumo-danger);
