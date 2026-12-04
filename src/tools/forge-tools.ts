@@ -41,11 +41,17 @@ import { apiCallResult } from './api-call-result'
 import { permissionsToAskFor, requestPermissions } from '../ruleset-permissions'
 import { NOT_SENT_META, notSentError, toolError } from './tool-error'
 import { binaryContent, bodyValue, readResponse } from './response-body'
+import { resendsAfterNetworkError } from './network-retry'
 import type { ScopeChallenge } from '../scope-challenge'
 import type { CallPlan } from '../forge-tools/plan'
 import { FORGE_ACCOUNT_DISCOVERY_GUIDANCE, PERMISSIONS_EXTENSION } from '../forge-tools/policy'
 import { policyRefusalHint, subscriptionCreate } from '../policy-guards'
 import { DECLINED_HINT, askToConfirm, canConfirm, confirmationOf } from '../charge-confirmation'
+
+/** The generated tools an App's view writes with, which are never resent after a network error. */
+const APP_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set(
+  MCP_APP_GENERATED_TOOLS.map((tool) => tool.name)
+)
 
 /**
  * The tools this Worker serves itself in direct mode, listed before the
@@ -295,10 +301,8 @@ async function callForgeTool(
     },
     {
       caller: 'forge_tool_call',
-      // Only a read is sent again after a network error. A write may have reached Cloudflare: a second
-      // POST makes a second resource, and a second DELETE or If-Match PUT is refused (404, 412) for a
-      // change that was made.
-      retryNetworkErrors: ['GET', 'HEAD'].includes(plan.method.toUpperCase())
+      // Never a POST or PATCH, nor a tool an App's view writes with: see resendsAfterNetworkError.
+      retryNetworkErrors: resendsAfterNetworkError(plan.method, name, APP_WRITE_TOOL_NAMES)
     }
   )
   // A 429's headers say how long to wait; the agent only sees the body.

@@ -39,6 +39,7 @@ import type {
   ToolCall
 } from '../../../src/threshold-alert/presets'
 import { fetchWithRetry } from '../../../src/utils/fetch-retry'
+import { resendsAfterNetworkError } from '../../../src/tools/network-retry'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const ACCOUNT = '023e105f4ecef8ad9ca31a8372d0c353'
@@ -256,9 +257,9 @@ const guards: ReadonlyArray<[string, string, string]> = [
   ['YouClickEdit (disabled while deleting)', view, 'disabled={undoing}'],
   ['Save* / Undo* (the view applies the Step as given)', view, 'if (next.made !== undefined) {'],
   [
-    'no write resent after a network error (only GET and HEAD are)',
+    'no App write resent after a network error (resendsAfterNetworkError, with the App tools)',
     source('src/tools/forge-tools.ts'),
-    "retryNetworkErrors: ['GET', 'HEAD'].includes(plan.method.toUpperCase())"
+    'retryNetworkErrors: resendsAfterNetworkError(plan.method, name, APP_WRITE_TOOL_NAMES)'
   ],
   [
     'create.ts reads the tool error first line (api-call-result format)',
@@ -408,23 +409,17 @@ async function droppingServer(cf: FakeCloudflare, method: string) {
   return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }
 }
 
-/** The methods callForgeTool resends after a network error, read from its source. */
-const RESENT: ReadonlyArray<string> = JSON.parse(
-  (
-    /retryNetworkErrors: (\[[^\]]*\])\.includes\(plan\.method/.exec(
-      source('src/tools/forge-tools.ts')
-    )?.[1] ?? '[]'
-  ).replaceAll("'", '"')
-)
+/** The card's write tools, which callForgeTool's App tool set holds (MCP_APP_GENERATED_TOOLS). */
+const CARD_WRITE_TOOLS: ReadonlySet<string> = new Set(WORKERS_REQUESTS_MONITOR.target.tools)
 
 /** callForgeTool's fetch for a planned write, with its retry rule. */
-async function forgeFetch(url: string, method: string): Promise<number> {
+async function forgeFetch(url: string, method: string, tool: string): Promise<number> {
   const response = await fetchWithRetry(
     url,
     { method },
     {
       caller: 'forge_tool_call',
-      retryNetworkErrors: RESENT.includes(method.toUpperCase()),
+      retryNetworkErrors: resendsAfterNetworkError(method, tool, CARD_WRITE_TOOLS),
       baseDelayMs: 1
     }
   )
@@ -453,7 +448,7 @@ const throughForge =
     }
     const ref = call.arguments.path as { policy_id: string }
     // A network error that isn't resent throws: create.ts reads that as no answer.
-    const status = await forgeFetch(`${url}/${ref.policy_id}`, method)
+    const status = await forgeFetch(`${url}/${ref.policy_id}`, method, call.name)
     return status < 300
       ? {
           content: [
