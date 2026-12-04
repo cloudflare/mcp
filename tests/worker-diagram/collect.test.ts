@@ -199,7 +199,7 @@ describe('Worker diagram collector through the real Worker', () => {
     )
     expect(diagram.coverage.resourceBindings).toEqual({ state: 'complete', reads: 1 })
     expect(diagram.coverage.emailTriggers).toEqual({ state: 'unsupported', reads: 0 })
-    expect(diagram.reads).toEqual({ operations: 12, attempts: 12 })
+    expect(diagram.reads).toEqual({ operations: 12 })
     expect(JSON.stringify(result)).not.toMatch(
       /never-export|SECRET_NAME|TEXT_NAME|observability|password/
     )
@@ -770,6 +770,22 @@ describe('Worker diagram collector through the real Worker', () => {
     }
   )
 
+  it('counts a read retried after a short 429 once: reads, not requests', async () => {
+    // sandmich's review: reads.attempts claimed to count requests but counted reads, so it is gone.
+    const baseline = WorkerDiagramSchema.parse((await call()).result!.structuredContent)
+    let subdomains = 0
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/subdomain`, () =>
+        ++subdomains === 1
+          ? new HttpResponse('rate limited', { status: 429, headers: { 'retry-after': '0' } })
+          : json({ subdomain: 'synthetic-account' })
+      )
+    )
+    const retried = WorkerDiagramSchema.parse((await call()).result!.structuredContent)
+    expect(subdomains).toBe(2)
+    expect(retried.reads).toEqual(baseline.reads)
+  })
+
   it.each([DIRECT_URL, MCP_URL])('rejects an account mismatch before reads at %s', async (url) => {
     expect((await call(TOKEN, { ...input, account_id: OTHER }, '', url)).result).toMatchObject({
       isError: true
@@ -1312,7 +1328,7 @@ describe('Worker diagram collector through the real Worker', () => {
     const diagram = WorkerDiagramSchema.parse((await call()).result?.structuredContent)
     expect(names).toHaveLength(14)
     expect(names.filter((name) => name === TARGET)).toHaveLength(1)
-    expect(diagram.reads).toEqual({ operations: 48, attempts: 48 })
+    expect(diagram.reads).toEqual({ operations: 48 })
     expect(diagram.coverage.incomingServices).toMatchObject({
       state: 'partial',
       reasons: ['budget']
@@ -1411,7 +1427,7 @@ describe('Worker diagram collector through the real Worker', () => {
       })
     )
     const diagram = WorkerDiagramSchema.parse((await call()).result?.structuredContent)
-    expect(diagram.reads).toEqual({ operations: 48, attempts: 48 })
+    expect(diagram.reads).toEqual({ operations: 48 })
     expect(diagram.worker.name).toBe('synthetic-worker')
     expect(diagram.relationships).toContainEqual({
       kind: 'tail',
@@ -1516,7 +1532,7 @@ describe('diagram read boundary with the real Forge planner', () => {
       reads: 0,
       reason: 'deadline'
     })
-    expect(diagram.reads).toEqual({ operations: 4, attempts: 4 })
+    expect(diagram.reads).toEqual({ operations: 4 })
     expect(requests).toHaveLength(3)
   })
 

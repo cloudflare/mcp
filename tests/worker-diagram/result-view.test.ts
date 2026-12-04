@@ -23,7 +23,7 @@ const diagram = WorkerDiagramSchema.parse({
       { state: 'complete', reads: 0 }
     ])
   ),
-  reads: { operations: 0, attempts: 0 }
+  reads: { operations: 0 }
 })
 const text = (value: string) => [{ type: 'text', text: value }]
 

@@ -192,7 +192,11 @@ export const WorkerDiagramSchema = z.strictObject({
     resourceBindings: Coverage,
     emailTriggers: Coverage
   }),
-  reads: z.strictObject({ operations: Reads, attempts: Reads })
+  /**
+   * The budgeted reads the collection made (at most 48). Each may be retried up to 3 times on a
+   * short 429, and the account lookup's reads are outside the budget.
+   */
+  reads: z.strictObject({ operations: Reads })
 })
 export type WorkerDiagram = z.infer<typeof WorkerDiagramSchema>
 

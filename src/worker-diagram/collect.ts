@@ -1409,7 +1409,7 @@ export async function collectWorkerDiagram(
     worker,
     relationships: relationships.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
     coverage,
-    reads: { operations: attempts, attempts }
+    reads: { operations: attempts }
   })
   return { structuredContent: diagram, content: [{ type: 'text', text: JSON.stringify(diagram) }] }
 }

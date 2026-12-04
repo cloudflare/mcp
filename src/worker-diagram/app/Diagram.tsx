@@ -840,7 +840,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
             </button>
           </div>
           <p className="wd-sb-note">
-            {model.reads.attempts} reads · {formatShortDate(model.fetchedAt)}. Denied or partial
+            {model.reads.operations} reads · {formatShortDate(model.fetchedAt)}. Denied or partial
             checks never mean absence.
           </p>
           <CoverageTable model={model} />
@@ -1564,7 +1564,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
       <footer className="wd-footer">
         <span className="wd-footer-note">{model.coverage.footerPrimary}</span>
         <span className="wd-muted wd-tabnum wd-meta-inline">
-          Click any node to inspect · {model.reads.attempts} reads
+          Click any node to inspect · {model.reads.operations} reads
         </span>
       </footer>
     </section>

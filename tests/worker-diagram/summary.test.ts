@@ -78,7 +78,7 @@ function diagram(overrides: { coverage?: Record<string, unknown> } = {}) {
       }
     ],
     coverage: coverage(overrides.coverage),
-    reads: { operations: 9, attempts: 9 }
+    reads: { operations: 9 }
   })
 }
 
