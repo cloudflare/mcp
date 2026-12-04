@@ -10,6 +10,7 @@ import {
   GRAPHQL_REQUEST
 } from '../api-permissions'
 import { refusalFor } from '../api-refusals'
+import { endpointPermissions } from '../endpoint-permissions'
 import { getPermissionPaths } from '../isolate-cache'
 import { rateLimitHint } from '../rate-limit'
 import { apiCallResult } from '../tools/api-call-result'
@@ -268,8 +269,12 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
     }
     const response = await send(path, { ...init, method })
     const body = await readBounded(response)
-    const permissions = acceptedPermissions(match?.operation)
-    const call = { method, path: requestPath }
+    const { permissions, askFor } = endpointPermissions(
+      method,
+      requestPath,
+      acceptedPermissions(match?.operation)
+    )
+    const call = { method, path: requestPath, askFor }
     const result = apiCallResult(
       {
         ...call,
@@ -315,8 +320,12 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
         body: JSON.stringify(payload)
       })
       const body = await readBounded(response)
-      const permissions = acceptedPermissions(match.operation)
-      const call = { method: 'POST', path: requestPath }
+      const { permissions, askFor } = endpointPermissions(
+        'POST',
+        requestPath,
+        acceptedPermissions(match.operation)
+      )
+      const call = { method: 'POST', path: requestPath, askFor }
       const authorization = authorize(context.connection, call, permissions)
       const refused = refusalFor(response.status, body, 'POST', authorization, permissions)
       if (!refused && declared.answers?.includes(response.status)) {

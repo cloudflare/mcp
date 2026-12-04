@@ -11,8 +11,8 @@ export interface EndpointPermissions {
 
 /**
  * The permissions a request needs, from what the spec lists and the local
- * corrections, in the one order both tool surfaces (`execute`'s
- * `reviewResponse` and the direct tools) use:
+ * corrections, in the one order every tool surface uses: `execute`'s
+ * `reviewResponse`, the direct tools, and App reads (`src/mcp-apps/api-read.ts`):
  *
  * 1. the spec's `x-api-token-group`;
  * 2. where it lists none, the Spend Policies permissions
