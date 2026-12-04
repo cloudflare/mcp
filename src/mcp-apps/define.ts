@@ -36,8 +36,8 @@ export interface AppContext {
    * How the connection renders a tool result as text: capped at ~24 KB in
    * Code Mode by default (`truncateResponse`), whole for the direct tools. The
    * text a client without the view gets goes through it, as every other Code
-   * Mode tool's result does; `structuredContent` stays whole. Defaults to
-   * compact JSON.
+   * Mode tool's result does; `structuredContent` stays whole. Defaults to the
+   * text as it is.
    */
   readonly formatResult?: FormatToolResult
   /**
@@ -99,6 +99,11 @@ export type AppOutcome<Output> =
 export interface McpApp {
   /** The tool as `tools/list` sends it, for the direct tools' hand-written listing. */
   readonly tool: Tool
+  /**
+   * The tool as a client without MCP Apps lists it: no view, and
+   * {@link McpAppDefinition.descriptionWithoutView}, which promises no UI.
+   */
+  readonly textTool: Tool
   /** The App's HTML, served through `resources/list` and `resources/read`. */
   readonly resource: StaticResource
   /** The generated tools the App's view calls with `callServerTool`; see {@link McpAppDefinition.appTools}. */
@@ -118,6 +123,12 @@ export interface McpAppDefinition<Input extends z.ZodObject, Output extends z.Zo
   readonly title: string
   /** When to call the tool, what it reads and what it doesn't prove. Hosts route on this. */
   readonly description: string
+  /**
+   * The description a client without MCP Apps lists instead, where nothing is
+   * drawn: the same routing, with no diagram, table or card to point the user
+   * at. Without it, a model told "the table above" when there was none.
+   */
+  readonly descriptionWithoutView: string
   readonly annotations: ToolAnnotations
   readonly input: Input
   readonly output: Output
@@ -167,18 +178,19 @@ export interface McpAppDefinition<Input extends z.ZodObject, Output extends z.Zo
   readonly readPosts?: ReadonlyArray<ReadPost>
   /**
    * The result's text for a client without the view, which has nothing else:
-   * a bounded summary for an App whose whole result can be large (D1's rows).
-   * Defaults to the whole result as JSON. Either way it goes through the
-   * connection's {@link AppContext.formatResult}.
+   * what the result says, with no view to refer to ("the card above"), and
+   * bounded where the whole result can be large (D1's rows). Required, so no
+   * App falls back to JSON that carries prose written for the view. It goes
+   * through the connection's {@link AppContext.formatResult}.
    */
-  readonly textResult?: (value: z.output<Output>) => string
+  readonly textResult: (value: z.output<Output>) => string
   /**
    * The result's text for a client that renders the view, which the model
    * reads and re-reads on every later turn. Defaults to the whole result as
    * JSON. An App whose view needs more than the model does (a chart's series)
    * returns a smaller JSON here: the view still gets the whole result as
    * `structuredContent`, validated against the output schema. A client
-   * without Apps always gets the whole result as text, the spec's fallback.
+   * without Apps gets {@link McpAppDefinition.textResult} instead.
    */
   readonly modelText?: (value: z.output<Output>) => string
   /** Collect the result. Reads must stop when `signal` aborts. */
@@ -288,6 +300,8 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
     inputSchema: listedJsonSchema(definition.input),
     outputSchema: listedJsonSchema(definition.output)
   }
+  const { _meta: _view, ...plain } = tool
+  const textTool: Tool = { ...plain, description: definition.descriptionWithoutView }
   const resource: StaticResource = {
     descriptor: { uri, name: resourceName, mimeType: MCP_APP_MIME },
     content: {
@@ -304,6 +318,7 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
   }
   return {
     tool,
+    textTool,
     resource,
     appTools: definition.appTools ?? [],
     // Refuse by default: an App that writes and names no refusal serves nothing, so serving every call takes a
@@ -337,11 +352,11 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
       const output = definition.output.parse(outcome.value)
       // oxlint-disable-next-line quality/no-unsafe-dictionary-type, typescript/no-unsafe-type-assertion -- An App's output schema is a zod object, so its value is one.
       const value = output as Record<string, unknown>
-      const format = context.formatResult ?? ((v: unknown) => JSON.stringify(v))
+      const format = context.formatResult ?? ((text: string) => text)
       const text =
         context.view && definition.modelText
           ? definition.modelText(output)
-          : format(definition.textResult ? definition.textResult(output) : value)
+          : format(definition.textResult(output))
       return {
         content: [{ type: 'text', text }],
         structuredContent: value,
