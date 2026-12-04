@@ -728,14 +728,18 @@ function UsageAlertCard({
     settle(next.phase)
   }
   const hinted = hintFor({ phase, noun, invalid, address })
-  // After Undo, "Deleted" is the footer's status line, not a hint inside the email field (R-13): it is about the
-  // alert, not the address.
-  const deleted =
-    phase.kind === 'editing' && phase.deleted && !phase.gone && !invalid ? hinted : null
-  const hint = deleted ? null : hinted
-  // A write with no answer, or a refused one, says so where everyone sees it: touch can't open the hint's title (H4-02b).
-  const missedNote =
-    unconfirmedNote(phase, noun) ?? (phase.kind === 'failed' ? (hint?.say ?? null) : null)
+  // What a write did ("May have saved", "Didn't save", "Already deleted", "Deleted") is the footer's status line,
+  // in a whole sentence, not a hint inside the email field (R-13, C-09): it is about the alert, not the address.
+  // Only the address's own problems stay in the field.
+  const writeStatus =
+    !invalid &&
+    (phase.kind === 'failed' || (phase.kind === 'editing' && (phase.deleted || phase.gone)))
+      ? hinted
+      : null
+  const hint = writeStatus ? null : hinted
+  // An earlier write with no answer, once the card is editing again, says so where everyone sees it (H4-02b); a
+  // failed write's own sentence is the status line.
+  const missedNote = phase.kind === 'failed' ? null : unconfirmedNote(phase, noun)
   const submit = async () => {
     if (locked || !app) {
       return
@@ -1073,10 +1077,10 @@ function UsageAlertCard({
                 {limitError.say}
               </p>
             )}
-            {deleted && (
+            {writeStatus && (
               // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An explicit live region is announced in every screen reader, as `.done`.
-              <p className="f-status" role="status">
-                {deleted.say}
+              <p className="f-status" data-tone={writeStatus.tone || undefined} role="status">
+                {writeStatus.say}
               </p>
             )}
             {/* The limit in the footer's row, before To (★ Kevin Kipp), two-way with the line. */}
@@ -1124,12 +1128,7 @@ function UsageAlertCard({
                   }
                 }}
               />
-              <span
-                className="to-hint"
-                id={ids.hint}
-                data-tone={hint?.tone}
-                title={phase.kind === 'failed' ? hint?.say : undefined}
-              >
+              <span className="to-hint" id={ids.hint} data-tone={hint?.tone}>
                 {hint?.text}
               </span>
             </label>
