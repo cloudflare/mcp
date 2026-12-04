@@ -30,7 +30,12 @@ import {
   sparrowBatches,
   type KnownNames
 } from '../src/mcp-apps/usage-events'
-import { usageEventsMeta } from '../src/mcp-apps/usage-events-config'
+import {
+  parsedConfigs,
+  taggedHtml,
+  usageEventsMeta,
+  withUsageEventsTag
+} from '../src/mcp-apps/usage-events-config'
 import { server } from './setup/msw'
 
 const VIEW = '3f2b8c1e-5d4a-4b7e-9c2d-1a2b3c4d5e6f'
@@ -526,6 +531,25 @@ describe('handleUsageEvents', () => {
     expect(response.status).toBe(204)
     expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*')
     expect(response.headers.get('Access-Control-Allow-Methods')).toBe('POST, OPTIONS')
+  })
+})
+
+describe('withUsageEventsTag', () => {
+  it('builds each App’s tagged HTML once per isolate, and again only when the tag changes', () => {
+    taggedHtml.reset()
+    parsedConfigs.reset()
+    const html = '<html><head></head></html>'
+    expect(withUsageEventsTag(html, 'workers_diagram')).toBe(html)
+    turnOn()
+    const first = withUsageEventsTag(html, 'workers_diagram')
+    expect(withUsageEventsTag(html, 'workers_diagram')).toBe(first)
+    expect(taggedHtml.size).toBe(1)
+    // Off, then on: two configs parsed, however many reads.
+    expect(parsedConfigs.size).toBe(2)
+    turnOn({ APP_EVENTS_SAMPLE_RATE: '0.5' })
+    const half = withUsageEventsTag(html, 'workers_diagram')
+    expect(half).toContain('&quot;rate&quot;:0.5')
+    expect(taggedHtml.size).toBe(1)
   })
 })
 

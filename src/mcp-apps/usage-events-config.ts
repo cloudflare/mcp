@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { z } from 'zod'
+import { isolate } from '../lib/isolate'
 import type { CallToolResult } from '@modelcontextprotocol/server'
 import {
   USAGE_EVENTS_META_KEY,
@@ -29,16 +30,30 @@ export interface UsageEventsConfig {
   readonly sampleRate: number
 }
 
+/** The three variables as set, so a config is parsed once per distinct value, not per request. */
+function rawVariables(from: unknown): string {
+  const raw = typeof from === 'object' && from !== null ? from : {}
+  return JSON.stringify(
+    ['SPARROW_SOURCE_KEY', 'SPARROW_API_URL', 'APP_EVENTS_SAMPLE_RATE'].map((name) =>
+      name in raw ? String(Object.getOwnPropertyDescriptor(raw, name)?.value) : null
+    )
+  )
+}
+
+export const parsedConfigs = isolate.map<string, UsageEventsConfig | undefined>({ maxEntries: 8 })
+
 export function usageEventsConfig(from: unknown = env): UsageEventsConfig | undefined {
-  const parsed = UsageEventsEnv.safeParse(from)
-  if (!parsed.success) {
-    return undefined
-  }
-  return {
-    sourceKey: parsed.data.SPARROW_SOURCE_KEY,
-    sparrowUrl: parsed.data.SPARROW_API_URL,
-    sampleRate: parsed.data.APP_EVENTS_SAMPLE_RATE ?? 1
-  }
+  return parsedConfigs.getOrSet(rawVariables(from), () => {
+    const parsed = UsageEventsEnv.safeParse(from)
+    if (!parsed.success) {
+      return undefined
+    }
+    return {
+      sourceKey: parsed.data.SPARROW_SOURCE_KEY,
+      sparrowUrl: parsed.data.SPARROW_API_URL,
+      sampleRate: parsed.data.APP_EVENTS_SAMPLE_RATE ?? 1
+    }
+  })
 }
 
 /** This deployment's origin (`https://mcp.cloudflare.com`), from `MCP_RESOURCE`. */
@@ -64,6 +79,11 @@ export function usageEventsMeta(
   return { [USAGE_EVENTS_META_KEY]: { url: `${workerOrigin()}${USAGE_EVENTS_PATH}`, app } }
 }
 
+/** Each App's tagged HTML, by its HTML as built. */
+export const taggedHtml = isolate.map<string, { readonly content: string; readonly html: string }>({
+  maxEntries: 32
+})
+
 /** An HTML attribute value, quoted with `"`. */
 function attribute(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
@@ -86,9 +106,18 @@ export function withUsageEventsTag(html: string, app: string): string {
     app,
     rate: config.sampleRate
   }
-  const meta = `<meta name="${USAGE_EVENTS_TAG_NAME}" content="${attribute(JSON.stringify(tag))}" />`
+  const content = JSON.stringify(tag)
+  // Built once per App and tag per isolate; keyed on the HTML itself, whose hash the runtime keeps.
+  const cached = taggedHtml.get(html)
+  if (cached?.content === content) {
+    return cached.html
+  }
+  const meta = `<meta name="${USAGE_EVENTS_TAG_NAME}" content="${attribute(content)}" />`
   const head = html.indexOf('<head>')
-  return head === -1
-    ? meta + html
-    : `${html.slice(0, head + '<head>'.length)}${meta}${html.slice(head + '<head>'.length)}`
+  const tagged =
+    head === -1
+      ? meta + html
+      : `${html.slice(0, head + '<head>'.length)}${meta}${html.slice(head + '<head>'.length)}`
+  taggedHtml.set(html, { content, html: tagged })
+  return tagged
 }
