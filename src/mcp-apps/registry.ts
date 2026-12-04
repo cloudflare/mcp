@@ -8,13 +8,9 @@ import { APP_TOOL_CALL_REFUSED } from './define'
 import type { AppContext, AppToolArguments, AppToolCallCheck, McpApp } from './define'
 
 const apps: Array<McpApp> = []
-// Each App adds its import above and one push here; nothing else in the server
-// changes. One statement per App, on either side of this comment, so Apps in
-// flight at once merge in any order.
-/* oxlint-disable unicorn/prefer-single-call -- One push per App, so Apps in flight merge in any order. */
-apps.push(workerDiagramApp)
-apps.push(d1StudioApp)
-/* oxlint-enable unicorn/prefer-single-call */
+// Each App adds its import above and itself to this one push; nothing else in
+// the server changes. One push, since oxlint's prefer-single-call refuses two.
+apps.push(workerDiagramApp, d1StudioApp)
 
 /** Every MCP App this Worker serves, in listing order. */
 export const MCP_APPS: ReadonlyArray<McpApp> = apps
