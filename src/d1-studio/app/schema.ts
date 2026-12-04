@@ -14,12 +14,14 @@ export interface SchemaTable {
 /**
  * Every table and its columns, in one read: one row per table, its columns as
  * JSON `[name, type, pk]`, so a read's 200 rows are 200 tables, not 200
- * columns (#444). Past those, the list says how many more there are.
+ * columns (#444). Past those, the list says how many more there are. Tables
+ * and views, as `TABLES_SQL` lists them: not SQLite's own (`sqlite_sequence`,
+ * `sqlite_stat1`) or D1's (`_cf_…`).
  */
 export const SCHEMA_SQL = `SELECT m.name AS tbl,
   (SELECT json_group_array(json_array(p.name, p.type, p.pk)) FROM (SELECT * FROM pragma_table_info(m.name) ORDER BY cid) p) AS cols
 FROM sqlite_master m
-WHERE m.type = 'table' AND m.name NOT LIKE '\\_cf\\_%' ESCAPE '\\'
+WHERE m.type IN ('table', 'view') AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND m.name NOT LIKE '\\_cf\\_%' ESCAPE '\\'
 ORDER BY m.name;`
 
 /** A table's columns as the schema read sends them: `[name, type, pk]` each. */

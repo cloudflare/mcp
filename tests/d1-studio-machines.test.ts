@@ -801,6 +801,10 @@ describe('the console’s schema read', () => {
 
     // Assert
     expect(classifyStatement(SCHEMA_SQL)).toEqual({ kind: 'read' })
+    // The same tables and views as TABLES_SQL, which colours names: not SQLite's own or D1's (#444).
+    expect(SCHEMA_SQL).toContain("m.type IN ('table', 'view')")
+    expect(SCHEMA_SQL).toContain(String.raw`m.name NOT LIKE 'sqlite\_%' ESCAPE '\'`)
+    expect(SCHEMA_SQL).toContain(String.raw`m.name NOT LIKE '\_cf\_%' ESCAPE '\'`)
     expect(schema.tables).toEqual([
       { name: 'a', cols: [{ name: 'x', type: '', pk: false }] },
       {
