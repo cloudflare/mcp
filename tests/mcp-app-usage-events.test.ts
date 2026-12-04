@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   USAGE_EVENTS_META_KEY,
   USAGE_EVENTS_PATH,
+  USAGE_EVENTS_TAG_NAME,
   USAGE_VIEW_ID,
   type UsageEvent,
   type UsageEventBatch,
@@ -36,6 +37,7 @@ import {
   usageEventsMeta,
   withUsageEventsTag
 } from '../src/mcp-apps/usage-events-config'
+import { appHtml as d1StudioHtml } from '../src/d1-studio/app-html.generated'
 import { server } from './setup/msw'
 
 const VIEW = '3f2b8c1e-5d4a-4b7e-9c2d-1a2b3c4d5e6f'
@@ -374,6 +376,25 @@ describe('checkedUsageEvents', () => {
 describe('knownNames', () => {
   it('is built once per isolate', () => {
     expect(knownNames()).toBe(knownNames())
+  })
+
+  it('accepts the registered Apps and the tools their views call, such as D1 Studio and d1_raw', () => {
+    const known = knownNames()
+    expect(known.apps.has('d1_studio')).toBe(true)
+    expect(known.tools.has('d1_raw')).toBe(true)
+    expect(
+      checkedUsageEvents([
+        { ...EVENT, app: 'd1_studio', action: 'view', outcome: 'result' },
+        { ...EVENT, app: 'd1_studio', action: 'call_tool', tool: 'd1_raw', outcome: 'ok' }
+      ])
+    ).toEqual([
+      { ...EVENT, app: 'd1_studio', action: 'view', outcome: 'result' },
+      { ...EVENT, app: 'd1_studio', action: 'call_tool', tool: 'd1_raw', outcome: 'ok' }
+    ])
+  })
+
+  it('ships the usage events tag reader in D1 Studio’s view, which mounts through mountMcpApp', () => {
+    expect(d1StudioHtml).toContain(USAGE_EVENTS_TAG_NAME)
   })
 })
 
