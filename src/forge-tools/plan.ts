@@ -2,7 +2,7 @@ import { fromJsonSchema } from '@modelcontextprotocol/server'
 import type { CallToolRequestParams } from '@modelcontextprotocol/server'
 import { buildRequest, operation } from '../generated/forge-mcp/_/tool'
 import type { Tool } from '../generated/forge-mcp/_/tool'
-import { permissionsOf } from './cloudflare'
+import { oauthScopesOf, permissionsOf } from './cloudflare'
 import { isolate } from '../lib/isolate'
 
 /** The arguments of a tool call, as the client sent them. */
@@ -40,6 +40,8 @@ export type CallPlan =
       readonly template: string
       /** The API token permissions the method accepts. */
       readonly permissions?: ReadonlyArray<string>
+      /** The OAuth scopes the method accepts, from `x-forge-oauth-scopes`. */
+      readonly scopes?: ReadonlyArray<string>
       /** The account the request names, if any, for explaining a refusal. */
       readonly accountId?: string
     })
@@ -74,11 +76,13 @@ export async function planCall(tool: Tool, given: Args, options: PlanOptions): P
   }
   const accountId = accountIdOf(args)
   const permissions = permissionsOf(tool)
+  const scopes = oauthScopesOf(tool)
   return {
     kind: 'request',
     ...request,
     template,
     ...(permissions && { permissions }),
+    ...(scopes && { scopes }),
     ...(accountId && { accountId })
   }
 }

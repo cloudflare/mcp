@@ -4,6 +4,7 @@ import {
   ZONE_PHASE_PERMISSIONS,
   ZONE_RULESET_PERMISSIONS,
   permissionsToAskFor,
+  requestAccess,
   requestPermissions
 } from '../src/ruleset-permissions'
 
@@ -94,7 +95,7 @@ describe('requestPermissions', () => {
       authorize(
         oauth('custom-pages.read'),
         { method: 'GET', path, template: '/zones/{zone_id}/rulesets' },
-        requestPermissions('GET', path, SPEC_READ)
+        { permissions: requestPermissions('GET', path, SPEC_READ) }
       )
     ).toEqual({ kind: 'granted', held: ['custom-pages.read'] })
   })
@@ -118,7 +119,7 @@ describe('requestPermissions', () => {
       const authorization = authorize(
         oauth(),
         { method, path, template },
-        requestPermissions(method, path, spec)
+        { permissions: requestPermissions(method, path, spec) }
       )
 
       expect(authorization).toMatchObject({ kind: 'missing', scope: undefined })
@@ -156,7 +157,7 @@ describe('requestPermissions', () => {
       authorize(
         oauth('account-rulesets.read'),
         { method: 'GET', path, template: '/zones/{zone_id}/rulesets' },
-        requestPermissions('GET', path, SPEC_READ)
+        { permissions: requestPermissions('GET', path, SPEC_READ) }
       )
     ).toMatchObject({ kind: 'missing', scope: undefined })
   })
@@ -176,13 +177,40 @@ describe('requestPermissions', () => {
       const options = authorize(
         oauth(),
         { method: 'GET', path: `${ZONE}/rulesets`, template: '/zones/{zone_id}/rulesets' },
-        [`${product} Read`]
+        { permissions: [`${product} Read`] }
       )
       expect(options.kind, product).toBe('missing')
       if (options.kind === 'missing') {
         expect(options.options.every(isCatalogScope), product).toBe(true)
       }
     }
+  })
+})
+
+describe('requestAccess', () => {
+  const SPEC_ACCESS = {
+    permissions: SPEC_READ,
+    scopes: ['cache-settings.read', 'account-rulesets.read', 'zone-waf.read']
+  }
+
+  it('replaces polluted x-forge-oauth-scopes on zone ruleset paths', () => {
+    const overridden = requestAccess('GET', CACHE_RULES, SPEC_ACCESS)
+    expect(overridden).toEqual({ permissions: ['Cache Settings Read', 'Cache Settings Write'] })
+    expect(
+      authorize(
+        oauth('account-rulesets.read'),
+        { method: 'GET', path: CACHE_RULES, template: ENTRYPOINT_TEMPLATE },
+        overridden
+      )
+    ).toMatchObject({ kind: 'missing', scope: 'cache-settings.read' })
+  })
+
+  it('keeps x-forge-oauth-scopes for account rulesets and other endpoints', () => {
+    const account = `${ACCOUNT}/rulesets/phases/http_request_firewall_custom/entrypoint`
+    expect(requestAccess('GET', account, SPEC_ACCESS)).toBe(SPEC_ACCESS)
+    const dns = { permissions: ['DNS Read'], scopes: ['dns.read'] }
+    expect(requestAccess('GET', `${ZONE}/dns_records`, dns)).toBe(dns)
+    expect(requestAccess('GET', CACHE_RULES, undefined)).toBeUndefined()
   })
 })
 
@@ -195,14 +223,22 @@ describe('authorize for a Cache Rules request', () => {
 
   it('asks for the Cache Settings scope, not Account Rulesets', () => {
     expect(
-      authorize(oauth(), request('GET'), requestPermissions('GET', CACHE_RULES, SPEC_READ))
+      authorize(
+        oauth(),
+        request('GET'),
+        requestAccess('GET', CACHE_RULES, { permissions: SPEC_READ })
+      )
     ).toEqual({
       kind: 'missing',
       options: ['cache-settings.read', 'cache-settings.write'],
       scope: 'cache-settings.read'
     })
     expect(
-      authorize(oauth(), request('PUT'), requestPermissions('PUT', CACHE_RULES, SPEC_WRITE))
+      authorize(
+        oauth(),
+        request('PUT'),
+        requestAccess('PUT', CACHE_RULES, { permissions: SPEC_WRITE })
+      )
     ).toMatchObject({ kind: 'missing', scope: 'cache-settings.write' })
   })
 
@@ -210,7 +246,11 @@ describe('authorize for a Cache Rules request', () => {
     const connection = oauth('account-rulesets.read', 'account-rulesets.write')
 
     expect(
-      authorize(connection, request('GET'), requestPermissions('GET', CACHE_RULES, SPEC_READ))
+      authorize(
+        connection,
+        request('GET'),
+        requestAccess('GET', CACHE_RULES, { permissions: SPEC_READ })
+      )
     ).toMatchObject({ kind: 'missing', scope: 'cache-settings.read' })
   })
 
@@ -219,7 +259,7 @@ describe('authorize for a Cache Rules request', () => {
       authorize(
         oauth('cache-settings.read'),
         request('GET'),
-        requestPermissions('GET', CACHE_RULES, SPEC_READ)
+        requestAccess('GET', CACHE_RULES, { permissions: SPEC_READ })
       )
     ).toEqual({ kind: 'granted', held: ['cache-settings.read'] })
   })
@@ -236,10 +276,10 @@ describe('authorize for a WAF request', () => {
 
   it('asks for Zone WAF, not Account WAF, though both grant it', () => {
     expect(
-      authorize(oauth(), request('GET'), requestPermissions('GET', path, SPEC_READ))
+      authorize(oauth(), request('GET'), requestAccess('GET', path, { permissions: SPEC_READ }))
     ).toMatchObject({ kind: 'missing', scope: 'zone-waf.read' })
     expect(
-      authorize(oauth(), request('PUT'), requestPermissions('PUT', path, SPEC_WRITE))
+      authorize(oauth(), request('PUT'), requestAccess('PUT', path, { permissions: SPEC_WRITE }))
     ).toMatchObject({ kind: 'missing', scope: 'zone-waf.write' })
   })
 
@@ -248,7 +288,7 @@ describe('authorize for a WAF request', () => {
       authorize(
         oauth('account-waf.read'),
         request('GET'),
-        requestPermissions('GET', path, SPEC_READ)
+        requestAccess('GET', path, { permissions: SPEC_READ })
       )
     ).toEqual({ kind: 'granted', held: ['account-waf.read'] })
   })

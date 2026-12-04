@@ -1,19 +1,16 @@
+import type { EndpointAccess } from './api-permissions'
+
 /**
- * The permissions a zone Rulesets API request needs, where the spec's are wrong.
+ * The permissions a zone Rulesets API request needs, where the spec's are too broad.
  *
- * Forge merges endpoints that exist under both accounts and zones into one
- * `/{account_or_zone}/{account_or_zone_id}/…` operation, and keeps only the
- * account variant's `x-api-token-group` (checked against `openapi@5d6f585`:
- * `cloudflare/api-schemas` lists Cache Settings, Zone WAF and the other zone
- * permissions for `/zones/{zone_id}/rulesets/…`, and forge's merged operation
- * lists none of them). The zone paths `processSpec` splits back out therefore
- * claim the account permissions, such as Account Rulesets and Account WAF.
- *
- * And the spec lists one permission set for every phase, when each phase
- * belongs to one product: the Cache Rules entry point needs Cache Settings,
- * not Transform Rules. Since any one listed permission counts as enough, a
- * connection asked for `account-rulesets.read` on a Cache Rules request, and
- * one holding it was told its refusal was the user's role.
+ * In `cloudflare/api-schemas`, `/zones/{zone_id}/rulesets/…` lists 48 OAuth
+ * scopes (including `account-rulesets.*`, `magic-firewall.*`, and
+ * `l4-ddos-managed-ruleset.*`) across every phase, while the Rulesets service
+ * checks each phase's own permission downstream. Each phase belongs to one
+ * product: the Cache Rules entry point needs Cache Settings, not Transform
+ * Rules. Since any one listed scope counts as enough, a connection asked for
+ * `account-rulesets.read` on a Cache Rules request, and one holding it was told
+ * its refusal was the user's role.
  *
  * Each phase is granted by its own API token permissions (and the OAuth scopes
  * of the same names), and a ruleset fetched by ID needs the permission for its
@@ -150,6 +147,29 @@ export function requestPermissions(
     return withAccess(method, ZONE_RULESET_PERMISSIONS)
   }
   return permissions
+}
+
+/**
+ * The access a request accepts: the spec's `x-api-token-group` and
+ * `x-forge-oauth-scopes`, replaced on zone Rulesets API paths so the spec's
+ * cross-phase and account-implied scopes do not leak onto zone requests.
+ */
+export function requestAccess(
+  method: string,
+  path: string,
+  access: EndpointAccess | undefined
+): EndpointAccess | undefined {
+  if (!access || (!access.permissions?.length && !access.scopes?.length)) {
+    return undefined
+  }
+  const products = zonePhaseProducts(path)
+  if (products) {
+    return { permissions: withAccess(method, products) }
+  }
+  if (ZONE_RULESETS.test(path)) {
+    return { permissions: withAccess(method, ZONE_RULESET_PERMISSIONS) }
+  }
+  return access
 }
 
 /**

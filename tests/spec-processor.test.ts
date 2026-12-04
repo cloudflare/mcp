@@ -180,20 +180,35 @@ describe('processSpec', () => {
     expect(result.paths).toEqual({})
   })
 
-  it('keeps x-api-token-group lists and drops malformed values', () => {
+  it('keeps x-api-token-group and x-forge-oauth-scopes lists and drops malformed values', () => {
     const result = processSpec({
       paths: {
         '/zones/{zone_id}/dns_records': {
-          get: { summary: 'List', 'x-api-token-group': ['DNS Read', 'DNS Write'] },
-          post: { summary: 'Create', 'x-api-token-group': 'DNS Write' },
-          put: { summary: 'Replace', 'x-api-token-group': ['DNS Write', ''] }
+          get: {
+            summary: 'List',
+            'x-api-token-group': ['DNS Read', 'DNS Write'],
+            'x-forge-oauth-scopes': ['dns.read', 'dns.write']
+          },
+          post: {
+            summary: 'Create',
+            'x-api-token-group': 'DNS Write',
+            'x-forge-oauth-scopes': 'dns.write'
+          },
+          put: {
+            summary: 'Replace',
+            'x-api-token-group': ['DNS Write', ''],
+            'x-forge-oauth-scopes': ['dns.write', '']
+          }
         }
       }
     })
     const item = result.paths['/zones/{zone_id}/dns_records'] as Record<string, any>
     expect(item.get['x-api-token-group']).toEqual(['DNS Read', 'DNS Write'])
+    expect(item.get['x-forge-oauth-scopes']).toEqual(['dns.read', 'dns.write'])
     expect(item.post['x-api-token-group']).toBeUndefined()
+    expect(item.post['x-forge-oauth-scopes']).toBeUndefined()
     expect(item.put['x-api-token-group']).toBeUndefined()
+    expect(item.put['x-forge-oauth-scopes']).toBeUndefined()
   })
 
   it('keeps every response schema as the API sends it, envelope included', () => {

@@ -28,6 +28,32 @@ beforeEach(async () => {
         get: {
           summary: 'List DNS Records',
           'x-api-token-group': ['DNS Read', 'DNS Write'],
+          'x-forge-oauth-scopes': ['dns.read', 'dns.write'],
+          parameters: [{ name: 'zone_id', in: 'path', required: true }]
+        }
+      },
+      '/accounts/{account_id}/rules/lists': {
+        get: {
+          summary: 'List lists',
+          // Name-drifted token group ("Account Filter Lists"), resolved via x-forge-oauth-scopes.
+          'x-api-token-group': ['Account Filter Lists Read', 'Account Filter Lists Edit'],
+          'x-forge-oauth-scopes': ['account-rule-lists.read', 'account-rule-lists.write'],
+          parameters: [{ name: 'account_id', in: 'path', required: true }]
+        }
+      },
+      '/accounts/{account_id}/access/apps': {
+        get: {
+          summary: 'List account Access apps',
+          'x-api-token-group': ['Access: Apps and Policies Read'],
+          'x-forge-oauth-scopes': ['access.read'],
+          parameters: [{ name: 'account_id', in: 'path', required: true }]
+        }
+      },
+      '/zones/{zone_id}/access/apps': {
+        get: {
+          summary: 'List zone Access apps',
+          'x-api-token-group': ['Access: Apps and Policies Read'],
+          'x-forge-oauth-scopes': ['zone-access.read', 'access.read'],
           parameters: [{ name: 'zone_id', in: 'path', required: true }]
         }
       },
@@ -41,8 +67,9 @@ beforeEach(async () => {
       '/zones/{zone_id}/rulesets/phases/{ruleset_phase}/entrypoint': {
         get: {
           summary: 'Get a zone entry point ruleset',
-          // What the pinned spec lists: forge kept only the account variant's permissions.
+          // What api-schemas lists: account-rulesets.* appears alongside zone scopes on zone ruleset routes.
           'x-api-token-group': ['Account Rulesets Read', 'Account Rulesets Write', 'Logs Read'],
+          'x-forge-oauth-scopes': ['account-rulesets.read', 'account-rulesets.write', 'logs.read'],
           parameters: [{ name: 'zone_id', in: 'path', required: true }]
         }
       },
@@ -157,6 +184,40 @@ describe('execute explains a refused request', () => {
     expect(text).toContain('`billing:read` (Billing Read)')
   })
 
+  it('steps up from x-forge-oauth-scopes even when x-api-token-group drifted', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read'], {
+      id: ACCOUNT_ID,
+      name: 'Acc'
+    })
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/rules/lists`, () =>
+        HttpResponse.json(AUTHENTICATION_ERROR, { status: 403 })
+      )
+    )
+
+    const body = await parseMcpResult(
+      await exports.default.fetch(
+        modernMcpRequest(
+          token,
+          'tools/call',
+          {
+            name: 'execute',
+            arguments: {
+              code: `async () => cloudflare.request({ method: "GET", path: "/accounts/${ACCOUNT_ID}/rules/lists" })`
+            }
+          },
+          { url: `${MCP_URL}?scopeChallenge=tool` }
+        )
+      )
+    )
+    const text = body.result?.content?.[0]?.text ?? ''
+
+    expect(text).toContain('`account-rule-lists.read`')
+    const challenges = body.result?._meta?.['mcp/www_authenticate'] as string[]
+    expect(challenges).toHaveLength(1)
+    expect(challenges[0]).toContain('account-rule-lists.read')
+  })
+
   it('lists the permissions an API token needs', async () => {
     mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
     refuseDnsRecords()
@@ -238,6 +299,37 @@ describe('direct tools explain a refused request', () => {
     expect(text).toContain(`Cloudflare API error: GET ${DNS_PATH} returned HTTP 403.`)
     expect(text).toContain('Authentication error')
     expect(text).toContain('`dns.read` (DNS Read)')
+  })
+
+  it('uses the concrete route’s x-forge-oauth-scopes for merged account_or_zone tools', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read', 'access.read'], {
+      id: ACCOUNT_ID,
+      name: 'Acc'
+    })
+    server.use(
+      http.get(`${API_BASE}/zones/${ZONE_ID}/access/apps`, () =>
+        HttpResponse.json(AUTHENTICATION_ERROR, { status: 403 })
+      )
+    )
+
+    const body = await parseMcpResult(
+      await exports.default.fetch(
+        modernMcpRequest(
+          token,
+          'tools/call',
+          {
+            name: 'zeroTrust_access_applications_list',
+            arguments: { path: { account_or_zone: 'zones', account_or_zone_id: ZONE_ID } }
+          },
+          { url: `${MCP_URL}?codemode=false&scopeChallenge=tool` }
+        )
+      )
+    )
+    const text = body.result?.content?.[0]?.text ?? ''
+
+    expect(body.result?.isError).toBe(true)
+    expect(text).toContain('already has `access.read`')
+    expect(text).toContain('reconnecting will not help')
   })
 })
 

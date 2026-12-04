@@ -110,12 +110,19 @@ describe('generated direct tools (?codemode=false)', () => {
       const subdomain = spec.paths['/accounts/{account_id}/workers/subdomain'].get.responses['200'];
       return {
         permissions: spec.paths['/accounts/{account_id}/d1/database'].get['x-api-token-group'],
+        scopes: spec.paths['/accounts/{account_id}/d1/database'].get['x-forge-oauth-scopes'],
         schema: JSON.stringify(subdomain.content['application/json'].schema),
         resultInfo: 'x-result-info' in subdomain
       };
     }`)
-    const found = result as { permissions: string[]; schema: string; resultInfo: boolean }
+    const found = result as {
+      permissions: string[]
+      scopes: string[]
+      schema: string
+      resultInfo: boolean
+    }
     expect(found.permissions).toContain('D1 Read')
+    expect(found.scopes).toContain('d1.read')
     // Built with the current processSpec(): schemas are the API's own, envelope included.
     expect(found.schema).toContain('"success"')
     expect(found.resultInfo).toBe(false)

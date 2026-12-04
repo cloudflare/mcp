@@ -4,6 +4,7 @@ import type { Tool } from '../generated/forge-mcp/_/tool'
 import {
   ACCOUNT_OR_ZONE_ID_DESCRIPTION,
   FORGE_ACCOUNT_ID_DESCRIPTION,
+  OAUTH_SCOPES_EXTENSION,
   PERMISSIONS_EXTENSION
 } from './policy'
 
@@ -66,13 +67,22 @@ export function cloudflareTool(tool: Tool): Tool {
 /** The `path` argument of a generated tool: an object of its path parameters. */
 type PathSchema = JSONObject & { properties?: JSONObject; required?: Array<string> }
 
-/** The API token permissions `tool` accepts, if its method lists them. */
-export function permissionsOf(tool: Tool): Array<string> | undefined {
-  const value = operation(tool).extensions?.[PERMISSIONS_EXTENSION]
+function extensionStrings(tool: Tool, extension: string): Array<string> | undefined {
+  const value = operation(tool).extensions?.[extension]
   return Array.isArray(value) &&
     value.length > 0 &&
     value.every((item): item is string => typeof item === 'string') &&
     value.every((item) => item.length > 0)
     ? value
     : undefined
+}
+
+/** The API token permissions `tool` accepts, if its method lists them. */
+export function permissionsOf(tool: Tool): Array<string> | undefined {
+  return extensionStrings(tool, PERMISSIONS_EXTENSION)
+}
+
+/** The OAuth scopes `tool` accepts, if its method lists them. */
+export function oauthScopesOf(tool: Tool): Array<string> | undefined {
+  return extensionStrings(tool, OAUTH_SCOPES_EXTENSION)
 }

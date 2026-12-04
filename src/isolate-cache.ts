@@ -51,14 +51,20 @@ export function setSpecArtifacts(artifacts?: SpecArtifacts): void {
 }
 
 /**
- * Each operation's accepted permissions by path template and method, as
- * `permissions.json` lists them, in the spec's `x-api-token-group`: any one
- * is enough. Operations without permissions are listed too, so a request
- * still finds its template.
+ * Each operation's accepted permissions and OAuth scopes by path template and
+ * method, as `permissions.json` lists them, in the spec's `x-api-token-group`
+ * and `x-forge-oauth-scopes`: any one is enough. Operations without either are
+ * listed too, so a request still finds its template.
  */
 export type PermissionPaths = Record<
   string,
-  Record<string, { 'x-api-token-group'?: Array<string> }>
+  Record<
+    string,
+    {
+      'x-api-token-group'?: Array<string>
+      'x-forge-oauth-scopes'?: Array<string>
+    }
+  >
 >
 
 const permissionPaths = isolate.lazy(

@@ -121,10 +121,11 @@ interface OperationObject {
   requestBody?: unknown
   responses?: unknown
   'x-api-token-group'?: unknown
+  'x-forge-oauth-scopes'?: unknown
 }
 
-/** Keep `x-api-token-group` only when it is a list of permission names. */
-function permissionLabels(value: unknown): Array<string> | undefined {
+/** Keep a permission or OAuth scope extension only when it is a list of non-empty strings. */
+function stringList(value: unknown): Array<string> | undefined {
   return Array.isArray(value) &&
     value.length > 0 &&
     value.every((item) => typeof item === 'string' && item.length > 0)
@@ -168,7 +169,8 @@ export function processSpec(spec: Record<string, unknown>): {
           }
           paths[path][method] = {
             summary: op.summary,
-            'x-api-token-group': permissionLabels(op['x-api-token-group']),
+            'x-api-token-group': stringList(op['x-api-token-group']),
+            'x-forge-oauth-scopes': stringList(op['x-forge-oauth-scopes']),
             description: op.description,
             tags,
             parameters: scopeParameters(resolveRefs(op.parameters, spec), scope),

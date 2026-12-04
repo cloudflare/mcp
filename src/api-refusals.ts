@@ -1,14 +1,14 @@
 import {
-  acceptedPermissions,
   authorize,
   emptyListProvesNothing,
+  endpointAccess,
   explainRefusal,
   findOperation,
   isRefusal
 } from './api-permissions'
 import type { Authorization, Connection } from './api-permissions'
 import { getPermissionPaths } from './isolate-cache'
-import { permissionsToAskFor, requestPermissions } from './ruleset-permissions'
+import { permissionsToAskFor, requestAccess } from './ruleset-permissions'
 
 /**
  * Header `GlobalOutbound` sets on a refused response so the `execute` sandbox
@@ -108,15 +108,13 @@ function refusesCredential(status: 401 | 403, body: unknown): boolean {
  * @param body - The parsed response body, when there is one.
  * @param method - The request method.
  * @param authorization - The decision for the request, from {@link authorize}.
- * @param permissions - What the endpoint accepts, from {@link acceptedPermissions}.
  * @returns The refusal, or `undefined` when the answer stands.
  */
 export function refusalFor(
   status: number,
   body: unknown,
   method: string,
-  authorization: Authorization,
-  permissions: ReadonlyArray<string> | undefined
+  authorization: Authorization
 ): Refusal | undefined {
   const scope = authorization.kind === 'missing' ? authorization.scope : undefined
   if (isRefusal(status)) {
@@ -129,7 +127,7 @@ export function refusalFor(
     status >= 200 &&
     status < 300 &&
     isEmptyList(body) &&
-    emptyListProvesNothing(method, authorization, permissions)
+    emptyListProvesNothing(method, authorization)
   ) {
     return { status: 403, hint: explainRefusal(403, authorization), scope, filtered: true }
   }
@@ -200,11 +198,11 @@ export async function reviewResponse(
   if (!match && !refused) {
     return response
   }
-  const permissions = requestPermissions(method, path, acceptedPermissions(match?.operation))
+  const access = requestAccess(method, path, endpointAccess(match?.operation))
   const authorization = authorize(
     connection,
     { method, path, template: match?.template, askFor: permissionsToAskFor(method, path) },
-    permissions
+    access
   )
 
   if (refused) {
@@ -215,17 +213,16 @@ export async function reviewResponse(
       response.status,
       text === undefined ? undefined : parseJson(text),
       method,
-      authorization,
-      permissions
+      authorization
     )
     return refusal ? withRefusalHeaders(response, body, refusal) : withBody(response, body)
   }
-  if (!emptyListProvesNothing(method, authorization, permissions)) {
+  if (!emptyListProvesNothing(method, authorization)) {
     return response
   }
 
   const text = await response.text()
-  const refusal = refusalFor(response.status, parseJson(text), method, authorization, permissions)
+  const refusal = refusalFor(response.status, parseJson(text), method, authorization)
   if (!refusal) {
     return withBody(response, text)
   }

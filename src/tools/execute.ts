@@ -15,7 +15,7 @@ import {
   unknownPathAccountHint
 } from '../auth/account-access'
 import type { AuthProps } from '../auth/types'
-import type { Connection } from '../api-permissions'
+import type { Connection, EndpointAccess } from '../api-permissions'
 import { authorize, explainRefusal, isCatalogScope } from '../api-permissions'
 import { MISSING_SCOPE_HEADER, REFUSAL_HINT_HEADER, reviewResponse } from '../api-refusals'
 import { policyRefusalHint, sameSubscription, subscriptionCreate } from '../policy-guards'
@@ -669,11 +669,11 @@ function challengeableScope(
 /** The GraphQL Analytics API, which the spec doesn't list. */
 const GRAPHQL_REQUEST = { method: 'POST', path: '/graphql' }
 
-/** The permission each kind of GraphQL dataset needs. */
-const GRAPHQL_PERMISSIONS = {
-  zone: ['Analytics Read'],
-  account: ['Account Analytics Read']
-} as const
+/** The permissions and OAuth scope each kind of GraphQL dataset needs. */
+const GRAPHQL_ACCESS = {
+  zone: { permissions: ['Analytics Read'], scopes: ['analytics.read'] },
+  account: { permissions: ['Account Analytics Read'], scopes: ['account-analytics.read'] }
+} as const satisfies Record<'zone' | 'account', EndpointAccess>
 
 /**
  * The account in the path of the refused request a failure names, such as
@@ -824,7 +824,7 @@ export function registerExecuteTool(
           return failure
         }
         const graphql = execution.graphqlRefusal
-          ? authorize(connection, GRAPHQL_REQUEST, GRAPHQL_PERMISSIONS[execution.graphqlRefusal])
+          ? authorize(connection, GRAPHQL_REQUEST, GRAPHQL_ACCESS[execution.graphqlRefusal])
           : undefined
         if (graphql) {
           failure.content[0].text += `\n\n${explainRefusal(403, graphql)}`

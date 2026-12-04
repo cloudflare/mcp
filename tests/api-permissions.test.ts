@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
+  acceptedOAuthScopes,
   acceptedPermissions,
   connectionFromAuth,
   authorize,
   DIRECT_CONNECTION,
   emptyListProvesNothing,
+  endpointAccess,
   explainRefusal,
   findOperation,
-  type Connection
+  type Connection,
+  type EndpointAccess
 } from '../src/api-permissions'
 
 const oauth = (...scopes: string[]) => ({ kind: 'oauth' as const, scopes })
@@ -36,6 +39,29 @@ describe('acceptedPermissions', () => {
     expect(acceptedPermissions({})).toBeUndefined()
     expect(acceptedPermissions({ 'x-api-token-group': [] })).toBeUndefined()
     expect(acceptedPermissions(undefined)).toBeUndefined()
+  })
+})
+
+describe('acceptedOAuthScopes and endpointAccess', () => {
+  it('returns the distinct OAuth scopes from x-forge-oauth-scopes in order', () => {
+    expect(
+      acceptedOAuthScopes({ 'x-forge-oauth-scopes': ['dns.read', 'dns.write', 'dns.read'] })
+    ).toEqual(['dns.read', 'dns.write'])
+    expect(acceptedOAuthScopes({})).toBeUndefined()
+    expect(acceptedOAuthScopes({ 'x-forge-oauth-scopes': [] })).toBeUndefined()
+  })
+
+  it('reads both extensions into EndpointAccess', () => {
+    expect(
+      endpointAccess({
+        'x-api-token-group': ['DNS Read'],
+        'x-forge-oauth-scopes': ['dns.read', 'dns.write']
+      })
+    ).toEqual({ permissions: ['DNS Read'], scopes: ['dns.read', 'dns.write'] })
+    expect(endpointAccess({ 'x-forge-oauth-scopes': ['dns.read'] })).toEqual({
+      scopes: ['dns.read']
+    })
+    expect(endpointAccess({})).toBeUndefined()
   })
 })
 
@@ -86,7 +112,10 @@ describe('findOperation', () => {
   })
 })
 
-const DNS = ['DNS Read', 'DNS Write']
+const DNS: EndpointAccess = {
+  permissions: ['DNS Read', 'DNS Write'],
+  scopes: ['dns.read', 'dns.write']
+}
 const DNS_PATH = '/zones/{zone_id}/dns_records'
 const BASELINE = oauth('user:read', 'account:read')
 
@@ -94,10 +123,10 @@ const BASELINE = oauth('user:read', 'account:read')
 function explain(
   status: 401 | 403,
   connection: Connection,
-  permissions: readonly string[] | undefined,
+  access: EndpointAccess | undefined,
   path = DNS_PATH
 ): string {
-  return explainRefusal(status, authorize(connection, { method: 'GET', path: path }, permissions))
+  return explainRefusal(status, authorize(connection, { method: 'GET', path }, access))
 }
 
 describe('authorize', () => {
@@ -106,6 +135,118 @@ describe('authorize', () => {
       kind: 'granted',
       held: ['dns.write']
     })
+  })
+
+  it('uses x-forge-oauth-scopes directly, even when x-api-token-group drifted', () => {
+    // Rules Lists uses "Account Filter Lists Read/Edit" in x-api-token-group, which doesn't match the catalog name.
+    const rulesLists: EndpointAccess = {
+      permissions: ['Account Filter Lists Read', 'Account Filter Lists Edit'],
+      scopes: ['account-rule-lists.read', 'account-rule-lists.write']
+    }
+    expect(
+      authorize(BASELINE, { method: 'GET', path: '/accounts/{account_id}/rules/lists' }, rulesLists)
+    ).toEqual({
+      kind: 'missing',
+      options: ['account-rule-lists.read', 'account-rule-lists.write'],
+      scope: 'account-rule-lists.read'
+    })
+    expect(
+      authorize(
+        BASELINE,
+        { method: 'GET', path: '/accounts/{account_id}/reporting/industry' },
+        {
+          permissions: ['#reports:read'],
+          scopes: ['reports-application-security-report.read']
+        }
+      )
+    ).toEqual({
+      kind: 'missing',
+      options: ['reports-application-security-report.read'],
+      scope: 'reports-application-security-report.read'
+    })
+  })
+
+  it('preserves least-to-most-privileged order from x-forge-oauth-scopes', () => {
+    const access: EndpointAccess = {
+      scopes: ['browser-rendering.write', 'ai-search.index', 'rag.run']
+    }
+    expect(
+      authorize(
+        BASELINE,
+        { method: 'POST', path: '/accounts/{account_id}/browser-rendering/content' },
+        access
+      )
+    ).toEqual({
+      kind: 'missing',
+      options: ['browser-rendering.write', 'ai-search.index', 'rag.run'],
+      scope: 'browser-rendering.write'
+    })
+  })
+
+  it('filters scopes outside this server’s catalog from options while still recognizing them as held', () => {
+    const auditLogs: EndpointAccess = {
+      permissions: ['Audit Logs Read', 'Account Settings Write', 'Account Settings Read'],
+      scopes: ['audit-logs.read', 'account-settings.read', 'account-settings.write']
+    }
+    expect(
+      authorize(BASELINE, { method: 'GET', path: '/accounts/{account_id}/logs/audit' }, auditLogs)
+    ).toEqual({
+      kind: 'missing',
+      options: ['account-settings.read', 'account-settings.write'],
+      scope: 'account-settings.read'
+    })
+    expect(
+      authorize(
+        oauth('audit-logs.read'),
+        { method: 'GET', path: '/accounts/{account_id}/logs/audit' },
+        auditLogs
+      )
+    ).toEqual({ kind: 'granted', held: ['audit-logs.read'] })
+  })
+
+  it('treats an endpoint as unreachable when every x-forge-oauth-scopes entry is outside the catalog', () => {
+    const userTokens: EndpointAccess = {
+      permissions: ['API Tokens Write', 'API Tokens Read'],
+      scopes: ['user-api-tokens.write']
+    }
+    expect(authorize(BASELINE, { method: 'GET', path: '/user/tokens' }, userTokens)).toEqual({
+      kind: 'unreachable',
+      permissions: ['API Tokens Write', 'API Tokens Read']
+    })
+  })
+
+  it('keeps internal billing scopes alongside x-forge-oauth-scopes', () => {
+    const accountGet: EndpointAccess = {
+      permissions: ['Account Settings Read', 'Billing Read', 'Billing Write'],
+      scopes: ['account-settings.read']
+    }
+    expect(
+      authorize(
+        oauth('billing:read'),
+        { method: 'GET', path: '/accounts/{account_id}' },
+        accountGet
+      )
+    ).toEqual({ kind: 'granted', held: ['billing:read'] })
+    expect(
+      authorize(BASELINE, { method: 'GET', path: '/accounts/{account_id}' }, accountGet)
+    ).toMatchObject({
+      kind: 'missing',
+      options: ['account-settings.read', 'billing:read', 'billing:write']
+    })
+  })
+
+  it('accepts account-level access scopes listed on zone Access routes', () => {
+    const zoneApps: EndpointAccess = {
+      permissions: ['Access: Apps and Policies Read', 'Access: Apps and Policies Write'],
+      scopes: ['zone-access.read', 'access.read', 'zone-access.write', 'access.write']
+    }
+    expect(
+      authorize(
+        oauth('access.read'),
+        { method: 'GET', path: '/zones/{zone_id}/access/apps' },
+        zoneApps
+      )
+    ).toEqual({ kind: 'granted', held: ['access.read'] })
   })
 
   it('names the read scope for a read and the write scope for a write', () => {
@@ -119,8 +260,8 @@ describe('authorize', () => {
     })
   })
 
-  it('picks the account or zone variant of a permission from the path', () => {
-    const access = ['Access: Apps and Policies Read']
+  it('falls back to x-api-token-group and picks the account or zone variant from the path', () => {
+    const access: EndpointAccess = { permissions: ['Access: Apps and Policies Read'] }
     expect(
       authorize(BASELINE, { method: 'GET', path: '/accounts/{account_id}/access/apps' }, access)
     ).toMatchObject({
@@ -133,7 +274,7 @@ describe('authorize', () => {
       options: ['zone-access.read'],
       scope: 'zone-access.read'
     })
-    const logs = ['Logs Read']
+    const logs: EndpointAccess = { permissions: ['Logs Read'] }
     expect(
       authorize(BASELINE, { method: 'GET', path: '/accounts/{account_id}/logs/x' }, logs)
     ).toMatchObject({
@@ -146,8 +287,8 @@ describe('authorize', () => {
     })
   })
 
-  it('does not count the other variant as held', () => {
-    const access = ['Access: Apps and Policies Read']
+  it('does not count the other variant as held in the fallback mapping', () => {
+    const access: EndpointAccess = { permissions: ['Access: Apps and Policies Read'] }
     expect(
       authorize(
         oauth('zone-access.read'),
@@ -158,7 +299,7 @@ describe('authorize', () => {
   })
 
   it('takes the variant from the request path when forge merges account and zone templates', () => {
-    const access = ['Access: Apps and Policies Read']
+    const access: EndpointAccess = { permissions: ['Access: Apps and Policies Read'] }
     const template = '/{account_or_zone}/{account_or_zone_id}/access/apps'
     const zone = { method: 'GET', path: '/zones/z1/access/apps', template }
     const account = { method: 'GET', path: '/accounts/a1/access/apps', template }
@@ -175,7 +316,9 @@ describe('authorize', () => {
   })
 
   it('picks the alternative whose name matches the path', () => {
-    const scripts = ['Workers Tail Read', 'Workers Scripts Write', 'Workers Scripts Read']
+    const scripts: EndpointAccess = {
+      scopes: ['workers-tail.read', 'workers-scripts.read', 'workers-scripts.write']
+    }
     expect(
       authorize(
         BASELINE,
@@ -187,43 +330,53 @@ describe('authorize', () => {
 
   it('lists every option but names none when alternatives tie', () => {
     expect(
-      authorize(BASELINE, { method: 'GET', path: '/accounts/{account_id}/thing' }, [
-        'DNS Read',
-        'Zone Read'
-      ])
+      authorize(
+        BASELINE,
+        { method: 'GET', path: '/accounts/{account_id}/thing' },
+        { scopes: ['dns.read', 'zone.read'] }
+      )
     ).toEqual({ kind: 'missing', options: ['dns.read', 'zone.read'], scope: undefined })
   })
 
-  it('matches spec permission names that drifted from the catalog', () => {
+  it('matches spec permission names that drifted from the catalog when x-forge-oauth-scopes is absent', () => {
     expect(
-      authorize(BASELINE, { method: 'GET', path: '/zones' }, ['Zone Zone Read'])
+      authorize(BASELINE, { method: 'GET', path: '/zones' }, { permissions: ['Zone Zone Read'] })
     ).toMatchObject({
       kind: 'missing',
       scope: 'zone.read'
     })
     expect(
-      authorize(BASELINE, { method: 'GET', path: '/accounts/{account_id}/browser-rendering/x' }, [
-        'Browser Rendering Read'
-      ])
+      authorize(
+        BASELINE,
+        { method: 'GET', path: '/accounts/{account_id}/browser-rendering/x' },
+        { permissions: ['Browser Rendering Read'] }
+      )
     ).toMatchObject({ kind: 'missing', scope: 'browser-rendering.read' })
   })
 
   it('matches the dashboard-style names POST /zones lists', () => {
     expect(
-      authorize(BASELINE, { method: 'POST', path: '/zones' }, ['Zone Zone Edit', 'Zone DNS Edit'])
+      authorize(
+        BASELINE,
+        { method: 'POST', path: '/zones' },
+        { permissions: ['Zone Zone Edit', 'Zone DNS Edit'] }
+      )
     ).toMatchObject({ kind: 'missing', options: ['dns.write', 'zone.write'] })
   })
 
   it('cannot decide for a direct credential, an unlisted endpoint, or one OAuth cannot reach', () => {
     expect(authorize(DIRECT_CONNECTION, { method: 'GET', path: DNS_PATH }, DNS)).toEqual({
       kind: 'direct',
-      permissions: DNS
+      permissions: ['DNS Read', 'DNS Write'],
+      scopes: ['dns.read', 'dns.write']
     })
     expect(authorize(BASELINE, { method: 'GET', path: DNS_PATH }, undefined)).toEqual({
       kind: 'unlisted',
       connection: 'oauth'
     })
-    expect(authorize(BASELINE, { method: 'GET', path: DNS_PATH }, ['API Tokens Read'])).toEqual({
+    expect(
+      authorize(BASELINE, { method: 'GET', path: DNS_PATH }, { permissions: ['API Tokens Read'] })
+    ).toEqual({
       kind: 'unreachable',
       permissions: ['API Tokens Read']
     })
@@ -231,18 +384,30 @@ describe('authorize', () => {
 
   it('asks for the internal billing scope that matches the request', () => {
     const SUBSCRIPTIONS = '/accounts/{account_id}/subscriptions'
-    expect(authorize(BASELINE, { method: 'POST', path: SUBSCRIPTIONS }, ['Billing Write'])).toEqual(
-      { kind: 'missing', options: ['billing:write'], scope: 'billing:write' }
-    )
     expect(
-      authorize(BASELINE, { method: 'GET', path: SUBSCRIPTIONS }, ['Billing Write', 'Billing Read'])
+      authorize(
+        BASELINE,
+        { method: 'POST', path: SUBSCRIPTIONS },
+        { permissions: ['Billing Write'] }
+      )
+    ).toEqual({ kind: 'missing', options: ['billing:write'], scope: 'billing:write' })
+    expect(
+      authorize(
+        BASELINE,
+        { method: 'GET', path: SUBSCRIPTIONS },
+        { permissions: ['Billing Write', 'Billing Read'] }
+      )
     ).toEqual({
       kind: 'missing',
       options: ['billing:read', 'billing:write'],
       scope: 'billing:read'
     })
     expect(
-      authorize(oauth('billing:write'), { method: 'POST', path: SUBSCRIPTIONS }, ['Billing Write'])
+      authorize(
+        oauth('billing:write'),
+        { method: 'POST', path: SUBSCRIPTIONS },
+        { permissions: ['Billing Write'] }
+      )
     ).toEqual({ kind: 'granted', held: ['billing:write'] })
   })
 })
@@ -264,14 +429,19 @@ describe('explainRefusal', () => {
   })
 
   it('points OAuth connections to an API token when no OAuth scope covers the endpoint', () => {
-    const text = explain(403, oauth('user:read'), ['API Tokens Read', 'API Tokens Write'])
+    const text = explain(403, oauth('user:read'), {
+      permissions: ['API Tokens Read', 'API Tokens Write']
+    })
     expect(text).toContain('No OAuth scope covers this endpoint')
     expect(text).toContain('API Tokens Read, API Tokens Write')
   })
 
   it('lists the permissions, with their OAuth scope IDs, for a direct credential', () => {
-    expect(explain(403, DIRECT_CONNECTION, ['DNS Read', 'API Tokens Read'])).toBe(
+    expect(explain(403, DIRECT_CONNECTION, { permissions: ['DNS Read', 'API Tokens Read'] })).toBe(
       'This endpoint needs one of these permissions: DNS Read (`dns.read`), API Tokens Read. Add one to the token.'
+    )
+    expect(explain(403, DIRECT_CONNECTION, { scopes: ['dns.read'] })).toBe(
+      'This endpoint needs one of these OAuth scopes: `dns.read` (DNS Read).'
     )
   })
 
@@ -305,17 +475,13 @@ describe('explainRefusal', () => {
 
   it('shortens long lists', () => {
     const many = Array.from({ length: 12 }, (_, index) => `Permission ${index}`)
-    expect(explain(403, DIRECT_CONNECTION, many)).toContain('and 4 more')
+    expect(explain(403, DIRECT_CONNECTION, { permissions: many })).toContain('and 4 more')
   })
 })
 
 describe('emptyListProvesNothing', () => {
-  const doubts = (connection: Connection, permissions: string[] | undefined, method = 'GET') =>
-    emptyListProvesNothing(
-      method,
-      authorize(connection, { method, path: DNS_PATH }, permissions),
-      permissions
-    )
+  const doubts = (connection: Connection, access: EndpointAccess | undefined, method = 'GET') =>
+    emptyListProvesNothing(method, authorize(connection, { method, path: DNS_PATH }, access))
 
   it('doubts a read the connection holds no accepted scope for', () => {
     expect(doubts(BASELINE, DNS)).toBe(true)
@@ -329,15 +495,18 @@ describe('emptyListProvesNothing', () => {
     expect(doubts(BASELINE, DNS, 'POST')).toBe(false)
     expect(doubts(DIRECT_CONNECTION, DNS)).toBe(false)
     expect(doubts(BASELINE, undefined)).toBe(false)
-    expect(doubts(BASELINE, ['API Tokens Read'])).toBe(false)
+    expect(doubts(BASELINE, { permissions: ['API Tokens Read'] })).toBe(false)
   })
 
   it('trusts endpoints the baseline scopes may grant', () => {
     // Measured: /accounts/{account_id}/members, /memberships and /user answer the baseline scopes.
     expect(
-      doubts(BASELINE, ['SCIM Provisioning', 'Account Settings Write', 'Account Settings Read'])
+      doubts(BASELINE, {
+        scopes: ['scim-provisioning.write', 'account-settings.read', 'account-settings.write']
+      })
     ).toBe(false)
-    expect(doubts(BASELINE, ['Memberships Write', 'Memberships Read'])).toBe(false)
-    expect(doubts(BASELINE, ['User Details Write', 'User Details Read'])).toBe(false)
+    expect(doubts(BASELINE, { scopes: ['memberships.read', 'memberships.write'] })).toBe(false)
+    expect(doubts(BASELINE, { scopes: ['user-details.read', 'user-details.write'] })).toBe(false)
+    expect(doubts(BASELINE, { permissions: ['Account Settings Read'] })).toBe(false)
   })
 })

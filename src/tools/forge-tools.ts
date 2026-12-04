@@ -10,7 +10,7 @@ import type {
 import type { FormatToolResult } from '../truncate'
 import { fetchWithRetry } from '../utils/fetch-retry'
 import { rateLimitHint } from '../rate-limit'
-import { getForgeToolList } from '../isolate-cache'
+import { getForgeToolList, getPermissionPaths } from '../isolate-cache'
 import {
   autoResolvedAccountId,
   missingAccountMessage,
@@ -22,15 +22,19 @@ import { DOCS_TOOL, runDocsTool } from './docs-search'
 import { WHOAMI_TOOL, WhoamiInputSchema, runWhoamiTool } from './whoami'
 import { SUBMIT_FEEDBACK_TOOL, feedbackTools, runSubmitFeedbackTool } from './submit-feedback'
 import type { AuthProps } from '../auth/types'
-import { acceptedPermissions } from '../api-permissions'
+import { endpointAccess, findOperation } from '../api-permissions'
 import type { Connection } from '../api-permissions'
 import { apiCallResult } from './api-call-result'
-import { permissionsToAskFor, requestPermissions } from '../ruleset-permissions'
+import { permissionsToAskFor, requestAccess } from '../ruleset-permissions'
 import { toolError } from './tool-error'
 import { binaryContent, bodyValue, readResponse } from './response-body'
 import type { ScopeChallenge } from '../scope-challenge'
 import type { CallPlan } from '../forge-tools/plan'
-import { FORGE_ACCOUNT_DISCOVERY_GUIDANCE, PERMISSIONS_EXTENSION } from '../forge-tools/policy'
+import {
+  FORGE_ACCOUNT_DISCOVERY_GUIDANCE,
+  OAUTH_SCOPES_EXTENSION,
+  PERMISSIONS_EXTENSION
+} from '../forge-tools/policy'
 import { policyRefusalHint, subscriptionCreate } from '../policy-guards'
 import { DECLINED_HINT, askToConfirm, canConfirm, confirmationOf } from '../charge-confirmation'
 
@@ -184,16 +188,24 @@ async function callForgeTool(
   }
 
   const path = new URL(plan.url).pathname.slice(new URL(env.CLOUDFLARE_API_BASE).pathname.length)
+  // Look up the resolved concrete path in permissions.json first so merged
+  // /{account_or_zone} tools get the account or zone route's own
+  // x-forge-oauth-scopes instead of a flattened union; fall back to the tool's
+  // own extensions when permissions.json lacks the endpoint (such as minimal
+  // test fixtures).
+  const specMatch = findOperation(getPermissionPaths(), plan.method, path)
+  const access =
+    endpointAccess(specMatch?.operation) ??
+    endpointAccess({
+      [PERMISSIONS_EXTENSION]: plan.permissions,
+      [OAUTH_SCOPES_EXTENSION]: plan.scopes
+    })
   const toolResult = apiCallResult(
     {
       method: plan.method,
       path,
-      template: plan.template,
-      permissions: requestPermissions(
-        plan.method,
-        path,
-        acceptedPermissions({ [PERMISSIONS_EXTENSION]: plan.permissions })
-      ),
+      template: specMatch?.template ?? plan.template,
+      access: requestAccess(plan.method, path, access),
       askFor: permissionsToAskFor(plan.method, path),
       status: response.status,
       body: result
