@@ -6,7 +6,8 @@ import {
   collectWorkerDiagram,
   DIAGRAM_DEADLINE_MS,
   LOOKUP_TIMEOUT_MS,
-  lookupWindow
+  lookupWindow,
+  WORKER_NAMES_COMPARED_MAX
 } from '../../src/worker-diagram/collect'
 import worker from '../../src/index'
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
@@ -1617,9 +1618,21 @@ describe('the Worker names suggested for a misspelt one', () => {
 
   it('compares only names close in length, and nothing for a name no Worker can have', () => {
     const near = 'a'.repeat(60)
-    const names = [...Array.from({ length: 10_000 }, (_, i) => `w${i}`), `${near}b`, 'b'.repeat(63)]
+    const names = [
+      ...Array.from({ length: WORKER_NAMES_COMPARED_MAX - 2 }, (_, i) => `w${i}`),
+      `${near}b`,
+      'b'.repeat(63)
+    ]
     expect(closestWorkerNames(near, names)).toEqual([`${near}b`])
     expect(closestWorkerNames('a'.repeat(64), ['a'.repeat(63)])).toEqual([])
+  })
+
+  it('compares at most 10,000 names for the whole call, however many accounts they came from', () => {
+    // sandmich's review: the cap was per account, and up to 30 accounts are read.
+    const near = 'a'.repeat(60)
+    const filler = Array.from({ length: WORKER_NAMES_COMPARED_MAX }, (_, i) => `w${i}`)
+    expect(closestWorkerNames(near, [...filler.slice(1), `${near}b`])).toEqual([`${near}b`])
+    expect(closestWorkerNames(near, [...filler, `${near}b`])).toEqual([])
   })
 })
 

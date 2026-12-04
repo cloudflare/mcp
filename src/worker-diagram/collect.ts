@@ -282,6 +282,8 @@ function editDistance(a: string, b: string): number {
 
 /** The longest Worker name Cloudflare accepts. */
 const WORKER_NAME_MAX = 63
+/** The most Worker names compared for one call, across every account read. */
+export const WORKER_NAMES_COMPARED_MAX = 10_000
 
 /**
  * The Worker names closest to a misspelt one, nearest first, at most three: within two edits, or
@@ -289,13 +291,15 @@ const WORKER_NAME_MAX = 63
  */
 export function closestWorkerNames(target: string, names: ReadonlyArray<string>): Array<string> {
   const wanted = target.toLowerCase()
-  // A Worker name is a DNS label, at most 63 characters: a longer one names no Worker, and the
-  // cap keeps the work to 10,000 names of 63² cells at most.
+  // A Worker name is a DNS label, at most 63 characters: a longer one names no Worker. With the
+  // cap on names, for the whole call however many accounts were read, the work stays at
+  // 10,000 names of 63² cells at most.
   if (wanted.length > WORKER_NAME_MAX) {
     return []
   }
   const limit = Math.max(2, Math.floor(wanted.length / 4))
   return [...new Set(names)]
+    .slice(0, WORKER_NAMES_COMPARED_MAX)
     .flatMap((name) => {
       // Lengths further apart than the limit are further apart in edits too: skip the matrix.
       if (Math.abs(name.length - wanted.length) > limit) {
