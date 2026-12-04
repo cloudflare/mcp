@@ -16,9 +16,16 @@ import { CLOUDFLARE_ICONS } from '../../src/constants'
 import { MCP_APP_TOOLS } from '../../src/mcp-apps/registry'
 import {
   DIAGRAM_RESOURCE_URI,
+  DIAGRAM_TOOL_DESCRIPTION,
+  DIAGRAM_TOOL_DESCRIPTION_WITHOUT_VIEW,
   DIAGRAM_TOOL_TITLE,
-  DIAGRAM_WHEN_SHOWN
+  DIAGRAM_WHEN_SHOWN,
+  WorkerDiagramSchema
 } from '../../src/worker-diagram/contract'
+import { workerDiagramText } from '../../src/worker-diagram/summary'
+
+/** Wording that points a client at something drawn, which a client without MCP Apps never sees. */
+const VIEW_WORDING = /\b(card|redraw|primary answer|interactive|above|shown)\b/i
 
 const TOKEN = 'acct-token-diagram'
 const ACCOUNT_ID = '00000000000000000000000000000001'
@@ -208,10 +215,29 @@ describe.each([DIRECT_URL, MCP_URL])('Worker diagram integration at %s', (url) =
         text: `The user already sees this result as the interactive ${DIAGRAM_TOOL_TITLE} card. ${DIAGRAM_WHEN_SHOWN}\n\n${json}`
       }
     ])
-    // A client without the view gets the whole result as JSON, through the connection's formatter.
+    // A client without the view gets a plain summary, then the whole result as JSON (H8-01).
     const [text] = textOnly?.content ?? []
     expect(text?.type).toBe('text')
-    expect(JSON.parse(text?.type === 'text' ? text.text : '')).toEqual(textOnly?.structuredContent)
+    const body = text?.type === 'text' ? text.text : ''
+    const [summary, rest] = body.split('\n\nFull result as JSON:\n')
+    expect(summary).toBe(workerDiagramText(WorkerDiagramSchema.parse(textOnly?.structuredContent)))
+    expect(summary).not.toMatch(VIEW_WORDING)
+    expect(JSON.parse(rest)).toEqual(textOnly?.structuredContent)
+  })
+
+  it('lists a description with no card wording to a client without MCP Apps', async () => {
+    const list = async (mcpApps: boolean) =>
+      (
+        await parseMcpResult(
+          await exports.default.fetch(modernMcpRequest(TOKEN, 'tools/list', {}, { url, mcpApps }))
+        )
+      ).result?.tools?.find((tool) => tool.name === 'workers_diagram') as
+        | { description?: string }
+        | undefined
+    const withoutView = await list(false)
+    expect(withoutView?.description).toBe(DIAGRAM_TOOL_DESCRIPTION_WITHOUT_VIEW)
+    expect(withoutView?.description).not.toMatch(VIEW_WORDING)
+    expect((await list(true))?.description).toBe(DIAGRAM_TOOL_DESCRIPTION)
   })
 
   it('returns a safe root failure without a fabricated graph', async () => {

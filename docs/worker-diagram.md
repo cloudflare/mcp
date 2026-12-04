@@ -1,6 +1,6 @@
 # Worker diagram App
 
-`workers_diagram` is a read-only tool in both Code Mode and direct mode. It serves a self-contained MCP App at `ui://cloudflare/worker-diagram.html`; clients without Apps read the same diagram as JSON text and structured content.
+`workers_diagram` is a read-only tool in both Code Mode and direct mode. It serves a self-contained MCP App at `ui://cloudflare/worker-diagram.html`; a client without Apps is listed a description that promises no card (`DIAGRAM_TOOL_DESCRIPTION_WITHOUT_VIEW`) and gets a plain summary of the Worker, its entry points, bindings and coverage gaps (`summary.ts`), then the whole result as JSON, with the same structured content.
 
 ## What it shows
 

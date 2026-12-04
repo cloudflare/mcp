@@ -3,6 +3,7 @@ import { collectWorkerDiagram } from './collect'
 import {
   DIAGRAM_RESOURCE_URI,
   DIAGRAM_TOOL_DESCRIPTION,
+  DIAGRAM_TOOL_DESCRIPTION_WITHOUT_VIEW,
   DIAGRAM_TOOL_NAME,
   DIAGRAM_TOOL_TITLE,
   DIAGRAM_WHEN_SHOWN,
@@ -11,12 +12,14 @@ import {
 } from './contract'
 import type { WorkerDiagram } from './contract'
 import { appHtml } from './app-html.generated'
+import { workerDiagramText } from './summary'
 
 /** workers_diagram: one Worker's configured connections, triggers and bindings. */
 export const workerDiagramApp = defineMcpApp({
   name: DIAGRAM_TOOL_NAME,
   title: DIAGRAM_TOOL_TITLE,
   description: DIAGRAM_TOOL_DESCRIPTION,
+  descriptionWithoutView: DIAGRAM_TOOL_DESCRIPTION_WITHOUT_VIEW,
   annotations: {
     // Code Mode's SDK adds the title here; set it so both tool modes list the same tool.
     title: DIAGRAM_TOOL_TITLE,
@@ -25,8 +28,12 @@ export const workerDiagramApp = defineMcpApp({
     idempotentHint: true,
     openWorldHint: true
   },
+  // A client without MCP Apps sees nothing drawn: a plain summary to answer from, then the whole
+  // result as JSON for follow-up questions (H8-01).
+  textResult: (value) =>
+    `${workerDiagramText(value)}\n\nFull result as JSON:\n${JSON.stringify(value)}`,
   // Only a client that renders the card gets this text; the model otherwise retells or redraws
-  // the diagram under it. A client without MCP Apps gets the whole result as JSON.
+  // the diagram under it.
   modelText: (value) =>
     `The user already sees this result as the interactive ${DIAGRAM_TOOL_TITLE} card. ${DIAGRAM_WHEN_SHOWN}\n\n${JSON.stringify(value)}`,
   input: DiagramInputSchema,

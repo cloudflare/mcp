@@ -195,6 +195,16 @@ export const DIAGRAM_WHEN_SHOWN =
 export const DIAGRAM_TOOL_DESCRIPTION =
   "Use this when the user names a Worker and asks about its architecture, an overview of it, how it is wired or set up, what it is connected to, what calls or triggers it, which URLs reach it, or whether a binding, domain or route is in place. A hyphenated name such as my-app-api is usually a Worker name. Call it even when the Worker's source code or wrangler config is open locally: those show what the code intends, this shows what is deployed on Cloudflare, including the other Workers that call it, which the source cannot show. Read local code afterwards only if the user asks how the code itself works. When the user asks for a Worker's bindings, routes or triggers from the Cloudflare API, call this: it reads that API. In MCP Apps-capable chat it shows an interactive architecture diagram. The diagram is the primary answer: do not redraw it or repeat its bindings, entry points, statuses or coverage in a table, list or prose summary. Returns a one-hop diagram of named incoming/outgoing service bindings, resource bindings, queues, dead-letter relationships, domains/routes, workers.dev, cron schedules, tails, deployed-version preview URLs, and per-category discovery coverage. Do not use it for request counts, CPU/latency metrics, log or trace contents, listing all Workers, or mutations such as deploy, delete, or changing bindings/schedules. If the user names a D1 database, R2 bucket or KV namespace, this isn't the tool, even when a Worker has the same name. Call it directly with the Worker name; account_id is optional. Read-only bounded scan; coverage can be incomplete, including reverse discovery. Email input triggers are unsupported; email sending bindings are distinct. Configuration is not observed traffic or exclusive reachability."
 
+/**
+ * The description for a client that draws no view (H8-01): the same routing sentences, but the
+ * result comes back as text for the model to answer from, so nothing promises a picture or asks
+ * the model not to redraw one.
+ */
+export const DIAGRAM_TOOL_DESCRIPTION_WITHOUT_VIEW = DIAGRAM_TOOL_DESCRIPTION.replace(
+  'In MCP Apps-capable chat it shows an interactive architecture diagram. The diagram is the primary answer: do not redraw it or repeat its bindings, entry points, statuses or coverage in a table, list or prose summary. Returns a one-hop diagram of',
+  'It returns a short plain-text summary to answer from in prose, with the full result as JSON: one hop of'
+)
+
 /** "Did you mean "a"?", "Did you mean "a" or "b"?", "Did you mean "a", "b" or "c"?" */
 function didYouMean(names: ReadonlyArray<string>): string {
   const quoted = names.map((name) => `"${name}"`)
