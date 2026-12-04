@@ -833,6 +833,62 @@ describe('the console’s schema read', () => {
 })
 
 describe('runRead', () => {
+  const database = { accountId: 'a', id: 'd', name: 'bench' }
+  const answer = (r: object) =>
+    ({ callServerTool: () => Promise.resolve(r) }) as unknown as Parameters<typeof runRead>[0]
+  const d1Rows = {
+    success: true,
+    errors: [],
+    result: [
+      { results: { columns: ['id'], rows: [[1], [2]] }, meta: { duration: 1 }, success: true }
+    ]
+  }
+
+  it('reads D1’s body from structuredContent when the host passes no text (ChatGPT)', async () => {
+    const o = await runRead(
+      answer({ content: [], structuredContent: d1Rows }),
+      database,
+      'SELECT id FROM runs'
+    )
+    expect(o.status === 'rows' && o.rows).toEqual([[1], [2]])
+  })
+
+  it('reads the JSON block when the text has words around it', async () => {
+    const text = `Here is the result:\n${JSON.stringify(d1Rows)}\n\nRate limit: 1199 left.`
+    const o = await runRead(
+      answer({ content: [{ type: 'text', text }] }),
+      database,
+      'SELECT id FROM runs'
+    )
+    expect(o.status === 'rows' && o.rows).toEqual([[1], [2]])
+  })
+
+  it('reads a SQL error from structuredContent when the host passes no text (ChatGPT)', async () => {
+    const o = await runRead(
+      answer({
+        isError: true,
+        content: [],
+        structuredContent: {
+          status: 400,
+          body: {
+            success: false,
+            errors: [{ code: 7500, message: 'no such table: nope: SQLITE_ERROR' }],
+            result: []
+          }
+        }
+      }),
+      database,
+      'SELECT * FROM nope'
+    )
+    expect(o.status === 'failed' && o.error).toBe('no such table: nope')
+  })
+
+  it('says plainly when neither carries D1’s body', async () => {
+    await expect(
+      runRead(answer({ content: [{ type: 'text', text: 'done' }] }), database, 'SELECT 1')
+    ).rejects.toThrow('D1 returned an unexpected response.')
+  })
+
   it('says the server’s 1 MB App cap in D1’s terms: what to change in the query', async () => {
     // Arrange
     const app = {

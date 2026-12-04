@@ -182,6 +182,7 @@ export async function callGeneratedTool(
     scopeChallenge: ScopeChallenge
     structured: boolean
     maxBytes?: number
+    bodyAsStructuredContent?: boolean
   }
 ): Promise<CallToolResult | InputRequiredResult> {
   const sessionAccountId = autoResolvedAccountId(props)
@@ -248,7 +249,10 @@ export function registerAppGeneratedTools(
               scopeChallenge: context.scopeChallenge,
               structured: false,
               // The App's view reads through these too (D1 Studio's Run): capped like the App's own reads.
-              maxBytes: MAX_READ_BYTES
+              maxBytes: MAX_READ_BYTES,
+              // A view gets the body as structuredContent too: ChatGPT hands a view's tools/call its
+              // structuredContent, not the text the model reads.
+              bodyAsStructuredContent: true
             })
           : notSentError(refused, 'policy_refused')
       }
@@ -283,13 +287,19 @@ async function callForgeTool(
     connection,
     scopeChallenge,
     structured,
-    maxBytes
+    maxBytes,
+    bodyAsStructuredContent
   }: {
     connection: Connection
     scopeChallenge: ScopeChallenge
     structured: boolean
     /** The most of the response read; past it the call is an error. An App's own tools cap it (MAX_READ_BYTES). */
     maxBytes?: number
+    /**
+     * For an App's view: a JSON object body also as `structuredContent`, on success as the body and on an
+     * error as `{ status, body }`, so the view never depends on the text, which a host may not pass on.
+     */
+    bodyAsStructuredContent?: boolean
   }
 ): Promise<CallToolResult | InputRequiredResult> {
   switch (plan.kind) {
@@ -382,8 +392,15 @@ async function callForgeTool(
     ),
     { connection, scopeChallenge, formatResult }
   )
+  const isObject =
+    body.kind === 'json' && typeof result === 'object' && result !== null && !Array.isArray(result)
   if (toolResult.isError) {
-    return toolResult
+    return bodyAsStructuredContent && body.kind === 'json'
+      ? { ...toolResult, structuredContent: { status: response.status, body: result } }
+      : toolResult
+  }
+  if (bodyAsStructuredContent && isObject) {
+    return { ...toolResult, structuredContent: result }
   }
   // Binary is returned as MCP's own content for it, whole: cutting it would corrupt it.
   if (body.kind === 'binary') {

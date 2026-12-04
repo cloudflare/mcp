@@ -1,4 +1,5 @@
 import type { App } from '@modelcontextprotocol/ext-apps'
+import { z } from 'zod'
 import { readBlocks } from './blocks'
 import { MAX_ROWS } from '../contract'
 import type { D1Cell, D1Outcome, D1StudioResult } from '../contract'
@@ -97,17 +98,24 @@ export async function runRead(
       throw signal?.aborted ? error : new Error(HOST_FAILED, { cause: error })
     })
   const text = textOf(r)
+  // D1's body from structuredContent, where the server puts it for a view (ChatGPT hands a view only that),
+  // else from the text (Claude, Codex): the whole text, or the JSON block in it.
+  const structured = r.structuredContent
   if (!r.isError) {
-    const body = parseJson(text)
+    const body = structured ?? jsonIn(text)
     if (body === undefined) {
       throw new Error('D1 returned an unexpected response.')
     }
     return rawOutcome(200, body)
   }
   // A SQL error is a tool error: `Cloudflare API error: POST … returned HTTP 400.`, a blank line, then D1's
-  // body. A refusal's paragraphs explain it instead, so it stays the host's error.
-  const status = Number(text.match(/returned HTTP (\d{3})/)?.[1])
-  const body = parseJson(text.split('\n\n')[1])
+  // body, and for a view `{ status, body }` as structuredContent. A refusal's paragraphs explain it instead,
+  // so it stays the host's error.
+  const answered = ErrorAnswer.safeParse(structured)
+  const status = answered.success
+    ? answered.data.status
+    : Number(text.match(/returned HTTP (\d{3})/)?.[1])
+  const body = answered.success ? answered.data.body : jsonIn(text.split('\n\n')[1])
   if (status === 400 && body !== undefined) {
     const outcome = rawOutcome(status, body)
     if (outcome.status === 'failed') {
@@ -259,6 +267,24 @@ export async function readSlice(
     throw new Error(outcome.error)
   }
   return outcome.rows
+}
+
+/** The server's `{ status, body }` for a view's failed call; rawOutcome parses the body. */
+const ErrorAnswer = z.object({ status: z.number().int(), body: z.unknown() })
+
+/**
+ * The JSON in a result's text: all of it, or the one `{…}` block in it when a host or the server put words
+ * around it.
+ */
+// oxlint-disable-next-line quality/no-unknown-returns -- Every caller hands the body to rawOutcome, which parses it.
+function jsonIn(text: string | undefined): unknown {
+  const whole = parseJson(text)
+  if (whole !== undefined || !text) {
+    return whole
+  }
+  const from = text.indexOf('{')
+  const to = text.lastIndexOf('}')
+  return from >= 0 && to > from ? parseJson(text.slice(from, to + 1)) : undefined
 }
 
 // oxlint-disable-next-line quality/no-unknown-returns -- Every caller hands the body to rawOutcome, which parses it.

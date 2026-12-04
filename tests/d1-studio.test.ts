@@ -388,6 +388,49 @@ describe('re-runs from the view (Code Mode)', () => {
     })
   })
 
+  it('gives the view D1’s body as structuredContent too: ChatGPT hands a view only that', async () => {
+    // Arrange
+    const call = (sql: string) =>
+      exports.default.fetch(
+        modernMcpRequest(
+          TOKEN,
+          'tools/call',
+          {
+            name: 'd1_raw',
+            arguments: { path: { account_id: ACCOUNT, database_id: DB }, body: { sql } }
+          },
+          { mcpApps: true }
+        )
+      )
+    type Result = { isError?: boolean; content: { text: string }[]; structuredContent?: unknown }
+    mockD1((sql) =>
+      sql.includes('nope')
+        ? HttpResponse.json(
+            cfError([{ code: 7500, message: 'no such table: nope: SQLITE_ERROR' }]),
+            {
+              status: 400
+            }
+          )
+        : HttpResponse.json(raw(['id'], [[1], [2]]))
+    )
+
+    // Act
+    const rows = (
+      (await parseMcpResult(await call('SELECT id FROM runs LIMIT 2'))) as { result: Result }
+    ).result
+    const failed = ((await parseMcpResult(await call('SELECT * FROM nope'))) as { result: Result })
+      .result
+
+    // Assert: the body whole on success, `{ status, body }` on an error; the text as before.
+    expect(rows.structuredContent).toEqual(JSON.parse(rows.content[0]!.text))
+    expect(rows.structuredContent).toMatchObject({ result: [{ results: { rows: [[1], [2]] } }] })
+    expect(failed.isError).toBe(true)
+    expect(failed.structuredContent).toMatchObject({
+      status: 400,
+      body: { success: false, errors: [{ code: 7500 }] }
+    })
+  })
+
   it('answers a SQL error from d1_raw with D1’s body after the status line, which the view parses', async () => {
     mockD1(() =>
       HttpResponse.json(cfError([{ code: 7500, message: 'no such table: nope: SQLITE_ERROR' }]), {
