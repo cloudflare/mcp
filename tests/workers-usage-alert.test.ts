@@ -851,6 +851,24 @@ describe.each([
     }
   )
 
+  it('sends an Undo once when the network fails, and reads it as no answer (review, round 2)', async () => {
+    const id = 'f'.repeat(32)
+    let deletes = 0
+    server.use(
+      http.get(`${ALERTING}/policies/${id}`, () => HttpResponse.json(cfSuccess({ id, ...policy }))),
+      http.delete(`${ALERTING}/policies/${id}`, () => {
+        deletes++
+        return HttpResponse.error()
+      })
+    )
+
+    const result = await deletePolicy(callTool, ACCOUNT, id)
+
+    // The App's write tool is never resent, in Code Mode's app-only path and the direct tools alike.
+    expect(result.status).toBe('unknown')
+    expect(deletes).toBe(1)
+  })
+
   it('sends the create once when the network fails, since it may have reached Cloudflare', async () => {
     let posts = 0
     server.use(
