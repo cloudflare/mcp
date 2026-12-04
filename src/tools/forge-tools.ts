@@ -39,7 +39,7 @@ import type { AuthProps } from '../auth/types'
 import { acceptedPermissions } from '../api-permissions'
 import type { Connection } from '../api-permissions'
 import { apiCallResult } from './api-call-result'
-import { permissionsToAskFor, requestPermissions } from '../ruleset-permissions'
+import { endpointPermissions } from '../endpoint-permissions'
 import { NOT_SENT_META, notSentError, toolError } from './tool-error'
 import { taggedLike } from '../tool-errors'
 import { binaryContent, bodyValue, bufferedWithin, readResponse } from './response-body'
@@ -363,12 +363,11 @@ async function callForgeTool(
       method: plan.method,
       path,
       template: plan.template,
-      permissions: requestPermissions(
+      ...endpointPermissions(
         plan.method,
         path,
         acceptedPermissions({ [PERMISSIONS_EXTENSION]: plan.permissions })
       ),
-      askFor: permissionsToAskFor(plan.method, path),
       status: response.status,
       body: result
     },
