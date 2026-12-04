@@ -289,7 +289,12 @@ export const WORKER_NAMES_COMPARED_MAX = 10_000
  * The Worker names closest to a misspelt one, nearest first, at most three: within two edits, or
  * a quarter of the name's length for a long one. Case is ignored.
  */
-export function closestWorkerNames(target: string, names: ReadonlyArray<string>): Array<string> {
+export function closestWorkerNames(
+  target: string,
+  names: ReadonlyArray<string>,
+  /** How far apart two names are; a test passes its own to see which names it's asked about. */
+  distanceOf: (a: string, b: string) => number = editDistance
+): Array<string> {
   const wanted = target.toLowerCase()
   // A Worker name is a DNS label, at most 63 characters: a longer one names no Worker. With the
   // cap on names, for the whole call however many accounts were read, the work stays at
@@ -305,7 +310,7 @@ export function closestWorkerNames(target: string, names: ReadonlyArray<string>)
       if (Math.abs(name.length - wanted.length) > limit) {
         return []
       }
-      const distance = editDistance(wanted, name.toLowerCase())
+      const distance = distanceOf(wanted, name.toLowerCase())
       return name !== target && distance <= limit ? [{ name, distance }] : []
     })
     .sort((x, y) => x.distance - y.distance || x.name.localeCompare(y.name))

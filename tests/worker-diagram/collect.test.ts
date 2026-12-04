@@ -1656,6 +1656,18 @@ describe('the Worker names suggested for a misspelt one', () => {
     expect(closestWorkerNames('a'.repeat(64), ['a'.repeat(63)])).toEqual([])
   })
 
+  it('never computes the distance to a name whose length is further off than the limit', () => {
+    // sandmich's review: the matrix costs length², so a name that can't be close is skipped.
+    const asked: Array<string> = []
+    const counting = (a: string, b: string) => {
+      asked.push(b)
+      return a === b ? 0 : 99
+    }
+    // 'checkout' (8): the limit is 2 edits, so only names of 6 to 10 characters are compared.
+    closestWorkerNames('checkout', ['chekout', 'checkouts', 'ch', 'checkout-api-gateway'], counting)
+    expect(asked).toEqual(['chekout', 'checkouts'])
+  })
+
   it('compares at most 10,000 names for the whole call, however many accounts they came from', () => {
     // sandmich's review: the cap was per account, and up to 30 accounts are read.
     const near = 'a'.repeat(60)
