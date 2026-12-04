@@ -97,16 +97,45 @@ function answer(status: number): Response {
 }
 
 /**
- * The body as text, or `undefined` when it has no `Content-Length` or a longer
- * one than {@link MOST_BODY_BYTES}. A browser's `fetch` with a string body
- * always sends one, and the runtime holds the body to it.
+ * The body as text, or `undefined` when it is longer than
+ * {@link MOST_BODY_BYTES}. A `Content-Length` over the cap is refused before
+ * reading; a body without one (a proxy or HTTP/2 hop may drop it) is read
+ * only up to the cap, and refused past it.
  */
 async function cappedText(request: Request): Promise<string | undefined> {
-  const length = Number(request.headers.get('Content-Length') ?? Number.NaN)
-  if (!Number.isInteger(length) || length > MOST_BODY_BYTES) {
+  const declared = request.headers.get('Content-Length')
+  if (declared !== null && !(Number(declared) <= MOST_BODY_BYTES)) {
     return undefined
   }
-  return request.text()
+  if (!request.body) {
+    return ''
+  }
+  const reader: ReadableStreamDefaultReader<unknown> = request.body.getReader()
+  const chunks: Array<Uint8Array> = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) {
+      break
+    }
+    if (!ArrayBuffer.isView(value)) {
+      await reader.cancel()
+      return undefined
+    }
+    size += value.byteLength
+    if (size > MOST_BODY_BYTES) {
+      await reader.cancel()
+      return undefined
+    }
+    chunks.push(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))
+  }
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return new TextDecoder().decode(bytes)
 }
 
 /** The events that pass, each checked alone: one bad event doesn't drop the rest. */

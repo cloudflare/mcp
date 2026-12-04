@@ -402,6 +402,22 @@ describe('handleUsageEvents', () => {
     })
   }
 
+  /** A body sent as a stream, so it has no Content-Length, as after a hop that drops it. */
+  function streamed(text: string) {
+    return new Request(`https://mcp.cloudflare.com${USAGE_EVENTS_PATH}`, {
+      method: 'POST',
+      body: new ReadableStream({
+        start(controller) {
+          const bytes = new TextEncoder().encode(text)
+          for (let i = 0; i < bytes.length; i += 4096) {
+            controller.enqueue(bytes.slice(i, i + 4096))
+          }
+          controller.close()
+        }
+      })
+    })
+  }
+
   async function handle(request: Request) {
     const ctx = createExecutionContext()
     const response = await handleUsageEvents(request, env, ctx, KNOWN)
@@ -442,6 +458,21 @@ describe('handleUsageEvents', () => {
     ])
   })
 
+  it('reads a body without Content-Length, up to the cap', async () => {
+    turnOn()
+    const received: Array<unknown> = []
+    server.use(
+      http.post(SPARROW_BATCH, async ({ request }) => {
+        received.push(await request.json())
+        return new HttpResponse(null, { status: 200 })
+      })
+    )
+    const request = streamed(JSON.stringify({ view: VIEW, events: [EVENT] }))
+    expect(request.headers.get('Content-Length')).toBeNull()
+    expect((await handle(request)).status).toBe(204)
+    expect(received).toHaveLength(1)
+  })
+
   it('sends nothing when usage events are off', async () => {
     // No Sparrow handler: MSW fails the test on any outbound request.
     const response = await handle(post({ view: VIEW, events: [EVENT] }))
@@ -459,19 +490,7 @@ describe('handleUsageEvents', () => {
     ['a view ID that is not a random UUID', post({ view: 'user-123', events: [EVENT] }), 400],
     ['too many events', post({ view: VIEW, events: Array.from({ length: 21 }, () => EVENT) }), 400],
     ['too long a body', post({ view: VIEW, events: [EVENT] }, { 'Content-Length': '20000' }), 413],
-    [
-      'no Content-Length',
-      new Request(`https://mcp.cloudflare.com${USAGE_EVENTS_PATH}`, {
-        method: 'POST',
-        body: new ReadableStream({
-          start(controller) {
-            controller.enqueue(new TextEncoder().encode('{}'))
-            controller.close()
-          }
-        })
-      }),
-      413
-    ],
+    ['too long a body without Content-Length', streamed('x'.repeat(17 * 1024)), 413],
     ['a GET', new Request(`https://mcp.cloudflare.com${USAGE_EVENTS_PATH}`), 405]
   ])('refuses %s without sending anything', async (_, request, status) => {
     turnOn()
