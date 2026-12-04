@@ -11,5 +11,5 @@
     "isolatedModules": true,
     "esModuleInterop": true
   },
-  "include": ["src/*/app", "src/mcp-apps/app-shell"]
+  "include": ["src/*/app", "src/mcp-apps/app-shell", "tests/*.view.test.ts"]
 }
