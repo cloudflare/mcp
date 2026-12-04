@@ -30,6 +30,9 @@ const IncompleteReason = z.enum([
   'versionLimit'
 ])
 
+/** An OAuth scope a `denied` category may name: every catalog scope today matches. */
+export const DENIED_SCOPE_PATTERN = /^[a-z0-9][a-z0-9._:-]{0,63}$/
+
 const Coverage = z.discriminatedUnion('state', [
   z.strictObject({ state: z.literal('complete'), reads: Reads }),
   z.strictObject({
@@ -42,11 +45,7 @@ const Coverage = z.discriminatedUnion('state', [
     state: z.literal('denied'),
     reads: Reads,
     /** The OAuth scope that would let this connection read the category, when one stands out. */
-    scope: z
-      .string()
-      .regex(/^[a-z0-9][a-z0-9._:-]*$/)
-      .max(64)
-      .optional()
+    scope: z.string().regex(DENIED_SCOPE_PATTERN).optional()
   }),
   z.strictObject({ state: z.literal('unsupported'), reads: z.literal(0) }),
   z.strictObject({ state: z.literal('failed'), reads: Reads }),

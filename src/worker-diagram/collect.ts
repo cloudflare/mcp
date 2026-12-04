@@ -8,7 +8,7 @@ import type { CallPlan } from '../forge-tools/plan'
 import { ApiReadError, apiReader } from '../mcp-apps/api-read'
 import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
 import { ScopeChallenge } from '../scope-challenge'
-import { DIAGRAM_ERRORS, WorkerDiagramSchema } from './contract'
+import { DENIED_SCOPE_PATTERN, DIAGRAM_ERRORS, WorkerDiagramSchema } from './contract'
 import type { DiagramInput, WorkerDiagram } from './contract'
 import { projectConfiguration } from './project'
 import type { DeployedVersion, QueueProducer } from './project'
@@ -626,7 +626,11 @@ export async function collectWorkerDiagram(
     return envelope
   }
 
-  /** The one catalog scope a refused read asks for, so a `denied` category can say what to grant. */
+  /**
+   * The one catalog scope a refused read asks for, so a `denied` category can say what to grant.
+   * A scope the contract can't carry is dropped: the worst case is a missing hint, never a failed
+   * diagram.
+   */
   function missingScope(plan: Extract<CallPlan, { kind: 'request' }>, path: string) {
     const authorization = authorize(
       connection,
@@ -635,7 +639,8 @@ export async function collectWorkerDiagram(
     )
     return authorization.kind === 'missing' &&
       authorization.scope &&
-      isCatalogScope(authorization.scope)
+      isCatalogScope(authorization.scope) &&
+      DENIED_SCOPE_PATTERN.test(authorization.scope)
       ? authorization.scope
       : undefined
   }

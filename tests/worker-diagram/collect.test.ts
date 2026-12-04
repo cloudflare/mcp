@@ -12,6 +12,7 @@ import {
 import worker from '../../src/index'
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import {
+  DENIED_SCOPE_PATTERN,
   DIAGRAM_ERRORS,
   DiagramInputSchema,
   WorkerDiagramSchema,
@@ -31,6 +32,7 @@ import {
 import { connectWithOAuth } from '../helpers/oauth'
 import { clearSpec } from '../helpers/spec'
 import { setSpecArtifacts } from '../../src/isolate-cache'
+import { DERIVED_OAUTH_SCOPES, INTERNAL_OAUTH_SCOPES } from '../../src/auth/derived-oauth-scopes'
 import { server } from '../setup/msw'
 
 const ACCOUNT = '00000000000000000000000000000001'
@@ -1599,6 +1601,17 @@ describe('a Worker name found in none of the sign-in’s accounts', () => {
         }
       ]
     })
+  })
+})
+
+describe('the scope a denied category names', () => {
+  // sandmich's review: a scope the contract can't carry is dropped by missingScope, so it costs
+  // a hint, not the diagram. Every scope that can be named today fits.
+  it('fits every OAuth scope the catalog has', () => {
+    const scopes = [...Object.keys(DERIVED_OAUTH_SCOPES), ...Object.keys(INTERNAL_OAUTH_SCOPES)]
+    expect(scopes.length).toBeGreaterThan(100)
+    expect(scopes.filter((scope) => !DENIED_SCOPE_PATTERN.test(scope))).toEqual([])
+    expect(DENIED_SCOPE_PATTERN.test('Not A Scope')).toBe(false)
   })
 })
 
