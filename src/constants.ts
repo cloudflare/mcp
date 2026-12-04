@@ -46,8 +46,9 @@ export const CLOUDFLARE_ICONS: Array<Icon> = [
 ]
 
 /**
- * Shared MCP server identity (name + version), consumed across layers: the MCP
- * server handshake (`new McpServer(SERVER_INFO)`) and the metrics tracker
+ * Shared MCP server identity (name, version, icons), consumed across layers: the MCP
+ * server handshake (`createServer` in `src/server.ts`, which passes it to `McpServer` with the
+ * mode's instructions) and the metrics tracker
  * (reported as blob1/blob2 on every datapoint, in both the request path and the
  * OAuth handler).
  */
