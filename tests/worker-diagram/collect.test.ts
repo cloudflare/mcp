@@ -1750,6 +1750,31 @@ describe('finding the account that has the Worker, with account_id left out', ()
     }
   )
 
+  it('suggests nothing from an account listing more than 10,000 Workers', async () => {
+    // sandmich's review: one account's list is capped (ScriptNames), so no list can grow the work.
+    const near = `${TARGET}x`
+    let listed: Array<{ id: string }> = []
+    server.use(
+      http.get(`${API_BASE}/accounts/:account/workers/scripts/:name/settings`, () =>
+        HttpResponse.json(cfError([{ code: 10007, message: 'This Worker does not exist' }]), {
+          status: 404
+        })
+      ),
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts`, () => json(listed))
+    )
+    const filler = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `w${i}` }))
+
+    // The near name first, so the call-wide cap on compared names can't be what hides it.
+    listed = [{ id: near }, ...filler(9_999)]
+    const atCap = text(await find([{ id: ACCOUNT, name: 'One' }]))
+    listed = [{ id: near }, ...filler(10_000)]
+    const overCap = text(await find([{ id: ACCOUNT, name: 'One' }]))
+
+    expect(atCap).toContain(near)
+    expect(overCap).toContain('No Worker with that name')
+    expect(overCap).not.toContain(near)
+  })
+
   it('says how long to wait, not "not found", when the probe is rate limited', async () => {
     server.use(
       http.get(`${API_BASE}/accounts/:account/workers/scripts/:name/settings`, () =>
