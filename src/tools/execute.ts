@@ -15,9 +15,12 @@ import {
   unknownPathAccountHint
 } from '../auth/account-access'
 import type { AuthProps } from '../auth/types'
+import { ensureScopesKnown, getCachedScopeCatalog } from '../auth/scope-catalog'
+import type { ScopeCatalogView } from '../auth/scope-catalog'
 import type { Connection } from '../api-permissions'
 import { authorize, explainRefusal, isCatalogScope } from '../api-permissions'
 import { MISSING_SCOPE_HEADER, REFUSAL_HINT_HEADER, reviewResponse } from '../api-refusals'
+import { isServerWwwAuthenticateEnabled, sessionAccountIdsForProps } from '../www-authenticate'
 import { policyRefusalHint, sameSubscription, subscriptionCreate } from '../policy-guards'
 import type { SubscriptionKey } from '../policy-guards'
 import { assetUploadAuthorization } from '../asset-upload-token'
@@ -85,6 +88,8 @@ type GlobalOutboundProps = {
   apiToken: string
   fetchWithRetryCaller: string
   connection: Connection
+  /** Authorized account IDs for the session, used solely for test-account feature gating. */
+  sessionAccountIds?: ReadonlyArray<string>
   /** The subscription the user confirmed for this run, the one chargeable write it may send. */
   confirmedSubscription?: SubscriptionKey
 }
@@ -174,7 +179,20 @@ export class GlobalOutbound extends WorkerEntrypoint<Env, GlobalOutboundProps> {
     // Cloudflare's 401/403 bodies don't say why, and some lists come back empty
     // instead of refused. Report both as refusals with an explanation the
     // sandbox puts in the error it throws, so it survives the code catching it.
-    return reviewResponse(noticed, this.ctx.props.connection, request.method, path)
+    const useServerChallenge = isServerWwwAuthenticateEnabled(
+      this.env,
+      path,
+      this.ctx.props.sessionAccountIds ?? []
+    )
+    return reviewResponse(noticed, this.ctx.props.connection, request.method, path, {
+      useServerChallenge,
+      resolveScopeCatalog: (scopes) =>
+        ensureScopesKnown(scopes, {
+          apiBase: this.env.CLOUDFLARE_API_BASE,
+          apiToken,
+          kv: this.env.OAUTH_KV
+        })
+    })
   }
 }
 
@@ -192,6 +210,7 @@ async function runExecute(
   apiToken: string,
   unresolvedAccountMessage: string,
   connection: Connection,
+  sessionAccountIds: ReadonlyArray<string>,
   confirmedSubscription?: SubscriptionKey
 ): Promise<Execution> {
   const apiBase = env.CLOUDFLARE_API_BASE
@@ -214,6 +233,7 @@ async function runExecute(
         apiToken,
         fetchWithRetryCaller: 'codemode_execute_tool_call',
         connection,
+        sessionAccountIds,
         ...(confirmedSubscription && { confirmedSubscription })
       }
     }),
@@ -658,12 +678,30 @@ const UNSAFE_TO_REPLAY =
 function challengeableScope(
   scope: string | undefined,
   execution: Execution,
-  connection: Connection
+  connection: Connection,
+  scopeCatalog?: ScopeCatalogView
 ): string | undefined {
   if (execution.ok || connection.kind !== 'oauth' || !scope) {
     return undefined
   }
-  return isCatalogScope(scope) && !connection.scopes.includes(scope) ? scope : undefined
+  const tokens = scope.split(/\s+/).filter(Boolean)
+  if (tokens.length === 0) {
+    return undefined
+  }
+  const hasScope = (candidate: string) =>
+    scopeCatalog ? scopeCatalog.hasCatalogScope(candidate) : isCatalogScope(candidate)
+  const uniqueMissing: Array<string> = []
+  const seen = new Set<string>()
+  for (const token of tokens) {
+    if (!hasScope(token)) {
+      return undefined
+    }
+    if (!connection.scopes.includes(token) && !seen.has(token)) {
+      seen.add(token)
+      uniqueMissing.push(token)
+    }
+  }
+  return uniqueMissing.length > 0 ? uniqueMissing.join(' ') : undefined
 }
 
 /** The GraphQL Analytics API, which the spec doesn't list. */
@@ -784,6 +822,7 @@ export function registerExecuteTool(
           apiToken,
           missingAccountMessage(props, ACCOUNT_DISCOVERY_GUIDANCE),
           connection,
+          sessionAccountIdsForProps(props),
           confirmed
         )
         const caughtSubscription =
@@ -829,11 +868,17 @@ export function registerExecuteTool(
         if (graphql) {
           failure.content[0].text += `\n\n${explainRefusal(403, graphql)}`
         }
-        const scope = challengeableScope(
-          execution.missingScope ?? (graphql?.kind === 'missing' ? graphql.scope : undefined),
-          execution,
-          connection
-        )
+        const candidateScope =
+          execution.missingScope ?? (graphql?.kind === 'missing' ? graphql.scope : undefined)
+        const scopeCatalog =
+          candidateScope &&
+          candidateScope
+            .split(/\s+/)
+            .filter(Boolean)
+            .some((token) => !isCatalogScope(token))
+            ? await getCachedScopeCatalog(env.OAUTH_KV)
+            : undefined
+        const scope = challengeableScope(candidateScope, execution, connection, scopeCatalog)
         if (!scope) {
           return failure
         }

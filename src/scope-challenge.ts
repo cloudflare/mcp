@@ -45,11 +45,19 @@ export class ScopeChallenge {
     if (!this.#auth) {
       return undefined
     }
+    const requiredScopes = scope.split(/\s+/).filter(Boolean)
+    if (requiredScopes.length === 0) {
+      return undefined
+    }
     const held = this.#auth.scope.filter((granted) => granted !== 'offline_access')
+    const allScopes = Array.from(new Set([...BASELINE_SCOPES, ...held, ...requiredScopes]))
+    const scopeText = requiredScopes.join(' ')
     const response = insufficientScope(
       this.#auth,
-      [...BASELINE_SCOPES, ...held, scope],
-      `This operation needs the ${scope} scope`
+      allScopes,
+      requiredScopes.length === 1
+        ? `This operation needs the ${scopeText} scope`
+        : `This operation needs the ${scopeText} scopes`
     )
     this.#response ??= response
     return response.headers.get('WWW-Authenticate') ?? undefined

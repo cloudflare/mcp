@@ -2,6 +2,7 @@ import type { CallToolResult } from '@modelcontextprotocol/server'
 import { authorize } from '../api-permissions'
 import type { Connection } from '../api-permissions'
 import { filteredListBody, refusalFor } from '../api-refusals'
+import type { ScopeCatalogView } from '../auth/scope-catalog'
 import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
 import type { ScopeChallenge } from '../scope-challenge'
 import type { FormatToolResult } from '../truncate'
@@ -22,6 +23,10 @@ export interface ApiCall {
   readonly status: number
   /** The parsed JSON body, or the text of any other body. */
   readonly body: unknown
+  /** Cloudflare's `WWW-Authenticate` response header, when feature-gated on for this account. */
+  readonly wwwAuthenticate?: string | null
+  /** Optional dynamically refreshed public OAuth scope catalog. */
+  readonly scopeCatalog?: ScopeCatalogView
 }
 
 /**
@@ -49,7 +54,11 @@ export function apiCallResult(
   }: { connection: Connection; scopeChallenge: ScopeChallenge; formatResult: FormatToolResult }
 ): CallToolResult {
   const authorization = authorize(connection, call, call.permissions)
-  const refusal = refusalFor(call.status, call.body, call.method, authorization, call.permissions)
+  const refusal = refusalFor(call.status, call.body, call.method, authorization, call.permissions, {
+    wwwAuthenticate: call.wwwAuthenticate,
+    connection,
+    scopeCatalog: call.scopeCatalog
+  })
   const ok = call.status >= 200 && call.status < 300
   if (ok && !refusal) {
     return { content: [{ type: 'text', text: formatResult(call.body) }] }

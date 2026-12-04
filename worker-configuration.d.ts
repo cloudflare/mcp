@@ -12,6 +12,8 @@ interface __BaseEnv_Env {
 	CLOUDFLARE_OAUTH_DOMAIN: "https://dash.staging.cloudflare.com" | "https://dash.cloudflare.com";
 	MCP_RESOURCE: "https://staging.mcp.cloudflare.com/mcp" | "https://mcp.cloudflare.com/mcp" | "http://localhost:2529/mcp";
 	RESPONSE_VALIDATION_SAMPLE_RATE: "1";
+	OAUTH_WWW_AUTHENTICATE_CHALLENGE_ENABLED?: string;
+	OAUTH_WWW_AUTHENTICATE_CHALLENGE_ACCOUNT_TAGS?: string;
 	MCP_COOKIE_ENCRYPTION_KEY: string;
 	CLOUDFLARE_CLIENT_ID: string;
 	CLOUDFLARE_CLIENT_SECRET: string;

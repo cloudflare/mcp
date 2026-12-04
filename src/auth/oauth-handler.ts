@@ -7,13 +7,8 @@ import {
   getAuthToken,
   refreshAuthToken
 } from './cloudflare-auth'
-import {
-  ALL_SCOPES,
-  DEFAULT_TEMPLATE,
-  REQUIRED_SCOPES,
-  SCOPE_DEFINITIONS,
-  SCOPE_TEMPLATES
-} from './scopes'
+import { DEFAULT_TEMPLATE, REQUIRED_SCOPES, SCOPE_TEMPLATES } from './scopes'
+import { getCachedScopeCatalog } from './scope-catalog'
 import { AuthProps as AuthPropsSchema, AUTH_PROPS_VERSION } from './types'
 import type { AuthProps } from './types'
 import {
@@ -41,7 +36,6 @@ interface AuthEnv extends Env {
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The OAuth provider attaches this helper binding at runtime.
 const env = cloudflareEnv as AuthEnv
-const ALLOWED_SCOPES = new Set<string>(ALL_SCOPES)
 const metrics = new MetricsTracker(env.MCP_METRICS, SERVER_INFO)
 
 /** Format an unknown thrown value into a stable `auth_user` error message. */
@@ -173,14 +167,15 @@ function cimdCallbackFailureResponse(): Response {
  * Create OAuth route handlers using patterns from workers-oauth-provider
  */
 export function createAuthHandlers() {
-  const app = new Hono()
+  const app = new Hono<{ Bindings: AuthEnv }>()
 
   // GET /authorize - Show the requested scopes in the consent dialog
   app.get('/authorize', async (c) => {
+    const oauthProvider = c.env.OAUTH_PROVIDER ?? env.OAUTH_PROVIDER
     try {
       let oauthReqInfo: AuthRequest
       try {
-        oauthReqInfo = await env.OAUTH_PROVIDER.parseAuthRequest(c.req.raw)
+        oauthReqInfo = await oauthProvider.parseAuthRequest(c.req.raw)
       } catch (error) {
         if (error instanceof AuthorizationError) {
           // workers-oauth-provider sets redirectUri only when the error may be sent there.
@@ -206,9 +201,10 @@ export function createAuthHandlers() {
         }
         throw error
       }
+      const catalog = await getCachedScopeCatalog(env.OAUTH_KV)
       const defaultScopes = [...SCOPE_TEMPLATES[DEFAULT_TEMPLATE].scopes]
       const requestedScopes = oauthReqInfo.scope ?? []
-      const unknownScopes = requestedScopes.filter((scope) => !ALLOWED_SCOPES.has(scope))
+      const unknownScopes = requestedScopes.filter((scope) => !catalog.allowedScopes.has(scope))
       if (unknownScopes.length > 0) {
         return new OAuthError(
           'invalid_scope',
@@ -225,10 +221,10 @@ export function createAuthHandlers() {
       oauthReqInfo.scope = scopesToRequest
 
       // The request stays server-side; the dialog posts back only this browser-bound handle.
-      const consent = await env.OAUTH_PROVIDER.beginConsent(oauthReqInfo)
+      const consent = await oauthProvider.beginConsent(oauthReqInfo)
 
       return renderApprovalDialog(c.req.raw, {
-        consent: await env.OAUTH_PROVIDER.describeConsent(oauthReqInfo),
+        consent: await oauthProvider.describeConsent(oauthReqInfo),
         server: {
           name: 'Cloudflare API MCP',
           logo: 'https://www.cloudflare.com/favicon.ico',
@@ -237,7 +233,7 @@ export function createAuthHandlers() {
         handle: consent.handle,
         headers: consent.headers,
         scopeTemplates: SCOPE_TEMPLATES,
-        scopeDefinitions: SCOPE_DEFINITIONS,
+        scopeDefinitions: catalog.definitions,
         requiredScopes: REQUIRED_SCOPES,
         initialScopes: scopesToRequest
       })
@@ -262,27 +258,29 @@ export function createAuthHandlers() {
 
   // POST /authorize - Handle consent form submission
   app.post('/authorize', async (c) => {
+    const oauthProvider = c.env.OAUTH_PROVIDER ?? env.OAUTH_PROVIDER
     try {
       const { handle, decision, selectedScopes } = await parseRedirectApproval(c.req.raw)
 
       if (decision === 'deny') {
         // Back to the MCP client with access_denied, its state and iss.
-        const denied = await env.OAUTH_PROVIDER.denyConsent(c.req.raw, handle)
+        const denied = await oauthProvider.denyConsent(c.req.raw, handle)
         return new Response(null, { status: 302, headers: denied.headers })
       }
 
+      const catalog = await getCachedScopeCatalog(env.OAUTH_KV)
       // Drop stale custom-template entries and always restore required bootstrap scopes.
       const scopesToRequest = Array.from(
         new Set([...(selectedScopes ?? []), ...REQUIRED_SCOPES])
-      ).filter((scope) => ALLOWED_SCOPES.has(scope))
+      ).filter((scope) => catalog.allowedScopes.has(scope))
 
       // The request comes back from storage, not from the form.
-      const approved = await env.OAUTH_PROVIDER.approveConsent(c.req.raw, handle, {
+      const approved = await oauthProvider.approveConsent(c.req.raw, handle, {
         scope: scopesToRequest
       })
       // Create the upstream state only now, after consent, bound to this browser.
       const { codeChallenge, codeVerifier } = await generatePKCECodes()
-      const upstream = await env.OAUTH_PROVIDER.beginUpstream(approved.request, {
+      const upstream = await oauthProvider.beginUpstream(approved.request, {
         data: { codeVerifier },
         headers: approved.headers
       })
@@ -322,13 +320,14 @@ export function createAuthHandlers() {
 
   // GET /oauth/callback - Handle Cloudflare OAuth redirect
   app.get('/oauth/callback', async (c) => {
+    const oauthProvider = c.env.OAUTH_PROVIDER ?? env.OAUTH_PROVIDER
     try {
       // Recover the approved request (single use, bound to this browser by its cookie).
       const {
         request: oauthReqInfo,
         data: { codeVerifier },
         headers
-      } = await env.OAUTH_PROVIDER.finishUpstream<{ codeVerifier: string }>(c.req.raw)
+      } = await oauthProvider.finishUpstream<{ codeVerifier: string }>(c.req.raw)
 
       // The user declined (or sign-in failed) at Cloudflare: tell the MCP client.
       if (c.req.query('error')) {
@@ -369,7 +368,7 @@ export function createAuthHandlers() {
       const identity = await getCloudflareOAuthUser(access_token)
 
       // Complete authorization
-      const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
+      const { redirectTo } = await oauthProvider.completeAuthorization({
         request: oauthReqInfo,
         userId: identity.user.id,
         metadata: { label: identity.user.email },
