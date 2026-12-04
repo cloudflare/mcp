@@ -224,10 +224,21 @@ function rateLimitNotes(response: Response): Array<string> {
  * @param context - The request's credential, connection and step-up challenge.
  * @param signal - Aborts every read when the call is cancelled.
  * @param caller - Names the App in `fetchWithRetry` logs.
+ * @param options.withoutErrorBody - Leave Cloudflare's response body out of a refused or failed
+ *   read's tool error, keeping its status line, explanation and wait, for an App that passes the
+ *   error on but never the body.
  */
-export function apiReader(context: AppContext, signal: AbortSignal, caller: string): ApiReader {
+export function apiReader(
+  context: AppContext,
+  signal: AbortSignal,
+  caller: string,
+  { withoutErrorBody = false }: { withoutErrorBody?: boolean } = {}
+): ApiReader {
   const base = env.CLOUDFLARE_API_BASE.replace(/\/$/, '')
   const basePath = new URL(base).pathname
+  // How a refused or failed read's body appears in its tool error, for every kind of read: an
+  // empty part is left out of the text. A successful read's text is never used.
+  const errorBody = (body: unknown) => (withoutErrorBody ? '' : truncateResponse(body))
   const send = async (path: string, init: ReadRequest & { method: string }) => {
     try {
       return await fetchWithRetry(
@@ -284,7 +295,7 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
         body
       },
       rateLimitNotes(response),
-      { ...context, formatResult: truncateResponse }
+      { ...context, formatResult: errorBody }
     )
     if (result.isError) {
       // A list emptied by permission is reported as the refusal it is.
@@ -334,7 +345,7 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
       const result = apiCallResult(
         { ...call, template: match.template, permissions, status: response.status, body },
         rateLimitNotes(response),
-        { ...context, formatResult: truncateResponse }
+        { ...context, formatResult: errorBody }
       )
       if (result.isError) {
         throw new ApiReadError(result, refused?.status ?? response.status)
@@ -366,7 +377,7 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
         : undefined
       const text = [
         `Cloudflare API error: POST /graphql returned HTTP ${response.status} with ${(body?.data ?? null) === null ? 'no data' : 'partial data'}.`,
-        truncateResponse(messages),
+        errorBody(messages),
         authorization && explainRefusal(403, authorization)
       ]
         .filter(Boolean)
