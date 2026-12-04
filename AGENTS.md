@@ -26,6 +26,7 @@ cloudflare-mcp/
 │   ├── spec-processor.ts          # OpenAPI spec $ref resolution & splitting merged paths
 │   ├── spec-release.ts            # The pinned spec commit and its artifact names
 │   ├── truncate.ts                # Response truncation (~6K token limit)
+│   ├── lone-surrogates.ts         # Replaces half emoji (lone UTF-16 surrogates) in every tool result
 │   ├── tools/response-body.ts     # Direct tools: a response as JSON, text or MCP binary content
 │   ├── lib/isolate.ts             # Isolate-lifetime caches: value, lazy, map, derived
 │   ├── lib/isolate-json-schema.ts # Tool schemas converted to JSON Schema once per isolate
@@ -308,6 +309,8 @@ Every cache registers itself; `isolate.resetAll()` returns a test to a cold isol
 ### Response truncation
 
 Responses capped at ~6,000 tokens (~24KB). `src/truncate.ts` shrinks oversized JSON structurally so it stays valid JSON: arrays keep whole items from the start and end with a `--- TRUNCATED --- N more items` element, long strings are clipped, and objects drop their largest values first, naming them in a `--- TRUNCATED ---` entry. Plain text is cut at the cap and followed by a notice with the original size.
+
+A cut never splits an emoji: `sliceWholeCharacters` keeps a surrogate pair whole or drops it whole. Half of a pair can still come from the API itself, and `JSON.stringify` writes it as an escape such as `\ud83d`, which strict JSON parsers refuse: Codex's `serde_json` closes the connection. So `src/lone-surrogates.ts` replaces each lone surrogate with U+FFFD in the values the formatters serialize, and in every `tools/call` result in both tool modes, by wrapping the server's `tools/call` handler in `createServer` before any tool is registered.
 
 The cap is on by default in Code Mode and off for the direct tools (`?codemode=false`): `createServer` defaults `truncateToolResult` to `codemode`. Clients without code mode of their own use our Code Mode, where results go straight to the model. Clients with their own code mode use the direct tools and parse each result in their own code, so a capped result would lose data.
 

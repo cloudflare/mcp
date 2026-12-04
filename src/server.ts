@@ -15,6 +15,7 @@ import type { EventEnvironment } from './events/state'
 import { DIRECT_CONNECTION } from './api-permissions'
 import type { Connection } from './api-permissions'
 import { ScopeChallenge } from './scope-challenge'
+import { replaceLoneSurrogatesInToolResults } from './lone-surrogates'
 
 /** Per-request options the client picks through the MCP URL query string. */
 export interface ServerOptions {
@@ -75,6 +76,8 @@ export function createServer(
   { connection, scopeChallenge, events }: RequestContext = directRequestContext()
 ): McpServer {
   const server = new McpServer(SERVER_INFO)
+  // Before any tool is registered, so every tools/call result is repaired.
+  replaceLoneSurrogatesInToolResults(server)
   // The tool set is fixed for the life of each per-request server, so this
   // server never sends notifications/tools/list_changed. Declare that before
   // registerTool can default the capability to true.
