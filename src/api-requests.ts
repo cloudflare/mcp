@@ -2,6 +2,8 @@ import { SERVER_INFO } from './constants'
 import { ERROR_KIND_HEADER } from './api-refusals'
 import { findOperation } from './api-permissions'
 import { getPermissionPaths } from './isolate-cache'
+import type { PermissionPaths } from './isolate-cache'
+import { isolate } from './lib/isolate'
 import { NOT_SENT_HEADER } from './rate-limit'
 import { productOf } from './response-validation'
 import { apiFailureKind, isToolErrorKind } from './tool-errors'
@@ -110,6 +112,69 @@ export function outcomeOf(
   }
 }
 
+/** The GraphQL Analytics API, which the OpenAPI spec does not list. */
+const GRAPHQL_TEMPLATE = '/graphql'
+
+/** Trailing parameters whose values contain `/`: R2 object keys and Workers AI model names. */
+const SLASHED_PARAMS = new Set(['{object_key}', '{model_name}'])
+
+type SlashedTemplate = {
+  template: string
+  parts: ReadonlyArray<string>
+  methods: ReadonlySet<string>
+}
+
+const slashedTemplates = isolate.derived((paths: PermissionPaths): ReadonlyArray<SlashedTemplate> =>
+  Object.entries(paths).flatMap(([template, item]) => {
+    const parts = template.split('/')
+    return SLASHED_PARAMS.has(parts.at(-1) ?? '')
+      ? [{ template, parts, methods: new Set(Object.keys(item)) }]
+      : []
+  })
+)
+
+const isParam = (part: string): boolean => /^\{[^}]+\}$/.test(part)
+
+function slashedTemplateOf(
+  paths: PermissionPaths,
+  method: string,
+  path: string
+): string | undefined {
+  const segments = path.split('/')
+  let best: { template: string; literals: number } | undefined
+  for (const { template, parts, methods } of slashedTemplates(paths)) {
+    if (!methods.has(method) || segments.length <= parts.length) {
+      continue
+    }
+    let literals = 0
+    const matches = parts.every((part, index) => {
+      if (isParam(part)) {
+        return segments[index] !== ''
+      }
+      if (part !== segments[index]) {
+        return false
+      }
+      literals++
+      return true
+    })
+    if (matches && (!best || literals > best.literals)) {
+      best = { template, literals }
+    }
+  }
+  return best?.template
+}
+
+function templateOf(method: string, apiPath: string): string | undefined {
+  const paths = getPermissionPaths()
+  const path = apiPath.replace(/\/+$/, '')
+  return (
+    findOperation(paths, method, path)?.template ??
+    (path === GRAPHQL_TEMPLATE
+      ? GRAPHQL_TEMPLATE
+      : slashedTemplateOf(paths, method.toLowerCase(), path))
+  )
+}
+
 export function apiRequestRow(
   run: ApiRun,
   request: ApiRequestIdentity,
@@ -119,9 +184,7 @@ export function apiRequestRow(
   const template =
     'template' in request
       ? request.template
-      : ((request.apiPath === undefined
-          ? undefined
-          : findOperation(getPermissionPaths(), method, request.apiPath)?.template) ??
+      : ((request.apiPath === undefined ? undefined : templateOf(method, request.apiPath)) ??
         UNMATCHED_TEMPLATE)
   const matched = template !== UNMATCHED_TEMPLATE
   const { client } = run

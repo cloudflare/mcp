@@ -37,6 +37,13 @@ beforeEach(async () => {
       '/zones/{zone_id}/dnssec': { get: { summary: 'DNSSEC', 'x-api-token-group': ['DNS Read'] } },
       '/accounts/{account_id}/d1/database': {
         get: { summary: 'List D1', 'x-api-token-group': ['D1 Read'] }
+      },
+      '/zones/{zone_id}': { get: { summary: 'Zone details', 'x-api-token-group': ['Zone Read'] } },
+      '/accounts/{account_id}/r2/buckets/{bucket_name}/objects/{object_key}': {
+        get: { summary: 'Get object', 'x-api-token-group': ['Workers R2 Storage Read'] }
+      },
+      '/accounts/{account_id}/ai/run/{model_name}': {
+        post: { summary: 'Run model', 'x-api-token-group': ['Workers AI Read'] }
       }
     },
     ['dns']
@@ -88,6 +95,43 @@ describe('apiRequestRow', () => {
       expect(row.template).toBe(UNMATCHED_TEMPLATE)
       expect(row.product).toBe(UNMATCHED_TEMPLATE)
     }
+  })
+
+  it('records the GraphQL Analytics API, which the spec lacks, as /graphql', () => {
+    const row = apiRequestRow(RUN, { method: 'POST', apiPath: '/graphql' }, ANSWERED)
+
+    expect(row.template).toBe('/graphql')
+    expect(row.product).toBe('graphql')
+  })
+
+  it('matches an R2 object key or a Workers AI model name that contains slashes', () => {
+    const object = apiRequestRow(
+      RUN,
+      {
+        method: 'GET',
+        apiPath: '/accounts/acc123/r2/buckets/my-bucket/objects/live/2026/12/04/file.json'
+      },
+      ANSWERED
+    )
+    const model = apiRequestRow(
+      RUN,
+      { method: 'POST', apiPath: '/accounts/acc123/ai/run/@cf/meta/llama-3.1-8b-instruct' },
+      ANSWERED
+    )
+
+    expect(object.template).toBe(
+      '/accounts/{account_id}/r2/buckets/{bucket_name}/objects/{object_key}'
+    )
+    expect(model.template).toBe('/accounts/{account_id}/ai/run/{model_name}')
+    for (const secret of ['acc123', 'my-bucket', 'live', 'file.json', 'llama']) {
+      expect(JSON.stringify([object, model])).not.toContain(secret)
+    }
+  })
+
+  it('does not let any other trailing parameter swallow extra segments', () => {
+    const row = apiRequestRow(RUN, { method: 'GET', apiPath: '/zones/abc/junk/more' }, ANSWERED)
+
+    expect(row.template).toBe(UNMATCHED_TEMPLATE)
   })
 
   it("uses the caller's template as it is", () => {
