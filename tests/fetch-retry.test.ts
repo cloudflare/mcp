@@ -296,6 +296,44 @@ describe('fetchWithRetry', () => {
     expect(api.calls()).toBe(2)
   })
 
+  it('does not retry a request its signal aborted, so a timeout is a hard limit', async () => {
+    // sandmich's review of #454: an aborted fetch was retried with backoff, and each retry
+    // failed at once and slept again, so a 10 s timeout took 15.7 s.
+    const api = respondInSequence(TEST_URL, () => new Promise<Response>(() => {}))
+    const started = Date.now()
+
+    const failure = await fetchWithRetry(
+      TEST_URL,
+      { signal: AbortSignal.timeout(50) },
+      {
+        maxRetries: 3,
+        baseDelayMs: 1000,
+        jitter: false
+      }
+    ).catch((error: unknown) => error)
+
+    expect(failure).toBeInstanceOf(DOMException)
+    expect(Date.now() - started).toBeLessThan(900)
+    expect(api.calls()).toBe(1)
+  })
+
+  it('stops waiting between attempts as soon as the signal aborts', async () => {
+    const api = respondInSequence(
+      TEST_URL,
+      new Response('rate limited', { status: 429, headers: { 'retry-after': '5' } })
+    )
+    const controller = new AbortController()
+    const started = Date.now()
+
+    const pending = fetchWithRetry(TEST_URL, { signal: controller.signal }, { maxRetries: 3 })
+    setTimeout(() => controller.abort(new Error('cancelled')), 50)
+    const failure = await pending.catch((error: unknown) => error)
+
+    expect(failure).toEqual(new Error('cancelled'))
+    expect(Date.now() - started).toBeLessThan(900)
+    expect(api.calls()).toBe(1)
+  })
+
   it('sends a request once and rethrows a network error without retrying, when told the request may have landed', async () => {
     const api = respondInSequence(TEST_URL, 'network', 200)
 

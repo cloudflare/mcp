@@ -110,6 +110,9 @@ export async function fetchWithRetry(
   const opts = { ...DEFAULT_OPTIONS, ...options }
   const url = typeof input === 'string' ? input : input.url
   const caller = options?.caller ? ` caller=${options.caller}` : ''
+  // An aborted request is never retried, and a wait between attempts ends when it aborts: the
+  // caller's deadline or cancel holds, rather than a backoff that every retry fails at once.
+  const signal = init?.signal ?? undefined
 
   let lastResponse: Response | undefined
   let lastError: unknown
@@ -178,9 +181,12 @@ export async function fetchWithRetry(
           `fetchWithRetry: 429${caller} url=${url} on attempt ${attempt + 1}/${opts.maxRetries + 1}, ` +
             `retrying in ${Math.round(delay)}ms${hints}`
         )
-        await sleep(delay)
+        await sleep(delay, signal)
       }
     } catch (error) {
+      if (signal?.aborted) {
+        throw error
+      }
       lastError = error
       // Even after a 429: this attempt is a new request, and it may have reached the server.
       if (!opts.retryNetworkErrors) {
@@ -196,7 +202,7 @@ export async function fetchWithRetry(
           `fetchWithRetry: network error${caller} url=${url} on attempt ${attempt + 1}/${opts.maxRetries + 1}, ` +
             `retrying in ${Math.round(delay)}ms: ${error instanceof Error ? error.message : String(error)}`
         )
-        await sleep(delay)
+        await sleep(delay, signal)
       }
     }
   }
@@ -235,8 +241,21 @@ function rateLimitHints(headers: Headers): string {
   )
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms)
+/** Waits `ms`, or rejects with the signal's reason as soon as it aborts. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason)
+      return
+    }
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal?.reason)
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
   })
 }
