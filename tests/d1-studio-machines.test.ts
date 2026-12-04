@@ -301,7 +301,7 @@ describe('card machine', () => {
     expect(s.run).toEqual({ status: 'running', id: 1, sql: 'SELECT 9 AS n' })
     // A second submit while running does nothing.
     expect(run(s, { type: 'submit' })).toBe(s)
-    s = run(s, { type: 'run.done', id: 1, outcome: rows([['z', 9]]), at: 0 })
+    s = run(s, { type: 'run.done', id: 1, outcome: rows([['z', 9]]), at: 0, sentAt: 0 })
     expect(s.run).toEqual({ status: 'idle' })
     expect(s.rows).toBe('open')
     expect(s.sort).toBeNull()
@@ -322,7 +322,7 @@ describe('card machine', () => {
     s = run(s, { type: 'revert' })
     expect(s.run).toEqual({ status: 'idle' })
     expect(isEdited(s)).toBe(false)
-    expect(run(s, { type: 'run.done', id: 1, outcome: rows([]), at: 0 })).toBe(s)
+    expect(run(s, { type: 'run.done', id: 1, outcome: rows([]), at: 0, sentAt: 0 })).toBe(s)
     expect(run(s, { type: 'run.error', id: 1, error: 'late' })).toBe(s)
   })
 
@@ -332,7 +332,7 @@ describe('card machine', () => {
     expect(s.run).toEqual({ status: 'failed', error: 'host down' })
     s = run(s, { type: 'submit' })
     expect(s.run).toMatchObject({ status: 'running', id: 2 })
-    expect(run(s, { type: 'run.done', id: 1, outcome: rows([]), at: 0 })).toBe(s)
+    expect(run(s, { type: 'run.done', id: 1, outcome: rows([]), at: 0, sentAt: 0 })).toBe(s)
   })
 
   it('hands a write to the chat instead of running it', () => {
@@ -343,7 +343,7 @@ describe('card machine', () => {
       { type: 'submit' }
     )
     expect(s.run).toEqual({ status: 'sending', id: 1, sql: 'DELETE FROM t' })
-    expect(run(s, { type: 'run.done', id: 1, outcome: rows([]), at: 0 })).toBe(s)
+    expect(run(s, { type: 'run.done', id: 1, outcome: rows([]), at: 0, sentAt: 0 })).toBe(s)
     s = run(s, { type: 'send.done', id: 1 })
     expect(s.run).toEqual({ status: 'sent', sql: 'DELETE FROM t' })
     expect(shownOutcome(s)).toBe(s.query.outcome)
@@ -403,7 +403,8 @@ describe('refresh, paging and D1 sort', () => {
         ['a', 1],
         ['b', 3]
       ]),
-      at: 5_000
+      at: 5_000,
+      sentAt: 4_200
     })
     expect(s.pane).toBe('short')
     expect(s.rows).toBe('open')
@@ -417,11 +418,13 @@ describe('refresh, paging and D1 sort', () => {
     // Nothing to revert: the SQL is the agent's.
     expect(canRevert(s)).toBe(false)
     expect(s.shown.readAt).toBe(5_000)
+    // When it was sent, which the console's history orders reads of the same entry by (#444 thread 4802790914).
+    expect(s.shown.source === 'rerun' && s.shown.sentAt).toBe(4_200)
   })
 
   it('says no change when nothing moved, and keeps the editor open on the user’s SQL', () => {
     let s = run(card(rows([['a', 1]])), { type: 'pane.toggle' }, { type: 'submit' })
-    s = run(s, { type: 'run.done', id: 1, outcome: rows([['a', 1]]), at: 2 })
+    s = run(s, { type: 'run.done', id: 1, outcome: rows([['a', 1]]), at: 2, sentAt: 2 })
     expect(foundWords(s.found)).toBe('no change')
     s = run(
       s,
@@ -429,7 +432,7 @@ describe('refresh, paging and D1 sort', () => {
       { type: 'draft.change', draft: 'SELECT 1' },
       { type: 'submit' }
     )
-    s = run(s, { type: 'run.done', id: 2, outcome: rows([['x', 1]]), at: 3 })
+    s = run(s, { type: 'run.done', id: 2, outcome: rows([['x', 1]]), at: 3, sentAt: 3 })
     expect(s.pane).toBe('full')
     expect(s.found).toEqual({ kind: 'edited' })
     expect(canRevert(s)).toBe(true)
@@ -718,7 +721,8 @@ describe('sends, refused reads and LIMIT paging', () => {
       type: 'run.done',
       id: 1,
       outcome: { status: 'failed', error: 'no such column: nope', token: 'nope' },
-      at: 1
+      at: 1,
+      sentAt: 1
     })
     expect(s.pane).toBe('full')
     expect(s.rows).toBe('open')

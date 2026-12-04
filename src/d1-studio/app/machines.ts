@@ -85,7 +85,10 @@ export function sortRows(
 
 // ── One query card ──
 
-/** The result on screen: the agent's, which never changes, or the user's own re-run laid over it. `readAt` is when D1 answered. */
+/**
+ * The result on screen: the agent's, which never changes, or the user's own re-run laid over it. `readAt` is when D1
+ * answered; a re-run's `sentAt` is when it was sent, which orders it against the console's reads of the same entry.
+ */
 export type Shown =
   | { readonly source: 'agent'; readonly readAt: number }
   | {
@@ -93,6 +96,7 @@ export type Shown =
       readonly sql: string
       readonly outcome: D1Outcome
       readonly readAt: number
+      readonly sentAt: number
     }
 
 /** Rows count as old this long after D1 answered. Under it a re-read is a no-op, so nothing says so. */
@@ -233,7 +237,10 @@ export type CardEvent =
       readonly type: 'run.done'
       readonly id: number
       readonly outcome: D1Outcome
+      /** When D1 answered. */
       readonly at: number
+      /** When the read was sent. */
+      readonly sentAt: number
     }
   | { readonly type: 'run.error'; readonly id: number; readonly error: string }
   | { readonly type: 'send.done'; readonly id: number }
@@ -250,7 +257,12 @@ export type CardEvent =
   | { readonly type: 'run.sql'; readonly sql: string }
   | { readonly type: 'fetch.done'; readonly id: number; readonly rows: Rows }
   /** The agent's SQL, read again elsewhere (a read let go of in the console), landed: show it as a refresh. */
-  | { readonly type: 'reread'; readonly outcome: D1Outcome; readonly at: number }
+  | {
+      readonly type: 'reread'
+      readonly outcome: D1Outcome
+      readonly at: number
+      readonly sentAt: number
+    }
   | { readonly type: 'fetch.error'; readonly id: number; readonly error: string }
 
 /**
@@ -574,7 +586,13 @@ export function cardReducer(state: CardState, event: CardEvent): CardState {
         return state
       }
       const sql = state.run.sql
-      const shown: Shown = { source: 'rerun', sql, outcome: event.outcome, readAt: event.at }
+      const shown: Shown = {
+        source: 'rerun',
+        sql,
+        outcome: event.outcome,
+        readAt: event.at,
+        sentAt: event.sentAt
+      }
       const hasRows = event.outcome.status === 'rows' && event.outcome.rows.length > 0
       const fresh = {
         ...state,
@@ -721,7 +739,13 @@ export function cardReducer(state: CardState, event: CardEvent): CardState {
       // Like the agent's SQL run again here (run.done), but nothing of the card's own run changes.
       return {
         ...state,
-        shown: { source: 'rerun', sql: state.query.sql, outcome: event.outcome, readAt: event.at },
+        shown: {
+          source: 'rerun',
+          sql: state.query.sql,
+          outcome: event.outcome,
+          readAt: event.at,
+          sentAt: event.sentAt
+        },
         found: compareOutcomes(shownOutcome(state), event.outcome),
         sort: null,
         page: 0,

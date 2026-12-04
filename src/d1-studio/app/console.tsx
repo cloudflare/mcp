@@ -362,7 +362,8 @@ function Main({
             source: 'rerun' as const,
             sql: entry.query.sql,
             outcome: entry.latest,
-            readAt: entry.ranAt
+            readAt: entry.ranAt,
+            sentAt: entry.latestFrom ?? entry.ranAt
           },
           found: compareOutcomes(entry.query.outcome, entry.latest)
         }
@@ -409,7 +410,12 @@ function Main({
     if (state.shown.source === 'rerun' && state.shown.outcome === latest) {
       return
     }
-    dispatch({ type: 'reread', outcome: latest, at: entry.ranAt })
+    dispatch({
+      type: 'reread',
+      outcome: latest,
+      at: entry.ranAt,
+      sentAt: entry.latestFrom ?? entry.ranAt
+    })
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- Once per re-read that lands, with what is shown then.
   }, [latest])
 

@@ -143,7 +143,8 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
       },
       agents ? answerEntryId(result) : undefined,
       false,
-      shown.readAt
+      // When it was sent, as the console's reads say: an older read that answers later doesn't replace a newer one.
+      shown.sentAt
     )
   }, [shown, land, result])
   const sectionRef = useRef<HTMLElement>(null)
@@ -396,7 +397,13 @@ export function useRunEffects(
       outcome.then(
         (o) => {
           if (mounted.current) {
-            dispatch({ type: 'run.done', id: run.id, outcome: o, at: Date.now() })
+            dispatch({
+              type: 'run.done',
+              id: run.id,
+              outcome: o,
+              at: Date.now(),
+              sentAt: startedAt
+            })
           }
         },
         (error: unknown) => {
