@@ -255,7 +255,7 @@ describe.each([
     expect(queries).toBeGreaterThan(1)
   })
 
-  it('reads every day up to 999 buckets, each query moving the read on, and fails at 1,000 (review, round 2)', async () => {
+  it('reads every day up to 999 buckets, each query moving the read on, and fails at 1,000 after one round (review, rounds 2 and 3)', async () => {
     const read = async (n: number) => {
       let queries = 0
       server.use(
@@ -274,11 +274,15 @@ describe.each([
     expect(days).toHaveLength(89)
     expect(new Set(days.map(([, n]) => n))).toEqual(new Set([Math.round(999e9 / 30)]))
     expect(many.queries()).toBeLessThanOrEqual(MAX_STORAGE_QUERIES)
-    const tooMany = await read(1000)
-    expect(tooMany.result?.isError).toBe(true)
-    expect(tooMany.result?.content?.[0]?.text).toContain(
-      'more R2 buckets than the storage history can be read for'
-    )
+    // From 1,000 it fails after the first round, at the pace that round shows (review, round 3).
+    for (const n of [1000, 1500, 1999]) {
+      const tooMany = await read(n)
+      expect(tooMany.result?.isError).toBe(true)
+      expect(tooMany.result?.content?.[0]?.text).toContain(
+        'more R2 buckets than the storage history can be read for'
+      )
+      expect(tooMany.queries()).toBe(2)
+    }
   })
 
   it('fails the read, rather than reading days as zero, when one day has more buckets than an alias holds', async () => {

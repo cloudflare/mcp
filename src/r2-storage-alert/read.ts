@@ -29,8 +29,9 @@ const ALIASES_PER_QUERY = 2
 /**
  * Queries per history at most, counting every round's: fewer than 1,000
  * buckets read (a full alias then still keeps two complete days, so about 15
- * rounds of two queries), and 1,000 or more fail the read. A round's queries
- * go out together. Measured in tests/r2-storage-alert.test.ts.
+ * rounds of two queries), and 1,000 or more fail the read, after the first
+ * round once its pace shows the rest can't fit. A round's queries go out
+ * together. Measured in tests/r2-storage-alert.test.ts.
  */
 export const MAX_STORAGE_QUERIES = 48
 
@@ -76,6 +77,9 @@ const DailyStorageData = z.object({
  * so this undoes that.
  */
 export const storedOn = (days: ReadonlyArray<Day>) => (days.at(-1)?.[1] ?? 0) * BILLING_MONTH_DAYS
+
+/** The days `w` covers, both ends included. */
+const daysIn = (w: Window) => (Date.parse(w.end) - Date.parse(w.start)) / 864e5 + 1
 
 /** The rest of `w` from `date` on, or `null` when that is all of it (one day fills an alias). */
 function fromDate(w: Window, date: string): Window | null {
@@ -168,6 +172,8 @@ export async function readR2Storage(
       batches.map((batch) => readWindows(accountId, batch, reader, signal))
     )
     const next: Array<Window> = []
+    // Rounds still needed at this round's pace: the slowest re-read window's days ÷ the days it kept.
+    let roundsLeft = 0
     for (const [b, read] of reads.entries()) {
       if (!read.ok) {
         return read
@@ -183,6 +189,8 @@ export async function readR2Storage(
           }
           next.push(rest)
           kept = windowRows.filter((row) => row.dimensions.date < last)
+          const keptDays = new Set(kept.map((row) => row.dimensions.date)).size
+          roundsLeft = Math.max(roundsLeft, Math.ceil(daysIn(rest) / Math.max(1, keptDays)))
         }
         for (const row of kept) {
           rows.push([
@@ -191,6 +199,11 @@ export async function readR2Storage(
           ])
         }
       }
+    }
+    // Fail now, not after the whole budget: 1,000 buckets keep one day per alias, and 30 days need 30 rounds.
+    const perRound = Math.ceil(next.length / ALIASES_PER_QUERY)
+    if (queries + roundsLeft * perRound > MAX_STORAGE_QUERIES) {
+      return { ok: false, text: TOO_MANY_BUCKETS }
     }
     pending = next
   }
