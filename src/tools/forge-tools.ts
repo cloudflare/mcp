@@ -33,7 +33,13 @@ import type { CallPlan } from '../forge-tools/plan'
 import { FORGE_ACCOUNT_DISCOVERY_GUIDANCE, PERMISSIONS_EXTENSION } from '../forge-tools/policy'
 import { policyRefusalHint, subscriptionCreate } from '../policy-guards'
 import { DECLINED_HINT, askToConfirm, canConfirm, confirmationOf } from '../charge-confirmation'
-import { isServerWwwAuthenticateEnabled, sessionAccountIdsForProps } from '../www-authenticate'
+import {
+  isServerWwwAuthenticateEnabled,
+  parseBearerChallenge,
+  sessionAccountIdsForProps
+} from '../www-authenticate'
+import { ensureScopesKnown } from '../auth/scope-catalog'
+import type { ScopeCatalogView } from '../auth/scope-catalog'
 
 /** The forge tools service, which holds the generated tools (`src/forge-tools/worker.ts`). */
 function forgeTools() {
@@ -191,6 +197,18 @@ async function callForgeTool(
     path,
     sessionAccountIdsForProps(props)
   )
+  const wwwAuthenticate = useServerChallenge ? response.headers.get('www-authenticate') : undefined
+  let scopeCatalog: ScopeCatalogView | undefined
+  if (useServerChallenge && response.status === 403 && connection.kind === 'oauth') {
+    const bearer = parseBearerChallenge(wwwAuthenticate)
+    if (bearer?.kind === 'insufficient_scope') {
+      scopeCatalog = await ensureScopesKnown(bearer.scopes, {
+        apiBase: env.CLOUDFLARE_API_BASE,
+        apiToken: props.accessToken,
+        kv: env.OAUTH_KV
+      })
+    }
+  }
   const toolResult = apiCallResult(
     {
       method: plan.method,
@@ -204,7 +222,8 @@ async function callForgeTool(
       askFor: permissionsToAskFor(plan.method, path),
       status: response.status,
       body: result,
-      wwwAuthenticate: useServerChallenge ? response.headers.get('www-authenticate') : undefined
+      wwwAuthenticate,
+      scopeCatalog
     },
     [rateLimit, plan.accountId ? unknownAccountHint(props, plan.accountId) : undefined].filter(
       (note) => note !== undefined

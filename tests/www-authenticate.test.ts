@@ -9,6 +9,15 @@ import {
   reviewResponse
 } from '../src/api-refusals'
 import {
+  SCOPE_CATALOG_KV_KEY,
+  STATIC_SCOPE_CATALOG,
+  ensureScopesKnown,
+  getCachedScopeCatalog,
+  parseGaussOAuthScopes,
+  refreshScopeCatalogFromCloudflare,
+  resetScopeCatalogCacheForTesting
+} from '../src/auth/scope-catalog'
+import {
   AUTH_PROPS_VERSION,
   LEGACY_ACCOUNTS_PAGE_SIZE,
   MAX_STORED_ACCOUNTS
@@ -37,10 +46,21 @@ const DNS_CHALLENGE =
   'Bearer realm="api.cloudflare.com", error="insufficient_scope", scope="dns.read", error_description="The access token is missing the required scope: dns.read"'
 
 describe('parseBearerChallenge', () => {
-  it('parses canonical Cloudflare insufficient_scope and invalid_token challenges without exposing error_description', () => {
+  it('parses canonical Cloudflare insufficient_scope (single and multi-scope) and invalid_token challenges without exposing error_description', () => {
     expect(parseBearerChallenge(DNS_CHALLENGE)).toEqual({
       kind: 'insufficient_scope',
-      scope: 'dns.read'
+      scope: 'dns.read',
+      scopes: ['dns.read']
+    })
+
+    expect(
+      parseBearerChallenge(
+        'Bearer realm="api.cloudflare.com", error="insufficient_scope", scope="dns.read workers-scripts.write dns.read"'
+      )
+    ).toEqual({
+      kind: 'insufficient_scope',
+      scope: 'dns.read workers-scripts.write',
+      scopes: ['dns.read', 'workers-scripts.write']
     })
 
     expect(
@@ -55,7 +75,8 @@ describe('parseBearerChallenge', () => {
       )
     ).toEqual({
       kind: 'insufficient_scope',
-      scope: 'workers-scripts.write'
+      scope: 'workers-scripts.write',
+      scopes: ['workers-scripts.write']
     })
   })
 
@@ -66,7 +87,8 @@ describe('parseBearerChallenge', () => {
       )
     ).toEqual({
       kind: 'insufficient_scope',
-      scope: 'dns.read'
+      scope: 'dns.read',
+      scopes: ['dns.read']
     })
 
     expect(
@@ -75,7 +97,8 @@ describe('parseBearerChallenge', () => {
       )
     ).toEqual({
       kind: 'insufficient_scope',
-      scope: 'dns.read'
+      scope: 'dns.read',
+      scopes: ['dns.read']
     })
 
     // Duplicate identical Cloudflare challenges are accepted.
@@ -85,7 +108,8 @@ describe('parseBearerChallenge', () => {
       )
     ).toEqual({
       kind: 'insufficient_scope',
-      scope: 'dns.read'
+      scope: 'dns.read',
+      scopes: ['dns.read']
     })
   })
 
@@ -102,7 +126,8 @@ describe('parseBearerChallenge', () => {
       )
     ).toEqual({
       kind: 'insufficient_scope',
-      scope: 'dns.read'
+      scope: 'dns.read',
+      scopes: ['dns.read']
     })
 
     expect(
@@ -111,7 +136,8 @@ describe('parseBearerChallenge', () => {
       )
     ).toEqual({
       kind: 'insufficient_scope',
-      scope: 'workers.read'
+      scope: 'workers.read',
+      scopes: ['workers.read']
     })
 
     // Escaped backslash immediately before closing quote must still terminate the string.
@@ -121,7 +147,8 @@ describe('parseBearerChallenge', () => {
       )
     ).toEqual({
       kind: 'insufficient_scope',
-      scope: 'dns.read'
+      scope: 'dns.read',
+      scopes: ['dns.read']
     })
 
     // Preceding token68 and bare schemes before a real Bearer challenge.
@@ -131,7 +158,8 @@ describe('parseBearerChallenge', () => {
       )
     ).toEqual({
       kind: 'insufficient_scope',
-      scope: 'dns.read'
+      scope: 'dns.read',
+      scopes: ['dns.read']
     })
   })
 
@@ -171,7 +199,7 @@ describe('parseBearerChallenge', () => {
     ).toBeUndefined()
   })
 
-  it('rejects dotless scopes, invalid scope syntax, multi-scope values, and malformed headers', () => {
+  it('rejects dotless scopes, invalid scope syntax, mixed valid/invalid multi-scope values, and malformed headers', () => {
     expect(isValidExternalOAuthScope('dns.read')).toBe(true)
     expect(isValidExternalOAuthScope('workers-scripts.write')).toBe(true)
     expect(isValidExternalOAuthScope('workers_ai.metadata_read')).toBe(true)
@@ -204,9 +232,20 @@ describe('parseBearerChallenge', () => {
         'Bearer realm="api.cloudflare.com", error="insufficient_scope", scope="dns.read."'
       )
     ).toBeUndefined()
+    // Mixed valid + invalid multi-scope fails closed.
     expect(
       parseBearerChallenge(
-        'Bearer realm="api.cloudflare.com", error="insufficient_scope", scope="dns.read workers.write"'
+        'Bearer realm="api.cloudflare.com", error="insufficient_scope", scope="dns.read billing:write"'
+      )
+    ).toBeUndefined()
+    expect(
+      parseBearerChallenge(
+        'Bearer realm="api.cloudflare.com", error="insufficient_scope", scope="dns.read dotless"'
+      )
+    ).toBeUndefined()
+    expect(
+      parseBearerChallenge(
+        'Bearer realm="api.cloudflare.com", error="insufficient_scope", scope="   "'
       )
     ).toBeUndefined()
     expect(
@@ -680,5 +719,236 @@ describe('refusalFor and tool surfaces with server WWW-Authenticate challenges',
     expect(result._meta?.[WWW_AUTHENTICATE_META_KEY]).toBeDefined()
     expect(scopeChallenge.response?.status).toBe(403)
     expect(scopeChallenge.response?.headers.get('WWW-Authenticate')).toContain('dns.read')
+  })
+
+  it('handles multi-scope server challenges by requesting only the missing scopes and splitting them in ScopeChallenge', () => {
+    const partialConnection: Connection = {
+      kind: 'oauth',
+      scopes: ['user:read', 'account:read', 'dns.read']
+    }
+    const refusal = refusalFor(
+      403,
+      { success: false, errors: [{ code: 10000, message: 'Authentication error' }] },
+      'POST',
+      { kind: 'unlisted', connection: 'oauth' },
+      undefined,
+      {
+        wwwAuthenticate:
+          'Bearer realm="api.cloudflare.com", error="insufficient_scope", scope="dns.read zone.read"',
+        connection: partialConnection
+      }
+    )
+    expect(refusal?.status).toBe(403)
+    expect(refusal?.scope).toBe('zone.read')
+
+    const multiMissing = refusalFor(
+      403,
+      { success: false, errors: [{ code: 10000, message: 'Authentication error' }] },
+      'POST',
+      { kind: 'unlisted', connection: 'oauth' },
+      undefined,
+      {
+        wwwAuthenticate:
+          'Bearer realm="api.cloudflare.com", error="insufficient_scope", scope="dns.read zone.read"',
+        connection: OAUTH_MINIMAL
+      }
+    )
+    expect(multiMissing?.scope).toBe('dns.read zone.read')
+
+    const scopeChallenge = new ScopeChallenge({
+      token: 'test-token',
+      audience: 'https://mcp.cloudflare.com/mcp',
+      clientId: 'client-1',
+      scope: ['user:read', 'account:read']
+    })
+    const header = scopeChallenge.require('dns.read zone.read')
+    expect(header).toContain('dns.read')
+    expect(header).toContain('zone.read')
+    expect(scopeChallenge.response?.status).toBe(403)
+  })
+})
+
+describe('dynamic Gauss OAuth scope catalog (/oauth/scopes) with static fallback', () => {
+  afterEach(async () => {
+    resetScopeCatalogCacheForTesting()
+    Object.assign(env, {
+      OAUTH_WWW_AUTHENTICATE_CHALLENGE_ENABLED: undefined,
+      OAUTH_WWW_AUTHENTICATE_CHALLENGE_ACCOUNT_TAGS: undefined
+    })
+    await clearKv(env.OAUTH_KV)
+  })
+
+  it('parses valid external non-deprecated Gauss scopes and rejects malformed, internal, or empty payloads', () => {
+    expect(
+      parseGaussOAuthScopes({
+        success: true,
+        result: [
+          { id: 'future-product.read', name: 'Future Product Read', category: 'Compute' },
+          {
+            id: 'deprecated.scope',
+            name: 'Deprecated Scope',
+            category: 'Legacy',
+            attributes: { deprecated: 'true' }
+          },
+          { id: 'internal:scope', name: 'Internal Scope', category: 'Internal' },
+          { id: 'dotless', name: 'Dotless', category: 'Bad' },
+          { id: 'blank-name.read', name: '   ', category: 'Bad' }
+        ]
+      })
+    ).toEqual({
+      'future-product.read': { name: 'Future Product Read', category: 'Compute' }
+    })
+
+    expect(parseGaussOAuthScopes({ success: false, result: [] })).toBeUndefined()
+    expect(parseGaussOAuthScopes({ success: true, result: [] })).toBeUndefined()
+    expect(parseGaussOAuthScopes('not-json')).toBeUndefined()
+  })
+
+  it('falls back to static catalog on Gauss outage and honors cooldown against unknown-scope fetch storms', async () => {
+    let fetchCount = 0
+    server.use(
+      http.get(`${API_BASE}/oauth/scopes`, () => {
+        fetchCount++
+        return HttpResponse.json({ success: false }, { status: 503 })
+      })
+    )
+
+    // Known static scope never touches Gauss or KV.
+    const staticFast = await ensureScopesKnown(['dns.read'], {
+      apiBase: API_BASE,
+      apiToken: 'tok',
+      kv: env.OAUTH_KV,
+      nowMs: 1_000_000
+    })
+    expect(staticFast.hasCatalogScope('dns.read')).toBe(true)
+    expect(fetchCount).toBe(0)
+
+    // Unknown scope triggers one Gauss refresh, fails gracefully to static fallback, and enforces 60s cooldown.
+    const firstUnknown = await ensureScopesKnown(['brand-new.read'], {
+      apiBase: API_BASE,
+      apiToken: 'tok',
+      kv: env.OAUTH_KV,
+      nowMs: 1_000_000
+    })
+    expect(firstUnknown.hasCatalogScope('dns.read')).toBe(true)
+    expect(firstUnknown.hasCatalogScope('brand-new.read')).toBe(false)
+    expect(fetchCount).toBe(1)
+
+    const withinCooldown = await ensureScopesKnown(['another-unknown.read'], {
+      apiBase: API_BASE,
+      apiToken: 'tok',
+      kv: env.OAUTH_KV,
+      nowMs: 1_030_000
+    })
+    expect(withinCooldown.hasCatalogScope('another-unknown.read')).toBe(false)
+    expect(fetchCount).toBe(1)
+  })
+
+  it('refreshes new scopes from Gauss into OAUTH_KV and accepts them across step-up, discovery metadata, and /authorize', async () => {
+    const newScope = 'brand-new-product.read'
+    expect(STATIC_SCOPE_CATALOG.hasCatalogScope(newScope)).toBe(false)
+
+    Object.assign(env, {
+      OAUTH_WWW_AUTHENTICATE_CHALLENGE_ENABLED: 'true',
+      OAUTH_WWW_AUTHENTICATE_CHALLENGE_ACCOUNT_TAGS: OPTED_IN_ACCOUNT
+    })
+
+    let scopesFetchCount = 0
+    const accountPath = `/accounts/${OPTED_IN_ACCOUNT}/brand_new_product`
+    server.use(
+      http.get(`${API_BASE}/oauth/scopes`, ({ request }) => {
+        scopesFetchCount++
+        expect(request.headers.get('authorization')).toBe('Bearer upstream-access-token')
+        return HttpResponse.json({
+          success: true,
+          result: [
+            { id: 'dns.read', name: 'DNS Read', category: 'DNS' },
+            { id: newScope, name: 'Brand New Product Read', category: 'Compute' }
+          ]
+        })
+      }),
+      http.get(`${API_BASE}${accountPath}`, () =>
+        HttpResponse.json(cfError([{ code: 10_000, message: 'Authentication error' }]), {
+          status: 403,
+          headers: {
+            'WWW-Authenticate': `Bearer realm="api.cloudflare.com", error="insufficient_scope", scope="${newScope}"`
+          }
+        })
+      )
+    )
+
+    // 1) Execute hits a 403 insufficient_scope for a brand-new scope not in derived-oauth-scopes.json:
+    //    GlobalOutbound refreshes from Gauss /oauth/scopes, persists to OAUTH_KV, and emits step-up!
+    const token = await connectWithOAuth(['user:read', 'account:read'], {
+      id: OPTED_IN_ACCOUNT,
+      name: 'Canary'
+    })
+    const executeBody = await parseMcpResult(
+      await exports.default.fetch(
+        modernMcpRequest(
+          token,
+          'tools/call',
+          {
+            name: 'execute',
+            arguments: {
+              code: `async () => cloudflare.request({ method: "GET", path: ${JSON.stringify(accountPath)} })`
+            }
+          },
+          { url: `${MCP_URL}?scopeChallenge=tool` }
+        )
+      )
+    )
+
+    expect(scopesFetchCount).toBe(1)
+    expect(executeBody.result?.content?.[0]?.text).toContain(
+      `\`${newScope}\` (Brand New Product Read)`
+    )
+    const challengeHeaders = executeBody.result?._meta?.[WWW_AUTHENTICATE_META_KEY] as
+      | Array<string>
+      | undefined
+    expect(challengeHeaders?.[0]).toContain(newScope)
+    expect(await env.OAUTH_KV.get(SCOPE_CATALOG_KV_KEY)).not.toBeNull()
+
+    // 2) Clear isolate memory cache so the next request must hydrate from OAUTH_KV,
+    //    then verify /.well-known/oauth-authorization-server AND /authorize (GET + POST)
+    //    accept the newly discovered scope end-to-end!
+    resetScopeCatalogCacheForTesting()
+    const hydrated = await getCachedScopeCatalog(env.OAUTH_KV)
+    expect(hydrated.hasCatalogScope(newScope)).toBe(true)
+
+    const metadataResp = await exports.default.fetch(
+      new Request('https://mcp.cloudflare.com/.well-known/oauth-authorization-server')
+    )
+    const metadata = (await metadataResp.json()) as { scopes_supported: Array<string> }
+    expect(metadata.scopes_supported).toContain(newScope)
+
+    const stepUpToken = await connectWithOAuth(['user:read', 'account:read', newScope], {
+      id: OPTED_IN_ACCOUNT,
+      name: 'Canary'
+    })
+    expect(stepUpToken).toBeTruthy()
+    expect(scopesFetchCount).toBe(1)
+  })
+
+  it('force-refreshes from Gauss via refreshScopeCatalogFromCloudflare', async () => {
+    server.use(
+      http.get(`${API_BASE}/oauth/scopes`, () =>
+        HttpResponse.json({
+          success: true,
+          result: [{ id: 'forced-refresh.write', name: 'Forced Refresh Write', category: 'Other' }]
+        })
+      )
+    )
+
+    const refreshed = await refreshScopeCatalogFromCloudflare({
+      apiBase: API_BASE,
+      apiToken: 'tok',
+      kv: env.OAUTH_KV,
+      force: true
+    })
+    expect(refreshed.hasCatalogScope('forced-refresh.write')).toBe(true)
+    expect(refreshed.scopeLabel('forced-refresh.write')).toBe(
+      '`forced-refresh.write` (Forced Refresh Write)'
+    )
   })
 })

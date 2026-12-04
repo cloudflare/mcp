@@ -2,7 +2,13 @@ import OAuthProvider from '@cloudflare/workers-oauth-provider'
 import { handleAnsCallback } from './events/callback'
 import { env as workerEnv } from 'cloudflare:workers'
 import { createAuthHandlers, handleTokenExchangeCallback } from './auth/oauth-handler'
-import { ALL_SCOPES, REQUIRED_SCOPES } from './auth/scopes'
+import { REQUIRED_SCOPES } from './auth/scopes'
+import {
+  getCachedScopeCatalog,
+  getCurrentScopeCatalogSync,
+  STATIC_SCOPE_CATALOG
+} from './auth/scope-catalog'
+import type { DynamicScopeCatalog } from './auth/scope-catalog'
 import { resolveExternalToken } from './auth/api-token-mode'
 import { logRefusedRegistration } from './auth/registration-log'
 import {
@@ -25,41 +31,72 @@ const MUSE_CHALLENGE_CONTENTS =
 // so it must be re-exported here.
 export { GlobalOutbound } from './tools/execute'
 
-// Built once per isolate: constructing the provider validates its whole configuration, which used to
-// run on every request. The module-scope `env` from cloudflare:workers carries the same bindings and
-// secrets the request's env does.
-// workers-oauth-provider resolves its own access tokens first, then delegates
-// direct Cloudflare API/OAuth credentials to resolveExternalToken.
-const oauthProvider = new OAuthProvider<Env>({
-  apiHandlers: {
-    [MCP_ROUTE]: oauthMcpHandler
-  },
-  defaultHandler: createAuthHandlers(),
-  authorizeEndpoint: '/authorize',
-  tokenEndpoint: '/token',
-  clientRegistrationEndpoint: '/register',
-  clientIdMetadataDocumentEnabled: true,
-  resolveExternalToken,
-  // An upstream invalid_grant thrown here revokes the grant (workers-oauth-provider 1.x).
-  tokenExchangeCallback: (options) =>
-    handleTokenExchangeCallback(
-      options,
-      workerEnv.CLOUDFLARE_CLIENT_ID,
-      workerEnv.CLOUDFLARE_CLIENT_SECRET
-    ),
-  // The authorization server's catalogue: everything /authorize accepts.
-  scopesSupported: [...ALL_SCOPES],
-  resourceMetadata: {
-    resource: workerEnv.MCP_RESOURCE,
-    resource_name: 'Cloudflare API MCP Server'
-  },
-  // The scopes any access needs: published as the resource's scopes_supported and named in the
-  // 401, so clients request them (offline_access is dropped: it isn't a resource requirement).
-  // The consent page adds the rest; Minimal, the default, adds nothing until step-up asks.
-  requiredScopes: [...REQUIRED_SCOPES],
-  accessTokenTTL: 3600,
-  refreshTokenTTL: 2_592_000 // 30 days
-})
+const authDefaultHandler = createAuthHandlers()
+
+function buildOAuthProvider(scopesSupported: Array<string>): OAuthProvider<Env> {
+  return new OAuthProvider<Env>({
+    apiHandlers: {
+      [MCP_ROUTE]: oauthMcpHandler
+    },
+    defaultHandler: authDefaultHandler,
+    authorizeEndpoint: '/authorize',
+    tokenEndpoint: '/token',
+    clientRegistrationEndpoint: '/register',
+    clientIdMetadataDocumentEnabled: true,
+    resolveExternalToken,
+    // An upstream invalid_grant thrown here revokes the grant (workers-oauth-provider 1.x).
+    tokenExchangeCallback: (options) =>
+      handleTokenExchangeCallback(
+        options,
+        workerEnv.CLOUDFLARE_CLIENT_ID,
+        workerEnv.CLOUDFLARE_CLIENT_SECRET
+      ),
+    // The authorization server's catalogue: everything /authorize accepts.
+    scopesSupported,
+    resourceMetadata: {
+      resource: workerEnv.MCP_RESOURCE,
+      resource_name: 'Cloudflare API MCP Server'
+    },
+    // The scopes any access needs: published as the resource's scopes_supported and named in the
+    // 401, so clients request them (offline_access is dropped: it isn't a resource requirement).
+    // The consent page adds the rest; Minimal, the default, adds nothing until step-up asks.
+    requiredScopes: [...REQUIRED_SCOPES],
+    accessTokenTTL: 3600,
+    refreshTokenTTL: 2_592_000 // 30 days
+  })
+}
+
+interface CachedOAuthProvider {
+  readonly version: string
+  readonly provider: OAuthProvider<Env>
+}
+
+// Built once per isolate and rebuilt only when the cached dynamic scope catalog changes.
+let cachedProvider: CachedOAuthProvider = {
+  version: STATIC_SCOPE_CATALOG.version,
+  provider: buildOAuthProvider([...STATIC_SCOPE_CATALOG.allowedScopes])
+}
+
+function getOAuthProvider(catalog: DynamicScopeCatalog, env: Env): OAuthProvider<Env> {
+  if (cachedProvider.version !== catalog.version) {
+    cachedProvider = {
+      version: catalog.version,
+      provider: buildOAuthProvider([...catalog.allowedScopes])
+    }
+    // workers-oauth-provider caches `env.OAUTH_PROVIDER` on first dispatch and reuses it
+    // unless absent (`if (!env.OAUTH_PROVIDER)`). Clear the cached helper binding whenever
+    // the provider is rebuilt so `approveConsent()` validates against the updated catalog.
+    Reflect.deleteProperty(env, 'OAUTH_PROVIDER')
+    Reflect.deleteProperty(workerEnv, 'OAUTH_PROVIDER')
+  }
+  return cachedProvider.provider
+}
+
+const SCOPE_CATALOG_REFRESH_PATHS = new Set([
+  '/authorize',
+  '/.well-known/oauth-authorization-server',
+  '/oauth/callback'
+])
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -93,6 +130,11 @@ export default {
         return handleMcpPreflight(request)
       }
     }
+
+    const catalog = SCOPE_CATALOG_REFRESH_PATHS.has(url.pathname)
+      ? await getCachedScopeCatalog(env.OAUTH_KV)
+      : getCurrentScopeCatalogSync()
+    const oauthProvider = getOAuthProvider(catalog, env)
 
     // Temporary: record which clients workers-oauth-provider 1.2's redirect URI policy refuses.
     if (url.pathname === '/register' && request.method === 'POST') {

@@ -9,6 +9,7 @@ import {
   scopeLabel
 } from './api-permissions'
 import type { Authorization, Connection } from './api-permissions'
+import type { ScopeCatalogView } from './auth/scope-catalog'
 import { getPermissionPaths } from './isolate-cache'
 import { permissionsToAskFor, requestPermissions } from './ruleset-permissions'
 import { parseBearerChallenge } from './www-authenticate'
@@ -104,6 +105,8 @@ export interface ServerChallengeContext {
   readonly wwwAuthenticate?: string | null
   /** Credential that sent the request, used to check OAuth eligibility and held scopes. */
   readonly connection?: Connection
+  /** Optional refreshed public OAuth scope catalog (defaults to bundled static catalog). */
+  readonly scopeCatalog?: ScopeCatalogView
 }
 
 /**
@@ -162,30 +165,52 @@ export function refusalFor(
       bearer?.kind === 'insufficient_scope' &&
       serverChallenge?.connection?.kind === 'oauth'
     ) {
-      // MCP's OAuth authorization server enforces ALL_SCOPES (ALLOWED_SCOPES in
-      // src/auth/oauth-handler.ts), so never challenge for a scope outside the
-      // catalog (/authorize would reject it), and never fall back to static
-      // OpenAPI inference once Cloudflare has authoritatively named the scope.
-      if (!isCatalogScope(bearer.scope)) {
+      const hasCatalogScope = (candidate: string) =>
+        serverChallenge.scopeCatalog
+          ? serverChallenge.scopeCatalog.hasCatalogScope(candidate)
+          : isCatalogScope(candidate)
+      const labelForScope = (candidate: string) =>
+        serverChallenge.scopeCatalog
+          ? serverChallenge.scopeCatalog.scopeLabel(candidate)
+          : scopeLabel(candidate)
+
+      // MCP's OAuth authorization server enforces its supported scope catalog
+      // (dynamically refreshed from Gauss `/oauth/scopes` with static fallback),
+      // so never challenge for a scope outside the catalog (/authorize would
+      // reject it), and never fall back to static OpenAPI inference once
+      // Cloudflare has authoritatively named the scope(s).
+      const unsupported = bearer.scopes.filter((candidate) => !hasCatalogScope(candidate))
+      if (unsupported.length > 0) {
+        const names = unsupported.map((candidate) => `\`${candidate}\``).join(', ')
         return {
           status: 403,
-          hint: `Cloudflare requires the \`${bearer.scope}\` scope for this endpoint, which this MCP server cannot request yet. Connect with an API token that has the required permission instead.`,
+          hint:
+            unsupported.length === 1
+              ? `Cloudflare requires the ${names} scope for this endpoint, which this MCP server cannot request yet. Connect with an API token that has the required permission instead.`
+              : `Cloudflare requires the ${names} scopes for this endpoint, which this MCP server cannot request yet. Connect with an API token that has the required permissions instead.`,
           scope: undefined,
           filtered: false
         }
       }
-      if (serverChallenge.connection.scopes.includes(bearer.scope)) {
+      const heldScopes = serverChallenge.connection.scopes
+      const missingScopes = bearer.scopes.filter((candidate) => !heldScopes.includes(candidate))
+      if (missingScopes.length === 0) {
+        const labels = bearer.scopes.map(labelForScope).join(', ')
         return {
           status: 403,
-          hint: `Cloudflare refused this request with \`insufficient_scope\` for ${scopeLabel(bearer.scope)}, even though this connection already holds it, so reconnecting will not help. Check your role or account access for this resource.`,
+          hint: `Cloudflare refused this request with \`insufficient_scope\` for ${labels}, even though this connection already holds ${bearer.scopes.length === 1 ? 'it' : 'them'}, so reconnecting will not help. Check your role or account access for this resource.`,
           scope: undefined,
           filtered: false
         }
       }
+      const missingLabels = missingScopes.map(labelForScope).join(', ')
       return {
         status: 403,
-        hint: `This connection is missing the ${scopeLabel(bearer.scope)} scope required by Cloudflare for this endpoint. Reconnect and grant ${scopeLabel(bearer.scope)}.`,
-        scope: bearer.scope,
+        hint:
+          missingScopes.length === 1
+            ? `This connection is missing the ${missingLabels} scope required by Cloudflare for this endpoint. Reconnect and grant ${missingLabels}.`
+            : `This connection is missing the ${missingLabels} scopes required by Cloudflare for this endpoint. Reconnect and grant ${missingLabels}.`,
+        scope: missingScopes.join(' '),
         filtered: false
       }
     }
@@ -258,7 +283,10 @@ export async function reviewResponse(
   connection: Connection,
   method: string,
   path: string,
-  options?: { readonly useServerChallenge?: boolean }
+  options?: {
+    readonly useServerChallenge?: boolean
+    readonly resolveScopeCatalog?: (scopes: ReadonlyArray<string>) => Promise<ScopeCatalogView>
+  }
 ): Promise<Response> {
   const refused = isRefusal(response.status)
   if (!refused && !mayBeFilteredList(response, connection, method)) {
@@ -281,15 +309,28 @@ export async function reviewResponse(
     // A 403 says in its body whether it refused the credential; a 401 always did.
     const text = response.status === 403 ? await response.text() : undefined
     const body = text === undefined ? response.body : text
+    const wwwAuthenticate = options?.useServerChallenge
+      ? response.headers.get('www-authenticate')
+      : undefined
+    let scopeCatalog: ScopeCatalogView | undefined
+    if (
+      options?.useServerChallenge &&
+      options.resolveScopeCatalog &&
+      response.status === 403 &&
+      connection.kind === 'oauth'
+    ) {
+      const bearer = parseBearerChallenge(wwwAuthenticate)
+      if (bearer?.kind === 'insufficient_scope') {
+        scopeCatalog = await options.resolveScopeCatalog(bearer.scopes)
+      }
+    }
     const refusal = refusalFor(
       response.status,
       text === undefined ? undefined : parseJson(text),
       method,
       authorization,
       permissions,
-      options?.useServerChallenge
-        ? { wwwAuthenticate: response.headers.get('www-authenticate'), connection }
-        : undefined
+      options?.useServerChallenge ? { wwwAuthenticate, connection, scopeCatalog } : undefined
     )
     return refusal ? withRefusalHeaders(response, body, refusal) : withBody(response, body)
   }

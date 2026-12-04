@@ -19,7 +19,11 @@ const TOKEN68_CHAR = /^[0-9A-Za-z\-._~+/]$/
  * reflected into agent-facing refusal hints (prompt-injection defense).
  */
 export type BearerChallenge =
-  | { readonly kind: 'insufficient_scope'; readonly scope: string }
+  | {
+      readonly kind: 'insufficient_scope'
+      readonly scope: string
+      readonly scopes: ReadonlyArray<string>
+    }
   | { readonly kind: 'invalid_token' }
 
 /** Environment variables controlling fail-closed adoption of Cloudflare `WWW-Authenticate` challenges. */
@@ -47,11 +51,26 @@ function challengeFromParams(params: ReadonlyMap<string, string>): BearerChallen
   }
 
   if (error === 'insufficient_scope') {
-    const scope = params.get('scope')
-    if (!scope || !isValidExternalOAuthScope(scope)) {
+    const rawScope = params.get('scope')?.trim()
+    if (!rawScope) {
       return undefined
     }
-    return { kind: 'insufficient_scope', scope }
+    const tokens = rawScope.split(/\s+/)
+    const unique: Array<string> = []
+    const seen = new Set<string>()
+    for (const token of tokens) {
+      if (!isValidExternalOAuthScope(token)) {
+        return undefined
+      }
+      if (!seen.has(token)) {
+        seen.add(token)
+        unique.push(token)
+      }
+    }
+    if (unique.length === 0) {
+      return undefined
+    }
+    return { kind: 'insufficient_scope', scope: unique.join(' '), scopes: unique }
   }
 
   return undefined
@@ -71,10 +90,11 @@ function sameBearerChallenge(a: BearerChallenge, b: BearerChallenge): boolean {
  * Parse a Cloudflare RFC 6750 `WWW-Authenticate: Bearer ...` header.
  *
  * Inspects all top-level `Bearer` challenges and requires an explicit
- * `realm="api.cloudflare.com"` parameter. Accepts only single-token scopes
- * matching {@link isValidExternalOAuthScope}. Fails closed (`undefined`) when
- * no challenge matches `api.cloudflare.com`, when multiple `api.cloudflare.com`
- * challenges conflict or fail to parse, or when the header is malformed.
+ * `realm="api.cloudflare.com"` parameter. Accepts one or more space-delimited
+ * external scopes where every token matches {@link isValidExternalOAuthScope}.
+ * Fails closed (`undefined`) when no challenge matches `api.cloudflare.com`,
+ * when multiple `api.cloudflare.com` challenges conflict or fail to parse, or
+ * when the header is malformed.
  */
 export function parseBearerChallenge(
   header: string | null | undefined

@@ -15,6 +15,8 @@ import {
   unknownPathAccountHint
 } from '../auth/account-access'
 import type { AuthProps } from '../auth/types'
+import { ensureScopesKnown, getCachedScopeCatalog } from '../auth/scope-catalog'
+import type { ScopeCatalogView } from '../auth/scope-catalog'
 import type { Connection } from '../api-permissions'
 import { authorize, explainRefusal, isCatalogScope } from '../api-permissions'
 import { MISSING_SCOPE_HEADER, REFUSAL_HINT_HEADER, reviewResponse } from '../api-refusals'
@@ -183,7 +185,13 @@ export class GlobalOutbound extends WorkerEntrypoint<Env, GlobalOutboundProps> {
       this.ctx.props.sessionAccountIds ?? []
     )
     return reviewResponse(noticed, this.ctx.props.connection, request.method, path, {
-      useServerChallenge
+      useServerChallenge,
+      resolveScopeCatalog: (scopes) =>
+        ensureScopesKnown(scopes, {
+          apiBase: this.env.CLOUDFLARE_API_BASE,
+          apiToken,
+          kv: this.env.OAUTH_KV
+        })
     })
   }
 }
@@ -670,12 +678,30 @@ const UNSAFE_TO_REPLAY =
 function challengeableScope(
   scope: string | undefined,
   execution: Execution,
-  connection: Connection
+  connection: Connection,
+  scopeCatalog?: ScopeCatalogView
 ): string | undefined {
   if (execution.ok || connection.kind !== 'oauth' || !scope) {
     return undefined
   }
-  return isCatalogScope(scope) && !connection.scopes.includes(scope) ? scope : undefined
+  const tokens = scope.split(/\s+/).filter(Boolean)
+  if (tokens.length === 0) {
+    return undefined
+  }
+  const hasScope = (candidate: string) =>
+    scopeCatalog ? scopeCatalog.hasCatalogScope(candidate) : isCatalogScope(candidate)
+  const uniqueMissing: Array<string> = []
+  const seen = new Set<string>()
+  for (const token of tokens) {
+    if (!hasScope(token)) {
+      return undefined
+    }
+    if (!connection.scopes.includes(token) && !seen.has(token)) {
+      seen.add(token)
+      uniqueMissing.push(token)
+    }
+  }
+  return uniqueMissing.length > 0 ? uniqueMissing.join(' ') : undefined
 }
 
 /** The GraphQL Analytics API, which the spec doesn't list. */
@@ -842,11 +868,17 @@ export function registerExecuteTool(
         if (graphql) {
           failure.content[0].text += `\n\n${explainRefusal(403, graphql)}`
         }
-        const scope = challengeableScope(
-          execution.missingScope ?? (graphql?.kind === 'missing' ? graphql.scope : undefined),
-          execution,
-          connection
-        )
+        const candidateScope =
+          execution.missingScope ?? (graphql?.kind === 'missing' ? graphql.scope : undefined)
+        const scopeCatalog =
+          candidateScope &&
+          candidateScope
+            .split(/\s+/)
+            .filter(Boolean)
+            .some((token) => !isCatalogScope(token))
+            ? await getCachedScopeCatalog(env.OAUTH_KV)
+            : undefined
+        const scope = challengeableScope(candidateScope, execution, connection, scopeCatalog)
         if (!scope) {
           return failure
         }
