@@ -13,9 +13,10 @@ import {
   D1_STUDIO_TOOL_CONFIG,
   MODEL_ROWS
 } from './contract'
-import type { D1Query, D1StudioResult } from './contract'
+import type { D1Cell, D1Query, D1StudioResult } from './contract'
 import { TABLES_SQL, readDatabaseName, runRead, tableNames, withFix } from './read'
 import { classifyStatement } from './statement'
+import { truncateResponse } from '../truncate'
 
 /** The generated tool the view re-runs reads with. Its statements are checked in the view, and again here. */
 export const D1_RUN_TOOL = 'd1_raw'
@@ -82,7 +83,19 @@ export function shownNote(result: D1StudioResult): string {
     : `The user sees the answer's rows in an interactive table above your reply. Answer in a sentence or two from them; do not repeat the rows as a table or list.${steps}`
 }
 
-/** One query as the model reads it: its outcome with at most {@link MODEL_ROWS} rows. */
+/** The most of one string cell the model reads: a row count bounds the rows, not their size. */
+export const MODEL_CELL_CHARS = 300
+
+/** The most model text a call returns with the view: Code Mode's cap (`truncateResponse`, ~6,000 tokens). */
+const MODEL_TEXT_CHARS = 24_000
+
+/** A string cell clipped to {@link MODEL_CELL_CHARS}, saying how long it was. */
+const clipCell = (cell: D1Cell): D1Cell =>
+  typeof cell === 'string' && cell.length > MODEL_CELL_CHARS
+    ? `${cell.slice(0, MODEL_CELL_CHARS)}…(${cell.length} chars)`
+    : cell
+
+/** One query as the model reads it: its outcome with at most {@link MODEL_ROWS} rows, long cells clipped. */
 function brief(q: D1Query, view = true) {
   const o = q.outcome
   if (o.status === 'failed') {
@@ -92,7 +105,7 @@ function brief(q: D1Query, view = true) {
     title: q.title,
     sql: q.sql,
     columns: o.columns,
-    rows: o.rows.slice(0, MODEL_ROWS),
+    rows: o.rows.slice(0, MODEL_ROWS).map((row) => row.map(clipCell)),
     rowCount: o.rowCount,
     ...(o.rowCount > MODEL_ROWS && {
       note: view
@@ -109,12 +122,15 @@ function brief(q: D1Query, view = true) {
  * fill the context on every later turn, and what the card shows (shownNote).
  */
 export function modelText(result: D1StudioResult): string {
-  return JSON.stringify({
+  const text = {
     shown: shownNote(result),
     database: result.database,
     answer: brief(result.answer),
     ...(result.steps.length && { steps: result.steps.map((s) => brief(s)) })
-  })
+  }
+  // The model re-reads this on every later turn: past Code Mode's cap (many columns, many steps) it is shrunk the same way.
+  const compact = JSON.stringify(text)
+  return compact.length <= MODEL_TEXT_CHARS ? compact : truncateResponse(text)
 }
 
 /**

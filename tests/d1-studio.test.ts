@@ -300,6 +300,34 @@ describe('d1_studio', () => {
     expect(whole.status === 'rows' && whole.rows.length).toBe(150)
   })
 
+  it('clips long cells in the model text, and keeps it under Code Mode’s cap whatever the steps hold', async () => {
+    // Arrange: four queries of 20 rows of 40 KB cells (3.2 MB of model text before #444's round 2).
+    const cell = 'x'.repeat(40_000)
+    mockD1(() =>
+      HttpResponse.json(
+        raw(
+          ['id', 'body'],
+          [...Array(20)].map((_, i) => [i, cell])
+        )
+      )
+    )
+    const sql = 'SELECT id, body FROM notes'
+    const args = { database_id: DB, sql, steps: ['a', 'b', 'c'].map((title) => ({ title, sql })) }
+
+    // Act
+    const withView = await call(args, { mcpApps: true })
+    const one = await call({ database_id: DB, sql }, { mcpApps: true })
+
+    // Assert
+    expect(withView.isError).toBeUndefined()
+    expect(withView.content![0]!.text.length).toBeLessThanOrEqual(24_000)
+    const text = JSON.parse(one.content![0]!.text) as { answer: { rows: [number, string][] } }
+    expect(text.answer.rows[0]![1]).toBe(`${'x'.repeat(300)}…(40000 chars)`)
+    // The view still gets every cell whole.
+    const outcome = withView.structuredContent!.answer.outcome
+    expect(outcome.status === 'rows' && outcome.rows[0]![1]).toBe(cell)
+  })
+
   it.each([
     ['Code Mode', MCP_URL],
     ['the direct tools', `${MCP_URL}?codemode=false`]
