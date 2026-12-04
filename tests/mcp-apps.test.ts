@@ -57,7 +57,9 @@ const FixtureOutput = z.strictObject({ kind: z.literal('fixture'), names: z.arra
 const fixtureDefinition: McpAppDefinition<typeof FixtureInput, typeof FixtureOutput> = {
   name: 'fixture_app',
   title: 'Fixture App',
-  description: 'Lists Worker names. Test fixture only.',
+  description: 'Lists Worker names in a card. Test fixture only.',
+  descriptionWithoutView: 'Lists Worker names as JSON. Test fixture only.',
+  textResult: (value) => JSON.stringify(value),
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   input: FixtureInput,
   output: FixtureOutput,
@@ -80,9 +82,9 @@ const fixtureDefinition: McpAppDefinition<typeof FixtureInput, typeof FixtureOut
 }
 const fixture = defineMcpApp(fixtureDefinition)
 
-async function connected(apps = [fixture]) {
+async function connected(apps = [fixture], { view = true }: { view?: boolean } = {}) {
   const mcp = new McpServer({ name: 'apps-test', version: '1.0.0' })
-  registerMcpApps(mcp, context(), apps)
+  registerMcpApps(mcp, context(), apps, { view })
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   const client = new Client({ name: 'test-client', version: '1.0.0' })
   await Promise.all([mcp.connect(serverTransport), client.connect(clientTransport)])
@@ -133,7 +135,7 @@ describe('defineMcpApp', () => {
       ]),
       run: async () => ({ ok: true, value: { kind: 'b' as const, count: 0 } }),
       modelText: undefined,
-      textResult: undefined
+      textResult: (value) => JSON.stringify(value)
     })
     const output = union.tool.outputSchema as { type?: string; oneOf?: unknown[] }
     expect(output.type).toBe('object')
@@ -199,6 +201,30 @@ describe('defineMcpApp', () => {
     } as never)
     expect(result.isError).toBe(true)
     expect(JSON.stringify(result.content)).toContain('Invalid arguments for tool fixture_app')
+  })
+
+  it('lists the description that promises no UI to a client without the view', async () => {
+    const [withView] = (await (await connected()).listTools()).tools
+    const [withoutView] = (await (await connected([fixture], { view: false })).listTools()).tools
+    expect(withView.description).toBe('Lists Worker names in a card. Test fixture only.')
+    expect(withoutView.description).toBe('Lists Worker names as JSON. Test fixture only.')
+    expect(withoutView._meta).toBeUndefined()
+  })
+
+  it('answers a client without the view with the App’s textResult', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () =>
+        HttpResponse.json(cfSuccess([{ id: 'api-mcp' }]))
+      )
+    )
+    const app = defineMcpApp({
+      ...fixtureDefinition,
+      modelText: () => 'The card above lists them.',
+      textResult: (value) => `${value.names.length} Worker: ${value.names.join(', ')}.`
+    })
+    const ctx = { mcpReq: { signal: new AbortController().signal } } as never
+    const text = await app.call({}, context(), ctx)
+    expect(text.content).toEqual([{ type: 'text', text: '1 Worker: api-mcp.' }])
   })
 
   it('gives a client that renders the view the App’s own model text', async () => {
@@ -843,14 +869,25 @@ describe('MCP Apps in the worker', () => {
         }
       ).result.tools
       expect(tools.map((t) => t.name)).toEqual(['docs', 'search', 'execute', 'whoami', ...names])
-      for (const name of names) expect(tools.find((t) => t.name === name)?._meta).toBeUndefined()
+      for (const app of MCP_APPS) {
+        const listed = tools.find((t) => t.name === app.tool.name) as {
+          _meta?: unknown
+          description?: string
+        }
+        expect(listed._meta).toBeUndefined()
+        expect(listed.description).toBe(app.textTool.description)
+      }
     }
   )
 
   it('lists the Apps as plain tools in direct mode to a client without MCP Apps', () => {
     const direct = localDirectTools()
     expect(direct.map((t) => t.name)).toEqual(['docs', 'whoami', ...names])
-    for (const name of names) expect(direct.find((t) => t.name === name)?._meta).toBeUndefined()
+    for (const app of MCP_APPS) {
+      const listed = direct.find((t) => t.name === app.tool.name)
+      expect(listed?._meta).toBeUndefined()
+      expect(listed?.description).toBe(app.textTool.description)
+    }
   })
 
   it('lists the App resources only to an MCP Apps host, and reads them for anyone', async () => {

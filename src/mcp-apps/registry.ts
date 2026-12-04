@@ -5,7 +5,6 @@ import type { StaticResource } from '../skills/handlers'
 import { usageAlertApp } from '../usage-alert/tool'
 import { APP_TOOL_CALL_REFUSED } from './define'
 import type { AppContext, AppToolArguments, AppToolCallCheck, McpApp } from './define'
-import { withoutAppView } from './capability'
 
 const apps: Array<McpApp> = []
 // Each App adds its import above and one push here; nothing else in the server
@@ -20,7 +19,7 @@ export const MCP_APPS: ReadonlyArray<McpApp> = apps
 export const MCP_APP_TOOLS: ReadonlyArray<Tool> = MCP_APPS.map((app) => app.tool)
 
 /** The Apps' tools as clients without MCP Apps list them: plain tools, with no view. */
-export const MCP_APP_TEXT_TOOLS: ReadonlyArray<Tool> = MCP_APP_TOOLS.map(withoutAppView)
+export const MCP_APP_TEXT_TOOLS: ReadonlyArray<Tool> = MCP_APPS.map((app) => app.textTool)
 
 /** The Apps' HTML, served next to the skills' files. */
 export const MCP_APP_RESOURCES: ReadonlyArray<StaticResource> = MCP_APPS.map((app) => app.resource)
@@ -87,8 +86,8 @@ export function appOnly<T extends Tool>(tool: T): T {
  * @param context - The request's credential, connection and step-up challenge.
  * @param apps - Defaults to {@link MCP_APPS}; tests pass their own.
  * @param options.view - Whether the client declared MCP Apps. Without it each
- *   tool is listed as a plain tool (`withoutAppView`), whose JSON text result
- *   is the spec's text-only fallback.
+ *   tool is listed as a plain tool (`McpApp.textTool`: no view, a description
+ *   that promises no UI), whose `textResult` is the spec's text-only fallback.
  */
 export function registerMcpApps(
   server: McpServer,
@@ -97,9 +96,7 @@ export function registerMcpApps(
   { view = true }: { view?: boolean } = {}
 ): void {
   for (const app of apps) {
-    const { name, title, description, annotations, icons, _meta } = view
-      ? app.tool
-      : withoutAppView(app.tool)
+    const { name, title, description, annotations, icons, _meta } = view ? app.tool : app.textTool
     server.registerTool(
       name,
       {
