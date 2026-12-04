@@ -19,7 +19,7 @@ The check runs the real guard and presets on generated calls (no dependency: a s
 
 Each run checks 4,000 cards, each with 3 card calls, 9 structural variants and 3 random mutations.
 
-These rules cover the call alone (`isPresetWrite`). Which policy an update or delete may touch is read from Cloudflare (`presetWriteRefusal` in `src/threshold-alert/write-target.ts`: the policy must be one the presets recognise, a 404 is served), so it is tested with the real reader in `tests/threshold-alert-write-target.test.ts`, not here.
+These rules cover the call alone (`isPresetWrite`). Which policy an update or delete may touch is read from Cloudflare (`presetWriteRefusal` in `src/threshold-alert/write-target.ts`: the policy must be one a card made, `isCardPolicy` in `write-guard.ts`, which rebuilds `preset.policy` for the stored threshold and recipient and compares one email, the exact filters and the name; a 404 is served), so it is tested with the real reader in `tests/threshold-alert-write-target.test.ts`, not here.
 
 ## Run it
 
@@ -40,10 +40,10 @@ Run it on every change to the covered code. Use a few more seeds after a change 
 
 ## What it leaves out, and what it found
 
-- **By design, not checked:** an update or delete may name **any** `policy_id` on the account. The guard checks the body, not that the card made the policy. So a host able to call these App-only tools can delete any notification policy on the account, or overwrite one with a card-shaped body. AGENTS.md documents this ("or a delete by id"). Tightening it would need the server to know which policies a card created.
+- **Checked elsewhere:** which policy an update or delete may name. `presetWriteRefusal` reads it first and serves the call only if `isCardPolicy` holds, so a host calling these App-only tools can't touch a policy a card didn't make, such as a hand-made monitor or a dashboard alert with a webhook. `tests/threshold-alert-write-target.test.ts` covers it with the real reader. This check covers neither the read nor `isCardPolicy`.
 - The direct tools (`?codemode=false`) aren't guarded, by design.
-- Limits are sampled, not exhaustive: about 12,000 limits per run across 1 to 10¹⁵ and three ways a card makes one.
-- **Findings:** none. G1, G2 and G3 held on seeds 1 to 8 with 20,000 cards each, and on the default seed.
+- Limits are sampled, not exhaustive: about 12,000 limits per run across 1 to 10¹⁵ and four ways a card makes one, one of them the band just under and over each unit boundary (within 10⁻⁶), where a name used to read "1,000 MB".
+- **Findings:** one, from review rather than this check, whose generator then never landed in the band: 999,999,999 B was named "1,000 MB" and the guard refused the card's own Save (fixed in `byteScale`; the generator now draws that band and fails on the old code). G1, G2 and G3 hold on seeds 1, 2 and the default with 10,000 cards each.
 
 ## Coverage record
 
