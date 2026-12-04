@@ -184,7 +184,8 @@ async function callForgeTool(
     })
   }
 
-  const path = new URL(plan.url).pathname.slice(new URL(env.CLOUDFLARE_API_BASE).pathname.length)
+  const basePath = new URL(env.CLOUDFLARE_API_BASE).pathname.replace(/\/$/, '')
+  const path = new URL(plan.url).pathname.slice(basePath.length)
   const useServerChallenge = isServerWwwAuthenticateEnabled(
     env,
     path,

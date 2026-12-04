@@ -117,9 +117,13 @@ export interface ServerChallengeContext {
  *
  * When Cloudflare sends an authoritative RFC 6750 `WWW-Authenticate` Bearer
  * challenge (and {@link serverChallenge} enables consuming it for this account),
- * `error="insufficient_scope"` with a catalog scope the connection lacks takes
- * precedence over static OpenAPI inference, and `401` `error="invalid_token"`
- * suppresses step-up and directs the user to reconnect.
+ * `error="insufficient_scope"` with a catalog scope an OAuth connection lacks
+ * takes precedence over static OpenAPI inference (gated on `isCatalogScope`
+ * because MCP's OAuth authorization server enforces `ALL_SCOPES` / `ALLOWED_SCOPES`
+ * in `src/auth/oauth-handler.ts`, preventing challenges for scopes `/authorize`
+ * would reject until `derived-oauth-scopes` is synced), and `401`
+ * `error="invalid_token"` on an OAuth connection suppresses step-up and directs
+ * the user to reconnect.
  *
  * @param status - The HTTP status Cloudflare returned.
  * @param body - The parsed response body, when there is one.
@@ -140,7 +144,11 @@ export function refusalFor(
   const scope = authorization.kind === 'missing' ? authorization.scope : undefined
   if (isRefusal(status)) {
     const bearer = parseBearerChallenge(serverChallenge?.wwwAuthenticate)
-    if (status === 401 && bearer?.kind === 'invalid_token') {
+    if (
+      status === 401 &&
+      bearer?.kind === 'invalid_token' &&
+      serverChallenge?.connection?.kind === 'oauth'
+    ) {
       return {
         status: 401,
         hint: 'Cloudflare rejected this connection’s access token (`invalid_token`). Reconnect to sign in again.',
@@ -152,6 +160,9 @@ export function refusalFor(
       status === 403 &&
       bearer?.kind === 'insufficient_scope' &&
       serverChallenge?.connection?.kind === 'oauth' &&
+      // MCP's OAuth authorization server enforces ALL_SCOPES (ALLOWED_SCOPES in
+      // src/auth/oauth-handler.ts), so checking isCatalogScope prevents challenging
+      // clients for a scope /authorize would reject until derived-oauth-scopes is synced.
       isCatalogScope(bearer.scope) &&
       !serverChallenge.connection.scopes.includes(bearer.scope)
     ) {

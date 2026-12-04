@@ -5,6 +5,12 @@ const EXTERNAL_OAUTH_SCOPE_PATTERN = /^[a-z0-9][a-z0-9._-]*$/
 
 const CLOUDFLARE_API_REALM = 'api.cloudflare.com'
 
+/** RFC 9110 §5.6.2 `tchar` (token character). */
+const TOKEN_CHAR = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]$/
+
+/** RFC 9110 §11.2 `token68` non-padding character. */
+const TOKEN68_CHAR = /^[0-9A-Za-z\-._~+/]$/
+
 /** Parsed RFC 6750 Bearer challenge emitted by the Cloudflare API. */
 export type BearerChallenge =
   | {
@@ -65,81 +71,204 @@ export function parseBearerChallenge(
   return undefined
 }
 
-/** Extract `key=value` / `key="quoted"` parameters from the `Bearer` challenge in a header. */
-function parseBearerParams(header: string): Map<string, string> | undefined {
-  const match = /(?:^|,\s*)bearer\s+/i.exec(header)
-  if (!match) {
+function isOws(ch: string | undefined): boolean {
+  return ch === ' ' || ch === '\t'
+}
+
+function skipOws(header: string, start: number): number {
+  let index = start
+  while (index < header.length && isOws(header[index])) {
+    index++
+  }
+  return index
+}
+
+function skipOwsAndCommas(header: string, start: number): number {
+  let index = start
+  while (index < header.length && (isOws(header[index]) || header[index] === ',')) {
+    index++
+  }
+  return index
+}
+
+function readToken(header: string, start: number): { value: string; next: number } | undefined {
+  let index = start
+  while (index < header.length && TOKEN_CHAR.test(header[index])) {
+    index++
+  }
+  return index > start ? { value: header.slice(start, index), next: index } : undefined
+}
+
+/** Read an RFC 9110 §5.6.4 quoted string starting at `"`, unescaping `\"` and `\\` quoted-pairs. */
+function readQuotedString(
+  header: string,
+  start: number
+): { value: string; next: number } | undefined {
+  if (header[start] !== '"') {
     return undefined
   }
+  let index = start + 1
+  let value = ''
+  while (index < header.length) {
+    const ch = header[index]
+    if (ch === '"') {
+      return { value, next: index + 1 }
+    }
+    if (ch === '\\') {
+      if (index + 1 >= header.length) {
+        return undefined
+      }
+      value += header[index + 1]
+      index += 2
+      continue
+    }
+    value += ch
+    index++
+  }
+  return undefined
+}
 
-  const params = new Map<string, string>()
-  let index = match.index + match[0].length
+/**
+ * Consume an RFC 9110 §11.2 `token68` payload if one occupies the entire challenge body
+ * (ending at OWS followed by `,` or end-of-header). Disjoint from `auth-param`.
+ */
+function tryReadToken68(header: string, start: number): number | undefined {
+  let index = start
+  while (index < header.length && TOKEN68_CHAR.test(header[index])) {
+    index++
+  }
+  if (index === start) {
+    return undefined
+  }
+  while (index < header.length && header[index] === '=') {
+    index++
+  }
+  const after = skipOws(header, index)
+  if (after === header.length || header[after] === ',') {
+    return after
+  }
+  return undefined
+}
+
+type AuthParamResult =
+  | { readonly kind: 'param'; readonly key: string; readonly value: string; readonly next: number }
+  | { readonly kind: 'not_param' }
+  | { readonly kind: 'malformed' }
+
+/** Try to parse an RFC 9110 §11.2 `auth-param` (`token BWS "=" BWS ( token / quoted-string )`). */
+function tryReadAuthParam(header: string, start: number): AuthParamResult {
+  const keyToken = readToken(header, start)
+  if (!keyToken) {
+    return { kind: 'malformed' }
+  }
+  const eqIndex = skipOws(header, keyToken.next)
+  if (header[eqIndex] !== '=') {
+    return { kind: 'not_param' }
+  }
+  const valueStart = skipOws(header, eqIndex + 1)
+  if (valueStart >= header.length) {
+    return { kind: 'malformed' }
+  }
+
+  const parsedValue =
+    header[valueStart] === '"'
+      ? readQuotedString(header, valueStart)
+      : readToken(header, valueStart)
+  if (!parsedValue) {
+    return { kind: 'malformed' }
+  }
+
+  return {
+    kind: 'param',
+    key: keyToken.value.toLowerCase(),
+    value: parsedValue.value,
+    next: parsedValue.next
+  }
+}
+
+/**
+ * Extract `key=value` / `key="quoted"` parameters from the `Bearer` challenge in an
+ * RFC 9110 §11.6.1 `WWW-Authenticate` header.
+ *
+ * Scans top-level auth schemes, `token68` payloads, and `auth-param` lists while
+ * skipping `"..."` quoted strings (handling `\"` / `\\` escapes), so `Bearer`
+ * inside another scheme's quoted parameter is never mistaken for a challenge.
+ */
+function parseBearerParams(header: string): Map<string, string> | undefined {
   const length = header.length
+  let index = 0
+  let bearerParams: Map<string, string> | undefined
 
   while (index < length) {
-    while (
-      index < length &&
-      (header[index] === ' ' || header[index] === '\t' || header[index] === ',')
-    ) {
-      index++
-    }
+    index = skipOwsAndCommas(header, index)
     if (index >= length) {
       break
     }
 
-    const keyStart = index
-    while (index < length && /[a-z0-9_-]/i.test(header[index])) {
-      index++
+    const schemeToken = readToken(header, index)
+    if (!schemeToken) {
+      return undefined
     }
-    const key = header.slice(keyStart, index).toLowerCase()
-    if (!key) {
-      break
+    const scheme = schemeToken.value.toLowerCase()
+    index = schemeToken.next
+
+    const afterScheme = skipOws(header, index)
+    // Bare scheme with no token68 or auth-params (e.g. `Negotiate` or `Negotiate, Bearer ...`).
+    if (afterScheme >= length || header[afterScheme] === ',') {
+      index = afterScheme < length ? afterScheme + 1 : afterScheme
+      continue
+    }
+    // RFC 9110 §11.2 requires whitespace between auth-scheme and its token68 or auth-params.
+    if (afterScheme === index) {
+      return undefined
+    }
+    index = afterScheme
+
+    const afterToken68 = tryReadToken68(header, index)
+    if (afterToken68 !== undefined) {
+      index =
+        afterToken68 < length && header[afterToken68] === ',' ? afterToken68 + 1 : afterToken68
+      continue
     }
 
-    while (index < length && (header[index] === ' ' || header[index] === '\t')) {
-      index++
-    }
-    // A subsequent auth scheme (e.g. `, Basic realm="..."`) has no `=` after the scheme token.
-    if (header[index] !== '=') {
-      break
-    }
-    index++
+    const params = scheme === 'bearer' && !bearerParams ? new Map<string, string>() : undefined
+    let paramCount = 0
 
-    while (index < length && (header[index] === ' ' || header[index] === '\t')) {
-      index++
-    }
-
-    let value = ''
-    if (header[index] === '"') {
-      index++
-      while (index < length && header[index] !== '"') {
-        if (header[index] === '\\' && index + 1 < length) {
-          index++
-        }
-        value += header[index]
-        index++
-      }
-      if (header[index] !== '"') {
+    while (index < length) {
+      const param = tryReadAuthParam(header, index)
+      if (param.kind === 'malformed') {
         return undefined
       }
-      index++
-    } else {
-      const valueStart = index
-      while (
-        index < length &&
-        header[index] !== ',' &&
-        header[index] !== ' ' &&
-        header[index] !== '\t'
-      ) {
-        index++
+      if (param.kind === 'not_param') {
+        if (paramCount === 0) {
+          return undefined
+        }
+        break
       }
-      value = header.slice(valueStart, index)
+
+      paramCount++
+      if (params) {
+        if (params.has(param.key)) {
+          return undefined
+        }
+        params.set(param.key, param.value)
+      }
+      index = skipOws(header, param.next)
+      if (index >= length) {
+        break
+      }
+      if (header[index] !== ',') {
+        return undefined
+      }
+      index = skipOwsAndCommas(header, index)
     }
 
-    params.set(key, value)
+    if (params && params.size > 0) {
+      bearerParams = params
+    }
   }
 
-  return params.size > 0 ? params : undefined
+  return bearerParams
 }
 
 /** Extract `<account_id>` from `/accounts/<account_id>(/...)`. */
@@ -176,9 +305,15 @@ export function sessionAccountIdsForProps(
  * Fail-closed rollout gate for consuming Cloudflare's RFC 6750 `WWW-Authenticate`
  * challenge headers.
  *
- * Disabled for everyone unless `OAUTH_WWW_AUTHENTICATE_CHALLENGE_ENABLED === "true"`
- * AND either `OAUTH_WWW_AUTHENTICATE_CHALLENGE_ACCOUNT_TAGS` includes `"*"` or the
+ * Disabled unless `OAUTH_WWW_AUTHENTICATE_CHALLENGE_ENABLED === "true"` AND
+ * either `OAUTH_WWW_AUTHENTICATE_CHALLENGE_ACCOUNT_TAGS` includes `"*"` or the
  * target account is explicitly allowlisted.
+ *
+ * Non-`/accounts/<id>` paths (such as `/zones/...` or `/user/...`) do not identify
+ * which account owns the target resource, so they require `every` account in
+ * `sessionAccountIds` to be allowlisted. This fails closed for multi-account
+ * sessions so requests for a non-canary account's zone do not opt in; use a
+ * single-account canary session or `"*"` when testing zone or user endpoints.
  */
 export function isServerWwwAuthenticateEnabled(
   env: WwwAuthenticateGateEnv,

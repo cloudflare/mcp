@@ -49,6 +49,56 @@ describe('parseBearerChallenge', () => {
     })
   })
 
+  it('ignores Bearer-like text inside quoted parameters of preceding schemes (RFC 9110 §11.6.1)', () => {
+    expect(
+      parseBearerChallenge(
+        'Basic realm="foo, Bearer error=\\"insufficient_scope\\", scope=\\"dns.read\\""'
+      )
+    ).toBeUndefined()
+
+    expect(
+      parseBearerChallenge(
+        'Basic realm="foo", Bearer realm="api.cloudflare.com", error="insufficient_scope", scope="dns.read"'
+      )
+    ).toEqual({
+      kind: 'insufficient_scope',
+      scope: 'dns.read',
+      errorDescription: undefined
+    })
+
+    expect(
+      parseBearerChallenge(
+        'Basic realm="a\\"b, Bearer error=\\"invalid_token\\"", Bearer realm="api.cloudflare.com", error="insufficient_scope", scope="workers.read"'
+      )
+    ).toEqual({
+      kind: 'insufficient_scope',
+      scope: 'workers.read',
+      errorDescription: undefined
+    })
+
+    // Escaped backslash immediately before closing quote must still terminate the string.
+    expect(
+      parseBearerChallenge(
+        'Basic realm="foo\\\\", Bearer realm="api.cloudflare.com", error="insufficient_scope", scope="dns.read"'
+      )
+    ).toEqual({
+      kind: 'insufficient_scope',
+      scope: 'dns.read',
+      errorDescription: undefined
+    })
+
+    // Preceding token68 and bare schemes before a real Bearer challenge.
+    expect(
+      parseBearerChallenge(
+        'Negotiate, Custom dG9rZW4==, Bearer realm="api.cloudflare.com", error="insufficient_scope", scope="dns.read"'
+      )
+    ).toEqual({
+      kind: 'insufficient_scope',
+      scope: 'dns.read',
+      errorDescription: undefined
+    })
+  })
+
   it('rejects foreign realms, multi-scope values, invalid scope syntax, and malformed headers', () => {
     expect(
       parseBearerChallenge(
@@ -68,6 +118,20 @@ describe('parseBearerChallenge', () => {
     expect(
       parseBearerChallenge(
         'Bearer realm="api.cloudflare.com", error="insufficient_scope", scope="dns.read'
+      )
+    ).toBeUndefined()
+    expect(
+      parseBearerChallenge(
+        'Basic realm="unterminated, Bearer realm="api.cloudflare.com", error="invalid_token"'
+      )
+    ).toBeUndefined()
+    expect(parseBearerChallenge('Basic realm="foo\\')).toBeUndefined()
+    expect(
+      parseBearerChallenge('Bearer realm="api.cloudflare.com" error="invalid_token"')
+    ).toBeUndefined()
+    expect(
+      parseBearerChallenge(
+        'Bearer realm="evil.example", error="insufficient_scope", scope="dns.read", realm="api.cloudflare.com"'
       )
     ).toBeUndefined()
     expect(parseBearerChallenge('Basic realm="api.cloudflare.com"')).toBeUndefined()
@@ -238,6 +302,42 @@ describe('refusalFor and tool surfaces with server WWW-Authenticate challenges',
       hint: 'Cloudflare rejected this connection’s access token (`invalid_token`). Reconnect to sign in again.',
       filtered: false
     })
+  })
+
+  it('does not emit the OAuth reconnect hint on 401 invalid_token for direct API token connections', () => {
+    const directRefusal = refusalFor(
+      401,
+      { success: false, errors: [{ code: 10000, message: 'Authentication error' }] },
+      'GET',
+      { kind: 'direct', permissions: ['DNS Read'] },
+      ['DNS Read'],
+      {
+        wwwAuthenticate: 'Bearer realm="api.cloudflare.com", error="invalid_token"',
+        connection: { kind: 'direct' }
+      }
+    )
+
+    expect(directRefusal?.status).toBe(401)
+    expect(directRefusal?.scope).toBeUndefined()
+    expect(directRefusal?.hint).not.toContain('Reconnect to sign in again')
+    expect(directRefusal?.hint).toContain('Add one to the token')
+
+    const unlistedDirectRefusal = refusalFor(
+      401,
+      { success: false, errors: [{ code: 10000, message: 'Authentication error' }] },
+      'GET',
+      { kind: 'unlisted', connection: 'direct' },
+      undefined,
+      {
+        wwwAuthenticate: 'Bearer realm="api.cloudflare.com", error="invalid_token"',
+        connection: { kind: 'direct' }
+      }
+    )
+
+    expect(unlistedDirectRefusal?.status).toBe(401)
+    expect(unlistedDirectRefusal?.scope).toBeUndefined()
+    expect(unlistedDirectRefusal?.hint).not.toContain('Reconnect to sign in again')
+    expect(unlistedDirectRefusal?.hint).toContain('API token')
   })
 
   it('wires server challenges into reviewResponse when enabled and ignores them when disabled', async () => {
