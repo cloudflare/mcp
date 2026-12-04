@@ -252,7 +252,6 @@ export type CardEvent =
   | { readonly type: 'sort'; readonly column: number }
   /** Turn the open table's page; past the rows held, read the next ones. */
   | { readonly type: 'page'; readonly page: number }
-  /** Page a query's own LIMIT: write OFFSET into its SQL and run it (the receipt shows what ran; Revert goes back). */
   /** Run this read as the draft, wherever the pane is (a fix the card offers, such as `Use starts_at`). */
   | { readonly type: 'run.sql'; readonly sql: string }
   | { readonly type: 'fetch.done'; readonly id: number; readonly rows: Rows }
