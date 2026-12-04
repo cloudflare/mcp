@@ -1683,9 +1683,13 @@ describe('finding the account that has the Worker, with account_id left out', ()
     expect(text(await find([], { accountCount: 250 }))).toBe(DIAGRAM_ERRORS.tooManyAccounts)
   })
 
-  it.each([DIRECT_URL, MCP_URL])(
-    'steps up a Minimal connection, not "not found", when the probe is refused at %s',
-    async (url) => {
+  it.each(
+    (['http', 'tool'] as const).flatMap((delivery) =>
+      [DIRECT_URL, MCP_URL].map((url) => [delivery, url] as const)
+    )
+  )(
+    'steps up a Minimal connection, not "not found", when the probe is refused (%s) at %s',
+    async (delivery, url) => {
       const token = await connectWithOAuth(['user:read', 'account:read'], {
         id: ACCOUNT,
         name: 'Synthetic'
@@ -1697,14 +1701,22 @@ describe('finding the account that has the Worker, with account_id left out', ()
           })
         )
       )
-      const result = (
-        await call(
-          token,
-          { script_name: TARGET },
-          `${url.includes('?') ? '&' : '?'}scopeChallenge=tool`,
-          url
+      const response = await exports.default.fetch(
+        new Request(
+          url + `${url.includes('?') ? '&' : '?'}scopeChallenge=${delivery}`,
+          mcpToolCallRequest(token, 'workers_diagram', { script_name: TARGET })
         )
-      ).result!
+      )
+      // sandmich's review: the http delivery (Claude) gets the spec's 403, not a tool error.
+      if (delivery === 'http') {
+        expect(response.status).toBe(403)
+        expect(response.headers.get('WWW-Authenticate')).toMatch(
+          /insufficient_scope.*scope="[^"]*workers-scripts\.read/
+        )
+        expect(await response.text()).not.toMatch(/No Worker with that name|secret-error-body/)
+        return
+      }
+      const result = (await parseMcpResult(response)).result!
       expect(result.isError).toBe(true)
       expect(result._meta?.['mcp/www_authenticate']).toEqual([
         expect.stringContaining('insufficient_scope')
