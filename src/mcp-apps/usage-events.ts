@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isolate } from '../lib/isolate'
 import {
   MOST_USAGE_EVENTS_PER_REQUEST,
   USAGE_ACTIONS,
@@ -40,10 +41,11 @@ export interface KnownNames {
   readonly tools: ReadonlySet<string>
 }
 
-function knownNames(): KnownNames {
+/** Built once per isolate: the names come from the bundle, and the generated tools grow with every App. */
+export const knownNames = isolate.lazy((): KnownNames => {
   const apps = new Set(MCP_APPS.map((app) => app.tool.name))
   return { apps, tools: new Set([...apps, ...MCP_APP_GENERATED_TOOLS.map((tool) => tool.name)]) }
-}
+})
 
 const Batch = z.object({
   view: z.string().regex(USAGE_VIEW_ID),

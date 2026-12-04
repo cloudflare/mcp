@@ -26,6 +26,7 @@ import {
 import {
   checkedUsageEvents,
   handleUsageEvents,
+  knownNames,
   sparrowBatches,
   type KnownNames
 } from '../src/mcp-apps/usage-events'
@@ -362,6 +363,12 @@ describe('checkedUsageEvents', () => {
       { ...EVENT, action: 'call_tool', tool: 'alerting_policies_create', outcome: 'ok' },
       { ...EVENT, action: 'call_tool', outcome: 'ok' }
     ])
+  })
+})
+
+describe('knownNames', () => {
+  it('is built once per isolate', () => {
+    expect(knownNames()).toBe(knownNames())
   })
 })
 
