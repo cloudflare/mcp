@@ -8,7 +8,7 @@ import {
 } from './api-permissions'
 import type { Authorization, Connection } from './api-permissions'
 import { getPermissionPaths } from './isolate-cache'
-import { permissionsToAskFor, requestPermissions } from './ruleset-permissions'
+import { endpointPermissions } from './endpoint-permissions'
 import { refusalKind } from './tool-errors'
 import type { ToolErrorKind } from './tool-errors'
 
@@ -223,10 +223,14 @@ export async function reviewResponse(
   if (!match && !refused) {
     return response
   }
-  const permissions = requestPermissions(method, path, acceptedPermissions(match?.operation))
+  const { permissions, askFor } = endpointPermissions(
+    method,
+    path,
+    acceptedPermissions(match?.operation)
+  )
   const authorization = authorize(
     connection,
-    { method, path, template: match?.template, askFor: permissionsToAskFor(method, path) },
+    { method, path, template: match?.template, askFor },
     permissions
   )
 

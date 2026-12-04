@@ -533,6 +533,62 @@ describe('apiReader', () => {
     expect(text).toContain('workers-scripts.read')
   })
 
+  describe('applies the spec corrections every tool surface uses', () => {
+    const ZONE_ID = '0123456789abcdef0123456789abcdef'
+    const POLICIES = `/accounts/${ACCOUNT_ID}/billing/spend-policies`
+    const WAF = `/zones/${ZONE_ID}/rulesets/phases/http_request_firewall_custom/entrypoint`
+    const REFUSED = () =>
+      HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+        status: 403
+      })
+
+    /** Records the scope a refused read steps up to. */
+    class RecordingChallenge extends ScopeChallenge {
+      readonly required: Array<string> = []
+      override require(scope: string): string {
+        this.required.push(scope)
+        return `Bearer error="insufficient_scope", scope="${scope}"`
+      }
+    }
+
+    function oauthContext(scopes: Array<string>, challenge: ScopeChallenge): AppContext {
+      return { props, connection: { kind: 'oauth', scopes }, scopeChallenge: challenge }
+    }
+
+    beforeEach(async () => {
+      await seedSpec({
+        // As the pinned spec lists them: Spend Policies has no permissions, and the zone
+        // ruleset entry point only the account variant's.
+        '/accounts/{account_id}/billing/spend-policies': { get: {} },
+        '/zones/{zone_id}/rulesets/phases/{ruleset_phase}/entrypoint': {
+          get: { 'x-api-token-group': ['Account Rulesets Read', 'Account WAF Read'] }
+        }
+      })
+    })
+
+    it('steps a refused Spend Policies read up to billing:read', async () => {
+      server.use(http.get(`${API_BASE}${POLICIES}`, REFUSED))
+      const challenge = new RecordingChallenge(undefined)
+      const error = await apiReader(oauthContext([], challenge), signal, 'test')
+        .get(POLICIES, z.unknown())
+        .catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(ApiReadError)
+      expect((error as ApiReadError).text).toContain('`billing:read` (Billing Read)')
+      expect((error as ApiReadError).text).not.toContain('lists no permissions')
+      expect(challenge.required).toEqual(['billing:read'])
+    })
+
+    it('asks for a zone ruleset phase’s own scope, not the account one that also grants it', async () => {
+      server.use(http.get(`${API_BASE}${WAF}`, REFUSED))
+      const challenge = new RecordingChallenge(undefined)
+      const error = await apiReader(oauthContext([], challenge), signal, 'test')
+        .get(WAF, z.unknown())
+        .catch((e: unknown) => e)
+      expect((error as ApiReadError).text).not.toContain('account-rulesets')
+      expect(challenge.required).toEqual(['zone-waf.read'])
+    })
+  })
+
   it('sends the credential only to the Cloudflare API', async () => {
     let authorization: string | null = null
     server.use(
