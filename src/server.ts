@@ -9,7 +9,8 @@ import { registerSkills } from './skills/handlers'
 import { MCP_APP_RESOURCES, registerMcpApps } from './mcp-apps/registry'
 import { MCP_APPS_EXTENSION_ID } from './mcp-apps/capability'
 import { attachMetrics } from './metrics'
-import { SERVER_INFO } from './constants'
+import type { RequestClient } from './metrics'
+import { CODE_MODE_INSTRUCTIONS, DIRECT_TOOLS_INSTRUCTIONS, SERVER_INFO } from './constants'
 import { formatterFor, stringifyResponse, truncateResponse } from './truncate'
 import type { AuthProps } from './auth/types'
 import { registerEventMethods } from './events/methods'
@@ -53,6 +54,8 @@ export interface RequestContext {
   readonly scopeChallenge: ScopeChallenge
   /** MCP Events, served when the Worker environment is available. */
   readonly events?: { readonly env: EventEnvironment; readonly bearer: string }
+  /** What the HTTP request says about its client, for `tool_call` metrics. */
+  readonly client?: { readonly userAgent?: string; readonly protocolVersion?: string }
   /**
    * Whether the request's client declared MCP Apps (`declaresMcpApps`). Only
    * then are the Apps' views linked, their `ui://` pages listed and, in Code
@@ -82,9 +85,22 @@ export function createServer(
     experimentalOutputSchema = false,
     truncateToolResult = codemode
   }: ServerOptions = {},
-  { connection, scopeChallenge, events, mcpApps = false }: RequestContext = directRequestContext()
+  {
+    connection,
+    scopeChallenge,
+    events,
+    client,
+    mcpApps = false
+  }: RequestContext = directRequestContext()
 ): McpServer {
-  const server = new McpServer(SERVER_INFO)
+  const requestClient: RequestClient = {
+    ...client,
+    mode: codemode ? 'codemode' : 'direct',
+    connection: connection.kind
+  }
+  const server = new McpServer(SERVER_INFO, {
+    instructions: codemode ? CODE_MODE_INSTRUCTIONS : DIRECT_TOOLS_INSTRUCTIONS
+  })
   // The tool set is fixed for the life of each per-request server, so this
   // server never sends notifications/tools/list_changed. Declare that before
   // registerTool can default the capability to true.
@@ -106,6 +122,7 @@ export function createServer(
     const formatResult = truncateToolResult ? truncateResponse : stringifyResponse
     registerForgeTools(server, props, formatResult, connection, scopeChallenge, {
       outputSchema: experimentalOutputSchema,
+      client: requestClient,
       mcpApps
     })
     return server
@@ -113,7 +130,7 @@ export function createServer(
 
   // Track tool_call metrics for every Code-Mode tool registered below. The
   // metrics wrapper also mirrors tool.title into annotations.title.
-  attachMetrics(server, props)
+  attachMetrics(server, props, requestClient)
   registerDocsTool(server)
   registerSearchTool(server, truncateToolResult)
   registerExecuteTool(server, props, truncateToolResult, connection, scopeChallenge)
