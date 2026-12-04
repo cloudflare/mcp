@@ -14,7 +14,12 @@ import type { FormatToolResult } from '../truncate'
 import type { ApiReader } from './api-read'
 import { withCachedJsonSchema } from '../lib/isolate-json-schema'
 import type { Tool as GeneratedTool } from '../generated/forge-mcp/_/tool'
-import { usageEventsMeta, withUsageEventsTag, workerOrigin } from './usage-events-config'
+import {
+  usageEventsConfig,
+  usageEventsMeta,
+  withUsageEventsTag,
+  workerOrigin
+} from './usage-events-config'
 
 /** The MIME type MCP Apps hosts render as an App. */
 export const MCP_APP_MIME = 'text/html;profile=mcp-app'
@@ -279,8 +284,8 @@ export function toolSignal(ctx: ServerContext): AbortSignal {
  * `structuredContent`.
  *
  * Call it once at module scope. The App's HTML holds no account data or
- * credentials, and everything it shows comes from the tool result. Its CSP
- * allows one connection, to this Worker, for anonymous usage events, which the
+ * credentials, and everything it shows comes from the tool result. When usage
+ * events are on, its CSP allows one connection, to this Worker, for them, which the
  * Worker turns on with a `<meta>` tag in the HTML it serves and a result's
  * `_meta` (`./usage-events-config.ts`).
  *
@@ -315,7 +320,11 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
         text: withUsageEventsTag(html, definition.name),
         _meta: {
           ui: {
-            csp: { connectDomains: [workerOrigin()], resourceDomains: [] },
+            // A connection only when usage events are on, the view's only requests.
+            csp: {
+              connectDomains: usageEventsConfig() ? [workerOrigin()] : [],
+              resourceDomains: []
+            },
             ...(prefersBorder !== undefined && { prefersBorder })
           }
         }

@@ -122,7 +122,7 @@ describe('defineMcpApp', () => {
         mimeType: MCP_APP_MIME,
         text: '<p>fixture</p>',
         _meta: {
-          ui: { csp: { connectDomains: ['https://mcp.cloudflare.com'], resourceDomains: [] } }
+          ui: { csp: { connectDomains: [], resourceDomains: [] } }
         }
       }
     })
@@ -153,7 +153,7 @@ describe('defineMcpApp', () => {
     })
     expect(framed.resource.content._meta).toEqual({
       ui: {
-        csp: { connectDomains: ['https://mcp.cloudflare.com'], resourceDomains: [] },
+        csp: { connectDomains: [], resourceDomains: [] },
         prefersBorder: true
       }
     })
@@ -299,6 +299,15 @@ describe('usage events on App results', () => {
       app: 'fixture_app',
       rate: 1
     })
+  })
+
+  it('declares a connection to this Worker only when usage events are on', () => {
+    const connect = () =>
+      (fixture.resource.content._meta?.ui as { csp: { connectDomains: string[] } }).csp
+        .connectDomains
+    expect(connect()).toEqual([])
+    Object.assign(env, { SPARROW_SOURCE_KEY: 'test-source-key' })
+    expect(connect()).toEqual(['https://mcp.cloudflare.com'])
   })
 
   it("keeps the App's own _meta next to them", async () => {
