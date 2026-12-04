@@ -1,0 +1,51 @@
+/*
+ * Shared base for every MCP App. Each App's own CSS imports this first:
+ *   @import '../../mcp-apps/app-shell/base.css';
+ *   @source './<app>.tsx';
+ * Kumo tokens come from @cloudflare/kumo; the host's theme sets data-mode.
+ *
+ * Kumo's classes are scanned from the JavaScript the view ships, which
+ * `scripts/build-mcp-apps.ts` writes to `.mcp-apps-build/shipped/` before it
+ * builds the App, not from every Kumo module: the view renders a handful of
+ * components, and the full scan put every component's classes in its CSS.
+ */
+@import '@cloudflare/kumo/styles/tailwind';
+@import 'tailwindcss' source(none);
+@source '../../../.mcp-apps-build/shipped';
+@import './short-state.css';
+
+/*
+ * Both schemes until the host's theme arrives and sets one (mount.tsx,
+ * theme.ts): the canvas and form controls follow the system meanwhile, not
+ * always light, which a dark host page paints as an opaque white frame.
+ */
+:root {
+  color-scheme: light dark;
+}
+/*
+ * Once a theme is set, the stylesheet says it: lightningcss compiles Kumo's
+ * light-dark() tokens into variables that only a stylesheet color-scheme
+ * switches (theme.ts's inline style doesn't), so without these the tokens
+ * would follow the system, not the host.
+ */
+:root[data-mode='light'] {
+  color-scheme: light;
+}
+:root[data-mode='dark'] {
+  color-scheme: dark;
+}
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text-color-kumo-default);
+  font:
+    14px/1.5 ui-sans-serif,
+    system-ui,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+#root {
+  padding: 12px;
+}
