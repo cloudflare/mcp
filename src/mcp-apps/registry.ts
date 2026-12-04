@@ -3,6 +3,7 @@ import { cloudflareTool } from '../forge-tools/cloudflare'
 import type { StaticResource } from '../skills/handlers'
 // App imports, one per line.
 import { workerDiagramApp } from '../worker-diagram/tool'
+import { usageAlertApp } from '../usage-alert/tool'
 import { d1StudioApp } from '../d1-studio/tool'
 import { APP_TOOL_CALL_REFUSED } from './define'
 import type { AppContext, AppToolArguments, AppToolCallCheck, McpApp } from './define'
@@ -10,7 +11,7 @@ import type { AppContext, AppToolArguments, AppToolCallCheck, McpApp } from './d
 const apps: Array<McpApp> = []
 // Each App adds its import above and itself to this one push; nothing else in
 // the server changes. One push, since oxlint's prefer-single-call refuses two.
-apps.push(workerDiagramApp, d1StudioApp)
+apps.push(workerDiagramApp, usageAlertApp, d1StudioApp)
 
 /** Every MCP App this Worker serves, in listing order. */
 export const MCP_APPS: ReadonlyArray<McpApp> = apps
