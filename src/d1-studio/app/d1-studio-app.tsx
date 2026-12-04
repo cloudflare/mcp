@@ -356,8 +356,8 @@ function useAnswerCard(
       Math.min(readAt ?? Date.now(), Date.now())
     )
   )
+  // No useFetchEffects: the inline card neither pages nor sorts (the console does, with its own machine).
   useRunEffects(state, dispatch, env)
-  useFetchEffects(state, dispatch, env)
   return [state, dispatch]
 }
 
