@@ -119,7 +119,6 @@ export function feedbackSubmission(
   return {
     schema_version: 1,
     submission_id: submissionId,
-    source: 'mcp',
     ...report,
     fields: {
       mcp_mode: mode,
