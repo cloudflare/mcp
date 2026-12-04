@@ -6,6 +6,10 @@ import { SPEC_TYPES } from '../openapi'
 import { getProducts } from '../isolate-cache'
 import { formatterFor, TRUNCATE_ARGUMENT_DESCRIPTION } from '../truncate'
 import { formatError } from '../utils/errors'
+import { isCodeSyntaxError } from '../tool-errors'
+
+/** The search code threw: an error of the agent's code, not of this server. */
+class SearchCodeError extends Error {}
 
 /**
  * Runs sandboxed read-only JavaScript against the pre-resolved OpenAPI spec.
@@ -16,7 +20,7 @@ import { formatError } from '../utils/errors'
 async function runSearch(code: string): Promise<unknown> {
   const outcome = await env.FORGE_TOOLS.search(code)
   if (outcome.error !== undefined) {
-    throw new Error(outcome.error)
+    throw new SearchCodeError(outcome.error)
   }
   return outcome.result
 }
@@ -97,7 +101,10 @@ export function registerSearchTool(server: McpServer, truncateByDefault: boolean
         const text = formatterFor(truncate, truncateByDefault)(result)
         return { content: [{ type: 'text', text }] }
       } catch (error) {
-        return formatError(error)
+        // Code that doesn't parse stops the sandbox starting, so the service call
+        // rejects; any other rejection is the service failing.
+        const codeFailed = error instanceof SearchCodeError || isCodeSyntaxError(error)
+        return formatError(error, codeFailed ? 'code_error' : 'internal')
       }
     }
   )

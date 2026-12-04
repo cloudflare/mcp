@@ -100,7 +100,7 @@ export const DOCS_TOOL: Tool = {
 
 export async function runDocsTool(query: string) {
   if (!env.AI) {
-    return formatError('Cloudflare docs search is not configured in this environment.')
+    return formatError('Cloudflare docs search is not configured in this environment.', 'internal')
   }
 
   const structuredContent: DocsSearchOutput = {

@@ -18,7 +18,8 @@ import {
   missingAccountMessage,
   unknownAccountHint
 } from '../auth/account-access'
-import { recordToolCall } from '../metrics'
+import { recordToolCall, toolCallClient } from '../metrics'
+import type { RequestClient } from '../metrics'
 import { checkResponse } from '../response-validation'
 import { DOCS_TOOL, runDocsTool } from './docs-search'
 import { WHOAMI_TOOL, WhoamiInputSchema, runWhoamiTool } from './whoami'
@@ -40,6 +41,7 @@ import type { Connection } from '../api-permissions'
 import { apiCallResult } from './api-call-result'
 import { permissionsToAskFor, requestPermissions } from '../ruleset-permissions'
 import { NOT_SENT_META, notSentError, toolError } from './tool-error'
+import { taggedLike } from '../tool-errors'
 import { binaryContent, bodyValue, readResponse } from './response-body'
 import type { ScopeChallenge } from '../scope-challenge'
 import type { CallPlan } from '../forge-tools/plan'
@@ -93,7 +95,11 @@ export function registerForgeTools(
   formatResult: FormatToolResult,
   connection: Connection,
   scopeChallenge: ScopeChallenge,
-  { outputSchema = false, mcpApps = false }: { outputSchema?: boolean; mcpApps?: boolean } = {}
+  {
+    outputSchema = false,
+    client,
+    mcpApps = false
+  }: { outputSchema?: boolean; client?: RequestClient; mcpApps?: boolean } = {}
 ): void {
   server.server.setRequestHandler('tools/list', async (_request, ctx) => ({
     tools: [
@@ -113,12 +119,18 @@ export function registerForgeTools(
         const parsed = z.object({ query: z.string() }).safeParse(args)
         result = parsed.success
           ? await runDocsTool(parsed.data.query)
-          : toolError(`Invalid arguments for tool ${name}: ${parsed.error.message}`)
+          : toolError(
+              `Invalid arguments for tool ${name}: ${parsed.error.message}`,
+              'invalid_arguments'
+            )
       } else if (name === WHOAMI_TOOL.name) {
         const parsed = WhoamiInputSchema.safeParse(args)
         result = parsed.success
           ? runWhoamiTool(props)
-          : toolError(`Invalid arguments for tool ${name}: ${parsed.error.message}`)
+          : toolError(
+              `Invalid arguments for tool ${name}: ${parsed.error.message}`,
+              'invalid_arguments'
+            )
       } else if (name === SUBMIT_FEEDBACK_TOOL.name && feedbackTools().length > 0) {
         result = await runSubmitFeedbackTool(args, 'direct', props)
       } else if (app) {
@@ -135,10 +147,10 @@ export function registerForgeTools(
         })
       }
     } catch (error) {
-      result = toolError(error instanceof Error ? error.message : String(error))
+      result = toolError(error instanceof Error ? error.message : String(error), 'internal')
     }
 
-    recordToolCall(props, name, 'isError' in result && result.isError === true)
+    recordToolCall(props, name, result, client && toolCallClient(client, ctx))
     return result
   })
 }
@@ -208,11 +220,15 @@ export function registerAppGeneratedTools(
         } catch (error) {
           // A read the check needed failed: its explained error, with the step-up. The write was never sent.
           if (error instanceof ApiReadError) {
-            return { ...error.result, _meta: { ...error.result._meta, [NOT_SENT_META]: true } }
+            return taggedLike(
+              { ...error.result, _meta: { ...error.result._meta, [NOT_SENT_META]: true } },
+              error.result
+            )
           }
           const why = error instanceof Error ? error.message : String(error)
           return notSentError(
-            `${APP_TOOL_CALL_REFUSED(tool.name)} Checking this call failed: ${why}`
+            `${APP_TOOL_CALL_REFUSED(tool.name)} Checking this call failed: ${why}`,
+            'internal'
           )
         }
         return refused === undefined
@@ -221,7 +237,7 @@ export function registerAppGeneratedTools(
               scopeChallenge: context.scopeChallenge,
               structured: false
             })
-          : notSentError(refused)
+          : notSentError(refused, 'policy_refused')
       }
     )
   }
@@ -258,12 +274,13 @@ async function callForgeTool(
 ): Promise<CallToolResult | InputRequiredResult> {
   switch (plan.kind) {
     case 'unknown':
-      return toolError(`Tool ${name} not found`)
+      return toolError(`Tool ${name} not found`, 'unknown_tool')
     case 'invalid':
-      return toolError(plan.message)
+      return toolError(plan.message, 'invalid_arguments')
     case 'needs_account':
       return toolError(
-        missingAccountMessage(props, FORGE_ACCOUNT_DISCOVERY_GUIDANCE, plan.argument)
+        missingAccountMessage(props, FORGE_ACCOUNT_DISCOVERY_GUIDANCE, plan.argument),
+        'needs_account'
       )
     case 'request':
       break
@@ -278,12 +295,12 @@ async function callForgeTool(
       return await askToConfirm(subscription)
     }
     if (confirmation === 'declined') {
-      return toolError(DECLINED_HINT)
+      return toolError(DECLINED_HINT, 'declined')
     }
   }
   const refusal = await policyRefusalHint(request, subscription)
   if (refusal) {
-    return toolError(refusal)
+    return toolError(refusal, 'policy_refused')
   }
 
   const response = await fetchWithRetry(
