@@ -9,7 +9,7 @@
  * G2 sound: a call is accepted only if it is a delete by id, or a create or
  *    update whose body equals preset.policy(account, limit, email) for
  *    some limit > 0 and email ADDRESS, except that its name may render the
- *    number as another host's Intl would ("1,5 TB", "1.5TB", a no-break
+ *    number with another host's Intl spacing ("1.5TB", a no-break
  *    space). The oracle searches the body's own numbers and strings for such
  *    a pair and lists those renderings itself.
  * G3 recognised: a card's body, as listed back from Cloudflare, is recognised
@@ -116,7 +116,7 @@ function namesFor(preset: ThresholdAlertPreset, own: string): Set<string> {
   const out = new Set([own])
   const [head, tail] = preset.name('\u0000').split('\u0000')
   const label = own.slice(head.length, own.length - tail.length)
-  for (const l of [label, label.replace('.', ',')])
+  for (const l of [label])
     for (const space of [' ', '', '\u00a0', '\u202f']) out.add(head + l.replace(' ', space) + tail)
   return out
 }

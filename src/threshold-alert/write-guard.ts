@@ -50,7 +50,7 @@ function settingOf(body: unknown): { setting: ListedSetting; email: string } | n
 /**
  * Whether a policy's stored name is the preset's for this threshold. The card
  * formats the number with the host webview's `Intl` and this runs on
- * workerd's, whose ICU data can differ ("1.5 TB", "1,5 TB", "1.5TB"), so the
+ * workerd's, whose ICU data can differ in spacing ("1.5 TB", "1.5TB", a no-break space), so the
  * number is read back, not compared as text, and must equal what the card's
  * own rendering reads as: a name can't claim another threshold.
  */
@@ -63,8 +63,10 @@ function nameFits(preset: ThresholdAlertPreset, name: unknown, limit: number): b
     return false
   }
   const label = name.slice(head.length, name.length - tail.length)
-  // A number, then a unit if any, as Intl writes one: no other text, no stray spaces.
-  if (!/^\d+(?:[.,]\d+)?(?:[ \u00a0\u202f]?[A-Za-z]{1,5})?$/.test(label)) {
+  // A number, then a unit if any, as Intl writes one: no other text, no stray spaces. Only `.` marks
+  // decimals: the card formats names in English (policyNumber), so builds differ only in spacing, and
+  // "1,500 TB" would read as 1.5 TB to the parser but 1.5 PB to a person.
+  if (!/^\d+(?:\.\d+)?(?:[ \u00a0\u202f]?[A-Za-z]{1,5})?$/.test(label)) {
     return false
   }
   const shown = parseLimitText(label, preset.unit.format)

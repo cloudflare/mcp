@@ -417,17 +417,23 @@ describe('the app-only writes Code Mode serves', () => {
     ).toBe(false)
   })
 
-  it('takes the card’s own name however the host’s Intl spaced or marked its number (review)', () => {
+  it('takes the card’s own name however the host’s Intl spaced its number (review)', () => {
     const body = R2_STORAGE_BILLING.policy(ACCOUNT, 1.5e12, 'a@b.co')
     for (const name of [
       'Billed R2 storage over 1.5 TB',
-      'Billed R2 storage over 1,5 TB',
       'Billed R2 storage over 1.5TB',
       'Billed R2 storage over 1.5\u00a0TB'
     ]) {
       expect(create(R2_STORAGE_BILLING, { ...body, name })).toBe(true)
     }
     expect(create(R2_STORAGE_BILLING, { ...body, name: 'Billed R2 storage over 2 TB' })).toBe(false)
+    // A comma isn't a decimal mark here: "1,500 TB" reads as 1.5 PB (review, round 2).
+    expect(create(R2_STORAGE_BILLING, { ...body, name: 'Billed R2 storage over 1,500 TB' })).toBe(
+      false
+    )
+    expect(create(R2_STORAGE_BILLING, { ...body, name: 'Billed R2 storage over 1,5 TB' })).toBe(
+      false
+    )
     expect(create(R2_STORAGE_BILLING, { ...body, name: 'Billed R2 storage over ' })).toBe(false)
     expect(create(R2_STORAGE_BILLING, { ...body, name: 'R2 storage over 1.5 TB' })).toBe(false)
     const { name: _dropped, ...unnamed } = body
