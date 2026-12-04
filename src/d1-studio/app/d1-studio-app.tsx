@@ -100,6 +100,11 @@ export interface Env {
   readonly tables: ReadonlySet<string>
   readonly host: HostAbilities
   readonly app: App
+  /**
+   * Aborted when Studio unmounts: a new result, or the view torn down. Copy all stops reading then. Never on the
+   * display switch, which keeps Studio: the copy is a clipboard write the user clicked, still waiting on its rows.
+   */
+  readonly lifetime: AbortSignal
 }
 
 /** The rows the open card shows without a peek: the first page of what is held. */
@@ -108,14 +113,17 @@ const peekable = (state: CardState) => Math.min(PAGE_ROWS, heldRows(state).lengt
 function Studio({ result, app }: { result: D1StudioResult; app: App }) {
   useKeyboardModality()
   const display = useDisplayMode()
+  const [lifetime] = useState(() => new AbortController())
+  useEffect(() => () => lifetime.abort(), [lifetime])
   const env = useMemo<Env>(
     () => ({
       database: result.database,
       tables: new Set(result.tables.map((t) => t.toLowerCase())),
       host: hostAbilities(app),
-      app
+      app,
+      lifetime: lifetime.signal
     }),
-    [result, app]
+    [result, app, lifetime]
   )
   // The answer card's machine and the console's history live here, above the display switch: a run or a send in
   // flight, and the console's runs, outlive going fullscreen and back.
@@ -616,7 +624,13 @@ function Card({
   const readRest =
     env.host.run && outcome.status === 'rows' && total > held.length && canReadMore(shownSql(state))
       ? (offset: number, limit: number) =>
-          readRows(env.app, env.database, shownSql(state), { sort: state.sort, offset, limit })
+          readRows(
+            env.app,
+            env.database,
+            shownSql(state),
+            { sort: state.sort, offset, limit },
+            env.lifetime
+          )
       : undefined
 
   return (
@@ -1078,6 +1092,7 @@ function Band({
                   rows={held}
                   total={total}
                   readRest={readRest}
+                  signal={env.lifetime}
                 />
               </span>
             ))}
@@ -2036,6 +2051,7 @@ export function Trio({
               contiguous,
               ...(readRest && { readRest }),
               ...(openStudio && { openStudio }),
+              ...(env && { signal: env.lifetime }),
               from: e.currentTarget
             }).then(
               // A copy a newer one already spoke over marks nothing.
@@ -2097,13 +2113,16 @@ function CopyAll({
   columns,
   rows,
   total,
-  readRest
+  readRest,
+  signal
 }: {
   format: 'csv' | 'json'
   columns: ReadonlyArray<string>
   rows: ReadonlyArray<ReadonlyArray<D1Cell>>
   total: number
   readRest?: (offset: number, limit: number) => Promise<ReadonlyArray<ReadonlyArray<D1Cell>>>
+  /** Studio's lifetime: the copy stops reading when Studio unmounts. */
+  signal: AbortSignal
 }) {
   type Face =
     | { readonly kind: 'idle' }
@@ -2143,6 +2162,7 @@ function CopyAll({
           rows,
           total,
           readRest,
+          signal,
           onProgress: (n) => setFace({ kind: 'busy', n }),
           // A newer copy took the clipboard: this one writes nothing, so stop counting now, not when D1 answers.
           onTakenOver: () => setFace({ kind: 'idle' })

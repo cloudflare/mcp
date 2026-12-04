@@ -179,6 +179,7 @@ export async function copyAllRows({
   rows,
   total,
   readRest,
+  signal,
   onProgress,
   onTakenOver
 }: {
@@ -187,6 +188,8 @@ export async function copyAllRows({
   rows: Rows
   total: number
   readRest?: (offset: number, limit: number) => Promise<Rows>
+  /** Studio's lifetime: aborted, the copy stops reading and writes nothing, like a superseded one. */
+  signal?: AbortSignal
   onProgress?: (copied: number) => void
   /** A newer copy started while this one reads: it will write nothing, so its button can stop counting now. */
   onTakenOver?: () => void
@@ -204,14 +207,14 @@ export async function copyAllRows({
     if (readRest) {
       out.push(
         ...(await readBlocks(out.length, want, MAX_ROWS, readRest, (off) => {
-          if (!isLatest(copy)) {
+          if (!isLatest(copy) || signal?.aborted) {
             throw new Superseded()
           }
           onProgress?.(off)
         }))
       )
     }
-    if (!isLatest(copy)) {
+    if (!isLatest(copy) || signal?.aborted) {
       throw new Superseded()
     }
     return serializeRows(format, columns, out)
@@ -223,7 +226,7 @@ export async function copyAllRows({
   )
   takenOver.delete(copy)
   // oxlint-disable-next-line @nkzw/no-instanceof -- Superseded is this module's own marker for a copy a newer one replaced.
-  if (!isLatest(copy) || !speaks(copy) || read instanceof Superseded) {
+  if (!isLatest(copy) || !speaks(copy) || read instanceof Superseded || signal?.aborted) {
     return undefined
   }
   if (read !== true) {
@@ -250,6 +253,7 @@ export function copyRows({
   contiguous = true,
   readRest,
   openStudio,
+  signal,
   from
 }: {
   format: CopyFormat
@@ -259,6 +263,8 @@ export function copyRows({
   contiguous?: boolean
   readRest?: (offset: number, limit: number) => Promise<Rows>
   openStudio?: () => void
+  /** Studio's lifetime: aborted, Copy all stops reading and writes nothing. */
+  signal?: AbortSignal
   from?: HTMLElement | null
 }): Promise<boolean | undefined> {
   const label = FORMAT_LABEL[format]
@@ -296,13 +302,13 @@ export function copyRows({
         if (readRest) {
           out.push(
             ...(await readBlocks(rows.length, total, COPY_BLOCK, readRest, () => {
-              if (!isLatest(copyAll)) {
+              if (!isLatest(copyAll) || signal?.aborted) {
                 throw new Superseded()
               }
             }))
           )
         }
-        if (!isLatest(copyAll)) {
+        if (!isLatest(copyAll) || signal?.aborted) {
           throw new Superseded()
         }
         return serializeRows(format, columns, out)
@@ -312,7 +318,7 @@ export function copyRows({
           () => true,
           (error: unknown) => (error instanceof Error ? error.message : String(error))
         )
-        if (!isLatest(copyAll) || !speaks(copyAll)) {
+        if (!isLatest(copyAll) || !speaks(copyAll) || signal?.aborted) {
           return
         }
         if (read !== true) {

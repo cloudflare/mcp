@@ -446,7 +446,13 @@ function Main({
   const readRest =
     env.host.run && outcome.status === 'rows' && total > held.length && canReadMore(shownSql(state))
       ? (offset: number, limit: number) =>
-          readRows(env.app, env.database, shownSql(state), { sort: state.sort, offset, limit })
+          readRows(
+            env.app,
+            env.database,
+            shownSql(state),
+            { sort: state.sort, offset, limit },
+            env.lifetime
+          )
       : undefined
 
   return (

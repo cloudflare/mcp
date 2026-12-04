@@ -43,6 +43,42 @@ describe('copyAllRows', () => {
     expect(copied[0]!.split('\n').filter(Boolean)).toHaveLength(251)
   })
 
+  it('stops reading and writes nothing once Studio unmounts (a new result, or the view torn down)', async () => {
+    // Arrange: 200 held of 1,000; Studio goes away while the first block is read.
+    const copied: Array<string> = []
+    vi.stubGlobal('navigator', {
+      clipboard: {
+        write: () => Promise.reject(new Error('no ClipboardItem here')),
+        writeText: (text: string) => {
+          copied.push(text)
+          return Promise.resolve()
+        }
+      }
+    })
+    const lifetime = new AbortController()
+    const asked: Array<number> = []
+    const readRest = (offset: number, limit: number) => {
+      asked.push(offset)
+      lifetime.abort()
+      return Promise.resolve(Array.from({ length: limit }, (_, i) => [offset + i]))
+    }
+
+    // Act
+    const done = await copyAllRows({
+      format: 'csv',
+      columns: ['n'],
+      rows: Array.from({ length: 200 }, (_, i) => [i]),
+      total: 1000,
+      readRest,
+      signal: lifetime.signal
+    })
+
+    // Assert: one block, not four; nothing on the clipboard, no outcome to show.
+    expect(asked).toEqual([200])
+    expect(done).toBeUndefined()
+    expect(copied).toEqual([])
+  })
+
   it('copies only the rows held when no more can be read (a PRAGMA or EXPLAIN, #444)', async () => {
     vi.stubGlobal('navigator', {
       clipboard: {
