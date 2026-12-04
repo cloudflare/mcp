@@ -305,6 +305,32 @@ describe('recordHostCalls', () => {
     expect(calls).toHaveLength(4)
   })
 
+  it('records what mountMcpApp does: a view per drawn result, and Try again as retry without a call_tool', async () => {
+    // mountMcpApp's wiring, with real usage events: show() enables and records `view` with viewOutcome,
+    // Try again records `retry` and calls the unwrapped callServerTool, the view's own calls go through the wrapper.
+    const sent: Array<UsageEventBatch> = []
+    const events = usageEvents({
+      context: () => EVENT,
+      viewId: VIEW,
+      send: (_, batch) => sent.push(batch),
+      schedule: () => undefined
+    })
+    const { app } = fakeApp()
+    const unwrapped = recordHostCalls(app, events)
+    const show = (result: CallToolResult, parsed: boolean) => {
+      events.enable(result)
+      events.record('view', { outcome: viewOutcome(result, parsed) })
+    }
+    show({ ...ON, isError: true }, false)
+    events.record('retry')
+    show(await unwrapped({ name: 'workers_diagram', arguments: {} }), false)
+    await app.callServerTool({ name: 'alerting_policies_create', arguments: {} })
+    events.flush()
+    expect(
+      sent.flatMap((batch) => batch.events.map((e) => `${e.action} ${e.outcome ?? ''}`))
+    ).toEqual(['view error', 'retry ', 'view error', 'call_tool error'])
+  })
+
   it('records a server tool call that fails, and rethrows', async () => {
     const { app, bridge, events, calls } = fakeApp()
     bridge.callServerTool.mockRejectedValueOnce(new Error('host gone'))
@@ -443,6 +469,22 @@ describe('handleUsageEvents', () => {
   ])('refuses %s without sending anything', async (_, request, status) => {
     turnOn()
     expect((await handle(request)).status).toBe(status)
+  })
+
+  it('answers 429 and sends nothing when the rate limit is spent', async () => {
+    turnOn()
+    // No Sparrow handler: MSW fails the test on any outbound request.
+    const limited = { ...env, APP_EVENTS_LIMITER: { limit: async () => ({ success: false }) } }
+    const ctx = createExecutionContext()
+    const response = await handleUsageEvents(
+      post({ view: VIEW, events: [EVENT] }),
+      limited as unknown as Env,
+      ctx,
+      KNOWN
+    )
+    await waitOnExecutionContext(ctx)
+    expect(response.status).toBe(429)
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*')
   })
 
   it('is routed before authentication, and answers a CORS preflight', async () => {
