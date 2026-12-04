@@ -9,10 +9,18 @@ export type UnitFormat = 'count' | 'bytes'
 
 const BYTE_UNITS = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte', 'petabyte'] as const
 
-/** A byte count as the unit it reads best in: `[1.5, 'terabyte']`. */
+/**
+ * A byte count as the unit it reads best in: `[1.5, 'terabyte']`. A value that
+ * three decimals round to 1,000 moves up a unit (999,999,999 B is `[~1, 'gigabyte']`,
+ * written "1 GB", not "1,000 MB"); past PB the number just grows.
+ */
 export function byteScale(bytes: number): [number, (typeof BYTE_UNITS)[number]] {
-  const exp = bytes > 0 ? Math.min(BYTE_UNITS.length - 1, Math.floor(Math.log10(bytes) / 3)) : 0
-  return [bytes / 1000 ** Math.max(0, exp), BYTE_UNITS[Math.max(0, exp)]]
+  const top = BYTE_UNITS.length - 1
+  let exp = bytes > 0 ? Math.max(0, Math.min(top, Math.floor(Math.log10(bytes) / 3))) : 0
+  if (exp < top && Math.round((bytes / 1000 ** exp) * 1000) / 1000 >= 1000) {
+    exp += 1
+  }
+  return [bytes / 1000 ** exp, BYTE_UNITS[exp]]
 }
 
 const POLICY_COUNT = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 3 })

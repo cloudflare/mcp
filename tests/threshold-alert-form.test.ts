@@ -13,7 +13,10 @@ import {
 } from '../src/threshold-alert/form'
 import type { Phase, WriteContext } from '../src/threshold-alert/form'
 import { isPresetWrite } from '../src/threshold-alert/write-guard'
+import { LIMIT_TEXT_MAX, parseLimitText } from '../src/threshold-alert/limit-text'
+import { policyNumber } from '../src/threshold-alert/units'
 import {
+  PRESETS,
   R2_STORAGE_BILLING,
   WORKERS_REQUESTS_BILLING,
   WORKERS_REQUESTS_MONITOR,
@@ -417,6 +420,41 @@ describe('the app-only writes Code Mode serves', () => {
     ).toBe(false)
   })
 
+  it('takes the card’s own name at every unit boundary, its number reading back the same (review, round 3)', () => {
+    // Just under, at and just over each thousand: 999,999,999 B used to be named "1,000 MB" and refused.
+    // Up to the largest limit the card takes (LIMIT_TEXT_MAX, 1 PB or 1000T), where no name has a comma.
+    const limits = Array.from({ length: 6 }, (_, k) => 1000 ** k).flatMap((b) => [
+      b * 0.9995,
+      b * 0.9999995,
+      b - 1,
+      b,
+      b + 1,
+      b * 1.0005
+    ])
+    limits.push(999_999_500_000_000, LIMIT_TEXT_MAX)
+    for (const preset of Object.values(PRESETS)) {
+      for (const raw of limits) {
+        const limit = Math.round(raw)
+        if (limit <= 0 || limit > LIMIT_TEXT_MAX) {
+          continue
+        }
+        const label = policyNumber(limit, preset.unit.format)
+        // No "1,000 MB" under a larger unit: the number rounds before it picks one.
+        expect(label, `${limit}`).not.toContain(',')
+        // Name → parse → the same number, and that number names itself the same way.
+        const back = parseLimitText(label, preset.unit.format)
+        expect(back, `${preset.id} ${limit} → ${label}`).not.toBeNull()
+        expect(policyNumber(back ?? 0, preset.unit.format)).toBe(label)
+        const body = preset.policy(ACCOUNT, limit, 'a@b.co')
+        expect(create(preset, body), `${preset.id} ${limit} → ${label}`).toBe(true)
+      }
+    }
+    expect(policyNumber(999_999_999, 'bytes')).toBe('1 GB')
+    expect(policyNumber(999_999_999_999, 'bytes')).toBe('1 TB')
+    expect(policyNumber(999_999_500_000_000, 'bytes')).toBe('1 PB')
+    expect(policyNumber(1e18, 'bytes')).toBe('1,000 PB')
+  })
+
   it('takes the card’s own name however the host’s Intl spaced its number (review)', () => {
     const body = R2_STORAGE_BILLING.policy(ACCOUNT, 1.5e12, 'a@b.co')
     for (const name of [
@@ -427,7 +465,7 @@ describe('the app-only writes Code Mode serves', () => {
       expect(create(R2_STORAGE_BILLING, { ...body, name })).toBe(true)
     }
     expect(create(R2_STORAGE_BILLING, { ...body, name: 'Billed R2 storage over 2 TB' })).toBe(false)
-    // A comma isn't a decimal mark here: "1,500 TB" reads as 1.5 PB (review, round 2).
+    // A comma isn't a decimal mark here: "1,500 TB" is 1,500 TB, not 1.5 TB (review, round 2).
     expect(create(R2_STORAGE_BILLING, { ...body, name: 'Billed R2 storage over 1,500 TB' })).toBe(
       false
     )

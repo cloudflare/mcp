@@ -70,13 +70,20 @@ const RELATED: ReadonlyMap<ThresholdAlertPreset, ReadonlyArray<ThresholdAlertPre
 
 /**
  * A limit the card can hold (usage-alert-app.tsx): the opening value,
- * `summary.suggestedLimit`, or a value the slider snapped
- * (`snapTo(v, stepOf(top))`), clamped to the chart.
+ * `summary.suggestedLimit`, a value the slider snapped
+ * (`snapTo(v, stepOf(top))`), clamped to the chart, or a typed value just
+ * under or over a unit boundary (999,999,999 B, once named "1,000 MB").
  */
 function cardLimit(preset: ThresholdAlertPreset): number {
   const magnitude = 10 ** Math.floor(rand() * (preset.unit.format === 'bytes' ? 15 : 11))
   const raw = Math.max(1, Math.round(rand() * 9 * magnitude))
-  switch (Math.floor(rand() * 3)) {
+  switch (Math.floor(rand() * 4)) {
+    case 3: {
+      // A thousand to a quadrillion, times 1 ± up to 10⁻⁶: three decimals round the lower half of
+      // that band up to the next unit.
+      const boundary = 1000 ** (1 + Math.floor(rand() * 5))
+      return Math.max(1, Math.round(boundary * (1 + (rand() - 0.5) * 2e-6)))
+    }
     case 0:
       return Math.round(raw)
     case 1: {
