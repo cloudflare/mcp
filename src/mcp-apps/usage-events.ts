@@ -16,7 +16,7 @@ import type { UsageEventsConfig } from './usage-events-config'
 
 /**
  * `POST /apps/events`: the MCP Apps' anonymous usage events, from their
- * views, forwarded to Sparrow (and from there to Amplitude and Town Lake).
+ * views, forwarded to Sparrow (and from there to Town Lake).
  *
  * Nothing here identifies anyone. A view sends a random ID made when it
  * mounts and fixed-vocabulary events (`./app-shell/usage-event-fields.ts`);
