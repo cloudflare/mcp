@@ -1057,6 +1057,55 @@ describe('createPolicy', () => {
   })
 })
 
+describe('a host that rejects a write for an error result (ChatGPT, C-08)', () => {
+  // A read-only connection's Create: Cloudflare refuses the scope, the server answers an error result with the
+  // step-up challenge, and ChatGPT rejects the view's call with it rather than resolving it with isError.
+  const policy = monitorPolicy(ACCOUNT, 1000, 'me@example.com', 'n')
+  const body = cfError([{ code: 10000, message: 'Authentication error' }])
+  const text = `Cloudflare API error: POST /accounts/${ACCOUNT}/alerting/v3/policies returned HTTP 403.\n\n${JSON.stringify(body)}\n\nThis connection was not granted the Notifications Write scope.`
+  const challenge = { 'mcp/www_authenticate': ['Bearer error="insufficient_scope"'] }
+  /** The SDK's McpError: message and the JSON-RPC error's data. */
+  const mcpError = (message: string, data?: unknown) =>
+    Object.assign(new Error(`MCP error -32603: ${message}`), { code: -32603, data })
+  const rejecting = (error: unknown) => () => Promise.reject(error)
+
+  it.each([
+    [
+      'the result as data',
+      mcpError('Tool call failed', {
+        isError: true,
+        content: [{ type: 'text', text }],
+        _meta: challenge
+      })
+    ],
+    ['the server’s { status, body } as data', mcpError('Tool call failed', { status: 403, body })],
+    [
+      'the result nested in data',
+      mcpError('Tool call failed', { result: { isError: true, content: [{ type: 'text', text }] } })
+    ],
+    ['the result’s text as the message', mcpError(text)],
+    [
+      'only the step-up challenge',
+      mcpError('Tool call failed', { isError: true, content: [], _meta: challenge })
+    ],
+    ['insufficient_scope named in the message', mcpError('insufficient_scope: Notifications Write')]
+  ])(
+    'reads a scope refusal from %s as refused, with the plain sentence, not as maybe saved',
+    async (_, error) => {
+      const result = await createPolicy(rejecting(error), ACCOUNT, policy)
+      expect(result).toMatchObject({ status: 'refused', httpStatus: 403 })
+      expect(writeFailureReason(result.status === 'refused' ? result.error : '')).toBe(
+        'this sign-in can’t change notifications'
+      )
+    }
+  )
+
+  it('still reads a rejection with no answer as no answer: the alert may have been made', async () => {
+    const result = await createPolicy(rejecting(mcpError('Internal error')), ACCOUNT, policy)
+    expect(result.status).toBe('unknown')
+  })
+})
+
 describe('threshold card view', () => {
   it('tells hosts it is inline only, so none offers fullscreen (H1-22)', () => {
     // mountMcpApp sends displayModes as ui/initialize's appCapabilities.availableDisplayModes.

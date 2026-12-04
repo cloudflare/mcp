@@ -46,6 +46,76 @@ const textOf = (r: ToolResult) => r.content?.find((c) => c.type === 'text')?.tex
 /** The server's `{ status, body }` for a view's call Cloudflare answered with an error. */
 const ErrorAnswer = z.object({ status: z.number().int(), body: z.unknown() })
 
+/** The step-up challenge the server puts on a scope refusal (src/scope-challenge.ts). */
+const WWW_AUTHENTICATE = 'mcp/www_authenticate'
+const challenged = (meta: unknown) =>
+  typeof meta === 'object' && meta !== null && WWW_AUTHENTICATE in meta
+/** A scope refusal with no other words, in the server's first-line form, so it reads as the plain sentence. */
+const SCOPE_REFUSED = 'Cloudflare API error: returned HTTP 403 (insufficient_scope)'
+
+/** Where a host may nest the result on a rejection's `data`. */
+const NestedResult = z
+  .object({
+    result: z.unknown(),
+    toolResult: z.unknown(),
+    call_tool_result: z.unknown(),
+    mcp_tool_result: z.unknown()
+  })
+  .partial()
+
+/** A tool result a rejected call can carry. */
+const CarriedResult = z.object({
+  content: z.array(z.object({ type: z.string(), text: z.string().optional() })).optional(),
+  structuredContent: z.unknown().optional(),
+  _meta: z.unknown().optional()
+})
+
+/**
+ * The error result a host put on a rejected tools/call (the SDK's McpError:
+ * `message`, and `data` from the JSON-RPC error), as #470 reads it for D1
+ * Studio: the result itself or nested under a key, the server's
+ * `{ status, body }`, or the result's text as the message. A scope refusal
+ * named only in the message reads as one too. `undefined` when it carries no
+ * answer from Cloudflare: a timeout, the host's own failure.
+ */
+function rejectedResult(error: unknown): ToolResult | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined
+  }
+  const data: unknown = 'data' in error ? error.data : undefined
+  const keys = NestedResult.safeParse(data)
+  const candidates = keys.success
+    ? [
+        data,
+        keys.data.result,
+        keys.data.toolResult,
+        keys.data.call_tool_result,
+        keys.data.mcp_tool_result
+      ]
+    : []
+  for (const candidate of candidates) {
+    if (ErrorAnswer.safeParse(candidate).success) {
+      return { isError: true, content: [], structuredContent: candidate }
+    }
+    const result = CarriedResult.safeParse(candidate)
+    if (
+      result.success &&
+      (result.data.content?.length ||
+        result.data.structuredContent !== undefined ||
+        challenged(result.data._meta))
+    ) {
+      return { isError: true, ...result.data }
+    }
+  }
+  const message = error instanceof Error ? error.message.replace(/^MCP error -?\d+:\s*/, '') : ''
+  if (/returned HTTP \d{3}/.test(message)) {
+    return { isError: true, content: [{ type: 'text', text: message }] }
+  }
+  return /\binsufficient_scope\b/.test(message)
+    ? { isError: true, content: [{ type: 'text', text: SCOPE_REFUSED }] }
+    : undefined
+}
+
 /**
  * The tool error's text, as the server writes it: its own text when the host passed it on (Claude,
  * Codex), else rebuilt from `{ status, body }` (ChatGPT) with the same first line, so the status and
@@ -69,11 +139,18 @@ async function write(call: CallTool, request: ToolCall): Promise<WriteResult> {
   try {
     r = await call(request)
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    return notFound(message) ? { status: 'unavailable' } : { status: 'unknown', error: message }
+    // ChatGPT rejects a view's tools/call whose result is an error, rather than resolving it with isError
+    // (C-08): read the result the rejection carries like any other. With none, there was no answer.
+    const carried = rejectedResult(error)
+    if (!carried) {
+      const message = error instanceof Error ? error.message : String(error)
+      return notFound(message) ? { status: 'unavailable' } : { status: 'unknown', error: message }
+    }
+    r = carried
   }
   if (r.isError) {
-    const text = errorText(r)
+    // A step-up challenge comes only after Cloudflare refused the scope: nothing was written.
+    const text = errorText(r) || (challenged(r._meta) ? SCOPE_REFUSED : '')
     if (notFound(text)) {
       return { status: 'unavailable' }
     }
