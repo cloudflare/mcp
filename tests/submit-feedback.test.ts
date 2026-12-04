@@ -155,7 +155,6 @@ describe('submit_feedback report', () => {
     expect(body).toEqual({
       schema_version: 1,
       submission_id: '7f0c2b8e-2f43-4c1a-9a51-0d3f6c1e8b2a',
-      source: 'mcp',
       message: 'execute failed',
       type: 'bug',
       impact: 'blocked',
@@ -175,6 +174,7 @@ describe('submit_feedback report', () => {
     expect(JSON.stringify(received[0].body)).not.toContain(user.accessToken)
     expect(JSON.stringify(received[0].body)).not.toContain(feedbackCallerKey(user))
     expect(received[0].headers['user-agent']).toMatch(/^cloudflare-mcp/)
+    expect(received[0].body).not.toHaveProperty('source')
   })
 
   it('sends no server key headers when FEEDBACK_MCP_KEY is unset', async () => {
@@ -319,7 +319,6 @@ describe('submit_feedback report', () => {
     expect(direct).toEqual({
       schema_version: 1,
       submission_id: id,
-      source: 'mcp',
       message: 'deleting unused container tags fails in bulk',
       type: 'friction',
       impact: 'worked_around',
@@ -370,7 +369,6 @@ describe('submit_feedback report', () => {
     expect(received[0].body).toEqual({
       schema_version: 1,
       submission_id: expect.stringMatching(UUID),
-      source: 'mcp',
       message: 'deleting unused container tags fails in bulk',
       type: 'friction',
       impact: 'worked_around',
