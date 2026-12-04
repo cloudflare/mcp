@@ -24,6 +24,7 @@ import { AuthProps as AuthPropsSchema } from './auth/types'
 import type { AuthProps } from './auth/types'
 import { cachedToolListResponse } from './tools/tool-list-response'
 import { getForgeToolList } from './isolate-cache'
+import { protocolVersionHeader, userAgentProduct } from './metrics'
 import { declaresMcpApps, mcpAppsLogLine } from './mcp-apps/capability'
 
 export const MCP_ROUTE = '/mcp'
@@ -270,6 +271,10 @@ export async function handleAuthenticatedMcpRequest(
   const context: RequestContext = {
     connection,
     scopeChallenge,
+    client: {
+      userAgent: userAgentProduct(request.headers.get('User-Agent')),
+      protocolVersion: protocolVersionHeader(request.headers.get('MCP-Protocol-Version'))
+    },
     mcpApps,
     ...(env && {
       events: {
