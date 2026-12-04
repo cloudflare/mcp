@@ -46,8 +46,9 @@ export const CLOUDFLARE_ICONS: Array<Icon> = [
 ]
 
 /**
- * Shared MCP server identity (name + version), consumed across layers: the MCP
- * server handshake (`new McpServer(SERVER_INFO)`) and the metrics tracker
+ * Shared MCP server identity (name, version, icons), consumed across layers: the MCP
+ * server handshake (`createServer` in `src/server.ts`, which passes it to `McpServer` with the
+ * mode's instructions) and the metrics tracker
  * (reported as blob1/blob2 on every datapoint, in both the request path and the
  * OAuth handler).
  */
@@ -56,6 +57,26 @@ export const SERVER_INFO: ServerInfo = {
   version: '0.1.0',
   icons: CLOUDFLARE_ICONS
 }
+
+/**
+ * The server's `instructions`, which the SDK sends in both the 2025-era `initialize` result and
+ * the 2026-07-28 `server/discover` result. Hosts that defer tools show it as the server's one-line
+ * description (Codex uses it as the tool namespace's description), so it says what the server is
+ * for. One string per tool mode, so it never names a tool the connection doesn't have. Static:
+ * no per-request data.
+ *
+ * The lead decides routing and stays within 200 characters: Codex shows the model only about
+ * the first 250, and an agent that doesn't see these are the user's deployed resources reads only
+ * local files, which show what's intended, not what is deployed. How the tools work comes after it.
+ */
+export const SERVER_SCOPE =
+  "The user's deployed Cloudflare resources (Workers, D1, R2, KV, DNS). For what is deployed, how it's set up or what it's connected to, look here; local files show only what's intended."
+
+const REFUSALS = 'A refused call explains why and names the scope or permission to grant.'
+
+export const CODE_MODE_INSTRUCTIONS = `${SERVER_SCOPE} \`search\` the OpenAPI spec for an endpoint, then \`execute\` JavaScript that calls it. Use \`docs\` for how a product works. ${REFUSALS}`
+
+export const DIRECT_TOOLS_INSTRUCTIONS = `${SERVER_SCOPE} One tool per API operation, named by product and operation, with arguments in \`path\`, \`query\`, \`headers\` and \`body\`. Use \`docs\` for how a product works. ${REFUSALS}`
 
 /**
  * User-Agent sent on every outbound request to Cloudflare: the product name and, in an RFC 9110
