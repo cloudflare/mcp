@@ -2,7 +2,7 @@ import { env, exports } from 'cloudflare:workers'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { historyWindows } from '../src/threshold-alert/history'
-import { ALIAS_LIMIT } from '../src/r2-storage-alert/read'
+import { ALIAS_LIMIT, MAX_STORAGE_QUERIES } from '../src/r2-storage-alert/read'
 import { recogniseAmong, R2_STORAGE_BILLING, PRESETS } from '../src/threshold-alert/presets'
 import { exactNumber, policyNumber } from '../src/threshold-alert/units'
 import { createPolicy, type CallTool } from '../src/threshold-alert/create'
@@ -107,9 +107,11 @@ describe.each([
   ['direct tools', `${MCP_URL}?codemode=false`]
 ])('usage_alert, metric r2_storage_billing_period (%s)', (_mode, url) => {
   let graphql: { query?: string; variables?: Record<string, unknown> } | undefined
+  let queries: Array<string> = []
 
   beforeEach(async () => {
     graphql = undefined
+    queries = []
     await seedSpec({
       '/accounts/{account_id}/alerting/v3/available_alerts': {
         get: { 'x-api-token-group': ['Notifications Read'] }
@@ -123,7 +125,10 @@ describe.each([
     server.use(
       http.post(`${API_BASE}/graphql`, async ({ request }) => {
         graphql = (await request.json()) as typeof graphql
-        return HttpResponse.json({ data: { viewer: { accounts: [answer()] } } })
+        queries.push(graphql?.query ?? '')
+        return HttpResponse.json({
+          data: { viewer: { accounts: [answer(twoBuckets, graphql?.variables)] } }
+        })
       }),
       http.get(`${ALERTING}/available_alerts`, () =>
         HttpResponse.json(cfSuccess({ Billing: [{ type: 'billing_usage_alert' }] }))
@@ -185,9 +190,10 @@ describe.each([
     expect(graphql?.query).toContain('storageClass: "Standard"')
     expect(graphql?.query).toContain('dimensions { date bucketName }')
     expect(graphql?.query).toContain(`limit: ${ALIAS_LIMIT}`)
-    expect(graphql?.query?.match(/r2StorageAdaptiveGroups/g)?.length).toBe(
-      historyWindows(AS_OF).length
-    )
+    // Across its queries, two aliases at most in each.
+    const aliases = queries.map((q) => q.match(/r2StorageAdaptiveGroups/g)?.length ?? 0)
+    expect(aliases.every((n) => n <= 2)).toBe(true)
+    expect(aliases.reduce((a, b) => a + b, 0)).toBe(historyWindows(AS_OF).length)
   })
 
   it('previews a monthly billing alert on storage averaged as billing averages it', async () => {
@@ -247,6 +253,32 @@ describe.each([
     expect(Math.abs(storedNow - 100e9)).toBeLessThan(30)
     expect(JSON.stringify(result?.structuredContent?.limitations)).not.toContain('buckets')
     expect(queries).toBeGreaterThan(1)
+  })
+
+  it('reads every day up to 999 buckets, each query moving the read on, and fails at 1,000 (review, round 2)', async () => {
+    const read = async (n: number) => {
+      let queries = 0
+      server.use(
+        http.post(`${API_BASE}/graphql`, async ({ request }) => {
+          queries += 1
+          const { variables } = (await request.json()) as { variables: Record<string, unknown> }
+          return HttpResponse.json({
+            data: { viewer: { accounts: [answer(buckets(n), variables)] } }
+          })
+        })
+      )
+      return { result: await call({ as_of: AS_OF }), queries: () => queries }
+    }
+    const many = await read(999)
+    const days = many.result?.structuredContent?.days as [string, number][]
+    expect(days).toHaveLength(89)
+    expect(new Set(days.map(([, n]) => n))).toEqual(new Set([Math.round(999e9 / 30)]))
+    expect(many.queries()).toBeLessThanOrEqual(MAX_STORAGE_QUERIES)
+    const tooMany = await read(1000)
+    expect(tooMany.result?.isError).toBe(true)
+    expect(tooMany.result?.content?.[0]?.text).toContain(
+      'more R2 buckets than the storage history can be read for'
+    )
   })
 
   it('fails the read, rather than reading days as zero, when one day has more buckets than an alias holds', async () => {
