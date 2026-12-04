@@ -630,8 +630,19 @@ describe.each([
     })
   })
 
+  /**
+   * A value as a JavaScript literal to put in `execute`'s code: JSON with the
+   * characters that could end the code's string or script escaped, as CodeQL's
+   * improper-code-sanitization fix asks.
+   */
+  const asCodeLiteral = (value: unknown) =>
+    JSON.stringify(value).replace(
+      /[<>/\u2028\u2029]/g,
+      (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`
+    )
+
   /** A client without Apps sends the result's createRequest, filled in, the one way its mode allows (H8-01). */
-  async function sendCreateRequest(): Promise<{ text: string; isError?: boolean }> {
+  async function sendCreateRequest(): Promise<{ text: string; isError?: boolean; body: unknown }> {
     mockApi()
     const result = await call({ as_of: AS_OF }, url)
     const { createRequest } = JSON.parse(result?.content?.[0].text ?? '{}') as {
@@ -647,7 +658,7 @@ describe.each([
         ? {
             name: 'execute',
             arguments: {
-              code: `async () => cloudflare.request(${JSON.stringify({ method: createRequest.method, path: createRequest.path, body })})`
+              code: `async () => cloudflare.request(${asCodeLiteral({ method: createRequest.method, path: createRequest.path, body })})`
             }
           }
         : { name: CREATE_POLICY_TOOL, arguments: { path: { account_id: ACCOUNT }, body } }
@@ -659,7 +670,7 @@ describe.each([
     const parsed = (await parseMcpResult(response)) as {
       result?: { content?: Array<{ text: string }>; isError?: boolean }
     }
-    return { text: parsed.result?.content?.[0]?.text ?? '', isError: parsed.result?.isError }
+    return { text: parsed.result?.content?.[0]?.text ?? '', isError: parsed.result?.isError, body }
   }
 
   it('sends a client without Apps the createRequest it filled in, as an ordinary write (H8-01)', async () => {
@@ -674,6 +685,8 @@ describe.each([
     const result = await sendCreateRequest()
 
     expect(result.isError).toBeFalsy()
+    // Exactly the filled-in body, SQL and all, whichever way it was sent.
+    expect(sent).toEqual(result.body)
     expect(sent).toMatchObject({
       alert_type: 'custom_analytics',
       mechanisms: { email: [{ id: 'me@example.com' }] }
