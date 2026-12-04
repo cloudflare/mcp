@@ -42,6 +42,10 @@ import {
   reportSubscription,
   reportedSubscription
 } from '../charge-confirmation'
+import { apiPathOf, apiRequestRow, outcomeOf, recordApiRequest, startApiRun } from '../api-requests'
+import type { ApiRun } from '../api-requests'
+import type { ToolCallClient, RequestClient } from '../metrics'
+import { toolCallClient } from '../metrics'
 import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
 import type { ScopeChallenge } from '../scope-challenge'
 import {
@@ -148,6 +152,7 @@ type GlobalOutboundProps = {
   apiToken: string
   fetchWithRetryCaller: string
   connection: Connection
+  run: ApiRun
   /** The subscription the user confirmed for this run, the one chargeable write it may send. */
   confirmedSubscription?: SubscriptionKey
 }
@@ -163,13 +168,21 @@ type GlobalOutboundProps = {
  */
 export class GlobalOutbound extends WorkerEntrypoint<Env, GlobalOutboundProps> {
   async fetch(request: Request): Promise<Response> {
-    const apiBase = new URL(this.env.CLOUDFLARE_API_BASE)
-    const requested = new URL(request.url)
-    const basePath = apiBase.pathname.replace(/\/$/, '')
-    if (
-      requested.origin !== apiBase.origin ||
-      (requested.pathname !== basePath && !requested.pathname.startsWith(`${basePath}/`))
-    ) {
+    const arrivedAt = Date.now()
+    const response = await this.forward(request)
+    recordApiRequest(this.ctx, this.env.API_REQUESTS, () =>
+      apiRequestRow(
+        this.ctx.props.run,
+        { method: request.method, apiPath: apiPathOf(request.url, this.env.CLOUDFLARE_API_BASE) },
+        outcomeOf(response, arrivedAt, Date.now())
+      )
+    )
+    return response
+  }
+
+  private async forward(request: Request): Promise<Response> {
+    const path = apiPathOf(request.url, this.env.CLOUDFLARE_API_BASE)
+    if (path === undefined) {
       return new Response('Forbidden: request is outside the Cloudflare API base URL.', {
         status: 403,
         headers: { [NOT_SENT_HEADER]: '1', [ERROR_KIND_HEADER]: 'policy_refused' }
@@ -194,7 +207,6 @@ export class GlobalOutbound extends WorkerEntrypoint<Env, GlobalOutboundProps> {
         }
       )
     }
-    const path = requested.pathname.slice(basePath.length)
     const { apiToken } = this.ctx.props
     const upload = assetUploadAuthorization(request, path, apiToken)
     if (upload && !upload.token) {
@@ -256,6 +268,7 @@ async function runExecute(
   apiToken: string,
   unresolvedAccountMessage: string,
   connection: Connection,
+  client: ToolCallClient,
   confirmedSubscription?: SubscriptionKey
 ): Promise<Execution> {
   const apiBase = env.CLOUDFLARE_API_BASE
@@ -280,6 +293,7 @@ async function runExecute(
         apiToken,
         fetchWithRetryCaller: 'codemode_execute_tool_call',
         connection,
+        run: startApiRun('execute', client),
         ...(confirmedSubscription && { confirmedSubscription })
       }
     }),
@@ -817,7 +831,8 @@ export function registerExecuteTool(
   props: AuthProps,
   truncateByDefault: boolean,
   connection: Connection,
-  scopeChallenge: ScopeChallenge
+  scopeChallenge: ScopeChallenge,
+  requestClient: RequestClient
 ): void {
   const apiToken = props.accessToken
 
@@ -854,6 +869,7 @@ export function registerExecuteTool(
           apiToken,
           missingAccountMessage(props, ACCOUNT_DISCOVERY_GUIDANCE),
           connection,
+          toolCallClient(requestClient, ctx),
           confirmed
         )
         const caughtSubscription =
