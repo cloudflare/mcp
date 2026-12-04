@@ -142,9 +142,25 @@ export function sliceSql(
   const order = sort
     ? ` ORDER BY ${sort.column + 1} ${sort.dir === 'asc' ? 'ASC' : 'DESC'} NULLS LAST`
     : ''
-  const out = `SELECT * FROM (\n${inner}\n)${order} LIMIT ${limit} OFFSET ${offset}`
+  const out = `${WRAP_PREFIX}${inner}\n)${order} LIMIT ${limit} OFFSET ${offset}`
   return isReadStatement(out) ? out : undefined
 }
+
+/** What {@link sliceSql} puts before the query, and {@link runViewRead} before it to ask D1 for its error. */
+const WRAP_PREFIX = 'SELECT * FROM (\n'
+const EXPLAIN_PREFIX = 'EXPLAIN '
+
+/** A failed read's `at offset N` moved back by `by`: from the SQL sent to the SQL the user typed. */
+const atTypedOffset = (outcome: D1Outcome, by: number): D1Outcome =>
+  outcome.status === 'failed'
+    ? {
+        ...outcome,
+        error: outcome.error.replace(
+          /\bat offset (\d+)\b/,
+          (_, n: string) => `at offset ${Math.max(0, Number(n) - by)}`
+        )
+      }
+    : outcome
 
 /** `sql` without its final `;` when it is a query a subquery can hold (SELECT, VALUES or WITH), else `undefined`. */
 function innerOf(sql: string): string | undefined {
@@ -176,8 +192,8 @@ export function unwrappedColumns(columns: ReadonlyArray<string>): Array<string> 
  * Run a read the user typed in the view (the card's Run, the console's): bounded like the tool's own reads,
  * whatever it asks for. A query is read as a subquery, `MAX_ROWS + 1` rows of it, and past `MAX_ROWS` a
  * `count(*)` of it gives the band its total. SQL a subquery can't hold (a PRAGMA, EXPLAIN) is sent as typed:
- * the server's 1 MB cap still bounds it in Code Mode. A query D1 refuses is sent again as typed, so its error
- * is D1's about the user's SQL, not about the wrapper.
+ * the server's 1 MB cap still bounds it in Code Mode. A query D1 refuses is compiled again as typed under
+ * EXPLAIN, which runs none of it, so its error is D1's about the user's SQL, not about the wrapper.
  *
  * @throws {Error} like {@link runRead}.
  */
@@ -194,7 +210,13 @@ export async function runViewRead(
   }
   const first = await runRead(app, database, bounded, signal)
   if (first.status === 'failed') {
-    return runRead(app, database, sql, signal)
+    // D1's own words for the user's SQL, still bounded: EXPLAIN compiles it as typed and runs nothing of it. When
+    // it compiles, the error came from running it, so the wrapped read's error stands. Offsets point into the SQL typed.
+    const lead = sql.length - sql.trimStart().length
+    const explained = await runRead(app, database, `${EXPLAIN_PREFIX}${inner}`, signal)
+    return explained.status === 'failed'
+      ? atTypedOffset(explained, EXPLAIN_PREFIX.length - lead)
+      : atTypedOffset(first, WRAP_PREFIX.length - lead)
   }
   const columns = unwrappedColumns(first.columns)
   if (first.rowCount <= MAX_ROWS) {

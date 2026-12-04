@@ -930,13 +930,28 @@ describe('runViewRead', () => {
     expect(sent).toEqual(['PRAGMA table_info(t)'])
   })
 
-  it('sends a query D1 refuses again as typed, so the error is about the user’s SQL', async () => {
+  it('asks D1 for its error about the SQL as typed with EXPLAIN, which runs none of it (bounded in both modes)', async () => {
+    // Arrange
     const { app, sent } = host((sql) =>
-      sql.startsWith('SELECT * FROM (') ? 'near ")": syntax error' : 'incomplete input'
+      sql.startsWith('SELECT * FROM (')
+        ? 'near ")": syntax error at offset 40'
+        : 'no such column: nope at offset 33'
     )
-    const o = await runViewRead(app, database, 'SELECT * FROM t ORDER BY')
-    expect(sent).toHaveLength(2)
-    expect(o.status === 'failed' && o.error).toContain('incomplete input')
+
+    // Act
+    const o = await runViewRead(app, database, '  SELECT * FROM runs WHERE nope = 1')
+
+    // Assert: the offset is in the SQL typed, leading spaces included (25 + 2).
+    expect(sent[1]).toBe('EXPLAIN SELECT * FROM runs WHERE nope = 1')
+    expect(o.status === 'failed' && o.error).toBe('no such column: nope at offset 27')
+  })
+
+  it('keeps the wrapped read’s error when the SQL compiles: it failed while running', async () => {
+    const { app } = host((sql) =>
+      sql.startsWith('EXPLAIN') ? { columns: ['addr'], rows: [[0]] } : 'malformed JSON at offset 30'
+    )
+    const o = await runViewRead(app, database, 'SELECT json(body) FROM notes')
+    expect(o.status === 'failed' && o.error).toBe('malformed JSON at offset 14')
   })
 })
 
