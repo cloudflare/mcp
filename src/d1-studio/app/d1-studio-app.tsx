@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -37,6 +38,7 @@ import {
   count,
   duration,
   fitColumns,
+  foldsToPeek,
   nextPeek,
   noRowsLine
 } from './format'
@@ -203,6 +205,32 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
       setPeek(undefined)
     }
   }, [peek, peekRows])
+  // In ChatGPT, whose frame is never under 200 px (--mcp-app-min-height), a card folded under 200 px had a blank
+  // band under its SQL (C-01): it folds to the first rows that clear 200 px instead, as a long result arrives.
+  // Its caret, or "Show … more rows", opens the whole first page again. One or two rows fold as before.
+  const cardDispatch = useCallback<Dispatch<CardEvent>>(
+    (event) => {
+      const state = answer[0]
+      if (event.type === 'rows.toggle' && state.rows === 'open' && display !== 'fullscreen') {
+        if (peekRows !== undefined) {
+          setPeek(undefined)
+          return
+        }
+        const section = sectionRef.current
+        const rowsEl = section?.querySelector('.dq-rows')
+        const folded = cardHeight(section) - (rowsEl?.getBoundingClientRect().height ?? 0)
+        const leastFrame = Number.parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue('--mcp-app-min-height')
+        )
+        if (section && foldsToPeek(folded, leastFrame, peekable(state))) {
+          setPeek({ shown: state.shown, rows: 1, settled: false })
+          return
+        }
+      }
+      dispatchAnswer(event)
+    },
+    [answer, display, peekRows, dispatchAnswer]
+  )
   // Back from fullscreen: the card as it was inline, its SQL folded (its draft kept), focus on the ⛶.
   const was = useRef(display)
   useEffect(() => {
@@ -236,7 +264,7 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
         >
           <Card
             state={answer[0]}
-            dispatch={answer[1]}
+            dispatch={cardDispatch}
             env={env}
             peek={peekRows}
             onMore={() => setPeek(undefined)}

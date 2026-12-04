@@ -129,6 +129,15 @@ export function arrivalRows(rows: number, folded: number): 'all' | 'peek' | 'fol
   return rows > 0 && folded > 0 && folded < SHORT_CARD_PX ? 'peek' : 'folded'
 }
 
+/**
+ * Whether folding the inline card shows its first rows instead (C-01): in a host whose frame is never shorter than
+ * `leastFrame` px (ChatGPT's 200), when the card folded to `folded` px would leave a blank band under its SQL, and
+ * the open page of `page` rows has enough to leave some behind "Show … more rows". Elsewhere a card folds to its SQL.
+ */
+export function foldsToPeek(folded: number, leastFrame: number, page: number): boolean {
+  return leastFrame > 0 && folded > 0 && folded < Math.max(leastFrame, SHORT_CARD_PX) && page >= 3
+}
+
 /** The card opened on its first rows only, to clear SHORT_CARD_PX: how many, for which read, measured yet. */
 export type Peek = { readonly shown: unknown; readonly rows: number; readonly settled: boolean }
 

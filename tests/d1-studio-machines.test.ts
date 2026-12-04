@@ -3,6 +3,7 @@ import type { D1Outcome, D1Query } from '../src/d1-studio/contract'
 import {
   arrivalRows,
   fitColumns,
+  foldsToPeek,
   nextPeek,
   noRowsLine,
   serializeRows
@@ -184,6 +185,24 @@ describe('noRowsLine', () => {
     expect(noRowsLine(1204)).toBe('No rows matched (1,204 read).')
     expect(noRowsLine(0)).toBe('No rows matched.')
     expect(noRowsLine(null)).toBe('No rows matched.')
+  })
+})
+
+describe('foldsToPeek (C-01: folding in ChatGPT leaves no blank band)', () => {
+  it('shows the first rows when the folded card would be under ChatGPT’s 200 px frame', () => {
+    expect(foldsToPeek(130, 200, 4)).toBe(true)
+  })
+
+  it('folds to the SQL where the host has no least frame (Claude, fullscreen)', () => {
+    expect(foldsToPeek(130, 0, 4)).toBe(false)
+  })
+
+  it('folds to the SQL when the folded card already clears 200 px', () => {
+    expect(foldsToPeek(212, 200, 4)).toBe(false)
+  })
+
+  it('folds as before for one or two rows, which leave nothing behind "Show … more rows"', () => {
+    expect(foldsToPeek(130, 200, 2)).toBe(false)
   })
 })
 
