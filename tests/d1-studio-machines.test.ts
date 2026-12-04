@@ -3,6 +3,7 @@ import type { D1Outcome, D1Query } from '../src/d1-studio/contract'
 import {
   arrivalRows,
   fitColumns,
+  flexColumn,
   foldsToPeek,
   nextPeek,
   noRowsLine,
@@ -220,6 +221,16 @@ describe('foldedRunLine (C-03: the line under a folded query)', () => {
 
   it('says nothing when there was no Run', () => {
     expect(foldedRunLine({ status: 'idle' })).toBeUndefined()
+  })
+})
+
+describe('flexColumn (C-05: a numbers-only table keeps its widths)', () => {
+  it('gives way on the first text column', () => {
+    expect(flexColumn(3, [[1, 'runs', 'x']])).toBe(1)
+  })
+
+  it('has none for a one-column count, so the spacer takes the rest and the number stays under its name', () => {
+    expect(flexColumn(1, [[8]])).toBe(-1)
   })
 })
 

@@ -38,6 +38,7 @@ import {
   count,
   duration,
   fitColumns,
+  flexColumn,
   foldsToPeek,
   nextPeek,
   noRowsLine
@@ -2399,12 +2400,14 @@ export function Grid({
     [columns, widthRows]
   )
   const digits = count(total ?? offset + rows.length).length
-  // The inline table's column that gives way: the first text column (a name, a title), never a number.
   const fitting = !!fit
   const flex = useMemo(
-    () => (fitting ? columns.findIndex((_, i) => columnType(widthRows, i) === 'TEXT') : -1),
+    () => (fitting ? flexColumn(columns.length, widthRows) : -1),
     [columns, widthRows, fitting]
   )
+  // With no column to give way (the console, or only numbers inline) an empty last column takes the rest of the
+  // width, so the columns keep their own widths and a number stays under its name (C-05).
+  const spacer = flex === -1
   const [fitted, setFitted] = useState(() =>
     fit ? Math.min(fit.max, columns.length) : columns.length
   )
@@ -2556,6 +2559,7 @@ export function Grid({
                   </th>
                 )
               })}
+              {spacer && <th className="dq-spacer" aria-hidden="true" />}
             </tr>
           </thead>
           <tbody>
@@ -2584,6 +2588,7 @@ export function Grid({
                       </td>
                     )
                   )}
+                  {spacer && <td className="dq-spacer" aria-hidden="true" />}
                 </tr>
               )
             })}
@@ -2595,6 +2600,7 @@ export function Grid({
                   // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- See above.
                   <td key={c} />
                 ))}
+                {spacer && <td className="dq-spacer" />}
               </tr>
             )}
           </tbody>

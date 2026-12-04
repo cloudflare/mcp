@@ -828,6 +828,12 @@ button.dq-glyph {
 .dq-grid td:last-child {
   border-right: 0;
 }
+/* The empty last column of a table with no column that gives way (TableGrid's spacer, C-05): it takes the rest of
+   the width, so the columns keep their own and a number stays under its name. */
+.dq-grid .dq-spacer {
+  width: 100%;
+  padding: 0;
+}
 .dq-grid tbody tr:last-child td {
   border-bottom: 0;
 }

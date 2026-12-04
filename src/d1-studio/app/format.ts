@@ -79,6 +79,16 @@ export function columnType(rows: ReadonlyArray<ReadonlyArray<D1Cell>>, column: n
 }
 
 /**
+ * The inline table's column that gives way to an ellipsis: the first text column (a name, a title), never a
+ * number. -1 when there is none, and the table ends in an empty column that takes the rest of the width instead.
+ */
+export function flexColumn(columns: number, rows: ReadonlyArray<ReadonlyArray<D1Cell>>): number {
+  return Array.from({ length: columns }, (_, i) => i).findIndex(
+    (i) => columnType(rows, i) === 'TEXT'
+  )
+}
+
+/**
  * How many of a result's columns the inline table shows in `width` px: from
  * the left, at most `max`, while they fit beside the gutter. A column is as
  * wide as its name or its widest value (in mono characters of `ch` px, as
