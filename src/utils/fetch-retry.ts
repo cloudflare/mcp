@@ -181,7 +181,13 @@ export async function fetchWithRetry(
           `fetchWithRetry: 429${caller} url=${url} on attempt ${attempt + 1}/${opts.maxRetries + 1}, ` +
             `retrying in ${Math.round(delay)}ms${hints}`
         )
-        await sleep(delay, signal)
+        try {
+          await sleep(delay, signal)
+        } catch {
+          // The caller's deadline or cancel cut the wait short: the 429 is still the answer, so
+          // the caller can say how long the server asked to wait.
+          return response
+        }
       }
     } catch (error) {
       if (signal?.aborted) {
