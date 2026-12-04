@@ -235,6 +235,9 @@ export function apiReader(
 ): ApiReader {
   const base = env.CLOUDFLARE_API_BASE.replace(/\/$/, '')
   const basePath = new URL(base).pathname
+  // How a refused or failed read's body appears in its tool error, for every kind of read: an
+  // empty part is left out of the text. A successful read's text is never used.
+  const errorBody = (body: unknown) => (withoutErrorBody ? '' : truncateResponse(body))
   const send = async (path: string, init: ReadRequest & { method: string }) => {
     try {
       return await fetchWithRetry(
@@ -287,8 +290,7 @@ export function apiReader(
         body
       },
       rateLimitNotes(response),
-      // An empty body part is left out of the error's text; a success's text is never used.
-      { ...context, formatResult: withoutErrorBody ? () => '' : truncateResponse }
+      { ...context, formatResult: errorBody }
     )
     if (result.isError) {
       // A list emptied by permission is reported as the refusal it is.
@@ -334,7 +336,7 @@ export function apiReader(
       const result = apiCallResult(
         { ...call, template: match.template, permissions, status: response.status, body },
         rateLimitNotes(response),
-        { ...context, formatResult: truncateResponse }
+        { ...context, formatResult: errorBody }
       )
       if (result.isError) {
         throw new ApiReadError(result, refused?.status ?? response.status)
@@ -366,7 +368,7 @@ export function apiReader(
         : undefined
       const text = [
         `Cloudflare API error: POST /graphql returned HTTP ${response.status} with ${(body?.data ?? null) === null ? 'no data' : 'partial data'}.`,
-        truncateResponse(messages),
+        errorBody(messages),
         authorization && explainRefusal(403, authorization)
       ]
         .filter(Boolean)
