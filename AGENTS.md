@@ -192,7 +192,7 @@ Its states are explicit reducers in `app/machines.ts` (card, run, copy; the cons
 
 Apps are served only to a client that declares them (`src/mcp-apps/capability.ts`): a 2026-07-28 request whose `_meta` envelope lists `text/html;profile=mcp-app` under `extensions["io.modelcontextprotocol/ui"].mimeTypes`, as the Apps spec asks ("Servers SHOULD check client capabilities before registering UI-enabled tools"). `mcp-handler.ts` parses the body once more to decide (`RequestContext.mcpApps`) and hands it to `isLegacyRequest`. The MIME type is compared ignoring whitespace and case. A 2025-era request sends capabilities only in `initialize`, which this stateless server never sees again, so it always counts as not declaring them, and a 2025-era host that renders Apps loses them (accepted); in production (November 2026) 98% of `tools/list` requests, and nearly all of Claude's and ChatGPT's, were 2026-07-28. For any other client:
 
-- Each App's tool is listed as a plain tool, with no `_meta.ui` or `ui/resourceUri` (`withoutAppView`). Its JSON text result is the spec's text-only fallback.
+- Each App's tool is listed as a plain tool (`McpApp.textTool`): no `_meta.ui` or `ui/resourceUri`, and the App's required `descriptionWithoutView`, which promises no diagram, table or card. Its text result is the App's required `textResult`, the spec's text-only fallback, with no view to refer to.
 - Code Mode doesn't register the `appTools`, so they are neither listed nor callable (about 25 KB: Code Mode's `tools/list` goes from ~46 KB to ~21 KB). The direct tools list every generated tool anyway.
 - `resources/list` leaves out the `ui://` pages; `resources/read` still serves them, since they are static.
 
