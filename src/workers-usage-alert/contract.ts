@@ -19,7 +19,7 @@ export const DailyRequestsSchema = DaySchema
  * the limit and email with this guidance only in the tool description.
  */
 export const USAGE_ALERT_NEXT_STEP =
-  'Reply bottom line first (BLUF): the first sentence is the suggested threshold and whether it would have emailed in the history, such as “I’d alert at about 1.35B requests in 7 days; that never happened in the last 89 days.” If a limitation says the number the user named was replaced, that is the first sentence instead. Then one sentence at most of context, such as the typical period or an existing alert. Where the App shows, the user sets the threshold and email on the card and clicks Create alert, which creates it: end by pointing to the card, without a question. Where no App shows, ask for the limit and email.'
+  'Reply bottom line first (BLUF): the first sentence is the suggested threshold and whether it would have emailed in the history, such as “I’d alert at about 1.35B requests in 7 days; that never happened in the last 89 days.” If a limitation says the number the user named was replaced, that is the first sentence instead. Then one sentence at most of context, such as the typical period or an existing alert.'
 
 /** The fields every Workers threshold alert's result starts and ends with. */
 const head = previewHead

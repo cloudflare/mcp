@@ -27,6 +27,7 @@ const round = (n: number | null) => (n === null ? null : Math.round(n))
 
 /** `metric: workers_requests_last_7_days`: an hourly monitor on a rolling week. */
 export const workersRequestsLast7Days: ThresholdVariant<UsageAlertInput, UsageAlertPreview> = {
+  kind: 'usage_alert:workers_requests_last_7_days',
   preset: WORKERS_REQUESTS_MONITOR,
   related: WORKERS_PRESETS,
   limitations: [
@@ -52,11 +53,12 @@ export const workersRequestsLast7Days: ThresholdVariant<UsageAlertInput, UsageAl
 
 /** `metric: workers_requests_billing_period`: a `billing_usage_alert` on `worker_requests` by calendar month. */
 export const workersRequestsBillingPeriod: ThresholdVariant<UsageAlertInput, UsageAlertPreview> = {
+  kind: 'usage_alert:workers_requests_billing_period',
   preset: WORKERS_REQUESTS_BILLING,
   related: WORKERS_PRESETS,
   limitations: [
-    'The chart is Workers analytics by calendar month. Billing counts requests in the billing period, which can start on another day, and its free allowance applies there; the alert’s count is billing’s.',
-    'Workers analytics keep 89 complete days, so at most two whole months are charted.',
+    'The history is Workers analytics by calendar month. Billing counts requests in the billing period, which can start on another day, and its free allowance applies there; the alert’s count is billing’s.',
+    'Workers analytics keep 89 complete days, so it holds at most two whole months.',
     'The threshold is a request count, not dollar cost. The alert sends email; it isn’t a spending limit and never blocks traffic.'
   ],
   readHistory: readWorkersRequests,

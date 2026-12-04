@@ -5,7 +5,7 @@ export { ExistingAlertSchema }
 
 /** What the model does next, in the result it reads. */
 export const R2_STORAGE_ALERT_NEXT_STEP =
-  'Reply bottom line first (BLUF): the first sentence is the suggested threshold in TB or GB and whether a month in the history would have passed it, such as “I’d alert at about 1.5 TB of billed storage; no month in the last 89 days reached it.” If a limitation says the amount the user named was replaced, that is the first sentence instead. Then one sentence at most of context, such as the typical month or an existing alert. Name each amount as the card does: summary.thisMonth is “billed so far” this month (each day’s peak ÷ 30, summed, so it grows through the month) and summary.storedNow is “stored now”; never give either as just “storage”. Where the App shows, the user sets the threshold and email on the card and clicks Create alert, which creates it: end by pointing to the card, without a question. Where no App shows, ask for the amount and email.'
+  'Reply bottom line first (BLUF): the first sentence is the suggested threshold in TB or GB and whether a month in the history would have passed it, such as “I’d alert at about 1.5 TB of billed storage; no month in the last 89 days reached it.” If a limitation says the amount the user named was replaced, that is the first sentence instead. Then one sentence at most of context, such as the typical month or an existing alert. Name each amount as the result does: summary.thisMonth is “billed so far” this month (each day’s peak ÷ 30, summed, so it grows through the month) and summary.storedNow is “stored now”; never give either as just “storage”.'
 
 export const R2StorageAlertPreviewSchema = z.object({
   kind: z.literal('usage_alert:r2_storage_billing_period'),

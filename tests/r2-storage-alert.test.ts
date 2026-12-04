@@ -220,7 +220,7 @@ describe.each([
   it('names a replaced amount in bytes and TB for the model', async () => {
     const result = await call({ as_of: AS_OF, limit: 1 })
     expect(JSON.stringify(result?.structuredContent?.limitations)).toContain(
-      'not at the number named (1 bytes'
+      'not the number named (1 bytes'
     )
   })
 

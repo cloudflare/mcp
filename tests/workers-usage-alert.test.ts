@@ -12,7 +12,9 @@ import {
 } from '../src/threshold-alert/create'
 import type { Tool } from '@modelcontextprotocol/server'
 import { deriveModel, fitTop, replayEmails, rolling7, type Day } from '../src/threshold-alert/model'
-import { monitorPolicy } from '../src/threshold-alert/presets'
+import { monitorPolicy, WORKERS_REQUESTS_MONITOR } from '../src/threshold-alert/presets'
+import { WITH_VIEW_ENDING, WITHOUT_VIEW_ENDING } from '../src/threshold-alert/define'
+import { USAGE_ALERT_TOOL_CONFIG } from '../src/usage-alert/contract'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, modernMcpRequest, parseMcpResult } from './helpers/mcp'
@@ -27,6 +29,9 @@ const ALERTING = `${API_BASE}/accounts/${ACCOUNT}/alerting/v3`
 const ALERTING_PERMISSIONS = { 'x-api-token-group': ['Notifications Read'] }
 
 const AS_OF = '2026-11-19'
+/** What only a view can show: none of it may reach a client without one (H8-01). */
+const CARD_WORDS =
+  /\b(card|chart|charted)\b|Create alert|App shows|\bdrag|\bthe line\b|(shown|card|table|diagram) above/i
 const WINDOWS = historyWindows(AS_OF)
 const row = (date: string, requests: number) => ({ sum: { requests }, dimensions: { date } })
 /** Every day of each window at `requests`, as GraphQL returns it: one alias per window. */
@@ -296,17 +301,56 @@ describe.each([
     const card = result?.structuredContent as Record<string, unknown>
     expect(card.days).toHaveLength(89)
     const text = JSON.parse(result?.content?.[0].text ?? '{}') as Record<string, unknown>
-    // Everything the model uses is there, the same as on the card.
-    const { days: _days, ...rest } = card
+    // Everything the model uses is there, the same as on the card, and only here the card's ending.
+    const { days: _days, nextStep, ...rest } = card
     expect(text).toMatchObject(rest)
+    expect(text.nextStep).toBe(`${String(nextStep)} ${WITH_VIEW_ENDING}`)
     expect(text.days).toEqual({ from: '2026-08-22', to: '2026-11-18', count: 89 })
+    expect(text).not.toHaveProperty('createRequest')
     expect(result?.content?.[0].text.length).toBeLessThan(JSON.stringify(card).length / 2)
   })
 
-  it('gives a client without Apps the whole result as text: it has no card', async () => {
+  it('gives a client without Apps the chat flow and the request to send, and no card (H8-01)', async () => {
     mockApi()
     const result = await call({ as_of: AS_OF }, url)
-    expect(JSON.parse(result?.content?.[0].text ?? '{}')).toEqual(result?.structuredContent)
+    const value = result?.structuredContent as Record<string, unknown>
+    const textContent = result?.content?.[0].text ?? ''
+    const text = JSON.parse(textContent) as Record<string, unknown>
+
+    const { days: _days, nextStep, ...rest } = value
+    expect(text).toMatchObject(rest)
+    expect(text.nextStep).toBe(`${String(nextStep)} ${WITHOUT_VIEW_ENDING}`)
+    // The suggested threshold, an email notification with EMAIL to fill in, never a block.
+    expect(text.createRequest).toEqual({
+      method: 'POST',
+      path: `/accounts/${ACCOUNT}/alerting/v3/policies`,
+      body: WORKERS_REQUESTS_MONITOR.policy(
+        ACCOUNT,
+        (value.summary as { suggestedLimit: number }).suggestedLimit,
+        'EMAIL'
+      )
+    })
+    const body = (text.createRequest as { body: Record<string, unknown> }).body
+    expect(body.mechanisms).toEqual({ email: [{ id: 'EMAIL' }] })
+    expect(body.alert_type).not.toBe('usage_block')
+    // Neither the text nor the value the client also gets talks about a card.
+    for (const said of [textContent, JSON.stringify(value)]) expect(said).not.toMatch(CARD_WORDS)
+  })
+
+  it('lists a client without Apps a description with no card in it (H8-01)', async () => {
+    const response = await exports.default.fetch(modernMcpRequest(TOKEN, 'tools/list', {}, { url }))
+    const tools = ((await parseMcpResult(response)) as { result: { tools: Tool[] } }).result.tools
+    const tool = tools.find((t) => t.name === 'usage_alert')
+    expect(tool?.description).toBe(USAGE_ALERT_TOOL_CONFIG.descriptionWithoutView)
+    expect(tool?.description).not.toMatch(CARD_WORDS)
+    expect(tool?.description).toContain('createRequest')
+    const listed = await exports.default.fetch(
+      modernMcpRequest(TOKEN, 'tools/list', {}, { url, mcpApps: true })
+    )
+    const withApps = ((await parseMcpResult(listed)) as { result: { tools: Tool[] } }).result.tools
+    expect(withApps.find((t) => t.name === 'usage_alert')?.description).toBe(
+      USAGE_ALERT_TOOL_CONFIG.description
+    )
   })
 })
 
@@ -584,6 +628,71 @@ describe.each([
         delete: { 'x-api-token-group': ['Notifications Write'] }
       }
     })
+  })
+
+  /** A client without Apps sends the result's createRequest, filled in, the one way its mode allows (H8-01). */
+  async function sendCreateRequest(): Promise<{ text: string; isError?: boolean }> {
+    mockApi()
+    const result = await call({ as_of: AS_OF }, url)
+    const { createRequest } = JSON.parse(result?.content?.[0].text ?? '{}') as {
+      createRequest: {
+        method: string
+        path: string
+        body: { mechanisms: { email: Array<{ id: string }> } }
+      }
+    }
+    const body = { ...createRequest.body, mechanisms: { email: [{ id: 'me@example.com' }] } }
+    const params =
+      mode === 'Code Mode'
+        ? {
+            name: 'execute',
+            arguments: {
+              code: `async () => cloudflare.request(${JSON.stringify({ method: createRequest.method, path: createRequest.path, body })})`
+            }
+          }
+        : { name: CREATE_POLICY_TOOL, arguments: { path: { account_id: ACCOUNT }, body } }
+    const response = await exports.default.fetch(
+      modernMcpRequest(TOKEN, 'tools/call', params, {
+        url: `${url}${url.includes('?') ? '&' : '?'}scopeChallenge=tool`
+      })
+    )
+    const parsed = (await parseMcpResult(response)) as {
+      result?: { content?: Array<{ text: string }>; isError?: boolean }
+    }
+    return { text: parsed.result?.content?.[0]?.text ?? '', isError: parsed.result?.isError }
+  }
+
+  it('sends a client without Apps the createRequest it filled in, as an ordinary write (H8-01)', async () => {
+    let sent: unknown
+    server.use(
+      http.post(`${ALERTING}/policies`, async ({ request }) => {
+        sent = await request.json()
+        return HttpResponse.json(cfSuccess({ id: 'n'.repeat(32) }))
+      })
+    )
+
+    const result = await sendCreateRequest()
+
+    expect(result.isError).toBeFalsy()
+    expect(sent).toMatchObject({
+      alert_type: 'custom_analytics',
+      mechanisms: { email: [{ id: 'me@example.com' }] }
+    })
+  })
+
+  it('explains a refused createRequest like any other write (H8-01)', async () => {
+    server.use(
+      http.post(`${ALERTING}/policies`, () =>
+        HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+          status: 403
+        })
+      )
+    )
+
+    const result = await sendCreateRequest()
+
+    expect(result.isError).toBe(true)
+    expect(result.text).toContain('Notifications Write')
   })
 
   it('lists the generated create, update and delete tools, for the App only in Code Mode', async () => {

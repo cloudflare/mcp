@@ -14,11 +14,12 @@ const round = (n: number | null) => (n === null ? null : Math.round(n))
 
 /** `metric: r2_storage_billing_period`. */
 export const r2StorageBillingPeriod: ThresholdVariant<UsageAlertInput, UsageAlertPreview> = {
+  kind: 'usage_alert:r2_storage_billing_period',
   preset: R2_STORAGE_BILLING,
   // Only R2 storage policies watch the same number.
   related: [R2_STORAGE_BILLING],
   limitations: [
-    'The chart is R2 Standard storage from R2 analytics: each day’s peak across every bucket, averaged by calendar month as billing averages it over the billing period. Billing’s period can start on another day and its free 10 GB-month applies there; the alert’s count is billing’s.',
+    'The history is R2 Standard storage from R2 analytics: each day’s peak across every bucket, averaged by calendar month as billing averages it over the billing period. Billing’s period can start on another day and its free 10 GB-month applies there; the alert’s count is billing’s.',
     'Infrequent Access storage, operations and egress aren’t counted.',
     'The threshold is an amount of storage in bytes (decimal: 1 TB is 10¹² bytes), not dollars. The alert sends email; it never deletes data or blocks uploads.'
   ],

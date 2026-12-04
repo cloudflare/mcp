@@ -408,7 +408,7 @@ describe.each([
       .suggestedLimit
     expect(suggested).toBeGreaterThan(10_000)
     expect(JSON.stringify(result?.structuredContent?.limitations)).toContain(
-      'not at the number named (10,000)'
+      'not the number named (10,000)'
     )
   })
 

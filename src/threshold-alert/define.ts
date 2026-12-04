@@ -29,6 +29,7 @@ import type { ListedSetting, ThresholdAlertPreset } from './presets'
 import type { ExistingAlert, ThresholdAlertInput } from './contract'
 import { exactNumber } from './units'
 
+import { DaySchema } from './contract'
 export { DaySchema, ExistingAlertSchema, thresholdAlertInput } from './contract'
 export type { ExistingAlert, ThresholdAlertInput } from './contract'
 
@@ -64,6 +65,8 @@ export type HistoryOutcome =
 
 /** One number a threshold alert tool serves: its preset, its history read and its result. */
 export interface ThresholdVariant<In, Out> {
+  /** The result's `kind`, so a result finds its variant again (`textResult`). */
+  readonly kind: string
   readonly preset: ThresholdAlertPreset
   /**
    * Presets whose policies count as already on this account, including this
@@ -88,6 +91,8 @@ export interface ThresholdAlertAppDefinition<Input extends z.ZodObject, Output e
   readonly name: string
   readonly title: string
   readonly description: string
+  /** The description for a client without the view: the same routing, and the chat flow instead of the card's. */
+  readonly descriptionWithoutView: string
   readonly annotations: ToolAnnotations
   readonly input: Input
   readonly output: Output
@@ -128,22 +133,85 @@ type Listed = ListedSetting & {
 /** The generated tools each target's writes use, which Code Mode lists for the App only. */
 const TARGET_TOOLS = { alerting_policy: alertingPolicyTools }
 
+/** How the reply ends where the view shows: the card makes the write. */
+export const WITH_VIEW_ENDING =
+  'The user sets the threshold and the email on the card and clicks Create alert, which creates it: end by pointing to the card, without a question. Don’t ask in chat for the limit or the email, and don’t create the alert yourself.'
+
+/** How the reply ends where no view shows: the chat makes the write, once the user has given both values. */
+export const WITHOUT_VIEW_ENDING =
+  'Then ask the user for the threshold and the email. For a different threshold, call this tool again with `limit`. Only once the user has given both, send `createRequest` with their email in place of EMAIL, as a write the user approves; never send it with EMAIL in it.'
+
+/** The fields of every threshold result the model text reads, whatever its variant. */
+const ModelFields = z.looseObject({
+  kind: z.string(),
+  nextStep: z.string(),
+  accountId: z.string(),
+  days: z.array(DaySchema),
+  summary: z.looseObject({ suggestedLimit: z.number().nullable() }),
+  alertAvailable: z.boolean().nullable()
+})
+
 /**
  * The result as the model reads it: everything but the daily series, which
  * only the chart draws. The model summarises the history from `summary` (the
  * descriptions ask it not to repeat the daily data), and re-reads the result
  * on every later turn, so 89 days of counts there are ~2 KB it never uses.
  * `days` becomes the range read, in the same place, so the model still knows
- * what the summary covers and that the card has the rest.
+ * what the summary covers. `ending` finishes `nextStep`: the output value
+ * itself says nothing about a card, since a client without the view gets it
+ * too (H8-01).
  */
-export function thresholdAlertModelText(value: { readonly days: ReadonlyArray<Day> }): string {
-  const { days } = value
-  const first = days.at(0)
-  const last = days.at(-1)
+function modelJson(
+  value: unknown,
+  ending: string,
+  extra: { readonly createRequest?: CreateRequest } = {}
+): string {
+  const fields = ModelFields.parse(value)
+  const first = fields.days.at(0)
+  const last = fields.days.at(-1)
   return JSON.stringify({
-    ...value,
-    days: first && last ? { from: first[0], to: last[0], count: days.length } : { count: 0 }
+    ...fields,
+    nextStep: `${fields.nextStep} ${ending}`,
+    days: first && last ? { from: first[0], to: last[0], count: fields.days.length } : { count: 0 },
+    ...extra
   })
+}
+
+/** The write that creates the alert without the card: the card's own Create body, with EMAIL to fill in. */
+interface CreateRequest {
+  readonly method: 'POST'
+  readonly path: string
+  readonly body: ReturnType<ThresholdAlertPreset['policy']>
+}
+
+/** The result's text where the view shows. */
+export function thresholdAlertModelText(value: unknown): string {
+  return modelJson(value, WITH_VIEW_ENDING)
+}
+
+/**
+ * The result's text where no view shows: the chat flow, and the request that
+ * creates the alert at the suggested threshold with EMAIL for the recipient,
+ * the same body the card's Create sends (an email notification, never a
+ * block). Left out when there's no suggestion (too little history) or the
+ * account can't have the alert.
+ */
+export function thresholdAlertTextResult(
+  presetFor: (kind: string) => ThresholdAlertPreset | undefined,
+  value: unknown
+): string {
+  const fields = ModelFields.parse(value)
+  const preset = presetFor(fields.kind)
+  const limit = fields.summary.suggestedLimit
+  const createRequest: CreateRequest | undefined =
+    preset && limit !== null && fields.alertAvailable !== false
+      ? {
+          method: 'POST',
+          path: `/accounts/${fields.accountId}/alerting/v3/policies`,
+          body: preset.policy(fields.accountId, limit, 'EMAIL')
+        }
+      : undefined
+  return modelJson(value, WITHOUT_VIEW_ENDING, createRequest ? { createRequest } : {})
 }
 
 /** The account's name from the session's account list, when the list has it. */
@@ -289,12 +357,12 @@ export function defineThresholdAlertApp<Input extends z.ZodObject, Output extend
     const named = limit !== undefined && (monthly || limit > model.peak)
     if (limit !== undefined && monthly && limit <= model.peak) {
       limitations.push(
-        `The busiest ${preset.copy.bucket} charted (${n(model.peak)}, counting this ${preset.copy.bucket} projected to its end) is at or above ${n(limit)}, so this alert would email in a ${preset.copy.bucket} like it. Say so in one sentence.`
+        `The busiest ${preset.copy.bucket} in the history (${n(model.peak)}, counting this ${preset.copy.bucket} projected to its end) is at or above ${n(limit)}, so this alert would email in a ${preset.copy.bucket} like it. Say so in one sentence.`
       )
     }
     if (limit !== undefined && !named) {
       limitations.push(
-        `The line starts a tenth above the busiest ${preset.copy.bucket}, not at the number named (${n(limit)}): that number is at or below the busiest ${preset.copy.bucket} (${n(model.peak)}), so it would already have emailed. Lead with this in one sentence and point to the card, where the user drags the line; don't ask for a number in chat.`
+        `The suggested threshold is a tenth above the busiest ${preset.copy.bucket}, not the number named (${n(limit)}): that number is at or below the busiest ${preset.copy.bucket} (${n(model.peak)}), so it would already have emailed. Lead with this in one sentence.`
       )
     }
     // A number above the line's range is kept: the card shows it above the chart (R1-03), so the reply leads with
@@ -302,7 +370,7 @@ export function defineThresholdAlertApp<Input extends z.ZodObject, Output extend
     const clamped = named ? Math.max(limit, model.minLimit) : null
     if (clamped !== null && limit !== undefined && clamped !== limit) {
       limitations.push(
-        `The line starts at ${n(clamped)}, not at the number named (${n(limit)}): that is the lowest the card's line reaches for this history. Say so in one sentence.`
+        `The suggested threshold is ${n(clamped)}, not the number named (${n(limit)}): that is the lowest threshold this history supports. Say so in one sentence.`
       )
     }
     const suggested = clamped ?? model.suggested
@@ -335,6 +403,7 @@ export function defineThresholdAlertApp<Input extends z.ZodObject, Output extend
     name: toolName,
     title: definition.title,
     description: definition.description,
+    descriptionWithoutView: definition.descriptionWithoutView,
     annotations: definition.annotations,
     input: definition.input,
     output: definition.output,
@@ -344,6 +413,11 @@ export function defineThresholdAlertApp<Input extends z.ZodObject, Output extend
     // Only the bodies one of its cards builds, on policies its presets recognise: see `presetWriteRefusal`.
     appToolCallRefusal: (name, args, { reader }) => presetWriteRefusal(presets, name, args, reader),
     modelText: thresholdAlertModelText,
+    textResult: (value) =>
+      thresholdAlertTextResult(
+        (kind) => definition.variants.find((v) => v.kind === kind)?.preset,
+        value
+      ),
     run: collect
   })
 }
