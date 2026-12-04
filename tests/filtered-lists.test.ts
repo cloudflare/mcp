@@ -49,6 +49,55 @@ beforeEach(async () => {
           'x-api-token-group': ['Access: Apps and Policies Read', 'Access: Apps and Policies Write']
         }
       },
+      '/accounts/{account_id}/d1/database': {
+        get: {
+          summary: 'List D1 Databases',
+          'x-api-token-group': [
+            'D1 Metadata Read',
+            'AI Search Index Engine',
+            'D1 Read',
+            'D1 Write'
+          ],
+          'x-forge-oauth-scopes': ['d1.metadata_read', 'd1.read', 'd1.write', 'ai-search.index'],
+          parameters: [{ name: 'account_id', in: 'path', required: true }]
+        }
+      },
+      '/accounts/{account_id}/logs/explorer/datasets': {
+        get: {
+          summary: 'List account datasets',
+          'x-api-token-group': [
+            'Observability Write',
+            'Observability Read',
+            'Logs Write',
+            'Logs Read'
+          ],
+          'x-forge-oauth-scopes': [
+            'account-logs.read',
+            'observability.read',
+            'account-logs.write',
+            'observability.write'
+          ],
+          parameters: [{ name: 'account_id', in: 'path', required: true }]
+        }
+      },
+      '/zones/{zone_id}/logs/explorer/datasets': {
+        get: {
+          summary: 'List zone datasets',
+          'x-api-token-group': [
+            'Observability Write',
+            'Observability Read',
+            'Logs Write',
+            'Logs Read'
+          ],
+          'x-forge-oauth-scopes': [
+            'logs.read',
+            'observability.read',
+            'logs.write',
+            'observability.write'
+          ],
+          parameters: [{ name: 'zone_id', in: 'path', required: true }]
+        }
+      },
       '/accounts/{account_id}/members': {
         get: {
           summary: 'List Members',

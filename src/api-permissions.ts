@@ -37,11 +37,8 @@ const NonEmptyStrings = z.array(z.string().min(1)).min(1)
 /**
  * The API token permissions an operation accepts, from its `x-api-token-group`.
  * Any one of them is enough.
- *
- * @param operation - The operation, or anything carrying its `x-api-token-group`.
- * @returns The permission names, or `undefined` when the spec lists none.
  */
-export function acceptedPermissions(
+function acceptedPermissions(
   operation: { readonly 'x-api-token-group'?: unknown } | undefined
 ): Array<string> | undefined {
   const labels = NonEmptyStrings.safeParse(operation?.['x-api-token-group'])
@@ -51,11 +48,8 @@ export function acceptedPermissions(
 /**
  * The OAuth scopes an operation accepts, from its `x-forge-oauth-scopes`.
  * Preserves the spec's least-to-most-privileged order; any one of them is enough.
- *
- * @param operation - The operation, or anything carrying its `x-forge-oauth-scopes`.
- * @returns The scope IDs, or `undefined` when the spec lists none.
  */
-export function acceptedOAuthScopes(
+function acceptedOAuthScopes(
   operation: { readonly 'x-forge-oauth-scopes'?: unknown } | undefined
 ): Array<string> | undefined {
   const scopes = NonEmptyStrings.safeParse(operation?.['x-forge-oauth-scopes'])
@@ -142,14 +136,12 @@ const INTERNAL_SCOPES_BY_PERMISSION: ReadonlyMap<string, ReadonlyArray<string>> 
  * Spec permission names that drifted from the catalog's, used only when an
  * endpoint lacks `x-forge-oauth-scopes`. `/zones` uses the dashboard's
  * "Zone > Zone > Read" style (`Zone Zone Read`, `Zone Zone Edit`, and
- * `Zone DNS Edit`), and Browser Rendering was renamed Browser Run.
+ * `Zone DNS Edit`).
  */
 const PERMISSION_ALIASES: ReadonlyMap<string, string> = new Map([
   ['Zone Zone Read', 'Zone Read'],
   ['Zone Zone Edit', 'Zone Write'],
-  ['Zone DNS Edit', 'DNS Write'],
-  ['Browser Rendering Read', 'Browser Run Read'],
-  ['Browser Rendering Write', 'Browser Run Write']
+  ['Zone DNS Edit', 'DNS Write']
 ])
 
 /** The catalog scopes named after a spec permission. */
@@ -225,6 +217,21 @@ export function findOperation<Operation>(
   }
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The cached operation comes from the caller's typed paths.
   return best && { template: best.entry.template, operation: best.entry.operation as Operation }
+}
+
+const ACCOUNT_OR_ZONE_PREFIX = '/{account_or_zone}/{account_or_zone_id}'
+
+/**
+ * Resolve a tool's path template to its concrete key in `permissions.json`:
+ * `/{account_or_zone}/{account_or_zone_id}/…` becomes `/accounts/{account_id}/…`
+ * or `/zones/{zone_id}/…` according to the request `path`.
+ */
+export function concreteTemplate(template: string, path: string): string {
+  if (!template.startsWith(ACCOUNT_OR_ZONE_PREFIX)) {
+    return template
+  }
+  const rest = template.slice(ACCOUNT_OR_ZONE_PREFIX.length)
+  return path.startsWith('/zones/') ? `/zones/{zone_id}${rest}` : `/accounts/{account_id}${rest}`
 }
 
 const MAX_LISTED = 8

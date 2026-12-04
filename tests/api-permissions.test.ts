@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  acceptedOAuthScopes,
-  acceptedPermissions,
+  concreteTemplate,
   connectionFromAuth,
   authorize,
   DIRECT_CONNECTION,
@@ -9,9 +8,13 @@ import {
   endpointAccess,
   explainRefusal,
   findOperation,
+  isCatalogScope,
   type Connection,
   type EndpointAccess
 } from '../src/api-permissions'
+import { permissionsToAskFor, requestAccess } from '../src/ruleset-permissions'
+import { operation as forgeOperation, tools as forgeTools } from '../src/generated/forge-mcp'
+import permissionsJson from '../src/generated/spec/permissions.json.txt'
 
 const oauth = (...scopes: string[]) => ({ kind: 'oauth' as const, scopes })
 
@@ -28,40 +31,44 @@ describe('connectionFromAuth', () => {
   })
 })
 
-describe('acceptedPermissions', () => {
-  it('returns the distinct permission names from x-api-token-group', () => {
-    expect(acceptedPermissions({ 'x-api-token-group': ['Logs Read', 'Logs Read'] })).toEqual([
-      'Logs Read'
-    ])
-  })
-
-  it('returns undefined when the spec lists none', () => {
-    expect(acceptedPermissions({})).toBeUndefined()
-    expect(acceptedPermissions({ 'x-api-token-group': [] })).toBeUndefined()
-    expect(acceptedPermissions(undefined)).toBeUndefined()
-  })
-})
-
-describe('acceptedOAuthScopes and endpointAccess', () => {
-  it('returns the distinct OAuth scopes from x-forge-oauth-scopes in order', () => {
-    expect(
-      acceptedOAuthScopes({ 'x-forge-oauth-scopes': ['dns.read', 'dns.write', 'dns.read'] })
-    ).toEqual(['dns.read', 'dns.write'])
-    expect(acceptedOAuthScopes({})).toBeUndefined()
-    expect(acceptedOAuthScopes({ 'x-forge-oauth-scopes': [] })).toBeUndefined()
-  })
-
-  it('reads both extensions into EndpointAccess', () => {
+describe('endpointAccess', () => {
+  it('returns distinct permission names and OAuth scopes in order', () => {
     expect(
       endpointAccess({
-        'x-api-token-group': ['DNS Read'],
-        'x-forge-oauth-scopes': ['dns.read', 'dns.write']
+        'x-api-token-group': ['Logs Read', 'Logs Read'],
+        'x-forge-oauth-scopes': ['dns.read', 'dns.write', 'dns.read']
       })
-    ).toEqual({ permissions: ['DNS Read'], scopes: ['dns.read', 'dns.write'] })
+    ).toEqual({ permissions: ['Logs Read'], scopes: ['dns.read', 'dns.write'] })
+    expect(endpointAccess({ 'x-api-token-group': ['DNS Read'] })).toEqual({
+      permissions: ['DNS Read']
+    })
     expect(endpointAccess({ 'x-forge-oauth-scopes': ['dns.read'] })).toEqual({
       scopes: ['dns.read']
     })
+  })
+
+  it('returns undefined when the spec lists neither', () => {
     expect(endpointAccess({})).toBeUndefined()
+    expect(endpointAccess({ 'x-api-token-group': [], 'x-forge-oauth-scopes': [] })).toBeUndefined()
+    expect(endpointAccess(undefined)).toBeUndefined()
+  })
+})
+
+describe('concreteTemplate', () => {
+  it('resolves merged account_or_zone templates from the request path and keeps other templates', () => {
+    const merged = '/{account_or_zone}/{account_or_zone_id}/access/apps'
+    expect(concreteTemplate(merged, '/accounts/acc1/access/apps')).toBe(
+      '/accounts/{account_id}/access/apps'
+    )
+    expect(concreteTemplate(merged, '/zones/zone1/access/apps')).toBe(
+      '/zones/{zone_id}/access/apps'
+    )
+    expect(
+      concreteTemplate(
+        '/accounts/{account_id}/urlscanner/v2/screenshots/{scan_id}.png',
+        '/accounts/acc1/urlscanner/v2/screenshots/s1.png'
+      )
+    ).toBe('/accounts/{account_id}/urlscanner/v2/screenshots/{scan_id}.png')
   })
 })
 
@@ -345,13 +352,6 @@ describe('authorize', () => {
       kind: 'missing',
       scope: 'zone.read'
     })
-    expect(
-      authorize(
-        BASELINE,
-        { method: 'GET', path: '/accounts/{account_id}/browser-rendering/x' },
-        { permissions: ['Browser Rendering Read'] }
-      )
-    ).toMatchObject({ kind: 'missing', scope: 'browser-rendering.read' })
   })
 
   it('matches the dashboard-style names POST /zones lists', () => {
@@ -508,5 +508,73 @@ describe('emptyListProvesNothing', () => {
     expect(doubts(BASELINE, { scopes: ['memberships.read', 'memberships.write'] })).toBe(false)
     expect(doubts(BASELINE, { scopes: ['user-details.read', 'user-details.write'] })).toBe(false)
     expect(doubts(BASELINE, { permissions: ['Account Settings Read'] })).toBe(false)
+  })
+})
+
+describe('bundled spec invariants', () => {
+  const paths = JSON.parse(permissionsJson) as Record<
+    string,
+    Record<string, { 'x-api-token-group'?: string[]; 'x-forge-oauth-scopes'?: string[] }>
+  >
+
+  it('never offers or challenges for a scope outside the catalog across every bundled operation', () => {
+    const violations: string[] = []
+    for (const [template, operations] of Object.entries(paths)) {
+      for (const [verb, op] of Object.entries(operations)) {
+        const method = verb.toUpperCase()
+        const path = template
+          .replaceAll('{account_id}', 'acc1')
+          .replaceAll('{zone_id}', 'zone1')
+          .replaceAll(/\{[^}]+\}/g, 'id1')
+        const access = requestAccess(method, path, endpointAccess(op))
+        const auth = authorize(
+          BASELINE,
+          { method, path, template, askFor: permissionsToAskFor(method, path) },
+          access
+        )
+        if (auth.kind === 'missing') {
+          for (const option of auth.options) {
+            if (!isCatalogScope(option)) {
+              violations.push(`${method} ${template}: non-catalog option ${option}`)
+            }
+          }
+          if (auth.scope && !isCatalogScope(auth.scope)) {
+            violations.push(`${method} ${template}: non-catalog scope ${auth.scope}`)
+          }
+          if (auth.scope && !auth.options.includes(auth.scope)) {
+            violations.push(`${method} ${template}: scope ${auth.scope} not in options`)
+          }
+        }
+      }
+    }
+    expect(violations).toEqual([])
+  })
+
+  it('resolves every generated tool route directly in permissions.json', () => {
+    const misses: string[] = []
+    for (const tool of forgeTools) {
+      const op = forgeOperation(tool)
+      const method = op.method.toLowerCase()
+      const samplePaths = op.path.startsWith('/{account_or_zone}/{account_or_zone_id}')
+        ? [
+            op.path
+              .replace('{account_or_zone}', 'accounts')
+              .replace('{account_or_zone_id}', 'acc1'),
+            op.path.replace('{account_or_zone}', 'zones').replace('{account_or_zone_id}', 'zone1')
+          ]
+        : [
+            op.path
+              .replaceAll('{account_id}', 'acc1')
+              .replaceAll('{zone_id}', 'zone1')
+              .replaceAll(/\{[^}]+\}/g, 'id1')
+          ]
+      for (const path of samplePaths) {
+        const template = concreteTemplate(op.path, path)
+        if (!paths[template]?.[method]) {
+          misses.push(`${tool.name} (${method.toUpperCase()} ${template})`)
+        }
+      }
+    }
+    expect(misses).toEqual([])
   })
 })

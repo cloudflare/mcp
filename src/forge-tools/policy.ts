@@ -17,6 +17,3 @@ export const ACCOUNT_OR_ZONE_ID_DESCRIPTION = `The account or zone ID that accou
 
 /** The extension a tool's accepted API token permissions are kept under. */
 export const PERMISSIONS_EXTENSION = 'x-api-token-group'
-
-/** The extension a tool's accepted OAuth scopes are kept under. */
-export const OAUTH_SCOPES_EXTENSION = 'x-forge-oauth-scopes'

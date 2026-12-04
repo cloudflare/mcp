@@ -4,8 +4,7 @@ import {
   ZONE_PHASE_PERMISSIONS,
   ZONE_RULESET_PERMISSIONS,
   permissionsToAskFor,
-  requestAccess,
-  requestPermissions
+  requestAccess
 } from '../src/ruleset-permissions'
 
 const oauth = (...scopes: string[]) => ({ kind: 'oauth' as const, scopes })
@@ -36,57 +35,73 @@ const SPEC_READ = [
 ]
 const SPEC_WRITE = SPEC_READ.filter((permission) => permission.endsWith(' Write'))
 
-describe('requestPermissions', () => {
-  it('replaces the spec’s permissions with the phase’s for a zone entry point', () => {
-    expect(requestPermissions('GET', CACHE_RULES, SPEC_READ)).toEqual([
-      'Cache Settings Read',
-      'Cache Settings Write'
-    ])
-    expect(requestPermissions('PUT', CACHE_RULES, SPEC_WRITE)).toEqual(['Cache Settings Write'])
+describe('requestAccess', () => {
+  const SPEC_ACCESS = {
+    permissions: SPEC_READ,
+    scopes: ['cache-settings.read', 'account-rulesets.read', 'zone-waf.read']
+  }
+
+  it('replaces the spec’s permissions and polluted scopes with the phase’s for a zone entry point', () => {
+    expect(requestAccess('GET', CACHE_RULES, SPEC_ACCESS)).toEqual({
+      permissions: ['Cache Settings Read', 'Cache Settings Write']
+    })
+    expect(requestAccess('PUT', CACHE_RULES, { permissions: SPEC_WRITE })).toEqual({
+      permissions: ['Cache Settings Write']
+    })
+    expect(
+      authorize(
+        oauth('account-rulesets.read'),
+        { method: 'GET', path: CACHE_RULES, template: ENTRYPOINT_TEMPLATE },
+        requestAccess('GET', CACHE_RULES, SPEC_ACCESS)
+      )
+    ).toMatchObject({ kind: 'missing', scope: 'cache-settings.read' })
   })
 
   it('covers the entry point’s versions', () => {
     expect(
-      requestPermissions(
-        'GET',
-        `${ZONE}/rulesets/phases/http_ratelimit/entrypoint/versions/3`,
-        SPEC_READ
-      )
-    ).toEqual(['Zone WAF Read', 'Zone WAF Write', 'Account WAF Read', 'Account WAF Write'])
+      requestAccess('GET', `${ZONE}/rulesets/phases/http_ratelimit/entrypoint/versions/3`, {
+        permissions: SPEC_READ
+      })
+    ).toEqual({
+      permissions: ['Zone WAF Read', 'Zone WAF Write', 'Account WAF Read', 'Account WAF Write']
+    })
   })
 
   it('accepts every permission that grants the phase', () => {
     const path = (phase: string) => `${ZONE}/rulesets/phases/${phase}/entrypoint`
-    expect(requestPermissions('PUT', path('http_custom_errors'), SPEC_WRITE)).toEqual([
-      'Custom Errors Write',
-      'Custom Pages Write'
-    ])
-    expect(requestPermissions('PUT', path('http_request_transform'), SPEC_WRITE)).toEqual([
-      'Zone Transform Rules Write',
-      'Transform Rules Write'
-    ])
-    expect(requestPermissions('GET', path('http_request_snippets'), SPEC_READ)).toEqual([
-      'Snippets Read',
-      'Snippets Write'
-    ])
+    expect(requestAccess('PUT', path('http_custom_errors'), { permissions: SPEC_WRITE })).toEqual({
+      permissions: ['Custom Errors Write', 'Custom Pages Write']
+    })
+    expect(
+      requestAccess('PUT', path('http_request_transform'), { permissions: SPEC_WRITE })
+    ).toEqual({
+      permissions: ['Zone Transform Rules Write', 'Transform Rules Write']
+    })
+    expect(requestAccess('GET', path('http_request_snippets'), { permissions: SPEC_READ })).toEqual(
+      {
+        permissions: ['Snippets Read', 'Snippets Write']
+      }
+    )
   })
 
   it('replaces the spec’s permissions with the zone ones for other zone ruleset endpoints', () => {
-    const permissions = requestPermissions('PUT', `${ZONE}/rulesets/abc`, SPEC_WRITE)
+    const access = requestAccess('PUT', `${ZONE}/rulesets/abc`, { permissions: SPEC_WRITE })
 
-    expect(permissions).toEqual(expect.arrayContaining(['Cache Settings Write', 'Zone WAF Write']))
-    expect(permissions).not.toContain('Account Rulesets Write')
-    expect(permissions).not.toContain('Cache Settings Read')
+    expect(access?.permissions).toEqual(
+      expect.arrayContaining(['Cache Settings Write', 'Zone WAF Write'])
+    )
+    expect(access?.permissions).not.toContain('Account Rulesets Write')
+    expect(access?.permissions).not.toContain('Cache Settings Read')
   })
 
   it('accepts only permissions that grant the zone ruleset itself off a phase entry point', () => {
-    const permissions = requestPermissions('GET', `${ZONE}/rulesets`, SPEC_READ)
+    const access = requestAccess('GET', `${ZONE}/rulesets`, { permissions: SPEC_READ })
 
-    expect(permissions).toEqual(
+    expect(access?.permissions).toEqual(
       expect.arrayContaining(['Custom Pages Read', 'Managed headers Read', 'Account WAF Read'])
     )
-    expect(permissions).not.toContain('Snippets Read')
-    expect(permissions).not.toContain('Account Rulesets Read')
+    expect(access?.permissions).not.toContain('Snippets Read')
+    expect(access?.permissions).not.toContain('Account Rulesets Read')
   })
 
   it('counts a zone scope no phase takes as granted on a zone ruleset list', () => {
@@ -95,20 +110,22 @@ describe('requestPermissions', () => {
       authorize(
         oauth('custom-pages.read'),
         { method: 'GET', path, template: '/zones/{zone_id}/rulesets' },
-        { permissions: requestPermissions('GET', path, SPEC_READ) }
+        requestAccess('GET', path, { permissions: SPEC_READ })
       )
     ).toEqual({ kind: 'granted', held: ['custom-pages.read'] })
   })
 
   it('uses the zone permissions for a zone phase it has no permission for', () => {
-    const permissions = requestPermissions(
+    const access = requestAccess(
       'GET',
       `${ZONE}/rulesets/phases/http_request_trust_and_safety/entrypoint`,
-      SPEC_READ
+      { permissions: SPEC_READ }
     )
 
-    expect(permissions).toEqual(expect.arrayContaining(['Cache Settings Read', 'Zone WAF Read']))
-    expect(permissions).not.toContain('Account Rulesets Read')
+    expect(access?.permissions).toEqual(
+      expect.arrayContaining(['Cache Settings Read', 'Zone WAF Read'])
+    )
+    expect(access?.permissions).not.toContain('Account Rulesets Read')
   })
 
   it('asks for no scope, and not Account Rulesets, on a zone ruleset endpoint without a phase', () => {
@@ -119,7 +136,7 @@ describe('requestPermissions', () => {
       const authorization = authorize(
         oauth(),
         { method, path, template },
-        { permissions: requestPermissions(method, path, spec) }
+        requestAccess(method, path, { permissions: spec })
       )
 
       expect(authorization).toMatchObject({ kind: 'missing', scope: undefined })
@@ -138,16 +155,18 @@ describe('requestPermissions', () => {
   })
 
   it('reads HEAD and lower-case methods, and a trailing slash', () => {
-    expect(requestPermissions('head', `${CACHE_RULES}/`, SPEC_READ)).toEqual([
-      'Cache Settings Read',
-      'Cache Settings Write'
-    ])
-    expect(requestPermissions('put', CACHE_RULES, SPEC_WRITE)).toEqual(['Cache Settings Write'])
+    expect(requestAccess('head', `${CACHE_RULES}/`, { permissions: SPEC_READ })).toEqual({
+      permissions: ['Cache Settings Read', 'Cache Settings Write']
+    })
+    expect(requestAccess('put', CACHE_RULES, { permissions: SPEC_WRITE })).toEqual({
+      permissions: ['Cache Settings Write']
+    })
   })
 
   it('leaves a zone ruleset request the spec lists nothing for unlisted', () => {
-    expect(requestPermissions('GET', CACHE_RULES, undefined)).toBeUndefined()
-    expect(requestPermissions('GET', `${ZONE}/rulesets`, undefined)).toBeUndefined()
+    expect(requestAccess('GET', CACHE_RULES, undefined)).toBeUndefined()
+    expect(requestAccess('GET', `${ZONE}/rulesets`, undefined)).toBeUndefined()
+    expect(requestAccess('GET', CACHE_RULES, {})).toBeUndefined()
   })
 
   it('does not count Account Rulesets as granted on a zone ruleset list', () => {
@@ -157,16 +176,17 @@ describe('requestPermissions', () => {
       authorize(
         oauth('account-rulesets.read'),
         { method: 'GET', path, template: '/zones/{zone_id}/rulesets' },
-        { permissions: requestPermissions('GET', path, SPEC_READ) }
+        requestAccess('GET', path, { permissions: SPEC_READ })
       )
     ).toMatchObject({ kind: 'missing', scope: undefined })
   })
 
-  it('keeps the spec’s permissions for account and other requests', () => {
+  it('keeps x-forge-oauth-scopes and permissions for account rulesets and other endpoints', () => {
     const account = `${ACCOUNT}/rulesets/phases/http_request_firewall_custom/entrypoint`
-    expect(requestPermissions('GET', account, SPEC_READ)).toBe(SPEC_READ)
-    expect(requestPermissions('GET', `${ZONE}/dns_records`, ['DNS Read'])).toEqual(['DNS Read'])
-    expect(requestPermissions('GET', `${ZONE}/dns_records`, undefined)).toBeUndefined()
+    expect(requestAccess('GET', account, SPEC_ACCESS)).toBe(SPEC_ACCESS)
+    const dns = { permissions: ['DNS Read'], scopes: ['dns.read'] }
+    expect(requestAccess('GET', `${ZONE}/dns_records`, dns)).toBe(dns)
+    expect(requestAccess('GET', `${ZONE}/dns_records`, undefined)).toBeUndefined()
   })
 
   it('names only permissions that have a catalog scope', () => {
@@ -184,33 +204,6 @@ describe('requestPermissions', () => {
         expect(options.options.every(isCatalogScope), product).toBe(true)
       }
     }
-  })
-})
-
-describe('requestAccess', () => {
-  const SPEC_ACCESS = {
-    permissions: SPEC_READ,
-    scopes: ['cache-settings.read', 'account-rulesets.read', 'zone-waf.read']
-  }
-
-  it('replaces polluted x-forge-oauth-scopes on zone ruleset paths', () => {
-    const overridden = requestAccess('GET', CACHE_RULES, SPEC_ACCESS)
-    expect(overridden).toEqual({ permissions: ['Cache Settings Read', 'Cache Settings Write'] })
-    expect(
-      authorize(
-        oauth('account-rulesets.read'),
-        { method: 'GET', path: CACHE_RULES, template: ENTRYPOINT_TEMPLATE },
-        overridden
-      )
-    ).toMatchObject({ kind: 'missing', scope: 'cache-settings.read' })
-  })
-
-  it('keeps x-forge-oauth-scopes for account rulesets and other endpoints', () => {
-    const account = `${ACCOUNT}/rulesets/phases/http_request_firewall_custom/entrypoint`
-    expect(requestAccess('GET', account, SPEC_ACCESS)).toBe(SPEC_ACCESS)
-    const dns = { permissions: ['DNS Read'], scopes: ['dns.read'] }
-    expect(requestAccess('GET', `${ZONE}/dns_records`, dns)).toBe(dns)
-    expect(requestAccess('GET', CACHE_RULES, undefined)).toBeUndefined()
   })
 })
 

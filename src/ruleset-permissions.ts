@@ -23,15 +23,15 @@ import type { EndpointAccess } from './api-permissions'
  *   permissions that grant the phase replace the spec's;
  * - to any other zone ruleset endpoint (the phase isn't in the path, or isn't
  *   mapped), the permissions that grant zone rulesets in general
- *   ({@link ZONE_RULESET_PERMISSIONS}) replace the spec's. The spec's are the
- *   account variant's (Account Rulesets, Magic Firewall…), and keeping them
- *   made the step-up ask for `account-rulesets.*` on a zone path, which matched
- *   it by name and didn't help. No single permission wins, so the refusal lists
- *   them and asks for none. The cost: since the phase isn't known, any of them
- *   counts there (`zone-waf.read` on a Cache Rules ruleset fetched by ID), so a
- *   refusal by a connection holding one is still explained as something other
- *   than a missing scope. And an empty list from a connection holding none is
- *   refused as unproven.
+ *   ({@link ZONE_RULESET_PERMISSIONS}) replace the spec's. The spec's list
+ *   includes account scopes (Account Rulesets, Magic Firewall…), and keeping
+ *   them made the step-up ask for `account-rulesets.*` on a zone path, which
+ *   matched it by name and didn't help. No single permission wins, so the
+ *   refusal lists them and asks for none. The cost: since the phase isn't
+ *   known, any of them counts there (`zone-waf.read` on a Cache Rules ruleset
+ *   fetched by ID), so a refusal by a connection holding one is still
+ *   explained as something other than a missing scope. And an empty list from
+ *   a connection holding none is refused as unproven.
  *
  * A request the spec has no permissions for keeps none: it is left to the
  * explanation of an unlisted endpoint rather than guessed.
@@ -119,34 +119,6 @@ function withAccess(method: string, products: Iterable<string>): Array<string> {
 function zonePhaseProducts(path: string): readonly [string, ...Array<string>] | undefined {
   const phase = ZONE_PHASE_ENTRYPOINT.exec(path)?.[1]
   return phase === undefined ? undefined : ZONE_PHASE_PERMISSIONS.get(phase)
-}
-
-/**
- * The permissions a request needs: the spec's, corrected for zone Rulesets API
- * requests (see the module comment). Any one of them is enough.
- *
- * @param method - The request method.
- * @param path - The request path below the API base, such as
- *   `/zones/abc/rulesets/phases/http_request_cache_settings/entrypoint`.
- * @param permissions - What the spec lists, from `acceptedPermissions`.
- * @returns The permission names, or `undefined` when there are none to go by.
- */
-export function requestPermissions(
-  method: string,
-  path: string,
-  permissions: ReadonlyArray<string> | undefined
-): ReadonlyArray<string> | undefined {
-  if (permissions === undefined) {
-    return undefined
-  }
-  const products = zonePhaseProducts(path)
-  if (products) {
-    return withAccess(method, products)
-  }
-  if (ZONE_RULESETS.test(path)) {
-    return withAccess(method, ZONE_RULESET_PERMISSIONS)
-  }
-  return permissions
 }
 
 /**

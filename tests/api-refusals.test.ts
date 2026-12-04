@@ -57,6 +57,12 @@ beforeEach(async () => {
           parameters: [{ name: 'zone_id', in: 'path', required: true }]
         }
       },
+      '/accounts/{account_id}/security-center/insights': {
+        get: {
+          summary: 'List account Security Center insights',
+          parameters: [{ name: 'account_id', in: 'path', required: true }]
+        }
+      },
       '/accounts/{account_id}/billing/profile': {
         get: {
           summary: 'Billing Profile Details',
@@ -330,6 +336,38 @@ describe('direct tools explain a refused request', () => {
     expect(body.result?.isError).toBe(true)
     expect(text).toContain('already has `access.read`')
     expect(text).toContain('reconnecting will not help')
+  })
+
+  it('does not fall back to the merged tool’s zone permissions when the concrete account route is unlisted', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read'], {
+      id: ACCOUNT_ID,
+      name: 'Acc'
+    })
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/security-center/insights`, () =>
+        HttpResponse.json(AUTHENTICATION_ERROR, { status: 403 })
+      )
+    )
+
+    const body = await parseMcpResult(
+      await exports.default.fetch(
+        modernMcpRequest(
+          token,
+          'tools/call',
+          {
+            name: 'securityInsights_list',
+            arguments: { path: { account_or_zone: 'accounts', account_or_zone_id: ACCOUNT_ID } }
+          },
+          { url: `${MCP_URL}?codemode=false&scopeChallenge=tool` }
+        )
+      )
+    )
+    const text = body.result?.content?.[0]?.text ?? ''
+
+    expect(body.result?.isError).toBe(true)
+    expect(text).toContain('The API spec lists no permissions for this endpoint')
+    expect(text).not.toContain('zone-settings')
+    expect(body.result?._meta).not.toHaveProperty('mcp/www_authenticate')
   })
 })
 
