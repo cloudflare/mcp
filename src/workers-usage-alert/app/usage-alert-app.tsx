@@ -59,6 +59,12 @@ const EDGE = 10
 const RAMP = 110
 const GROW = 1.8
 const TAU = 0.055
+/** Half an axis label's height, about its gridline (`.hc-grid span`: top -9px, 16 px line), in px. */
+const LABEL_HALF = 9
+/** How far the pill reaches above the line (`.hc-knob`: top -11px, 20 px tall), in px; 9 px below it. */
+const PILL_HALF = 11
+/** How far the ▲▼ grip reaches past the pill (`.hc-tri`: 3 px gap, 5 px tall), in px. */
+const GRIP = 8
 
 /** Two short facts under the chart, verdict first (BLUF), each short enough for one line at 320px, wrapping if not. */
 function outcome(
@@ -411,8 +417,12 @@ function UsageAlertCard({
       }
       const tp = px(v)
       el.style.transform = `translateY(${-tp}px)`
-      // Clear of the pill and its ▲▼ grip, so a label is never under them.
-      el.firstElementChild?.toggleAttribute('data-hidden', Math.abs(tp - p0) < (locked ? 14 : 22))
+      // Clear of the pill and its ▲▼ grip, so a label is never under them (C-11): a label reaches 9 px either side of
+      // its gridline, the pill 11 px above the line (9 below), and the grip 8 px past the pill (3 px gap, 5 px ▲).
+      el.firstElementChild?.toggleAttribute(
+        'data-hidden',
+        Math.abs(tp - p0) < (locked ? LABEL_HALF + PILL_HALF : LABEL_HALF + PILL_HALF + GRIP)
+      )
     }
     if (m.typical && typEl.current && typLabelEl.current) {
       const tp = px(m.typical)
