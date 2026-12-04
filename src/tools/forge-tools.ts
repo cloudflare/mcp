@@ -33,6 +33,7 @@ import type { CallPlan } from '../forge-tools/plan'
 import { FORGE_ACCOUNT_DISCOVERY_GUIDANCE, PERMISSIONS_EXTENSION } from '../forge-tools/policy'
 import { policyRefusalHint, subscriptionCreate } from '../policy-guards'
 import { DECLINED_HINT, askToConfirm, canConfirm, confirmationOf } from '../charge-confirmation'
+import { isServerWwwAuthenticateEnabled, sessionAccountIdsForProps } from '../www-authenticate'
 
 /** The forge tools service, which holds the generated tools (`src/forge-tools/worker.ts`). */
 function forgeTools() {
@@ -184,6 +185,11 @@ async function callForgeTool(
   }
 
   const path = new URL(plan.url).pathname.slice(new URL(env.CLOUDFLARE_API_BASE).pathname.length)
+  const useServerChallenge = isServerWwwAuthenticateEnabled(
+    env,
+    path,
+    sessionAccountIdsForProps(props, plan.accountId)
+  )
   const toolResult = apiCallResult(
     {
       method: plan.method,
@@ -196,7 +202,8 @@ async function callForgeTool(
       ),
       askFor: permissionsToAskFor(plan.method, path),
       status: response.status,
-      body: result
+      body: result,
+      wwwAuthenticate: useServerChallenge ? response.headers.get('www-authenticate') : undefined
     },
     [rateLimit, plan.accountId ? unknownAccountHint(props, plan.accountId) : undefined].filter(
       (note) => note !== undefined

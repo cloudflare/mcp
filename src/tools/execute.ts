@@ -18,6 +18,7 @@ import type { AuthProps } from '../auth/types'
 import type { Connection } from '../api-permissions'
 import { authorize, explainRefusal, isCatalogScope } from '../api-permissions'
 import { MISSING_SCOPE_HEADER, REFUSAL_HINT_HEADER, reviewResponse } from '../api-refusals'
+import { isServerWwwAuthenticateEnabled, sessionAccountIdsForProps } from '../www-authenticate'
 import { policyRefusalHint, sameSubscription, subscriptionCreate } from '../policy-guards'
 import type { SubscriptionKey } from '../policy-guards'
 import { assetUploadAuthorization } from '../asset-upload-token'
@@ -85,6 +86,8 @@ type GlobalOutboundProps = {
   apiToken: string
   fetchWithRetryCaller: string
   connection: Connection
+  /** Authorized account IDs for the session, used solely for test-account feature gating. */
+  sessionAccountIds?: ReadonlyArray<string>
   /** The subscription the user confirmed for this run, the one chargeable write it may send. */
   confirmedSubscription?: SubscriptionKey
 }
@@ -174,7 +177,14 @@ export class GlobalOutbound extends WorkerEntrypoint<Env, GlobalOutboundProps> {
     // Cloudflare's 401/403 bodies don't say why, and some lists come back empty
     // instead of refused. Report both as refusals with an explanation the
     // sandbox puts in the error it throws, so it survives the code catching it.
-    return reviewResponse(noticed, this.ctx.props.connection, request.method, path)
+    const useServerChallenge = isServerWwwAuthenticateEnabled(
+      this.env,
+      path,
+      this.ctx.props.sessionAccountIds ?? []
+    )
+    return reviewResponse(noticed, this.ctx.props.connection, request.method, path, {
+      useServerChallenge
+    })
   }
 }
 
@@ -192,6 +202,7 @@ async function runExecute(
   apiToken: string,
   unresolvedAccountMessage: string,
   connection: Connection,
+  sessionAccountIds: ReadonlyArray<string>,
   confirmedSubscription?: SubscriptionKey
 ): Promise<Execution> {
   const apiBase = env.CLOUDFLARE_API_BASE
@@ -214,6 +225,7 @@ async function runExecute(
         apiToken,
         fetchWithRetryCaller: 'codemode_execute_tool_call',
         connection,
+        sessionAccountIds,
         ...(confirmedSubscription && { confirmedSubscription })
       }
     }),
@@ -784,6 +796,7 @@ export function registerExecuteTool(
           apiToken,
           missingAccountMessage(props, ACCOUNT_DISCOVERY_GUIDANCE),
           connection,
+          sessionAccountIdsForProps(props, effectiveAccountId),
           confirmed
         )
         const caughtSubscription =

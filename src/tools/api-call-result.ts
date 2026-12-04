@@ -22,6 +22,8 @@ export interface ApiCall {
   readonly status: number
   /** The parsed JSON body, or the text of any other body. */
   readonly body: unknown
+  /** Cloudflare's `WWW-Authenticate` response header, when feature-gated on for this account. */
+  readonly wwwAuthenticate?: string | null
 }
 
 /**
@@ -49,7 +51,10 @@ export function apiCallResult(
   }: { connection: Connection; scopeChallenge: ScopeChallenge; formatResult: FormatToolResult }
 ): CallToolResult {
   const authorization = authorize(connection, call, call.permissions)
-  const refusal = refusalFor(call.status, call.body, call.method, authorization, call.permissions)
+  const refusal = refusalFor(call.status, call.body, call.method, authorization, call.permissions, {
+    wwwAuthenticate: call.wwwAuthenticate,
+    connection
+  })
   const ok = call.status >= 200 && call.status < 300
   if (ok && !refusal) {
     return { content: [{ type: 'text', text: formatResult(call.body) }] }

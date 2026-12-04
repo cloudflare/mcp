@@ -170,7 +170,7 @@ function list(items: ReadonlyArray<string>): string {
   return items.length > MAX_LISTED ? `${shown} and ${items.length - MAX_LISTED} more` : shown
 }
 
-function scopeLabel(scope: string): string {
+export function scopeLabel(scope: string): string {
   const name = SCOPE_NAMES.get(scope)
   return name ? `\`${scope}\` (${name})` : `\`${scope}\``
 }
