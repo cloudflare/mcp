@@ -119,7 +119,7 @@ describe('MCP 2026-07-28 stateless handler', () => {
         mode: 'non-Code-Mode',
         url: `${MCP_URL}?codemode=false`,
         instructions: DIRECT_TOOLS_INSTRUCTIONS,
-        tools: /one tool per API method/i
+        tools: /one tool per API operation/i
       }
     ]
 
@@ -174,12 +174,12 @@ describe('MCP 2026-07-28 stateless handler', () => {
         // The whole routing lead fits, and how the tools work only follows it.
         const leadEnd = instructions.indexOf("what's intended.") + "what's intended.".length
         expect(leadEnd).toBeLessThanOrEqual(200)
-        expect(instructions.search(/`search`|one tool per API method/i)).toBeGreaterThan(leadEnd)
+        expect(instructions.search(/`search`|one tool per API operation/i)).toBeGreaterThan(leadEnd)
       }
     )
 
     it('name neither mode in the other', () => {
-      expect(CODE_MODE_INSTRUCTIONS).not.toMatch(/one tool per API method/i)
+      expect(CODE_MODE_INSTRUCTIONS).not.toMatch(/one tool per API operation/i)
       expect(DIRECT_TOOLS_INSTRUCTIONS).not.toMatch(/`search`|`execute`/)
     })
   })

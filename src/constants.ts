@@ -75,7 +75,7 @@ const REFUSALS = 'A refused call explains why and names the scope or permission 
 
 export const CODE_MODE_INSTRUCTIONS = `${SERVER_SCOPE} \`search\` the OpenAPI spec for an endpoint, then \`execute\` JavaScript that calls it. Use \`docs\` for how a product works. ${REFUSALS}`
 
-export const DIRECT_TOOLS_INSTRUCTIONS = `${SERVER_SCOPE} One tool per API method, named by product and method, with arguments in \`path\`, \`query\`, \`headers\` and \`body\`. Use \`docs\` for how a product works. ${REFUSALS}`
+export const DIRECT_TOOLS_INSTRUCTIONS = `${SERVER_SCOPE} One tool per API operation, named by product and operation, with arguments in \`path\`, \`query\`, \`headers\` and \`body\`. Use \`docs\` for how a product works. ${REFUSALS}`
 
 /**
  * User-Agent sent on every outbound request to Cloudflare: the product name and, in an RFC 9110
