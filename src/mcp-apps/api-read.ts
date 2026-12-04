@@ -223,8 +223,16 @@ function rateLimitNotes(response: Response): Array<string> {
  * @param context - The request's credential, connection and step-up challenge.
  * @param signal - Aborts every read when the call is cancelled.
  * @param caller - Names the App in `fetchWithRetry` logs.
+ * @param options.withoutErrorBody - Leave Cloudflare's response body out of a refused or failed
+ *   read's tool error, keeping its status line, explanation and wait, for an App that passes the
+ *   error on but never the body.
  */
-export function apiReader(context: AppContext, signal: AbortSignal, caller: string): ApiReader {
+export function apiReader(
+  context: AppContext,
+  signal: AbortSignal,
+  caller: string,
+  { withoutErrorBody = false }: { withoutErrorBody?: boolean } = {}
+): ApiReader {
   const base = env.CLOUDFLARE_API_BASE.replace(/\/$/, '')
   const basePath = new URL(base).pathname
   const send = async (path: string, init: ReadRequest & { method: string }) => {
@@ -279,7 +287,8 @@ export function apiReader(context: AppContext, signal: AbortSignal, caller: stri
         body
       },
       rateLimitNotes(response),
-      { ...context, formatResult: truncateResponse }
+      // An empty body part is left out of the error's text; a success's text is never used.
+      { ...context, formatResult: withoutErrorBody ? () => '' : truncateResponse }
     )
     if (result.isError) {
       // A list emptied by permission is reported as the refusal it is.

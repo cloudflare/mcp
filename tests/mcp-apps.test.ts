@@ -533,6 +533,25 @@ describe('apiReader', () => {
     expect(text).toContain('workers-scripts.read')
   })
 
+  it('leaves the response body out of an error, keeping the explanation, when asked', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () =>
+        HttpResponse.json(cfError([{ code: 10000, message: 'secret-error-body' }]), {
+          status: 403
+        })
+      )
+    )
+    const error = await apiReader(context({ kind: 'oauth', scopes: [] }), signal, 'test', {
+      withoutErrorBody: true
+    })
+      .get(`/accounts/${ACCOUNT_ID}/workers/scripts`, z.unknown())
+      .catch((e: unknown) => e)
+    const text = (error as ApiReadError).text
+    expect(text).toMatch(/^Cloudflare API error: GET \S+ returned HTTP 403\.\n\n/)
+    expect(text).toContain('workers-scripts.read')
+    expect(text).not.toContain('secret-error-body')
+  })
+
   it('sends the credential only to the Cloudflare API', async () => {
     let authorization: string | null = null
     server.use(

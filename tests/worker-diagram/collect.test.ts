@@ -806,6 +806,53 @@ describe('Worker diagram collector through the real Worker', () => {
     }
   )
 
+  it.each(
+    (
+      [
+        ['empty', ''],
+        ['HTML with blank lines', '<html>\n\n<p>secret-tail-1</p>\n\n<p>secret-tail-2</p></html>']
+      ] as const
+    ).flatMap(([kind, body]) => [[429, kind, body] as const, [403, kind, body] as const])
+  )(
+    "keeps the explanation and leaves out a root HTTP %i's %s body",
+    async (status, _kind, body) => {
+      // sandmich's review: splitting the joined text dropped the hint for an empty body and kept
+      // an HTML body's later paragraphs.
+      const token =
+        status === 403
+          ? await connectWithOAuth(['user:read', 'account:read', 'zone.read'], {
+              id: ACCOUNT,
+              name: 'Synthetic'
+            })
+          : TOKEN
+      server.use(
+        http.get(
+          `${API_BASE}/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`,
+          () =>
+            new HttpResponse(body, {
+              status,
+              headers: {
+                'content-type': 'text/html',
+                ...(status === 429 ? { 'retry-after': '30' } : {})
+              }
+            })
+        )
+      )
+      const result = (await call(token, input, '&scopeChallenge=tool')).result!
+      const [content] = result.content ?? []
+      const message = content?.type === 'text' ? content.text : ''
+      expect(result.isError).toBe(true)
+      expect(message).toMatch(/^Cloudflare API error: GET \S+ returned HTTP \d+\./)
+      expect(message).toContain(status === 429 ? 'asks to wait 30 seconds' : 'workers-scripts.read')
+      expect(message).not.toMatch(/secret-tail|<html>|<p>/)
+      if (status === 403) {
+        expect(result._meta?.['mcp/www_authenticate']).toEqual([
+          expect.stringContaining('insufficient_scope')
+        ])
+      }
+    }
+  )
+
   it.each([DIRECT_URL, MCP_URL])(
     'rejects mismatched user account proof before settings at %s',
     async (url) => {

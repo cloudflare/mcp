@@ -128,19 +128,12 @@ type CollectorContext = {
 /** Names the App in fetchWithRetry's logs. */
 const CALLER = 'workers_diagram'
 
-/** A tool error's text without the response body paragraph apiCallResult puts after its status line. */
-function withoutBody(text: string): string {
-  const paragraphs = text.split('\n\n')
-  if (/^Cloudflare API error: .* returned HTTP \d+\.$/.test(paragraphs[0] ?? '')) {
-    paragraphs.splice(1, 1, 'Response omitted for Worker diagram collection.')
-  }
-  return paragraphs.join('\n\n').slice(0, 2048)
-}
+/** Every reader leaves Cloudflare's response body out of its errors, which a run may pass on. */
+const READER_OPTIONS = { withoutErrorBody: true }
 
 /**
- * A refused or rate-limited read's tool error, kept for its explanation, wait and step-up `_meta`
- * but never Cloudflare's response body: apiCallResult puts the body in the paragraph after the
- * status line (pretty JSON has no blank lines), so that paragraph is replaced. Cut to 2 KB.
+ * A refused or rate-limited read's tool error, kept for its explanation, wait and step-up `_meta`.
+ * The readers already leave the response body out (READER_OPTIONS); this cuts the text to 2 KB.
  */
 function capped(result: CallToolResult): CallToolResult {
   return {
@@ -149,7 +142,7 @@ function capped(result: CallToolResult): CallToolResult {
       type: 'text' as const,
       text:
         content.type === 'text'
-          ? withoutBody(content.text)
+          ? content.text.slice(0, 2048)
           : 'Worker diagram authorization required.'
     }))
   }
@@ -208,7 +201,7 @@ async function findWorkerAccount(
     // The grant keeps no list for a sign-in with too many accounts, only their count.
     return failure(props.accountCount ? DIAGRAM_ERRORS.tooManyAccounts : DIAGRAM_ERRORS.noAccounts)
   }
-  const reader = apiReader(context, lookupSignal(signal, deadlineAt), CALLER)
+  const reader = apiReader(context, lookupSignal(signal, deadlineAt), CALLER, READER_OPTIONS)
   const probes = await Promise.all(
     accounts.map(async (account) => {
       try {
@@ -335,7 +328,8 @@ async function workerNamesIn(
   const reader = apiReader(
     { ...context, scopeChallenge: new ScopeChallenge(undefined) },
     lookupSignal(signal, deadlineAt),
-    CALLER
+    CALLER,
+    READER_OPTIONS
   )
   const lists = await Promise.all(
     accountIds.map((accountId) =>
@@ -455,12 +449,18 @@ export async function collectWorkerDiagram(
   const abort = () => controller.abort()
   signal.addEventListener('abort', abort, { once: true })
   const timer = setTimeout(abort, Math.max(0, deadlineAt - Date.now()))
-  const rootReader = apiReader({ props, connection, scopeChallenge }, controller.signal, CALLER)
+  const rootReader = apiReader(
+    { props, connection, scopeChallenge },
+    controller.signal,
+    CALLER,
+    READER_OPTIONS
+  )
   // A scratch challenge: a refused secondary read explains itself but records no step-up.
   const reader = apiReader(
     { props, connection, scopeChallenge: new ScopeChallenge(undefined) },
     controller.signal,
-    CALLER
+    CALLER,
+    READER_OPTIONS
   )
   let attempts = 0
   let rootEstablished = false
