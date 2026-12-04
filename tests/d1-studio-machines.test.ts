@@ -108,6 +108,9 @@ describe('classifyStatement', () => {
     ['WITH x AS (SELECT :a(--)) DELETE FROM t', 'DELETE'],
     ["WITH x AS (SELECT @a(')) DELETE FROM t --'", 'DELETE'],
     ['WITH x AS (SELECT $a::b(/*)) UPDATE t SET a = 1 --*/', 'UPDATE'],
+    // ?NNN reads only digits, so the $ after it starts a TCL parameter, not part of a name.
+    ['WITH x AS (SELECT ?1$a(/*)) DELETE FROM t --*/', 'DELETE'],
+    ['WITH x AS (SELECT ?$a(/*)) DELETE FROM t --*/', 'DELETE'],
     // After a no-break space SQLite reads another pragma's name.
     ['PRAGMA \u00a0table_info(t)', 'PRAGMA']
   ])('writes: %s', (sql, keyword) => {

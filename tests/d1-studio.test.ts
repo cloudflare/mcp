@@ -468,6 +468,10 @@ describe('re-runs from the view (Code Mode)', () => {
       'a write behind a TCL-style parameter',
       { sql: 'WITH x AS (SELECT $a(/*)) DELETE FROM t --*/' }
     ],
+    [
+      'a write behind ?NNN and a TCL-style parameter',
+      { sql: 'SELECT ?1$a(/*) ; DELETE FROM t --*/' }
+    ],
     ['an unknown key', { sql: 'SELECT 1', other: true }]
   ])('refuses %s from the view before anything reaches D1', async (_, body) => {
     mockD1(() => HttpResponse.json(raw(['n'], [[1]])))

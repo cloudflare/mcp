@@ -64,10 +64,11 @@ const READ_PRAGMAS = new Set([
  * a parameter (`$name`, `:name`, `@name`, `#name`, TCL-style with `::` parts
  * and a `(…)` that runs to the first `)` or space, so it can hold `/*`, `--`
  * or a quote that starts nothing), a string, a quoted identifier, a comment.
- * `$` inside a name (`a$b(`) is part of that name, not a parameter.
+ * `$` inside a name (`a$b(`) is part of that name, not a parameter. `?NNN`
+ * takes only digits, so a `$` right after it starts a parameter (`?1$a(`).
  */
 const LITERAL =
-  /(?:(?<![\w$\u0080-\uffff])\$|[:@#])[\w$\u0080-\uffff]*(?:::[\w$\u0080-\uffff]*)*(?:\([^\t\n\v\f\r )]*\)?)?|'(?:[^']|'')*'?|"(?:[^"]|"")*"?|`[^`]*`?|\[[^\]]*\]?|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g
+  /\?\d*|(?:(?:(?<![\w$\u0080-\uffff])|(?<=\?\d*))\$|[:@#])[\w$\u0080-\uffff]*(?:::[\w$\u0080-\uffff]*)*(?:\([^\t\n\v\f\r )]*\)?)?|'(?:[^']|'')*'?|"(?:[^"]|"")*"?|`[^`]*`?|\[[^\]]*\]?|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g
 
 /**
  * The text with every parameter, string literal, quoted identifier and comment
