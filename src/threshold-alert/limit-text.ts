@@ -3,7 +3,6 @@
  * "1.5k", "2 TB"): read into a number, then placed on the line as a drag
  * would place it. Pure, so the field and its tests agree.
  */
-import { clamp, fitTop, snapTo, stepOf } from './model'
 import type { Model } from './model'
 import { byteScale } from './units'
 import type { UnitFormat } from './units'
@@ -102,9 +101,9 @@ export type TypedLimit =
   | { readonly ok: false; readonly reason: 'unreadable' | 'low' | 'high'; readonly bound?: number }
 
 /**
- * Where a typed threshold lands: snapped to the step the line has at that
- * height, as a drag snaps, no lower than the line goes, and kept above the
- * chart like a named number when it is past the line's range.
+ * Where a typed threshold lands: exactly where the user typed it (a whole
+ * request or byte), never snapped as a drag is, no lower than the line goes,
+ * and kept above the chart like a named number when it is past the line's range.
  */
 export function placeTypedLimit(value: number | null, model: Model): TypedLimit {
   if (value === null || value <= 0) {
@@ -116,10 +115,7 @@ export function placeTypedLimit(value: number | null, model: Model): TypedLimit 
   if (value < model.minLimit) {
     return { ok: false, reason: 'low', bound: model.minLimit }
   }
-  if (value > model.maxLimit) {
-    return { ok: true, value: Math.round(value) }
-  }
-  // A number at or over the lowest never comes back refused: one that snaps under it lands on it.
-  const snapped = snapTo(value, stepOf(fitTop(model, value)))
-  return { ok: true, value: clamp(snapped, model.minLimit, model.maxLimit) }
+  // The number the user typed, exactly (C-07): a drag snaps to the line's step, a typed number doesn't. Only
+  // rounded to a whole request or byte, and never under the lowest the line goes.
+  return { ok: true, value: Math.max(model.minLimit, Math.round(value)) }
 }

@@ -62,13 +62,13 @@ describe('placeTypedLimit: where a typed threshold lands on the line', () => {
   // About 30 requests a day: a typical week near 210, the line's range up to a few thousand.
   const m = deriveModel(days(Array(60).fill(30), '2026-09-20'), '2026-11-19', ROLLING_7_DAYS)
 
-  it('snaps to the step the line has at that height, as a drag does', () => {
-    const r = placeTypedLimit(253, m)
-    expect(r.ok).toBe(true)
-    if (r.ok) {
-      expect(r.value % 10).toBe(0)
-      expect(Math.abs(r.value - 253)).toBeLessThanOrEqual(10)
-    }
+  it('keeps the number exactly as typed, never snapped as a drag is (C-07)', () => {
+    // ChatGPT: 250 typed became 260, and 523 became 500, with no message.
+    expect(placeTypedLimit(253, m)).toEqual({ ok: true, value: 253 })
+    expect(placeTypedLimit(250, m)).toEqual({ ok: true, value: 250 })
+    expect(placeTypedLimit(523, m)).toEqual({ ok: true, value: 523 })
+    // Only rounded to a whole request.
+    expect(placeTypedLimit(253.4, m)).toEqual({ ok: true, value: 253 })
   })
 
   it('refuses a number under the lowest the line goes, naming it', () => {
@@ -79,9 +79,12 @@ describe('placeTypedLimit: where a typed threshold lands on the line', () => {
     })
   })
 
-  it('never refuses a number at or over the lowest, even one that snaps under it', () => {
+  it('never refuses a number at or over the lowest, nor rounds one under it', () => {
     expect(placeTypedLimit(m.minLimit, m)).toEqual({ ok: true, value: m.minLimit })
-    expect(placeTypedLimit(m.minLimit * 1.4, m)).toMatchObject({ ok: true })
+    expect(placeTypedLimit(m.minLimit * 1.4, m)).toEqual({
+      ok: true,
+      value: Math.round(m.minLimit * 1.4)
+    })
   })
 
   it('keeps a number past the line’s range exactly, above the chart, like a named one', () => {

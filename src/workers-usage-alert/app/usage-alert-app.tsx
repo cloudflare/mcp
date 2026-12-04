@@ -65,6 +65,8 @@ const LABEL_HALF = 9
 const PILL_HALF = 11
 /** How far the ▲▼ grip reaches past the pill (`.hc-tri`: 3 px gap, 5 px tall), in px. */
 const GRIP = 8
+/** How long typing in the limit field pauses before the line follows, in ms (C-07). */
+const TYPED_MOVE_MS = 250
 
 /** Two short facts under the chart, verdict first (BLUF), each short enough for one line at 320px, wrapping if not. */
 function outcome(
@@ -604,23 +606,51 @@ function UsageAlertCard({
     kick()
   }
 
-  // The limit field: typed text lands on the line as a drag would (snapped, at least the line's lowest), and a number
-  // past the chart waits above it, as a named one does (R1-03). It changes the value only, never the write's phase.
+  // The limit field, two-way with the line (★ Kevin, C-07): every keystroke that reads as a number the line can
+  // hold moves the line there, exactly as typed (never snapped, as a drag is), and a number past the chart waits
+  // above it, as a named one does (R1-03). Enter or leaving the field only settles the text, or says why it can't be
+  // placed. Escape puts the line back where it was. It changes the value only, never the write's phase.
   /** The line's value as the pill and the field both show it, live while the line moves. */
   const shownLimit = named ? fmt(limit) : approx(limit)
+  /** Where the line was, and whose number it was, when typing began: for Escape, and the unit of a bare number. */
+  const typedFrom = useRef<{ limit: number; userSet: boolean } | null>(null)
+  const placeTyped = (text: string) =>
+    placeTypedLimit(
+      parseLimitText(text, preset.unit.format, shownByteUnit(typedFrom.current?.limit ?? limit)),
+      m
+    )
+  const moveTo = (value: number) => {
+    setCeiling((c) => Math.max(c, value))
+    setUserSet(true)
+    setLimit(value)
+    A.current.target = axisFor(value)
+    kick()
+  }
+  /** A live move waiting for typing to pause, so "523" doesn't zoom the axis to 5, then 52, on the way. */
+  const typedMove = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(typedMove.current), [])
+  const typeLimit = (text: string) => {
+    typedFrom.current ??= { limit, userSet }
+    setLimitText(text)
+    setLimitError(null)
+    clearTimeout(typedMove.current)
+    const placed = placeTyped(text)
+    // A number not yet whole (or not one) leaves the line where it last was; Enter says why.
+    if (placed.ok) {
+      typedMove.current = setTimeout(() => moveTo(placed.value), TYPED_MOVE_MS)
+    }
+  }
   const commitLimit = () => {
+    clearTimeout(typedMove.current)
     if (limitText === null) {
       return
     }
-    const text = limitText
-    if (text.trim() === shownLimit) {
+    if (limitText.trim() === shownLimit) {
+      typedFrom.current = null
       setLimitText(null)
       return
     }
-    const placed = placeTypedLimit(
-      parseLimitText(text, preset.unit.format, shownByteUnit(limit)),
-      m
-    )
+    const placed = placeTyped(limitText)
     if (!placed.ok) {
       const example = preset.unit.format === 'bytes' ? '2 TB' : '50M'
       setLimitError({
@@ -633,13 +663,25 @@ function UsageAlertCard({
       })
       return
     }
+    typedFrom.current = null
     setLimitText(null)
     setLimitError(null)
-    setCeiling((c) => Math.max(c, placed.value))
-    setUserSet(true)
-    setLimit(placed.value)
-    A.current.target = axisFor(placed.value)
-    kick()
+    if (placed.value !== limit) {
+      moveTo(placed.value)
+    }
+  }
+  const revertLimit = () => {
+    clearTimeout(typedMove.current)
+    const from = typedFrom.current
+    typedFrom.current = null
+    setLimitText(null)
+    setLimitError(null)
+    if (from && from.limit !== limit) {
+      setUserSet(from.userSet)
+      setLimit(from.limit)
+      A.current.target = axisFor(from.limit)
+      kick()
+    }
   }
   const limitField = (
     <label className="to lim">
@@ -655,10 +697,7 @@ function UsageAlertCard({
         disabled={!ready}
         readOnly={locked}
         value={limitText ?? shownLimit}
-        onChange={(e) => {
-          setLimitText(e.target.value)
-          setLimitError(null)
-        }}
+        onChange={(e) => typeLimit(e.target.value)}
         onBlur={commitLimit}
         onKeyDown={(e) => {
           // Enter places the number; it doesn't send the form. Escape puts the line's value back.
@@ -666,8 +705,7 @@ function UsageAlertCard({
             e.preventDefault()
             commitLimit()
           } else if (e.key === 'Escape') {
-            setLimitText(null)
-            setLimitError(null)
+            revertLimit()
           }
         }}
       />
