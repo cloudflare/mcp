@@ -476,6 +476,23 @@ function payloadShape(value: unknown, depth = 0): unknown {
   return value === null ? 'null' : typeof value
 }
 
+const DASHED_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const COMPACT_UUID = /^[0-9a-f]{32}$/i
+
+/**
+ * Alerting API responses return 32-char compact hex policy IDs while ANS
+ * webhook payloads deliver the same UUID in dashed 8-4-4-4-12 form.
+ */
+function normalizePolicyId(value: string): string {
+  if (DASHED_UUID.test(value)) {
+    return value.replaceAll('-', '').toLowerCase()
+  }
+  if (COMPACT_UUID.test(value)) {
+    return value.toLowerCase()
+  }
+  return value
+}
+
 export async function forwardAnsWebhook(
   request: Request,
   id: string,
@@ -551,7 +568,7 @@ export async function forwardAnsWebhook(
   if (
     !SUPPORTED_ALERT_TYPES.has(subscription.alertType) ||
     (alert.account_id !== undefined && alert.account_id !== subscription.accountId) ||
-    alert.policy_id !== subscription.policyId ||
+    normalizePolicyId(alert.policy_id) !== normalizePolicyId(subscription.policyId) ||
     alert.alert_type !== subscription.alertType
   ) {
     return new Response(null, { status: 403 })
