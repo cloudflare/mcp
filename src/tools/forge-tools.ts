@@ -189,7 +189,7 @@ async function callForgeTool(
   const useServerChallenge = isServerWwwAuthenticateEnabled(
     env,
     path,
-    sessionAccountIdsForProps(props, plan.accountId)
+    sessionAccountIdsForProps(props)
   )
   const toolResult = apiCallResult(
     {

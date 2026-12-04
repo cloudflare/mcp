@@ -35,9 +35,10 @@ export function autoResolvedAccountId(props?: AuthProps): string | undefined {
  * a pre-versioning grant that was probably truncated to the old first page.
  *
  * The list is a snapshot from when the grant was issued, so it is only used to
- * explain failures, never to reject an account_id up front.
+ * explain failures or evaluate fail-closed rollout gates, never to reject an
+ * account_id up front.
  */
-function knownAccounts(props: AuthProps): Array<AccountSchema> | undefined {
+export function knownAccounts(props: AuthProps): Array<AccountSchema> | undefined {
   if (props.type === 'account_token') {
     return [props.account]
   }

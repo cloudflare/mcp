@@ -35,10 +35,14 @@ function required<T>(value: T | null | undefined, what: string): T {
  */
 export async function connectWithOAuth(
   scopes: readonly string[],
-  account = { id: 'acc-1', name: 'Account One' },
+  account: { id: string; name: string } | Array<{ id: string; name: string }> = {
+    id: 'acc-1',
+    name: 'Account One'
+  },
   resource = RESOURCE,
   redirectUri = REDIRECT_URI
 ): Promise<string> {
+  const accounts = Array.isArray(account) ? account : [account]
   const scope = scopes.join(' ')
   server.use(
     http.post('https://dash.cloudflare.com/oauth2/token', () =>
@@ -54,7 +58,7 @@ export async function connectWithOAuth(
       HttpResponse.json(cfSuccess({ id: 'user-1', email: 'user@example.com' }))
     ),
     http.get('https://api.cloudflare.com/client/v4/accounts', () =>
-      HttpResponse.json(cfAccountsSuccess([account]))
+      HttpResponse.json(cfAccountsSuccess(accounts))
     )
   )
 

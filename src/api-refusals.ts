@@ -117,13 +117,14 @@ export interface ServerChallengeContext {
  *
  * When Cloudflare sends an authoritative RFC 6750 `WWW-Authenticate` Bearer
  * challenge (and {@link serverChallenge} enables consuming it for this account),
- * `error="insufficient_scope"` with a catalog scope an OAuth connection lacks
- * takes precedence over static OpenAPI inference (gated on `isCatalogScope`
- * because MCP's OAuth authorization server enforces `ALL_SCOPES` / `ALLOWED_SCOPES`
- * in `src/auth/oauth-handler.ts`, preventing challenges for scopes `/authorize`
- * would reject until `derived-oauth-scopes` is synced), and `401`
- * `error="invalid_token"` on an OAuth connection suppresses step-up and directs
- * the user to reconnect.
+ * `403` `error="insufficient_scope"` on an OAuth connection is terminal and never
+ * falls back to static OpenAPI inference: missing catalog scopes trigger step-up
+ * (gated on `isCatalogScope` because MCP's OAuth authorization server enforces
+ * `ALL_SCOPES` / `ALLOWED_SCOPES` in `src/auth/oauth-handler.ts`), scopes outside
+ * the catalog explain that this server cannot request them yet, and scopes the
+ * connection already holds explain that reconnecting will not help. Likewise,
+ * `401` `error="invalid_token"` on an OAuth connection suppresses step-up and
+ * directs the user to reconnect.
  *
  * @param status - The HTTP status Cloudflare returned.
  * @param body - The parsed response body, when there is one.
@@ -159,13 +160,28 @@ export function refusalFor(
     if (
       status === 403 &&
       bearer?.kind === 'insufficient_scope' &&
-      serverChallenge?.connection?.kind === 'oauth' &&
-      // MCP's OAuth authorization server enforces ALL_SCOPES (ALLOWED_SCOPES in
-      // src/auth/oauth-handler.ts), so checking isCatalogScope prevents challenging
-      // clients for a scope /authorize would reject until derived-oauth-scopes is synced.
-      isCatalogScope(bearer.scope) &&
-      !serverChallenge.connection.scopes.includes(bearer.scope)
+      serverChallenge?.connection?.kind === 'oauth'
     ) {
+      // MCP's OAuth authorization server enforces ALL_SCOPES (ALLOWED_SCOPES in
+      // src/auth/oauth-handler.ts), so never challenge for a scope outside the
+      // catalog (/authorize would reject it), and never fall back to static
+      // OpenAPI inference once Cloudflare has authoritatively named the scope.
+      if (!isCatalogScope(bearer.scope)) {
+        return {
+          status: 403,
+          hint: `Cloudflare requires the \`${bearer.scope}\` scope for this endpoint, which this MCP server cannot request yet. Connect with an API token that has the required permission instead.`,
+          scope: undefined,
+          filtered: false
+        }
+      }
+      if (serverChallenge.connection.scopes.includes(bearer.scope)) {
+        return {
+          status: 403,
+          hint: `Cloudflare refused this request with \`insufficient_scope\` for ${scopeLabel(bearer.scope)}, even though this connection already holds it, so reconnecting will not help. Check your role or account access for this resource.`,
+          scope: undefined,
+          filtered: false
+        }
+      }
       return {
         status: 403,
         hint: `This connection is missing the ${scopeLabel(bearer.scope)} scope required by Cloudflare for this endpoint. Reconnect and grant ${scopeLabel(bearer.scope)}.`,
@@ -295,10 +311,13 @@ export async function reviewResponse(
 
 /** `response` with `body`, whose stream was read to decide. */
 function withBody(response: Response, body: BodyInit | null): Response {
+  const headers = new Headers(response.headers)
+  headers.delete(REFUSAL_HINT_HEADER)
+  headers.delete(MISSING_SCOPE_HEADER)
   return new Response(body, {
     status: response.status,
     statusText: response.statusText,
-    headers: response.headers
+    headers
   })
 }
 
@@ -307,6 +326,8 @@ function withRefusalHeaders(response: Response, body: BodyInit | null, refusal: 
   headers.set(REFUSAL_HINT_HEADER, encodeURIComponent(refusal.hint))
   if (refusal.scope) {
     headers.set(MISSING_SCOPE_HEADER, refusal.scope)
+  } else {
+    headers.delete(MISSING_SCOPE_HEADER)
   }
   return new Response(body, {
     status: response.status,

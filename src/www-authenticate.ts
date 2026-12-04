@@ -1,7 +1,8 @@
+import { knownAccounts } from './auth/account-access'
 import type { AuthProps } from './auth/types'
 
-/** Single-token external OAuth scope syntax emitted by Cloudflare API gateways. */
-const EXTERNAL_OAUTH_SCOPE_PATTERN = /^[a-z0-9][a-z0-9._-]*$/
+/** Allowed character set and boundaries for external OAuth scopes emitted by Cloudflare API gateways. */
+const EXTERNAL_OAUTH_SCOPE_CHARS = /^[a-z0-9][a-z0-9._-]*[a-z0-9]$/
 
 const CLOUDFLARE_API_REALM = 'api.cloudflare.com'
 
@@ -11,17 +12,15 @@ const TOKEN_CHAR = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]$/
 /** RFC 9110 §11.2 `token68` non-padding character. */
 const TOKEN68_CHAR = /^[0-9A-Za-z\-._~+/]$/
 
-/** Parsed RFC 6750 Bearer challenge emitted by the Cloudflare API. */
+/**
+ * Parsed RFC 6750 Bearer challenge emitted by the Cloudflare API.
+ *
+ * `error_description` is intentionally omitted so upstream free-text is never
+ * reflected into agent-facing refusal hints (prompt-injection defense).
+ */
 export type BearerChallenge =
-  | {
-      readonly kind: 'insufficient_scope'
-      readonly scope: string
-      readonly errorDescription: string | undefined
-    }
-  | {
-      readonly kind: 'invalid_token'
-      readonly errorDescription: string | undefined
-    }
+  | { readonly kind: 'insufficient_scope'; readonly scope: string }
+  | { readonly kind: 'invalid_token' }
 
 /** Environment variables controlling fail-closed adoption of Cloudflare `WWW-Authenticate` challenges. */
 export interface WwwAuthenticateGateEnv {
@@ -30,12 +29,52 @@ export interface WwwAuthenticateGateEnv {
 }
 
 /**
+ * Validate single-token external Cloudflare OAuth scope syntax: lowercase ASCII
+ * `[a-z0-9._-]` starting and ending with `[a-z0-9]`, containing at least one `.`
+ * and no `..` (for example `dns.read` or `workers-scripts.write`).
+ */
+export function isValidExternalOAuthScope(scope: string): boolean {
+  return EXTERNAL_OAUTH_SCOPE_CHARS.test(scope) && scope.includes('.') && !scope.includes('..')
+}
+
+function challengeFromParams(params: ReadonlyMap<string, string>): BearerChallenge | undefined {
+  // Intentionally ignore `error_description` so upstream free-text is never
+  // reflected into agent-facing refusal hints (prompt-injection defense).
+  const error = params.get('error')?.toLowerCase()
+
+  if (error === 'invalid_token') {
+    return { kind: 'invalid_token' }
+  }
+
+  if (error === 'insufficient_scope') {
+    const scope = params.get('scope')
+    if (!scope || !isValidExternalOAuthScope(scope)) {
+      return undefined
+    }
+    return { kind: 'insufficient_scope', scope }
+  }
+
+  return undefined
+}
+
+function sameBearerChallenge(a: BearerChallenge, b: BearerChallenge): boolean {
+  if (a.kind === 'invalid_token' && b.kind === 'invalid_token') {
+    return true
+  }
+  if (a.kind === 'insufficient_scope' && b.kind === 'insufficient_scope') {
+    return a.scope === b.scope
+  }
+  return false
+}
+
+/**
  * Parse a Cloudflare RFC 6750 `WWW-Authenticate: Bearer ...` header.
  *
- * Accepts only `realm="api.cloudflare.com"` (or omitted realm) and single-token
- * scopes matching external Cloudflare OAuth scope syntax. Returns `undefined`
- * for unrelated auth schemes, foreign realms, malformed headers, or multi-scope
- * challenges.
+ * Inspects all top-level `Bearer` challenges and requires an explicit
+ * `realm="api.cloudflare.com"` parameter. Accepts only single-token scopes
+ * matching {@link isValidExternalOAuthScope}. Fails closed (`undefined`) when
+ * no challenge matches `api.cloudflare.com`, when multiple `api.cloudflare.com`
+ * challenges conflict or fail to parse, or when the header is malformed.
  */
 export function parseBearerChallenge(
   header: string | null | undefined
@@ -43,32 +82,31 @@ export function parseBearerChallenge(
   if (!header) {
     return undefined
   }
-  const params = parseBearerParams(header)
-  if (!params) {
+  const allBearerParams = parseAllBearerParams(header)
+  if (!allBearerParams) {
     return undefined
   }
 
-  const realm = params.get('realm')
-  if (realm !== undefined && realm.toLowerCase() !== CLOUDFLARE_API_REALM) {
+  const cloudflareParams = allBearerParams.filter(
+    (params) => params.get('realm')?.toLowerCase() === CLOUDFLARE_API_REALM
+  )
+  if (cloudflareParams.length === 0) {
     return undefined
   }
 
-  const error = params.get('error')?.toLowerCase()
-  const errorDescription = params.get('error_description')
-
-  if (error === 'invalid_token') {
-    return { kind: 'invalid_token', errorDescription }
-  }
-
-  if (error === 'insufficient_scope') {
-    const scope = params.get('scope')?.trim()
-    if (!scope || !EXTERNAL_OAUTH_SCOPE_PATTERN.test(scope)) {
+  let parsed: BearerChallenge | undefined
+  for (const params of cloudflareParams) {
+    const challenge = challengeFromParams(params)
+    if (!challenge) {
       return undefined
     }
-    return { kind: 'insufficient_scope', scope, errorDescription }
+    if (parsed && !sameBearerChallenge(parsed, challenge)) {
+      return undefined
+    }
+    parsed = challenge
   }
 
-  return undefined
+  return parsed
 }
 
 function isOws(ch: string | undefined): boolean {
@@ -187,17 +225,17 @@ function tryReadAuthParam(header: string, start: number): AuthParamResult {
 }
 
 /**
- * Extract `key=value` / `key="quoted"` parameters from the `Bearer` challenge in an
- * RFC 9110 §11.6.1 `WWW-Authenticate` header.
+ * Extract `key=value` / `key="quoted"` parameter maps for every top-level `Bearer`
+ * challenge in an RFC 9110 §11.6.1 `WWW-Authenticate` header.
  *
  * Scans top-level auth schemes, `token68` payloads, and `auth-param` lists while
  * skipping `"..."` quoted strings (handling `\"` / `\\` escapes), so `Bearer`
  * inside another scheme's quoted parameter is never mistaken for a challenge.
  */
-function parseBearerParams(header: string): Map<string, string> | undefined {
+function parseAllBearerParams(header: string): Array<Map<string, string>> | undefined {
   const length = header.length
   let index = 0
-  let bearerParams: Map<string, string> | undefined
+  const bearerChallenges: Array<Map<string, string>> = []
 
   while (index < length) {
     index = skipOwsAndCommas(header, index)
@@ -231,7 +269,7 @@ function parseBearerParams(header: string): Map<string, string> | undefined {
       continue
     }
 
-    const params = scheme === 'bearer' && !bearerParams ? new Map<string, string>() : undefined
+    const params = scheme === 'bearer' ? new Map<string, string>() : undefined
     let paramCount = 0
 
     while (index < length) {
@@ -264,11 +302,11 @@ function parseBearerParams(header: string): Map<string, string> | undefined {
     }
 
     if (params && params.size > 0) {
-      bearerParams = params
+      bearerChallenges.push(params)
     }
   }
 
-  return bearerParams
+  return bearerChallenges
 }
 
 /** Extract `<account_id>` from `/accounts/<account_id>(/...)`. */
@@ -281,24 +319,23 @@ export function extractPathAccountId(path: string): string | undefined {
  * Determine the authorized account IDs for the current MCP session, used solely
  * to evaluate the fail-closed test-account feature flag on zone/user endpoints
  * whose path does not include `/accounts/<id>`.
+ *
+ * Uses {@link knownAccounts} so omitted lists and pre-versioning 20-account
+ * grants fail closed (`[]`), and never trusts caller-supplied tool arguments.
  */
-export function sessionAccountIdsForProps(
-  props: AuthProps,
-  explicitAccountId?: string
-): ReadonlyArray<string> {
-  if (props.type === 'account_token') {
-    return [props.account.id]
-  }
-  if (explicitAccountId) {
-    return [explicitAccountId]
+export function sessionAccountIdsForProps(props: AuthProps): ReadonlyArray<string> {
+  const accounts = knownAccounts(props)
+  if (!accounts) {
+    return []
   }
   if (
-    props.accounts.length > 0 &&
-    (props.accountCount === undefined || props.accountCount === props.accounts.length)
+    props.type === 'user_token' &&
+    props.accountCount !== undefined &&
+    props.accountCount !== accounts.length
   ) {
-    return props.accounts.map((account) => account.id)
+    return []
   }
-  return []
+  return accounts.map((account) => account.id)
 }
 
 /**

@@ -796,7 +796,7 @@ export function registerExecuteTool(
           apiToken,
           missingAccountMessage(props, ACCOUNT_DISCOVERY_GUIDANCE),
           connection,
-          sessionAccountIdsForProps(props, effectiveAccountId),
+          sessionAccountIdsForProps(props),
           confirmed
         )
         const caughtSubscription =
