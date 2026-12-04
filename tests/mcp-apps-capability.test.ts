@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { declaresMcpApps, mcpAppsLogLine, withoutAppView } from '../src/mcp-apps/capability'
 import { MCP_APP_MIME } from '../src/mcp-apps/define'
-import { MCP_APP_TEXT_TOOLS, MCP_APP_TOOLS } from '../src/mcp-apps/registry'
+import { MCP_APP_TEXT_TOOLS, MCP_APP_TOOLS, MCP_APPS } from '../src/mcp-apps/registry'
 
 function request(meta: Record<string, unknown> | undefined) {
   return { jsonrpc: '2.0', id: 1, method: 'tools/list', params: meta ? { _meta: meta } : {} }
@@ -103,11 +103,11 @@ describe('withoutAppView', () => {
     expect(withoutAppView(tool)).toEqual({ ...tool, _meta: { other: 1 } })
   })
 
-  it('lists every App tool without _meta, otherwise unchanged', () => {
+  it('lists every App tool without _meta, with its description for a client without the view', () => {
     MCP_APP_TEXT_TOOLS.forEach((tool, index) => {
-      const { _meta, ...rest } = MCP_APP_TOOLS[index]!
+      const { _meta, description: _withView, ...rest } = MCP_APP_TOOLS[index]!
       expect(_meta).toBeDefined()
-      expect(tool).toEqual(rest)
+      expect(tool).toEqual({ ...rest, description: MCP_APPS[index]!.textTool.description })
     })
   })
 })
