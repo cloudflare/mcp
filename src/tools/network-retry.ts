@@ -5,10 +5,13 @@
  *
  * A POST or PATCH isn't sent again: a second create makes a second resource
  * (#453, reviewed). Nor is any call to a tool an MCP App's view writes with
- * (`MCP_APP_GENERATED_TOOLS`): the view reads the answer, and a second
- * DELETE or `If-Match` PUT is refused (404, 412) for a change that was made,
- * so the threshold alert card would report a made change as not made
- * (verify-threshold-card-writes). Every other method is resent.
+ * (`MCP_APP_GENERATED_TOOLS`): a view's click is one request, and a write
+ * with no answer is reported as maybe made, so the user decides whether to
+ * send it again (threshold alert card: "May have saved", in create.ts and
+ * verify-threshold-card-writes). A resend would be answered truthfully too
+ * (alerting sends no If-Match, so a resent PUT succeeds; a resent DELETE
+ * answers 404, read as already deleted), but the card's model and copy rest
+ * on one answer per click. Every other method is resent.
  */
 export function resendsAfterNetworkError(
   method: string,
