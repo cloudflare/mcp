@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { CODE_MODE_INSTRUCTIONS, DIRECT_TOOLS_INSTRUCTIONS } from '../src/constants'
 import { docsToolDescription } from '../src/tools/docs-search'
 import { TRUNCATE_ARGUMENT_DESCRIPTION } from '../src/truncate'
 
@@ -45,5 +46,17 @@ describe('truncate argument description', () => {
 
   it.each(ADDRESSES_THE_MODEL)('does not address the model: %s', (pattern) => {
     expect(TRUNCATE_ARGUMENT_DESCRIPTION).not.toMatch(pattern)
+  })
+})
+
+describe('server instructions', () => {
+  it.each([
+    ['Code Mode', CODE_MODE_INSTRUCTIONS],
+    ['direct tools', DIRECT_TOOLS_INSTRUCTIONS]
+  ])('do not address the model in %s', (_mode, instructions) => {
+    for (const pattern of ADDRESSES_THE_MODEL) {
+      expect(instructions).not.toMatch(pattern)
+    }
+    expect(instructions).not.toMatch(/\bUse `/)
   })
 })
