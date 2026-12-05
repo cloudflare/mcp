@@ -45,8 +45,8 @@ export const tools: readonly Tool[] = [
               "type": "integer"
             },
             "per_page": {
-              "default": 20,
-              "description": "Number of items per page.",
+              "default": 50,
+              "description": "Number of items per page. Values above 50 are capped at 50.",
               "type": "integer"
             },
             "status": {

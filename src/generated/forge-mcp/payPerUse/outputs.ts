@@ -4,6 +4,29 @@
 import type { JSONObject } from "@modelcontextprotocol/server";
 
 /**
+ * The schema of `pay-per-crawl_PPUOperatorUsageStatsTotals` in responses.
+ */
+export const pay$$per$$crawl_PPUOperatorUsageStatsTotals: JSONObject = {
+  "properties": {
+    "total_price_usd_microcents": {
+      "type": "integer"
+    },
+    "unit_count": {
+      "type": "integer"
+    },
+    "usage_count": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "total_price_usd_microcents",
+    "unit_count",
+    "usage_count"
+  ],
+  "type": "object"
+};
+
+/**
  * The schema of `pay-per-crawl_PPUPrice` in responses.
  */
 export const pay$$per$$crawl_PPUPrice: JSONObject = {
@@ -88,5 +111,31 @@ export const pay$$per$$crawl_PPUPriceResponse: JSONObject = {
       "type": "boolean"
     }
   },
+  "type": "object"
+};
+
+/**
+ * The schema of `pay-per-crawl_PPUPublisherSuggestedPrice` in responses.
+ */
+export const pay$$per$$crawl_PPUPublisherSuggestedPrice: JSONObject = {
+  "properties": {
+    "content_type": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "price_usd_microcents": {
+      "type": "integer"
+    },
+    "unit": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "content_type",
+    "price_usd_microcents",
+    "unit"
+  ],
   "type": "object"
 };

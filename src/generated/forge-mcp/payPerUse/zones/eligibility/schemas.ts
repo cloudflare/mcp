@@ -22,18 +22,6 @@ export const pay$$per$$crawl_PPUZoneCanBeEnabledUpdate: JSONObject = {
 };
 
 /**
- * The schema of `pay-per-crawl_PPUZoneConfigurationUpdate`.
- */
-export const pay$$per$$crawl_PPUZoneConfigurationUpdate: JSONObject = {
-  "properties": {
-    "enabled": {
-      "type": "boolean"
-    }
-  },
-  "type": "object"
-};
-
-/**
  * The schema of `pay-per-crawl_PPUZonesCanBeEnabledPayload`.
  */
 export const pay$$per$$crawl_PPUZonesCanBeEnabledPayload: JSONObject = {

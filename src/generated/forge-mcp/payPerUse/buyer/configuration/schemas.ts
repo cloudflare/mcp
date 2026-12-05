@@ -9,19 +9,32 @@ import type { JSONObject } from "@modelcontextprotocol/server";
 export const pay$$per$$crawl_PPUOperatorConfiguration: JSONObject = {
   "properties": {
     "default_price_usd_microcents": {
-      "description": "Default price in microcents. 1 USD = 100,000,000 microcents. Must be a multiple of 100,000 ($0.001) between $0.001 and $9,999.999.",
-      "type": "integer"
+      "description": "Default price of one use in microcents. 1 USD = 100,000,000 microcents. Must be a multiple of 100 ($0.000001) between $0.001 and $9,999.999. Optional: when omitted or null the operator has no default price, and one it had is cleared.",
+      "oneOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "enabled": {
-      "type": "boolean"
+      "description": "Optional: when omitted or null the operator is disabled.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "name": {
       "type": "string"
     }
   },
   "required": [
-    "default_price_usd_microcents",
-    "enabled",
     "name"
   ],
   "type": "object"
@@ -33,7 +46,7 @@ export const pay$$per$$crawl_PPUOperatorConfiguration: JSONObject = {
 export const pay$$per$$crawl_PPUOperatorConfigurationUpdate: JSONObject = {
   "properties": {
     "default_price_usd_microcents": {
-      "description": "Default price in microcents. 1 USD = 100,000,000 microcents. Must be a multiple of 100,000 ($0.001) between $0.001 and $9,999.999.",
+      "description": "Default price of one use in microcents. 1 USD = 100,000,000 microcents. Must be a multiple of 100 ($0.000001) between $0.001 and $9,999.999.",
       "type": "integer"
     },
     "enabled": {

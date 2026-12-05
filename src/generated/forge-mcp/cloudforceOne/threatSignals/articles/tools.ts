@@ -2921,7 +2921,7 @@ export const tools: readonly Tool[] = [
               "type": "string"
             },
             "feed_category": {
-              "description": "Exact match on a feed's legacy free-form category after trimming. Omit to include every category; to filter by the categories shown on feeds, use feed_category_id.",
+              "description": "Exact match, after trimming, on a feed's `category_id` or the legacy free-form category of an older feed. Omit to include every category. To filter by several categories, use feed_category_id.",
               "type": "string"
             },
             "feed_category_id": {

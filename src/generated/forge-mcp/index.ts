@@ -60,6 +60,8 @@ import { tools as aiGateway_gateways_providersTools } from "./aiGateway/gateways
 import { tools as aiGateway_gatewaysTools } from "./aiGateway/gateways/tools.js";
 import { tools as aiGateway_logsTools } from "./aiGateway/logs/tools.js";
 import { tools as aiGateway_modelAliasesTools } from "./aiGateway/modelAliases/tools.js";
+import { tools as aiGateway_policiesTools } from "./aiGateway/policies/tools.js";
+import { tools as aiGateway_policies_usageTools } from "./aiGateway/policies/usage/tools.js";
 import { tools as aiSearch_itemsTools } from "./aiSearch/items/tools.js";
 import { tools as aiSearch_jobsTools } from "./aiSearch/jobs/tools.js";
 import { tools as aiSearch_namespaceTools } from "./aiSearch/namespace/tools.js";
@@ -254,6 +256,7 @@ import { tools as containers_applications_versionsTools } from "./containers/app
 import { tools as containers_imagesTools } from "./containers/images/tools.js";
 import { tools as containers_registries_credentialsTools } from "./containers/registries/credentials/tools.js";
 import { tools as containers_registriesTools } from "./containers/registries/tools.js";
+import { tools as containers_snapshotsTools } from "./containers/snapshots/tools.js";
 import { tools as containersTools } from "./containers/tools.js";
 import { tools as contentScan_expressionsTools } from "./contentScan/expressions/tools.js";
 import { tools as contentScanTools } from "./contentScan/tools.js";
@@ -445,6 +448,7 @@ import { tools as magicTransit_cf1Sites_rampsTools } from "./magicTransit/cf1Sit
 import { tools as magicTransit_cf1SitesTools } from "./magicTransit/cf1Sites/tools.js";
 import { tools as magicTransit_cfInterconnectsTools } from "./magicTransit/cfInterconnects/tools.js";
 import { tools as magicTransit_greTunnelsTools } from "./magicTransit/greTunnels/tools.js";
+import { tools as magicTransit_ipsecTunnels_pskTools } from "./magicTransit/ipsecTunnels/psk/tools.js";
 import { tools as magicTransit_ipsecTunnelsTools } from "./magicTransit/ipsecTunnels/tools.js";
 import { tools as magicTransit_pcaps_downloadTools } from "./magicTransit/pcaps/download/tools.js";
 import { tools as magicTransit_pcaps_ownershipTools } from "./magicTransit/pcaps/ownership/tools.js";
@@ -466,6 +470,7 @@ import { tools as mcp_serversTools } from "./mcp/servers/tools.js";
 import { tools as mesh_nodes_configurationsTools } from "./mesh/nodes/configurations/tools.js";
 import { tools as mesh_nodes_connectionsTools } from "./mesh/nodes/connections/tools.js";
 import { tools as mesh_nodes_connectorsTools } from "./mesh/nodes/connectors/tools.js";
+import { tools as mesh_nodes_hostnamesTools } from "./mesh/nodes/hostnames/tools.js";
 import { tools as mesh_nodes_tokenTools } from "./mesh/nodes/token/tools.js";
 import { tools as mesh_nodesTools } from "./mesh/nodes/tools.js";
 import { tools as monetization_accountEligibilityTools } from "./monetization/accountEligibility/tools.js";
@@ -519,16 +524,23 @@ import { tools as payPerCrawl_crawler_stripeTools } from "./payPerCrawl/crawler/
 import { tools as payPerCrawl_crawlersTools } from "./payPerCrawl/crawlers/tools.js";
 import { tools as payPerCrawl_publisher_stripeTools } from "./payPerCrawl/publisher/stripe/tools.js";
 import { tools as payPerCrawl_termsTools } from "./payPerCrawl/terms/tools.js";
-import { tools as payPerCrawl_zonesTools } from "./payPerCrawl/zones/tools.js";
-import { tools as payPerUse_agreementsTools } from "./payPerUse/agreements/tools.js";
+import { tools as payPerCrawl_zones_eligibilityTools } from "./payPerCrawl/zones/eligibility/tools.js";
+import { tools as payPerUse_buyer_configurationTools } from "./payPerUse/buyer/configuration/tools.js";
+import { tools as payPerUse_buyer_usageStatsTools } from "./payPerUse/buyer/usageStats/tools.js";
+import { tools as payPerUse_dealsTools } from "./payPerUse/deals/tools.js";
 import { tools as payPerUse_enabledDomainsTools } from "./payPerUse/enabledDomains/tools.js";
 import { tools as payPerUse_enabledPublishersTools } from "./payPerUse/enabledPublishers/tools.js";
-import { tools as payPerUse_operatorTools } from "./payPerUse/operator/tools.js";
 import { tools as payPerUse_pricingTools } from "./payPerUse/pricing/tools.js";
 import { tools as payPerUse_proposalsTools } from "./payPerUse/proposals/tools.js";
+import { tools as payPerUse_publisher_balanceTools } from "./payPerUse/publisher/balance/tools.js";
+import { tools as payPerUse_publisher_configurationTools } from "./payPerUse/publisher/configuration/tools.js";
+import { tools as payPerUse_publisher_suggestedPricingTools } from "./payPerUse/publisher/suggestedPricing/tools.js";
+import { tools as payPerUse_publisher_usageStatsTools } from "./payPerUse/publisher/usageStats/tools.js";
+import { tools as payPerUse_publishersTools } from "./payPerUse/publishers/tools.js";
 import { tools as payPerUse_usageReportsTools } from "./payPerUse/usageReports/tools.js";
 import { tools as payPerUse_usageStatsTools } from "./payPerUse/usageStats/tools.js";
-import { tools as payPerUse_zonesTools } from "./payPerUse/zones/tools.js";
+import { tools as payPerUse_zones_configurationTools } from "./payPerUse/zones/configuration/tools.js";
+import { tools as payPerUse_zones_eligibilityTools } from "./payPerUse/zones/eligibility/tools.js";
 import { tools as pipelines_sinksTools } from "./pipelines/sinks/tools.js";
 import { tools as pipelines_streamsTools } from "./pipelines/streams/tools.js";
 import { tools as pipelinesTools } from "./pipelines/tools.js";
@@ -777,7 +789,6 @@ import { tools as tunnelTools } from "./tunnel/tools.js";
 import { tools as tunnels_configTools } from "./tunnels/config/tools.js";
 import { tools as tunnels_connectionsTools } from "./tunnels/connections/tools.js";
 import { tools as tunnels_connectorsTools } from "./tunnels/connectors/tools.js";
-import { tools as tunnels_hostnamesTools } from "./tunnels/hostnames/tools.js";
 import { tools as tunnels_managementTokenTools } from "./tunnels/managementToken/tools.js";
 import { tools as tunnels_tokenTools } from "./tunnels/token/tools.js";
 import { tools as tunnelsTools } from "./tunnels/tools.js";
@@ -934,6 +945,7 @@ import { tools as zeroTrust_devices_clientVersions_targetEnvironmentsTools } fro
 import { tools as zeroTrust_devices_clientVersionsTools } from "./zeroTrust/devices/clientVersions/tools.js";
 import { tools as zeroTrust_devices_deploymentGroupsTools } from "./zeroTrust/devices/deploymentGroups/tools.js";
 import { tools as zeroTrust_devices_emergencyDisconnectTools } from "./zeroTrust/devices/emergencyDisconnect/tools.js";
+import { tools as zeroTrust_devices_hostnamesTools } from "./zeroTrust/devices/hostnames/tools.js";
 import { tools as zeroTrust_devices_ipProfilesTools } from "./zeroTrust/devices/ipProfiles/tools.js";
 import { tools as zeroTrust_devices_networksTools } from "./zeroTrust/devices/networks/tools.js";
 import { tools as zeroTrust_devices_overrideCodesTools } from "./zeroTrust/devices/overrideCodes/tools.js";
@@ -1118,6 +1130,8 @@ export const tools: readonly Tool[] = [
   ...aiGateway_gateways_providersTools,
   ...aiGateway_logsTools,
   ...aiGateway_modelAliasesTools,
+  ...aiGateway_policiesTools,
+  ...aiGateway_policies_usageTools,
   ...aiSearchTools,
   ...aiSearch_itemsTools,
   ...aiSearch_jobsTools,
@@ -1313,6 +1327,7 @@ export const tools: readonly Tool[] = [
   ...containers_imagesTools,
   ...containers_registriesTools,
   ...containers_registries_credentialsTools,
+  ...containers_snapshotsTools,
   ...contentScanTools,
   ...contentScan_expressionsTools,
   ...cpsTools,
@@ -1504,6 +1519,7 @@ export const tools: readonly Tool[] = [
   ...magicTransit_cf1Sites_rampsTools,
   ...magicTransit_greTunnelsTools,
   ...magicTransit_ipsecTunnelsTools,
+  ...magicTransit_ipsecTunnels_pskTools,
   ...magicTransit_pcapsTools,
   ...magicTransit_pcaps_downloadTools,
   ...magicTransit_pcaps_ownershipTools,
@@ -1525,6 +1541,7 @@ export const tools: readonly Tool[] = [
   ...mesh_nodes_configurationsTools,
   ...mesh_nodes_connectionsTools,
   ...mesh_nodes_connectorsTools,
+  ...mesh_nodes_hostnamesTools,
   ...mesh_nodes_tokenTools,
   ...monetization_accountEligibilityTools,
   ...monetization_rulesTools,
@@ -1577,16 +1594,23 @@ export const tools: readonly Tool[] = [
   ...payPerCrawl_crawlersTools,
   ...payPerCrawl_publisher_stripeTools,
   ...payPerCrawl_termsTools,
-  ...payPerCrawl_zonesTools,
-  ...payPerUse_agreementsTools,
+  ...payPerCrawl_zones_eligibilityTools,
+  ...payPerUse_buyer_configurationTools,
+  ...payPerUse_buyer_usageStatsTools,
+  ...payPerUse_dealsTools,
   ...payPerUse_enabledDomainsTools,
   ...payPerUse_enabledPublishersTools,
-  ...payPerUse_operatorTools,
   ...payPerUse_pricingTools,
   ...payPerUse_proposalsTools,
+  ...payPerUse_publisher_balanceTools,
+  ...payPerUse_publisher_configurationTools,
+  ...payPerUse_publisher_suggestedPricingTools,
+  ...payPerUse_publisher_usageStatsTools,
+  ...payPerUse_publishersTools,
   ...payPerUse_usageReportsTools,
   ...payPerUse_usageStatsTools,
-  ...payPerUse_zonesTools,
+  ...payPerUse_zones_configurationTools,
+  ...payPerUse_zones_eligibilityTools,
   ...pipelinesTools,
   ...pipelines_sinksTools,
   ...pipelines_streamsTools,
@@ -1835,7 +1859,6 @@ export const tools: readonly Tool[] = [
   ...tunnels_configTools,
   ...tunnels_connectionsTools,
   ...tunnels_connectorsTools,
-  ...tunnels_hostnamesTools,
   ...tunnels_managementTokenTools,
   ...tunnels_tokenTools,
   ...turnstile_widgetsTools,
@@ -1992,6 +2015,7 @@ export const tools: readonly Tool[] = [
   ...zeroTrust_devices_clientVersions_targetEnvironmentsTools,
   ...zeroTrust_devices_deploymentGroupsTools,
   ...zeroTrust_devices_emergencyDisconnectTools,
+  ...zeroTrust_devices_hostnamesTools,
   ...zeroTrust_devices_ipProfilesTools,
   ...zeroTrust_devices_networksTools,
   ...zeroTrust_devices_overrideCodesTools,

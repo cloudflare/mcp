@@ -148,6 +148,29 @@ export const tools: readonly Tool[] = [
         },
         "result": {
           "properties": {
+            "articles": {
+              "properties": {
+                "last_fetched_at": {
+                  "oneOf": [
+                    {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "total": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "last_fetched_at",
+                "total"
+              ],
+              "type": "object"
+            },
             "category_id": {
               "oneOf": [
                 {
@@ -198,6 +221,24 @@ export const tools: readonly Tool[] = [
               "format": "uuid",
               "type": "string"
             },
+            "issues": {
+              "items": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
             "last_polled_at": {
               "oneOf": [
                 {
@@ -207,6 +248,29 @@ export const tools: readonly Tool[] = [
                   "type": "null"
                 }
               ]
+            },
+            "poll": {
+              "properties": {
+                "consecutive_failures": {
+                  "type": "integer"
+                },
+                "last_success_at": {
+                  "oneOf": [
+                    {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "consecutive_failures",
+                "last_success_at"
+              ],
+              "type": "object"
             },
             "poll_interval_s": {
               "type": "integer"
@@ -248,6 +312,7 @@ export const tools: readonly Tool[] = [
             }
           },
           "required": [
+            "articles",
             "category_id",
             "category_name",
             "created_at",
@@ -255,7 +320,9 @@ export const tools: readonly Tool[] = [
             "display_name",
             "enabled",
             "id",
+            "issues",
             "last_polled_at",
+            "poll",
             "poll_interval_s",
             "source_type",
             "status",
@@ -348,6 +415,29 @@ export const tools: readonly Tool[] = [
               },
               "result": {
                 "properties": {
+                  "articles": {
+                    "properties": {
+                      "last_fetched_at": {
+                        "oneOf": [
+                          {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "total": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "last_fetched_at",
+                      "total"
+                    ],
+                    "type": "object"
+                  },
                   "category_id": {
                     "oneOf": [
                       {
@@ -398,6 +488,24 @@ export const tools: readonly Tool[] = [
                     "format": "uuid",
                     "type": "string"
                   },
+                  "issues": {
+                    "items": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "last_polled_at": {
                     "oneOf": [
                       {
@@ -407,6 +515,29 @@ export const tools: readonly Tool[] = [
                         "type": "null"
                       }
                     ]
+                  },
+                  "poll": {
+                    "properties": {
+                      "consecutive_failures": {
+                        "type": "integer"
+                      },
+                      "last_success_at": {
+                        "oneOf": [
+                          {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "consecutive_failures",
+                      "last_success_at"
+                    ],
+                    "type": "object"
                   },
                   "poll_interval_s": {
                     "type": "integer"
@@ -448,6 +579,7 @@ export const tools: readonly Tool[] = [
                   }
                 },
                 "required": [
+                  "articles",
                   "category_id",
                   "category_name",
                   "created_at",
@@ -455,7 +587,9 @@ export const tools: readonly Tool[] = [
                   "display_name",
                   "enabled",
                   "id",
+                  "issues",
                   "last_polled_at",
+                  "poll",
                   "poll_interval_s",
                   "source_type",
                   "status",
@@ -1262,6 +1396,29 @@ export const tools: readonly Tool[] = [
         },
         "result": {
           "properties": {
+            "articles": {
+              "properties": {
+                "last_fetched_at": {
+                  "oneOf": [
+                    {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "total": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "last_fetched_at",
+                "total"
+              ],
+              "type": "object"
+            },
             "category_id": {
               "oneOf": [
                 {
@@ -1312,6 +1469,24 @@ export const tools: readonly Tool[] = [
               "format": "uuid",
               "type": "string"
             },
+            "issues": {
+              "items": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
             "last_polled_at": {
               "oneOf": [
                 {
@@ -1321,6 +1496,29 @@ export const tools: readonly Tool[] = [
                   "type": "null"
                 }
               ]
+            },
+            "poll": {
+              "properties": {
+                "consecutive_failures": {
+                  "type": "integer"
+                },
+                "last_success_at": {
+                  "oneOf": [
+                    {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "consecutive_failures",
+                "last_success_at"
+              ],
+              "type": "object"
             },
             "poll_interval_s": {
               "type": "integer"
@@ -1362,6 +1560,7 @@ export const tools: readonly Tool[] = [
             }
           },
           "required": [
+            "articles",
             "category_id",
             "category_name",
             "created_at",
@@ -1369,7 +1568,9 @@ export const tools: readonly Tool[] = [
             "display_name",
             "enabled",
             "id",
+            "issues",
             "last_polled_at",
+            "poll",
             "poll_interval_s",
             "source_type",
             "status",
@@ -1462,6 +1663,29 @@ export const tools: readonly Tool[] = [
               },
               "result": {
                 "properties": {
+                  "articles": {
+                    "properties": {
+                      "last_fetched_at": {
+                        "oneOf": [
+                          {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "total": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "last_fetched_at",
+                      "total"
+                    ],
+                    "type": "object"
+                  },
                   "category_id": {
                     "oneOf": [
                       {
@@ -1512,6 +1736,24 @@ export const tools: readonly Tool[] = [
                     "format": "uuid",
                     "type": "string"
                   },
+                  "issues": {
+                    "items": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "last_polled_at": {
                     "oneOf": [
                       {
@@ -1521,6 +1763,29 @@ export const tools: readonly Tool[] = [
                         "type": "null"
                       }
                     ]
+                  },
+                  "poll": {
+                    "properties": {
+                      "consecutive_failures": {
+                        "type": "integer"
+                      },
+                      "last_success_at": {
+                        "oneOf": [
+                          {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "consecutive_failures",
+                      "last_success_at"
+                    ],
+                    "type": "object"
                   },
                   "poll_interval_s": {
                     "type": "integer"
@@ -1562,6 +1827,7 @@ export const tools: readonly Tool[] = [
                   }
                 },
                 "required": [
+                  "articles",
                   "category_id",
                   "category_name",
                   "created_at",
@@ -1569,7 +1835,9 @@ export const tools: readonly Tool[] = [
                   "display_name",
                   "enabled",
                   "id",
+                  "issues",
                   "last_polled_at",
+                  "poll",
                   "poll_interval_s",
                   "source_type",
                   "status",
@@ -1700,7 +1968,7 @@ export const tools: readonly Tool[] = [
           "additionalProperties": false,
           "properties": {
             "category": {
-              "description": "Exact feed-category filter, up to 100 characters. Omit to include all categories.",
+              "description": "Exact feed-category filter, up to 100 characters: a feed's `category_id` from the feed categories list, or the legacy free-form category of an older feed. Omit to include all categories.",
               "type": "string"
             },
             "enabled": {
@@ -1723,7 +1991,7 @@ export const tools: readonly Tool[] = [
             },
             "sort": {
               "default": "-created_at",
-              "description": "Sort by created_at, title, category, or url. Prefix the field with - for descending order; defaults to -created_at.",
+              "description": "Sort by created_at, title, category (the category's display name), or url. Prefix the field with - for descending order; defaults to -created_at.",
               "type": "string"
             },
             "source_type": {
@@ -1803,6 +2071,29 @@ export const tools: readonly Tool[] = [
             "feeds": {
               "items": {
                 "properties": {
+                  "articles": {
+                    "properties": {
+                      "last_fetched_at": {
+                        "oneOf": [
+                          {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "total": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "last_fetched_at",
+                      "total"
+                    ],
+                    "type": "object"
+                  },
                   "category_id": {
                     "oneOf": [
                       {
@@ -1853,6 +2144,24 @@ export const tools: readonly Tool[] = [
                     "format": "uuid",
                     "type": "string"
                   },
+                  "issues": {
+                    "items": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "last_polled_at": {
                     "oneOf": [
                       {
@@ -1862,6 +2171,29 @@ export const tools: readonly Tool[] = [
                         "type": "null"
                       }
                     ]
+                  },
+                  "poll": {
+                    "properties": {
+                      "consecutive_failures": {
+                        "type": "integer"
+                      },
+                      "last_success_at": {
+                        "oneOf": [
+                          {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "consecutive_failures",
+                      "last_success_at"
+                    ],
+                    "type": "object"
                   },
                   "poll_interval_s": {
                     "type": "integer"
@@ -1903,6 +2235,7 @@ export const tools: readonly Tool[] = [
                   }
                 },
                 "required": [
+                  "articles",
                   "category_id",
                   "category_name",
                   "created_at",
@@ -1910,7 +2243,9 @@ export const tools: readonly Tool[] = [
                   "display_name",
                   "enabled",
                   "id",
+                  "issues",
                   "last_polled_at",
+                  "poll",
                   "poll_interval_s",
                   "source_type",
                   "status",
@@ -2049,6 +2384,29 @@ export const tools: readonly Tool[] = [
                   "feeds": {
                     "items": {
                       "properties": {
+                        "articles": {
+                          "properties": {
+                            "last_fetched_at": {
+                              "oneOf": [
+                                {
+                                  "format": "date-time",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "total": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "last_fetched_at",
+                            "total"
+                          ],
+                          "type": "object"
+                        },
                         "category_id": {
                           "oneOf": [
                             {
@@ -2099,6 +2457,24 @@ export const tools: readonly Tool[] = [
                           "format": "uuid",
                           "type": "string"
                         },
+                        "issues": {
+                          "items": {
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "message"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
                         "last_polled_at": {
                           "oneOf": [
                             {
@@ -2108,6 +2484,29 @@ export const tools: readonly Tool[] = [
                               "type": "null"
                             }
                           ]
+                        },
+                        "poll": {
+                          "properties": {
+                            "consecutive_failures": {
+                              "type": "integer"
+                            },
+                            "last_success_at": {
+                              "oneOf": [
+                                {
+                                  "format": "date-time",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "consecutive_failures",
+                            "last_success_at"
+                          ],
+                          "type": "object"
                         },
                         "poll_interval_s": {
                           "type": "integer"
@@ -2149,6 +2548,7 @@ export const tools: readonly Tool[] = [
                         }
                       },
                       "required": [
+                        "articles",
                         "category_id",
                         "category_name",
                         "created_at",
@@ -2156,7 +2556,9 @@ export const tools: readonly Tool[] = [
                         "display_name",
                         "enabled",
                         "id",
+                        "issues",
                         "last_polled_at",
+                        "poll",
                         "poll_interval_s",
                         "source_type",
                         "status",

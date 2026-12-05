@@ -212,7 +212,24 @@ export const tools: readonly Tool[] = [
     description: "Lists all of a user's subscriptions.\n\nGET /user/subscriptions",
     inputSchema: {
       type: "object",
-      properties: {},
+      properties: {
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "page": {
+              "default": 1,
+              "description": "Page number of paginated results.",
+              "type": "integer"
+            },
+            "per_page": {
+              "default": 25,
+              "description": "Number of items per page.",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        }
+      },
       additionalProperties: false,
     },
     outputSchema: {
@@ -242,6 +259,10 @@ export const tools: readonly Tool[] = [
       method: "GET",
       path: "/user/subscriptions",
       pathOf: encodePath`/user/subscriptions`,
+      query: [
+        { name: "page", explode: true },
+        { name: "per_page", explode: true },
+      ],
       extensions: {
         "x-api-token-group": [
           "Billing Write",

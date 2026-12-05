@@ -2768,6 +2768,118 @@ export const tools: readonly Tool[] = [
                                 "status"
                               ],
                               "type": "object"
+                            },
+                            "searchForAgents": {
+                              "properties": {
+                                "details": {
+                                  "type": "object"
+                                },
+                                "durationMs": {
+                                  "type": "number"
+                                },
+                                "evidence": {
+                                  "items": {
+                                    "properties": {
+                                      "action": {
+                                        "type": "string"
+                                      },
+                                      "finding": {
+                                        "properties": {
+                                          "outcome": {
+                                            "type": "string"
+                                          },
+                                          "summary": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "outcome",
+                                          "summary"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "request": {
+                                        "properties": {
+                                          "headers": {
+                                            "type": "object"
+                                          },
+                                          "method": {
+                                            "type": "string"
+                                          },
+                                          "url": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "method",
+                                          "url"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "response": {
+                                        "properties": {
+                                          "bodyPreview": {
+                                            "type": "string"
+                                          },
+                                          "bodySize": {
+                                            "type": "integer"
+                                          },
+                                          "headers": {
+                                            "type": "object"
+                                          },
+                                          "redirectedTo": {
+                                            "type": "string"
+                                          },
+                                          "status": {
+                                            "type": "integer"
+                                          },
+                                          "statusText": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "status",
+                                          "statusText"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": [
+                                      "action",
+                                      "label"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "messageRef": {
+                                  "properties": {
+                                    "code": {
+                                      "type": "string"
+                                    },
+                                    "params": {
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "code"
+                                  ],
+                                  "type": "object"
+                                },
+                                "status": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "status"
+                              ],
+                              "type": "object"
                             }
                           },
                           "required": [
@@ -7317,6 +7429,118 @@ export const tools: readonly Tool[] = [
                               "contentAccessibility": {
                                 "properties": {
                                   "markdownNegotiation": {
+                                    "properties": {
+                                      "details": {
+                                        "type": "object"
+                                      },
+                                      "durationMs": {
+                                        "type": "number"
+                                      },
+                                      "evidence": {
+                                        "items": {
+                                          "properties": {
+                                            "action": {
+                                              "type": "string"
+                                            },
+                                            "finding": {
+                                              "properties": {
+                                                "outcome": {
+                                                  "type": "string"
+                                                },
+                                                "summary": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "outcome",
+                                                "summary"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            "label": {
+                                              "type": "string"
+                                            },
+                                            "request": {
+                                              "properties": {
+                                                "headers": {
+                                                  "type": "object"
+                                                },
+                                                "method": {
+                                                  "type": "string"
+                                                },
+                                                "url": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "method",
+                                                "url"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            "response": {
+                                              "properties": {
+                                                "bodyPreview": {
+                                                  "type": "string"
+                                                },
+                                                "bodySize": {
+                                                  "type": "integer"
+                                                },
+                                                "headers": {
+                                                  "type": "object"
+                                                },
+                                                "redirectedTo": {
+                                                  "type": "string"
+                                                },
+                                                "status": {
+                                                  "type": "integer"
+                                                },
+                                                "statusText": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "status",
+                                                "statusText"
+                                              ],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": [
+                                            "action",
+                                            "label"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "message": {
+                                        "type": "string"
+                                      },
+                                      "messageRef": {
+                                        "properties": {
+                                          "code": {
+                                            "type": "string"
+                                          },
+                                          "params": {
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": [
+                                          "code"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "status": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "status"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "searchForAgents": {
                                     "properties": {
                                       "details": {
                                         "type": "object"

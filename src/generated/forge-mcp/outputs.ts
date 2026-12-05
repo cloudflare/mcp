@@ -4332,6 +4332,15 @@ export const load$$balancing_load_shedding: JSONObject = {
           ],
           "type": "string"
         },
+        "mode": {
+          "enum": [
+            "dynamic"
+          ],
+          "type": "string"
+        },
+        "scaling_factor": {
+          "type": "number"
+        },
         "session_percent": {
           "type": "number"
         },
@@ -4340,6 +4349,9 @@ export const load$$balancing_load_shedding: JSONObject = {
             "hash"
           ],
           "type": "string"
+        },
+        "target_load": {
+          "type": "number"
         }
       },
       "type": "object"
@@ -5463,6 +5475,9 @@ export const organizations_OrganizationFlags: JSONObject = {
     "account_mobility": {
       "type": "string"
     },
+    "enterprise_account_creation": {
+      "type": "string"
+    },
     "enterprise_capability": {
       "type": "string"
     },
@@ -5479,6 +5494,7 @@ export const organizations_OrganizationFlags: JSONObject = {
     "account_deletion",
     "account_migration",
     "account_mobility",
+    "enterprise_account_creation",
     "enterprise_capability",
     "member_management",
     "sub_org_creation"
@@ -7930,6 +7946,84 @@ export const tunnel_features: JSONObject = {
     "type": "string"
   },
   "type": "array"
+};
+
+/**
+ * The schema of `tunnel_hostname_record` in responses.
+ */
+export const tunnel_hostname_record: JSONObject = {
+  "properties": {
+    "canonical": {
+      "type": "boolean"
+    },
+    "created_at": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "hostname": {
+      "type": "string"
+    },
+    "id": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "tunnel_id": {
+      "format": "uuid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "canonical",
+    "created_at",
+    "hostname",
+    "id",
+    "tunnel_id"
+  ],
+  "type": "object"
+};
+
+/**
+ * The schema of `tunnel_hostname_record_response_collection` in responses.
+ */
+export const tunnel_hostname_record_response_collection: JSONObject = {
+  "allOf": [
+    {
+      "$ref": "#/$defs/tunnel_api-response-common"
+    },
+    {
+      "properties": {
+        "result": {
+          "items": {
+            "$ref": "#/$defs/tunnel_hostname_record"
+          },
+          "type": "array"
+        },
+        "result_info": {
+          "$ref": "#/$defs/tunnel_result_info"
+        }
+      },
+      "type": "object"
+    }
+  ]
+};
+
+/**
+ * The schema of `tunnel_hostname_record_response_single` in responses.
+ */
+export const tunnel_hostname_record_response_single: JSONObject = {
+  "allOf": [
+    {
+      "$ref": "#/$defs/tunnel_api-response-common"
+    },
+    {
+      "properties": {
+        "result": {
+          "$ref": "#/$defs/tunnel_hostname_record"
+        }
+      },
+      "type": "object"
+    }
+  ]
 };
 
 /**

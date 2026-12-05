@@ -173,7 +173,6 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
-          "Individual Access Identity Provider Admin",
           "Access: Identity Providers Write",
           "Zero Trust Write",
           "Access: Organizations, Identity Providers, and Groups Write"
@@ -284,7 +283,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/${"account_or_zone"}/${"account_or_zone_id"}/access/identity_providers/${"identity_provider_id"}`,
       extensions: {
         "x-api-token-group": [
-          "Individual Access Identity Provider Admin",
           "Access: Identity Providers Write",
           "Zero Trust Write",
           "Access: Organizations, Identity Providers, and Groups Write"
@@ -395,8 +393,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/${"account_or_zone"}/${"account_or_zone_id"}/access/identity_providers/${"identity_provider_id"}`,
       extensions: {
         "x-api-token-group": [
-          "Individual Access Identity Provider Read",
-          "Individual Access Identity Provider Admin",
           "Access: Identity Providers Write",
           "Access: Identity Providers Read",
           "Zero Trust Read",
@@ -552,8 +548,6 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
-          "Individual Access Identity Provider Read",
-          "Individual Access Identity Provider Admin",
           "Access: Identity Providers Write",
           "Access: Identity Providers Read",
           "Zero Trust Read",
@@ -717,7 +711,6 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
-          "Individual Access Identity Provider Admin",
           "Access: Identity Providers Write",
           "Zero Trust Write",
           "Access: Organizations, Identity Providers, and Groups Write"
