@@ -964,6 +964,24 @@ describe.each([
     expect(result.status).toBe('unknown')
   })
 
+  it('creates at a limit typed exactly, never snapped, and the write guard serves it (C-07, C-18)', async () => {
+    // The new view sends what the user typed (523, not 500) to a server that may predate it: the guard takes any
+    // whole limit whose name is the card's own.
+    let sent: unknown
+    server.use(
+      http.post(`${ALERTING}/policies`, async ({ request }) => {
+        sent = await request.json()
+        return HttpResponse.json(cfSuccess({ id: 'c'.repeat(32) }))
+      })
+    )
+    const typed = WORKERS_REQUESTS_MONITOR.policy(ACCOUNT, 523, 'me@example.com')
+
+    const result = await createPolicy(callTool, ACCOUNT, typed)
+
+    expect(result).toEqual({ status: 'done', ref: { id: 'c'.repeat(32) } })
+    expect(sent).toEqual(typed)
+  })
+
   it('creates exactly the policy the App shows, in one call', async () => {
     let sent: unknown
     let posts = 0
