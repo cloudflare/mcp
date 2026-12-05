@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  afterAddressEnter,
   afterCreate,
   afterSave,
   afterUndo,
@@ -596,5 +597,17 @@ describe('limitToSend (C-23b: Create sends what the limit field says)', () => {
 
   it('sends the line’s number while the field shows it', () => {
     expect(limitToSend(null, false, place)).toEqual({ send: 'line' })
+  })
+})
+
+describe('afterAddressEnter (C-23j: a stray Return never writes)', () => {
+  it('moves to the Create button once the address reads as one', () => {
+    expect(afterAddressEnter('me@example.com')).toBe('create')
+    expect(afterAddressEnter('  me@example.com ')).toBe('create')
+  })
+
+  it('stays in the field, which then says why, for an address that isn’t one', () => {
+    expect(afterAddressEnter('')).toBe('address')
+    expect(afterAddressEnter('me@example')).toBe('address')
   })
 })

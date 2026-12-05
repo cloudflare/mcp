@@ -60,6 +60,15 @@ export const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 
 export const EDITING: Phase = { kind: 'editing' }
 
+/**
+ * Where Enter in the address field goes: to the Create button once the address reads as one, else it stays and
+ * says why. It never writes: a stray Return made a real write on staging (C-23j), so every write takes a click,
+ * or Space or Enter on the button itself.
+ */
+export function afterAddressEnter(address: string): 'create' | 'address' {
+  return EMAIL.test(address.trim()) ? 'create' : 'address'
+}
+
 /** What Create sends as the limit: the line's, the number in the field, or nothing yet and why. */
 export type LimitToSend =
   | { readonly send: 'line' }

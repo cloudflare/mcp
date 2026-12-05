@@ -32,6 +32,7 @@ import {
   EDITING,
   limitForm,
   limitToSend,
+  afterAddressEnter,
   afterCreate,
   afterSave,
   afterUndo,
@@ -1204,10 +1205,14 @@ function UsageAlertCard({
                   }
                 }}
                 onBlur={() => address && setTouched(true)}
-                // Not after a write that got no answer: sending it again takes the button's own click.
+                // Enter goes to the button, never writes: every write takes the button itself (C-23j).
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !unconfirmed) {
-                    void submit()
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    setTouched(true)
+                    if (afterAddressEnter(address) === 'create') {
+                      createEl.current?.focus()
+                    }
                   }
                 }}
               />
