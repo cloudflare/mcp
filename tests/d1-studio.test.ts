@@ -1,4 +1,6 @@
 import { env, exports } from 'cloudflare:workers'
+import { Validator } from '@cfworker/json-schema'
+import type { Schema } from '@cfworker/json-schema'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Tool } from '@modelcontextprotocol/server'
@@ -8,6 +10,7 @@ import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloud
 import { clearKv } from './helpers/kv'
 import { MCP_URL, modernMcpRequest, parseMcpResult } from './helpers/mcp'
 import { clearSpec, seedSpec } from './helpers/spec'
+import released from './fixtures/d1-studio-output-schema.json'
 import { server } from './setup/msw'
 
 const ACCOUNT = '023e105f4ecef8ad9ca31a8372d0c353'
@@ -296,16 +299,15 @@ describe('d1_studio', () => {
     expect(text.answer.note).toContain('First 20 of 150 rows')
     const outcome = withView.structuredContent!.answer.outcome
     expect(outcome.status === 'rows' && outcome.rows.length).toBe(150)
-    // ChatGPT shows the model structuredContent too (C-12): the note comes first there, beside the rows.
-    expect(Object.keys(withView.structuredContent!)[0]).toBe('shown')
-    expect(withView.structuredContent!.shown).toBe(text.shown)
+    // ChatGPT shows the model structuredContent too (C-12): the note is the answer's there, beside its rows.
+    expect(withView.structuredContent!.answer.note).toBe(text.shown)
 
     // A client without Apps gets the same bounded text (textResult), with no word of a view; structuredContent stays whole.
     const textOnly = await call(args)
     const bounded = JSON.parse(textOnly.content![0]!.text) as { answer: { rows: unknown[] } }
     expect(bounded.answer.rows).toHaveLength(20)
     expect(textOnly.content![0]!.text).not.toContain('Do not repeat the rows')
-    expect(textOnly.structuredContent!.shown).toBeUndefined()
+    expect(textOnly.structuredContent!.answer.note).toBeUndefined()
     const whole = textOnly.structuredContent!.answer.outcome
     expect(whole.status === 'rows' && whole.rows.length).toBe(150)
   })
@@ -502,5 +504,51 @@ describe('re-runs from the view (Code Mode)', () => {
     // D1 Studio's own reason, so the model knows to run writes with d1_query.
     expect(result.content[0]!.text).toMatch(/^D1 Studio runs (only )?one read from the view/)
     expect(sent).toEqual([])
+  })
+})
+
+describe('structuredContent and the released outputSchema (Claude validates against the one it listed)', () => {
+  /** Every error of `schema` for `value`, as Claude Desktop reports them (additionalProperties: false included). */
+  const errorsOf = (schema: unknown, value: unknown) =>
+    new Validator(schema as Schema, '2020-12', false)
+      .validate(value)
+      .errors.map((e) => `${e.instanceLocation} ${e.error}`)
+
+  it.each([
+    ['with', true],
+    ['without', false]
+  ])('validates %s a view against the released schema and the listed one', async (_, mcpApps) => {
+    // Arrange: the tool as tools/list sends it now, and a call of 30 rows (past the model's 20).
+    const listed = await exports.default.fetch(
+      modernMcpRequest(TOKEN, 'tools/list', {}, { mcpApps })
+    )
+    const tools = ((await parseMcpResult(listed)) as { result: { tools: Tool[] } }).result.tools
+    const schema = tools.find((t) => t.name === 'd1_studio')!.outputSchema
+    mockD1(() =>
+      HttpResponse.json(
+        raw(
+          ['partner', 'n'],
+          [...Array(30)].map((_, i) => [`p${i}`, i])
+        )
+      )
+    )
+
+    // Act
+    const result = await call(
+      { database_id: DB, sql: 'SELECT partner, n FROM partners' },
+      { mcpApps }
+    )
+
+    // Assert: a client that listed before this deploy still accepts the result.
+    expect(errorsOf(released, result.structuredContent)).toEqual([])
+    expect(errorsOf(schema, result.structuredContent)).toEqual([])
+  })
+
+  it('lists the released schema: a change must update the fixture, minding clients that cached the old one', async () => {
+    const listed = await exports.default.fetch(
+      modernMcpRequest(TOKEN, 'tools/list', {}, { mcpApps: true })
+    )
+    const tools = ((await parseMcpResult(listed)) as { result: { tools: Tool[] } }).result.tools
+    expect(tools.find((t) => t.name === 'd1_studio')!.outputSchema).toEqual(released)
   })
 })

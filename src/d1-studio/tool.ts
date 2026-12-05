@@ -225,9 +225,13 @@ export const d1StudioApp = defineMcpApp({
         steps: ran,
         readAt: Date.now()
       }
-      // With a view, the note goes first in structuredContent too: ChatGPT shows the model structuredContent, with
-      // every row the view gets, not only the text (C-12). A client without the view gets no word of a card.
-      return { ok: true, value: context.view ? { shown: shownNote(value), ...value } : value }
+      // ChatGPT shows the model structuredContent as well as the text (C-12), so with a view the note goes there too,
+      // as the answer's note, which the view doesn't show. Not a new key: Claude checks structuredContent against the
+      // outputSchema it listed before a deploy, and that allows none (additionalProperties: false).
+      return {
+        ok: true,
+        value: context.view ? { ...value, answer: { ...answer, note: shownNote(value) } } : value
+      }
     } catch (error) {
       if (signal.aborted) {
         throw error

@@ -110,6 +110,10 @@ export const D1QuerySchema = z.object({
   purpose: z.enum(['query', 'tables']),
   title: z.string(),
   sql: z.string(),
+  /**
+   * A step's note from the agent. On the answer, with a view, what the card shows (shownNote), for ChatGPT's model,
+   * which reads structuredContent too (C-12); the view shows neither.
+   */
   note: z.string().optional(),
   outcome: D1OutcomeSchema
 })
@@ -117,12 +121,6 @@ export type D1Query = z.infer<typeof D1QuerySchema>
 
 /** What the view shows: the database, the answer and the queries that led to it. */
 export const D1StudioResultSchema = z.object({
-  /**
-   * What the card above the reply shows, for the model (shownNote), first, and only when a view renders the result:
-   * ChatGPT shows the model structuredContent as well as the text, so the note stands beside the rows it is about
-   * (C-12). The view doesn't read it.
-   */
-  shown: z.string().optional(),
   kind: z.literal('d1_studio'),
   database: z.object({
     accountId: z.string(),
