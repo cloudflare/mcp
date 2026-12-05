@@ -26,13 +26,14 @@ import { WHOAMI_TOOL, WhoamiInputSchema, runWhoamiTool } from './whoami'
 import { SUBMIT_FEEDBACK_TOOL, feedbackTools, runSubmitFeedbackTool } from './submit-feedback'
 import {
   MCP_APP_GENERATED_TOOLS,
+  appToolAnswers,
   appToolCallRefusal,
   MCP_APP_TEXT_TOOLS,
   MCP_APP_TOOLS,
   mcpAppNamed
 } from '../mcp-apps/registry'
 import { APP_TOOL_CALL_REFUSED, toolSignal } from '../mcp-apps/define'
-import type { AppContext, AppToolCallCheck } from '../mcp-apps/define'
+import type { AppContext, AppToolCallCheck, ReadPost } from '../mcp-apps/define'
 import { ApiReadError, MAX_READ_BYTES, apiReader } from '../mcp-apps/api-read'
 import { stringifyResponse } from '../truncate'
 import type { AuthProps } from '../auth/types'
@@ -182,6 +183,8 @@ export async function callGeneratedTool(
     scopeChallenge: ScopeChallenge
     structured: boolean
     maxBytes?: number
+    bodyAsStructuredContent?: boolean
+    answers?: ReadonlyArray<ReadPost>
   }
 ): Promise<CallToolResult | InputRequiredResult> {
   const sessionAccountId = autoResolvedAccountId(props)
@@ -210,7 +213,8 @@ export function registerAppGeneratedTools(
     name: string,
     args: ToolArguments,
     check: AppToolCallCheck
-  ) => Promise<string | undefined> = appToolCallRefusal
+  ) => Promise<string | undefined> = appToolCallRefusal,
+  answers: (name: string) => ReadonlyArray<ReadPost> = appToolAnswers
 ): void {
   for (const tool of tools) {
     server.registerTool(
@@ -248,7 +252,12 @@ export function registerAppGeneratedTools(
               scopeChallenge: context.scopeChallenge,
               structured: false,
               // The App's view reads through these too (D1 Studio's Run): capped like the App's own reads.
-              maxBytes: MAX_READ_BYTES
+              maxBytes: MAX_READ_BYTES,
+              // A view gets the body as structuredContent too: ChatGPT hands a view's tools/call its
+              // structuredContent, not the text the model reads.
+              bodyAsStructuredContent: true,
+              // D1's SQL error (a 400) is the view's answer, not a tool error (C-21): see answeredBody.
+              answers: answers(tool.name)
             })
           : notSentError(refused, 'policy_refused')
       }
@@ -283,13 +292,22 @@ async function callForgeTool(
     connection,
     scopeChallenge,
     structured,
-    maxBytes
+    maxBytes,
+    bodyAsStructuredContent,
+    answers
   }: {
     connection: Connection
     scopeChallenge: ScopeChallenge
     structured: boolean
     /** The most of the response read; past it the call is an error. An App's own tools cap it (MAX_READ_BYTES). */
     maxBytes?: number
+    /**
+     * For an App's view: a JSON object body also as `structuredContent`, on success as the body and on an
+     * error as `{ status, body }`, so the view never depends on the text, which a host may not pass on.
+     */
+    bodyAsStructuredContent?: boolean
+    /** For an App's view: the POSTs whose listed error statuses are the product's answer ({@link answeredBody}). */
+    answers?: ReadonlyArray<ReadPost>
   }
 ): Promise<CallToolResult | InputRequiredResult> {
   switch (plan.kind) {
@@ -363,6 +381,11 @@ async function callForgeTool(
     })
   }
 
+  // The product's answer, for a view: a result like a success's, so a host that strips error results passes it on.
+  if (bodyAsStructuredContent && answeredBody(answers, plan.template, response.status, result)) {
+    return { content: [{ type: 'text', text: formatResult(result) }], structuredContent: result }
+  }
+
   const path = new URL(plan.url).pathname.slice(new URL(env.CLOUDFLARE_API_BASE).pathname.length)
   const toolResult = apiCallResult(
     {
@@ -382,8 +405,15 @@ async function callForgeTool(
     ),
     { connection, scopeChallenge, formatResult }
   )
+  const isObject =
+    body.kind === 'json' && typeof result === 'object' && result !== null && !Array.isArray(result)
   if (toolResult.isError) {
-    return toolResult
+    return bodyAsStructuredContent && body.kind === 'json'
+      ? { ...toolResult, structuredContent: { status: response.status, body: result } }
+      : toolResult
+  }
+  if (bodyAsStructuredContent && isObject) {
+    return { ...toolResult, structuredContent: result }
   }
   // Binary is returned as MCP's own content for it, whole: cutting it would corrupt it.
   if (body.kind === 'binary') {
@@ -394,6 +424,33 @@ async function callForgeTool(
   }
   // The output schema describes the whole body, as the API sends it.
   return { ...toolResult, structuredContent: result }
+}
+
+/**
+ * Whether an App's view gets this error answer as a result, not a tool error:
+ * one of the statuses the App declared as its POST's answer (D1 Studio's 400
+ * on `/raw`), with the API's envelope saying the request failed. ChatGPT hands
+ * a view an error result with neither its text nor its structuredContent
+ * (C-21), so D1's SQL error reaches the view only as a result. The body says
+ * `success: false`, which the view reads as a failed query, as every view
+ * since #444 does from the text.
+ */
+function answeredBody(
+  answers: ReadonlyArray<ReadPost> | undefined,
+  template: string,
+  status: number,
+  body: unknown
+): body is { success: false } {
+  return (
+    status >= 400 &&
+    answers?.some((post) => post.template === template && post.answers?.includes(status)) ===
+      true &&
+    typeof body === 'object' &&
+    body !== null &&
+    !Array.isArray(body) &&
+    'success' in body &&
+    body.success === false
+  )
 }
 
 /**

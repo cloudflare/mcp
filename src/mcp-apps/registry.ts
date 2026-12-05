@@ -5,7 +5,7 @@ import type { StaticResource } from '../skills/handlers'
 import { usageAlertApp } from '../usage-alert/tool'
 import { d1StudioApp } from '../d1-studio/tool'
 import { APP_TOOL_CALL_REFUSED } from './define'
-import type { AppContext, AppToolArguments, AppToolCallCheck, McpApp } from './define'
+import type { AppContext, AppToolArguments, AppToolCallCheck, McpApp, ReadPost } from './define'
 
 const apps: Array<McpApp> = []
 // Each App adds its import above and itself to this one push; nothing else in
@@ -68,6 +68,20 @@ export async function appToolCallRefusal(
   }
   const reasons = settled.flatMap((answer) => (answer.status === 'fulfilled' ? [answer.value] : []))
   return reasons[0] ?? APP_TOOL_CALL_REFUSED(name)
+}
+
+/**
+ * The POSTs, with their answer statuses, that the Apps whose views call `name`
+ * read with (`readPosts` in `defineMcpApp`): a view's call that Cloudflare
+ * answers with one of those statuses is the product's answer, not a tool error.
+ */
+export function appToolAnswers(
+  name: string,
+  apps: ReadonlyArray<McpApp> = MCP_APPS
+): ReadonlyArray<ReadPost> {
+  return apps
+    .filter((app) => app.appTools.some((tool) => tool.name === name))
+    .flatMap((app) => app.readPosts)
 }
 
 /** A generated tool as an App's view sees it in Code Mode: listed for the App only. */
