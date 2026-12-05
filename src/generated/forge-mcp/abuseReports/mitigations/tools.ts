@@ -66,6 +66,7 @@ export const tools: readonly Tool[] = [
                 "account",
                 "zone",
                 "domain",
+                "workers_script",
                 "custom_expression"
               ],
               "type": "string"

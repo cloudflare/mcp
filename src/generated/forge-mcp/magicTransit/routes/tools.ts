@@ -39,6 +39,109 @@ import {
  */
 export const tools: readonly Tool[] = [
   {
+    name: "magicTransit_routes_bulkDelete",
+    title: "Delete Many Routes",
+    description: "Delete multiple Magic static routes.\n\nDELETE /accounts/{account_id}/magic/routes",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "body": {
+          "$ref": "#/$defs/magic_route_delete_many_request"
+        },
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Identifier",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path",
+        "body"
+      ],
+      additionalProperties: false,
+      $defs: {
+        "magic_route_delete_id": magic_route_delete_id,
+        "magic_route_delete_many_request": magic_route_delete_many_request,
+      },
+    },
+    outputSchema: {
+      "$ref": "#/$defs/magic_multiple_route_delete_response",
+      $defs: {
+        "magic_api-response-common": magic_api$$response$$common,
+        "magic_api-response-single": magic_api$$response$$single,
+        "magic_colo_names": magic_colo_names,
+        "magic_colo_regions": magic_colo_regions,
+        "magic_messages": magic_messages,
+        "magic_multiple_route_delete_response": magic_multiple_route_delete_response,
+        "magic_route": magic_route,
+        "magic_scope": magic_scope,
+      },
+    },
+    annotations: {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Delete Many Routes"
+    },
+    [OPERATION]: {
+      method: "DELETE",
+      path: "/accounts/{account_id}/magic/routes",
+      pathOf: encodePath`/accounts/${"account_id"}/magic/routes`,
+      body: { mediaTypes: ["application/json"] },
+      extensions: {
+        "x-api-token-group": [
+          "Magic WAN Write",
+          "Magic Transit Write"
+        ],
+        "x-cfPermissionsRequired": {
+          "enum": [
+            "#organization:edit"
+          ]
+        },
+        "x-cfPlanAvailability": {
+          "business": false,
+          "enterprise": true,
+          "free": false,
+          "pro": false
+        },
+        "x-forge-oauth-scopes": [
+          "magic-wan.write",
+          "magic-transit.write"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "$ref": "#/$defs/magic_multiple_route_delete_response"
+          },
+          "4XX": {
+            "$ref": "#/$defs/magic_api-response-common-failure"
+          }
+        },
+        $defs: {
+          "magic_api-response-common": magic_api$$response$$common,
+          "magic_api-response-common-failure": magic_api$$response$$common$$failure,
+          "magic_api-response-single": magic_api$$response$$single,
+          "magic_colo_names": magic_colo_names,
+          "magic_colo_regions": magic_colo_regions,
+          "magic_messages": magic_messages,
+          "magic_multiple_route_delete_response": magic_multiple_route_delete_response,
+          "magic_route": magic_route,
+          "magic_scope": magic_scope,
+        },
+      },
+    },
+  },
+  {
     name: "magicTransit_routes_bulkUpdate",
     title: "Update Many Routes",
     description: "Update multiple Magic static routes. Use `?validate_only=true` as an optional query parameter to run validation only without persisting changes. Only fields for a route that need to be changed need be provided.\n\nPUT /accounts/{account_id}/magic/routes",
@@ -344,109 +447,6 @@ export const tools: readonly Tool[] = [
           "magic_messages": magic_messages,
           "magic_route": magic_route,
           "magic_route_deleted_response": magic_route_deleted_response,
-          "magic_scope": magic_scope,
-        },
-      },
-    },
-  },
-  {
-    name: "magicTransit_routes_empty",
-    title: "Delete Many Routes",
-    description: "Delete multiple Magic static routes.\n\nDELETE /accounts/{account_id}/magic/routes",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "body": {
-          "$ref": "#/$defs/magic_route_delete_many_request"
-        },
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "description": "Identifier",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id"
-          ],
-          "type": "object"
-        }
-      },
-      required: [
-        "path",
-        "body"
-      ],
-      additionalProperties: false,
-      $defs: {
-        "magic_route_delete_id": magic_route_delete_id,
-        "magic_route_delete_many_request": magic_route_delete_many_request,
-      },
-    },
-    outputSchema: {
-      "$ref": "#/$defs/magic_multiple_route_delete_response",
-      $defs: {
-        "magic_api-response-common": magic_api$$response$$common,
-        "magic_api-response-single": magic_api$$response$$single,
-        "magic_colo_names": magic_colo_names,
-        "magic_colo_regions": magic_colo_regions,
-        "magic_messages": magic_messages,
-        "magic_multiple_route_delete_response": magic_multiple_route_delete_response,
-        "magic_route": magic_route,
-        "magic_scope": magic_scope,
-      },
-    },
-    annotations: {
-      "destructiveHint": true,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Delete Many Routes"
-    },
-    [OPERATION]: {
-      method: "DELETE",
-      path: "/accounts/{account_id}/magic/routes",
-      pathOf: encodePath`/accounts/${"account_id"}/magic/routes`,
-      body: { mediaTypes: ["application/json"] },
-      extensions: {
-        "x-api-token-group": [
-          "Magic WAN Write",
-          "Magic Transit Write"
-        ],
-        "x-cfPermissionsRequired": {
-          "enum": [
-            "#organization:edit"
-          ]
-        },
-        "x-cfPlanAvailability": {
-          "business": false,
-          "enterprise": true,
-          "free": false,
-          "pro": false
-        },
-        "x-forge-oauth-scopes": [
-          "magic-wan.write",
-          "magic-transit.write"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "$ref": "#/$defs/magic_multiple_route_delete_response"
-          },
-          "4XX": {
-            "$ref": "#/$defs/magic_api-response-common-failure"
-          }
-        },
-        $defs: {
-          "magic_api-response-common": magic_api$$response$$common,
-          "magic_api-response-common-failure": magic_api$$response$$common$$failure,
-          "magic_api-response-single": magic_api$$response$$single,
-          "magic_colo_names": magic_colo_names,
-          "magic_colo_regions": magic_colo_regions,
-          "magic_messages": magic_messages,
-          "magic_multiple_route_delete_response": magic_multiple_route_delete_response,
-          "magic_route": magic_route,
           "magic_scope": magic_scope,
         },
       },

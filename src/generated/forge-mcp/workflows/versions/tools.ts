@@ -214,7 +214,6 @@ export const tools: readonly Tool[] = [
           "Individual Workers Editor",
           "Individual Workers Content Read-Only",
           "Individual Workers Admin",
-          "Granular Workers Scripts Read",
           "Workers Tail Read",
           "Workers Scripts Write",
           "Workers Scripts Read"
@@ -1615,7 +1614,6 @@ export const tools: readonly Tool[] = [
           "Individual Workers Editor",
           "Individual Workers Content Read-Only",
           "Individual Workers Admin",
-          "Granular Workers Scripts Read",
           "Workers Tail Read",
           "Workers Scripts Write",
           "Workers Scripts Read"
@@ -2988,7 +2986,6 @@ export const tools: readonly Tool[] = [
           "Individual Workers Editor",
           "Individual Workers Content Read-Only",
           "Individual Workers Admin",
-          "Granular Workers Scripts Read",
           "Workers Tail Read",
           "Workers Scripts Write",
           "Workers Scripts Read"

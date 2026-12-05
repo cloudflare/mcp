@@ -192,9 +192,6 @@ export const bot$$management_base_config: JSONObject = {
     "jsd_api_results_enabled": {
       "type": "boolean"
     },
-    "site_insights_sharing_enabled": {
-      "type": "boolean"
-    },
     "using_latest_model": {
       "type": "boolean"
     }

@@ -35,7 +35,7 @@ export const tools: readonly Tool[] = [
   {
     name: "payPerUse_pricing_listOperators",
     title: "List pay-per-use operators",
-    description: "Lists a paginated set of enabled pay-per-use operators with verified names, matching billing classification, and their prices for a zone.\n\nGET /zones/{zone_id}/pay-per-use/operators",
+    description: "Lists a paginated set of enabled pay-per-use operators with verified names and their prices for a zone.\n\nGET /zones/{zone_id}/pay-per-use/operators",
     inputSchema: {
       type: "object",
       properties: {
@@ -218,7 +218,7 @@ export const tools: readonly Tool[] = [
   {
     name: "payPerUse_pricing_setOperatorPrice",
     title: "Set a pay-per-use operator price",
-    description: "Proposes a required price, withdraws a pending proposal, accepts an operator's default pay-per-use price, or resumes an accepted price before its scheduled expiry. Propose, accept_default, and resume require an enabled operator with a verified name, an enabled publisher zone, and matching billing classifications.\n\nPOST /zones/{zone_id}/pay-per-use/operators/{operator_id}/price",
+    description: "Proposes a required price, withdraws a pending proposal, accepts an operator's default pay-per-use price, or resumes an accepted price before its scheduled expiry. Propose, accept_default, and resume require an enabled operator with a verified name, and an enabled publisher zone.\n\nPOST /zones/{zone_id}/pay-per-use/operators/{operator_id}/price",
     inputSchema: {
       type: "object",
       properties: {

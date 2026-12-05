@@ -918,36 +918,48 @@ export const load$$balancing_health_sources: JSONObject = {
  * The schema of `load-balancing_load_shedding`.
  */
 export const load$$balancing_load_shedding: JSONObject = {
-  "description": "Configures load shedding policies and percentages for the pool.",
+  "description": "Configures load shedding policies and percentages for the pool. When mode is omitted, default_percent and session_percent set a fixed percentage of traffic to shed, and target_load and scaling_factor cannot be set. When mode is dynamic, traffic is shed based on load reported by the pool's origins, using target_load and scaling_factor. In that case default_percent and session_percent must be 0 or omitted, session_policy cannot be set, and default_policy must be random or omitted.",
   "oneOf": [
     {
       "properties": {
         "default_percent": {
-          "default": 0,
-          "description": "The percent of traffic to shed from the pool, according to the default policy. Applies to new sessions and traffic without session affinity.",
+          "description": "The percent of traffic to shed from the pool, according to the default policy. Applies to new sessions and traffic without session affinity. Must be 0 or omitted when mode is dynamic.",
           "type": "number"
         },
         "default_policy": {
           "default": "random",
-          "description": "The default policy to use when load shedding. A random policy randomly sheds a given percent of requests. A hash policy computes a hash over the CF-Connecting-IP address and sheds all requests originating from a percent of IPs.",
+          "description": "The default policy to use when load shedding. A random policy randomly sheds a given percent of requests. A hash policy computes a hash over the CF-Connecting-IP address and sheds all requests originating from a percent of IPs. When mode is dynamic, only random is supported.",
           "enum": [
             "random",
             "hash"
           ],
           "type": "string"
         },
+        "mode": {
+          "description": "How the amount of traffic to shed is determined. Omit to shed a fixed percentage of traffic set by default_percent and session_percent. Set to dynamic to shed traffic automatically when the load reported by the pool's origins exceeds target_load. Dynamic load shedding only applies to new sessions and traffic without session affinity. Dynamic load shedding is currently in limited availability.",
+          "enum": [
+            "dynamic"
+          ],
+          "type": "string"
+        },
+        "scaling_factor": {
+          "description": "Controls how aggressively traffic is shed once the pool load exceeds target_load. Higher values shed more traffic for the same amount of excess load. Must be greater than 0. Required when mode is dynamic, and cannot be set otherwise.",
+          "type": "number"
+        },
         "session_percent": {
-          "default": 0,
-          "description": "The percent of existing sessions to shed from the pool, according to the session policy.",
+          "description": "The percent of existing sessions to shed from the pool, according to the session policy. Must be 0 or omitted when mode is dynamic.",
           "type": "number"
         },
         "session_policy": {
-          "default": "hash",
-          "description": "Only the hash policy is supported for existing sessions (to avoid exponential decay).",
+          "description": "Only the hash policy is supported for existing sessions (to avoid exponential decay). If omitted, hash is used when session_percent is greater than 0. Cannot be set when mode is dynamic.",
           "enum": [
             "hash"
           ],
           "type": "string"
+        },
+        "target_load": {
+          "description": "The load threshold for the pool. Only used in dynamic mode, and cannot be set otherwise. Defaults to 0 if omitted, which sheds traffic as soon as the pool load is above 0, so set it explicitly. Origins report their load as a non-negative number in the CF-Origin-Load-Factor header of their responses to HTTP and HTTPS health monitor requests. Cloudflare smooths these values over time into a pool load and starts shedding traffic when the pool load exceeds target_load. Use the same units your origins report in the header.",
+          "type": "number"
         }
       },
       "type": "object"
@@ -1556,6 +1568,46 @@ export const security$$center_subjects: JSONObject = {
     "type": "string"
   },
   "type": "array"
+};
+
+/**
+ * The schema of `tunnel_patch_hostname_record_body`.
+ */
+export const tunnel_patch_hostname_record_body: JSONObject = {
+  "properties": {
+    "canonical": {
+      "description": "Makes this hostname canonical. `false` is not accepted; make a different hostname canonical to unset this one.",
+      "enum": [
+        true
+      ],
+      "type": "boolean"
+    },
+    "hostname": {
+      "description": "A single DNS label assigned to the tunnel. The value is normalized to lowercase and may contain only letters, digits, and internal hyphens.",
+      "type": "string"
+    }
+  },
+  "type": "object"
+};
+
+/**
+ * The schema of `tunnel_post_hostname_record_body`.
+ */
+export const tunnel_post_hostname_record_body: JSONObject = {
+  "properties": {
+    "canonical": {
+      "description": "Set to `true` to make the new hostname canonical, replacing any existing canonical hostname.\nIf `false` or omitted, the new hostname is canonical only if the tunnel has no active hostnames.",
+      "type": "boolean"
+    },
+    "hostname": {
+      "description": "A single DNS label assigned to the tunnel. The value is normalized to lowercase and may contain only letters, digits, and internal hyphens.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "hostname"
+  ],
+  "type": "object"
 };
 
 /**

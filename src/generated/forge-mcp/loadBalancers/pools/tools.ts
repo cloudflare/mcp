@@ -189,7 +189,7 @@ export const tools: readonly Tool[] = [
             },
             "load_shedding": {
               "$ref": "#/$defs/load-balancing_load_shedding",
-              "description": "Configures load shedding policies and percentages for the pool."
+              "description": "Configures load shedding policies and percentages for the pool. When mode is omitted, default_percent and session_percent set a fixed percentage of traffic to shed, and target_load and scaling_factor cannot be set. When mode is dynamic, traffic is shed based on load reported by the pool's origins, using target_load and scaling_factor. In that case default_percent and session_percent must be 0 or omitted, session_policy cannot be set, and default_policy must be random or omitted."
             },
             "longitude": {
               "description": "The longitude of the data center containing the origins used in this pool in decimal degrees. If this is set, latitude must also be set.",
@@ -455,7 +455,7 @@ export const tools: readonly Tool[] = [
             },
             "load_shedding": {
               "$ref": "#/$defs/load-balancing_load_shedding",
-              "description": "Configures load shedding policies and percentages for the pool."
+              "description": "Configures load shedding policies and percentages for the pool. When mode is omitted, default_percent and session_percent set a fixed percentage of traffic to shed, and target_load and scaling_factor cannot be set. When mode is dynamic, traffic is shed based on load reported by the pool's origins, using target_load and scaling_factor. In that case default_percent and session_percent must be 0 or omitted, session_policy cannot be set, and default_policy must be random or omitted."
             },
             "longitude": {
               "description": "The longitude of the data center containing the origins used in this pool in decimal degrees. If this is set, latitude must also be set.",
@@ -861,7 +861,7 @@ export const tools: readonly Tool[] = [
             },
             "load_shedding": {
               "$ref": "#/$defs/load-balancing_load_shedding",
-              "description": "Configures load shedding policies and percentages for the pool."
+              "description": "Configures load shedding policies and percentages for the pool. When mode is omitted, default_percent and session_percent set a fixed percentage of traffic to shed, and target_load and scaling_factor cannot be set. When mode is dynamic, traffic is shed based on load reported by the pool's origins, using target_load and scaling_factor. In that case default_percent and session_percent must be 0 or omitted, session_policy cannot be set, and default_policy must be random or omitted."
             },
             "longitude": {
               "description": "The longitude of the data center containing the origins used in this pool in decimal degrees. If this is set, latitude must also be set.",

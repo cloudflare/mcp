@@ -68,7 +68,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/browser-rendering/devtools/browser/${"session_id"}/json/activate/${"target_id"}`,
       extensions: {
         "x-api-token-group": [
-          "Browser Run Metadata Read",
           "AI Search Index Engine",
           "Auto Rag Write Run Engine",
           "Browser Run Write",
@@ -258,7 +257,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/browser-rendering/devtools/browser/${"session_id"}/json/close/${"target_id"}`,
       extensions: {
         "x-api-token-group": [
-          "Browser Run Metadata Read",
           "AI Search Index Engine",
           "Auto Rag Write Run Engine",
           "Browser Run Write",
@@ -669,7 +667,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/browser-rendering/devtools/browser/${"session_id"}/json/list/${"target_id"}`,
       extensions: {
         "x-api-token-group": [
-          "Browser Run Metadata Read",
           "AI Search Index Engine",
           "Auto Rag Write Run Engine",
           "Browser Run Write",
@@ -911,7 +908,6 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
-          "Browser Run Metadata Read",
           "AI Search Index Engine",
           "Auto Rag Write Run Engine",
           "Browser Run Write",
