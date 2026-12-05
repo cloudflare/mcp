@@ -114,7 +114,10 @@ describe('shownNote', () => {
       answer: query(rows),
       steps: []
     })
-    expect(note).toContain('interactive table above your reply')
+    expect(note).toContain('already sees these rows in the card above your reply')
+    expect(note).toContain(
+      'Do not repeat the rows as a table, a list or figures, and do not repeat the SQL'
+    )
     expect(note).not.toContain('full-screen')
   })
 })
@@ -285,17 +288,21 @@ describe('d1_studio', () => {
       answer: { rows: unknown[]; note: string }
     }
     // The user sees the rows in the view, so the model is told not to repeat them.
-    expect(text.shown).toContain('do not repeat the rows')
+    expect(text.shown).toContain('Do not repeat the rows')
     expect(text.answer.rows).toHaveLength(20)
     expect(text.answer.note).toContain('First 20 of 150 rows')
     const outcome = withView.structuredContent!.answer.outcome
     expect(outcome.status === 'rows' && outcome.rows.length).toBe(150)
+    // ChatGPT shows the model structuredContent too (C-12): the note comes first there, beside the rows.
+    expect(Object.keys(withView.structuredContent!)[0]).toBe('shown')
+    expect(withView.structuredContent!.shown).toBe(text.shown)
 
     // A client without Apps gets the same bounded text (textResult), with no word of a view; structuredContent stays whole.
     const textOnly = await call(args)
     const bounded = JSON.parse(textOnly.content![0]!.text) as { answer: { rows: unknown[] } }
     expect(bounded.answer.rows).toHaveLength(20)
-    expect(textOnly.content![0]!.text).not.toContain('do not repeat the rows')
+    expect(textOnly.content![0]!.text).not.toContain('Do not repeat the rows')
+    expect(textOnly.structuredContent!.shown).toBeUndefined()
     const whole = textOnly.structuredContent!.answer.outcome
     expect(whole.status === 'rows' && whole.rows.length).toBe(150)
   })

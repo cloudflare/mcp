@@ -80,7 +80,7 @@ export function shownNote(result: D1StudioResult): string {
     : ''
   return result.answer.outcome.status === 'failed'
     ? `The card above your reply shows only this query's error, no rows.${steps} Say what failed and what you will try next.`
-    : `The user sees the answer's rows in an interactive table above your reply. Answer in a sentence or two from them; do not repeat the rows as a table or list.${steps}`
+    : `The user already sees these rows in the card above your reply. Reply with the takeaway in one or two sentences. Do not repeat the rows as a table, a list or figures, and do not repeat the SQL; mention a query only to say why it changed.${steps}`
 }
 
 /** The most of one string cell the model reads: a row count bounds the rows, not their size. */
@@ -217,17 +217,17 @@ export const d1StudioApp = defineMcpApp({
                 tableNames(listing)
               )
             }
-      return {
-        ok: true,
-        value: {
-          kind: 'd1_studio' as const,
-          database: { accountId, id: input.database_id, name },
-          tables: tableNames(listing),
-          answer,
-          steps: ran,
-          readAt: Date.now()
-        }
+      const value: D1StudioResult = {
+        kind: 'd1_studio' as const,
+        database: { accountId, id: input.database_id, name },
+        tables: tableNames(listing),
+        answer,
+        steps: ran,
+        readAt: Date.now()
       }
+      // With a view, the note goes first in structuredContent too: ChatGPT shows the model structuredContent, with
+      // every row the view gets, not only the text (C-12). A client without the view gets no word of a card.
+      return { ok: true, value: context.view ? { shown: shownNote(value), ...value } : value }
     } catch (error) {
       if (signal.aborted) {
         throw error
