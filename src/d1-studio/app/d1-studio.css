@@ -2714,6 +2714,15 @@ button.dq-diff {
   .cx-main {
     flex: 1 1 auto;
   }
+  /* An error or no rows needs a few lines, not the rest of the pane: the side takes what it needs, so a failed run's
+     entry doesn't push the tables under the cap (C-25), and scrolls in itself only when even that isn't enough. */
+  .cx-body:has(.cx-result.cx-err) .cx-side {
+    flex: 0 1 auto;
+    max-height: none;
+  }
+  .cx-body:has(.cx-result.cx-err) .cx-main {
+    flex: 1 0 auto;
+  }
   .cx-result {
     min-height: 120px;
   }
