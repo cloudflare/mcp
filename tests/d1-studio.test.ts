@@ -388,6 +388,25 @@ describe('re-runs from the view (Code Mode)', () => {
     })
   })
 
+  it('lists no outputSchema for the tools Apps’ views call, so no client checks the body sent as structuredContent', async () => {
+    // Arrange: every tool a view calls (app-only in Code Mode: d1_raw, the usage alert's alerting_policies_*).
+    const response = await exports.default.fetch(
+      modernMcpRequest(TOKEN, 'tools/list', {}, { mcpApps: true })
+    )
+    const tools = ((await parseMcpResult(response)) as { result: { tools: Tool[] } }).result.tools
+    const viewTools = tools.filter((t) => {
+      const ui = (t._meta as { ui?: { visibility?: string[] } } | undefined)?.ui
+      return ui?.visibility?.includes('app')
+    })
+
+    // Assert: a client validates structuredContent against a listed outputSchema (Claude does, against the one it
+    // cached), and these tools send the API's body there for the view, which no generated schema promises to match.
+    expect(viewTools.map((t) => t.name)).toEqual(
+      expect.arrayContaining(['d1_raw', 'alerting_policies_create'])
+    )
+    expect(viewTools.filter((t) => t.outputSchema).map((t) => t.name)).toEqual([])
+  })
+
   it('gives the view D1’s body as structuredContent too: ChatGPT hands a view only that', async () => {
     // Arrange
     const call = (sql: string) =>
