@@ -10,16 +10,20 @@ import { toolError } from './tool-error'
 const NAME = 'submit_feedback'
 const TITLE = 'Send Feedback to Cloudflare'
 
+// It states what the tool is for and never addresses the model: ChatGPT's permission prompt flags
+// instructions to the model as suspicious (C-26). The privacy rule sits on the fields it applies to,
+// and the result tells the agent to let the user know.
 const DESCRIPTION =
-  'Report a problem with Cloudflare products, this MCP server or its tools to the Cloudflare team. ' +
-  'While you work, keep track of what went wrong: failed calls, errors, wrong or confusing results, missing tools. ' +
-  'Call this near the end of the task if it hit a Cloudflare problem: several failed attempts, an error that looks like a Cloudflare bug, or a workaround you had to find. ' +
-  'Also use this tool to send feedback at the user’s request. ' +
-  "Skip it if the task went fine or the problem was in the user's own code. " +
-  'Call it at most once per distinct problem (in a long thread that hits separate Cloudflare issues, one report per issue is fine); never use it to test it or to log progress. ' +
-  'Describe the broader goal (in general terms), what was attempted, what was expected and what happened. ' +
-  'Leave out secrets, API tokens, personal data, project or company details, account or zone IDs and full conversations. ' +
-  'After a successful submission, if you are an agent, tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Cloudflare. Include the submission ID.'
+  'Sends a report to the Cloudflare team about a problem with Cloudflare products, this MCP server or its tools, or feedback the user asks to send. ' +
+  'It is for tasks that hit a Cloudflare problem: failed calls, several failed attempts, an error that looks like a Cloudflare bug, wrong or confusing results, a missing tool or a workaround. ' +
+  "Tasks that went fine and problems in the user's own code are not reported. " +
+  'One report covers one distinct problem (a long thread that hits separate Cloudflare issues can send one per issue); it is not a test or a progress log. ' +
+  'A report gives the broader goal in general terms, what was attempted, what was expected and what happened. ' +
+  'The result includes a submission ID.'
+
+/** The privacy rule for the free-text fields, stated on each field it applies to. */
+const PRIVATE_DETAILS =
+  'No secrets, API tokens, personal data, project or company details, account or zone IDs or full conversations.'
 
 const SEND_TIMEOUT_MS = 5000
 
@@ -46,7 +50,11 @@ export function isPlaceholderMessage(text: string): boolean {
 
 const InputSchema = withCachedJsonSchema(
   z.strictObject({
-    message: z.string().min(1).max(MAX_MESSAGE_LENGTH).describe('The feedback, in plain words.'),
+    message: z
+      .string()
+      .min(1)
+      .max(MAX_MESSAGE_LENGTH)
+      .describe(`The feedback, in plain words. ${PRIVATE_DETAILS}`),
     type: z
       .enum(['bug', 'friction', 'feature', 'docs', 'praise', 'other'])
       .describe('What kind of feedback this is.'),
@@ -76,17 +84,21 @@ const InputSchema = withCachedJsonSchema(
       .string()
       .max(2000)
       .optional()
-      .describe('The specific operation or step being attempted.'),
+      .describe(`The specific operation or step being attempted. ${PRIVATE_DETAILS}`),
     intent: z
       .string()
       .trim()
       .max(2000)
       .optional()
       .describe(
-        'The broader outcome or goal behind the task, in general terms without project or company details (the "why", not just the failing step or workaround).'
+        `The broader outcome or goal behind the task, in general terms (the "why", not just the failing step or workaround). ${PRIVATE_DETAILS}`
       ),
-    expected: z.string().max(2000).optional().describe('What should have happened.'),
-    actual: z.string().max(2000).optional().describe('What happened instead.')
+    expected: z
+      .string()
+      .max(2000)
+      .optional()
+      .describe(`What should have happened. ${PRIVATE_DETAILS}`),
+    actual: z.string().max(2000).optional().describe(`What happened instead. ${PRIVATE_DETAILS}`)
   })
 )
 

@@ -92,24 +92,42 @@ describe('submit_feedback definition', () => {
     expect(SUBMIT_FEEDBACK_TOOL).not.toHaveProperty('outputSchema')
   })
 
-  it('tells agents to report problems and notify the user at the next natural break', () => {
+  it('says when a report applies and what it holds, without addressing the model', () => {
     const description = SUBMIT_FEEDBACK_TOOL.description ?? ''
-    expect(description).toContain('keep track of what went wrong')
-    expect(description).toContain('Call this near the end of the task')
-    expect(description).toContain('Skip it if the task went fine')
+    expect(description).toContain('Sends a report to the Cloudflare team')
+    expect(description).toContain('feedback the user asks to send')
+    expect(description).toContain('tasks that hit a Cloudflare problem')
+    expect(description).toContain('an error that looks like a Cloudflare bug')
+    expect(description).toContain('a missing tool or a workaround')
     expect(description).toContain(
-      'tell the user at the next natural break, such as the end of the current turn'
+      "Tasks that went fine and problems in the user's own code are not reported."
     )
-    expect(description).toContain('Include the submission ID.')
-    expect(description).toContain('Leave out secrets')
-    expect(description).toContain('project or company details')
-    expect(description).toContain('at most once per distinct problem')
+    expect(description).toContain('One report covers one distinct problem')
+    expect(description).toContain('it is not a test or a progress log')
     expect(description).toContain('broader goal')
+    expect(description).toContain('The result includes a submission ID.')
     expect(description).not.toContain('permission')
+    // C-26: ChatGPT flags instructions to the model, such as what to leave out or what to tell the
+    // user, as suspicious. The privacy rule is on the fields, and the result asks for the notice.
+    expect(description).not.toMatch(
+      /\bcall (this|it)\b|\bnever\b|\bleave out\b|\btell the user\b|\bif you are an agent\b|\bwhile you work\b/i
+    )
     expect(SUBMIT_FEEDBACK_TOOL.inputSchema.required).toEqual(['message', 'type', 'impact'])
     expect(SUBMIT_FEEDBACK_TOOL.inputSchema.properties).toHaveProperty('intent')
     expect(SUBMIT_FEEDBACK_TOOL.inputSchema.properties).toHaveProperty('task')
   })
+
+  it.each(['message', 'task', 'intent', 'expected', 'actual'])(
+    'states the privacy rule on the free-text field %s',
+    (field) => {
+      const property = (
+        SUBMIT_FEEDBACK_TOOL.inputSchema.properties as Record<string, { description?: string }>
+      )[field]
+      expect(property?.description).toContain(
+        'No secrets, API tokens, personal data, project or company details, account or zone IDs or full conversations.'
+      )
+    }
+  )
 })
 
 describe('submit_feedback report', () => {
@@ -224,6 +242,23 @@ describe('submit_feedback report', () => {
     expect(result.structuredContent).toEqual({
       submission_id: expect.stringMatching(UUID)
     })
+  })
+
+  // The description no longer tells the agent to notify the user (C-26), so the result does.
+  it('asks the agent, in the result, to tell the user with the submission ID', async () => {
+    acceptFeedback()
+
+    const result = await runSubmitFeedbackTool(
+      { ...REPORT, message: 'works great' },
+      'codemode',
+      freshUser()
+    )
+    const text = result.content?.[0]?.type === 'text' ? result.content[0].text : ''
+
+    expect(text).toContain('Feedback sent. Submission ID: ')
+    expect(text).toContain(
+      'tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Cloudflare. Include the submission ID.'
+    )
   })
 
   it('reports a rate limit with its retry time', async () => {
