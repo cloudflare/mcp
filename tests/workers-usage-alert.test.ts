@@ -977,11 +977,10 @@ describe.each([
           : HttpResponse.json(cfSuccess({ id: 'b'.repeat(32) }))
       )
     )
+    // The server before #470: the same answer with no structuredContent, whatever this build's server sends.
     const textOnly: CallTool = async (c) => {
-      const r = await callTool(c)
-      // This server's write results: the text, and no structuredContent.
-      expect(r).not.toHaveProperty('structuredContent')
-      return r
+      const { structuredContent: _dropped, ...text } = await callTool(c)
+      return text
     }
 
     expect(await createPolicy(textOnly, ACCOUNT, policy)).toEqual({
