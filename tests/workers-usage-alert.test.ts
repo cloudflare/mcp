@@ -965,6 +965,36 @@ describe.each([
     expect(result.status).toBe('unknown')
   })
 
+  it('reads a server’s text-only answers, as main sends them before #470, for the id and a refusal (C-18)', async () => {
+    // A host can keep this view after a deploy, or get it before the server that sends structuredContent.
+    let refuse = false
+    server.use(
+      http.post(`${ALERTING}/policies`, () =>
+        refuse
+          ? HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+              status: 403
+            })
+          : HttpResponse.json(cfSuccess({ id: 'b'.repeat(32) }))
+      )
+    )
+    const textOnly: CallTool = async (c) => {
+      const r = await callTool(c)
+      // This server's write results: the text, and no structuredContent.
+      expect(r).not.toHaveProperty('structuredContent')
+      return r
+    }
+
+    expect(await createPolicy(textOnly, ACCOUNT, policy)).toEqual({
+      status: 'done',
+      ref: { id: 'b'.repeat(32) }
+    })
+    refuse = true
+    expect(await createPolicy(textOnly, ACCOUNT, policy)).toMatchObject({
+      status: 'refused',
+      httpStatus: 403
+    })
+  })
+
   it('creates exactly the policy the App shows, in one call', async () => {
     let sent: unknown
     let posts = 0
