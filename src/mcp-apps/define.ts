@@ -110,6 +110,8 @@ export interface McpApp {
   readonly appTools: ReadonlyArray<GeneratedTool>
   /** Why Code Mode refuses this call to one of the `appTools`, or `undefined` to serve it; see {@link McpAppDefinition.appToolCallRefusal}. */
   readonly appToolCallRefusal: AppToolCallRefusal
+  /** The POSTs the App reads with, and the error statuses that are their answer; see {@link McpAppDefinition.readPosts}. */
+  readonly readPosts: ReadonlyArray<ReadPost>
   /** The zod schemas Code Mode registers, JSON Schema conversion cached per isolate. */
   readonly inputSchema: z.ZodObject
   readonly outputSchema: z.ZodType
@@ -174,6 +176,10 @@ export interface McpAppDefinition<Input extends z.ZodObject, Output extends z.Zo
    * Studio: `{ template: '/accounts/{account_id}/d1/database/{database_id}/raw', answers: [400] }`,
    * with a body it has proved is one read). `apiReader`'s `postRead` sends to
    * these and nothing else, checked before anything is sent. Defaults to none.
+   * When the view reads one through its `appTools`, an answer status comes back
+   * as a result, not a tool error: ChatGPT strips an error result a view gets
+   * of its text and structuredContent (C-21), so D1's SQL error reaches the
+   * view only this way.
    */
   readonly readPosts?: ReadonlyArray<ReadPost>
   /**
@@ -325,6 +331,7 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
     // deliberate `() => undefined`, and one App's missing guard can't open a tool another App guards.
     appToolCallRefusal:
       definition.appToolCallRefusal ?? (async (name) => APP_TOOL_CALL_REFUSED(name)),
+    readPosts: definition.readPosts ?? [],
     inputSchema: withCachedJsonSchema(definition.input, asListed),
     outputSchema: withCachedJsonSchema(definition.output, asListed),
     async call(args, context, ctx) {

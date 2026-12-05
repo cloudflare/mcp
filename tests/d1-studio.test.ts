@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Tool } from '@modelcontextprotocol/server'
 import type { D1StudioResult } from '../src/d1-studio/contract'
 import { d1StudioApp, shownNote, textResult } from '../src/d1-studio/tool'
+import { rawOutcome } from '../src/d1-studio/raw'
+import { appToolAnswers } from '../src/mcp-apps/registry'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, modernMcpRequest, parseMcpResult } from './helpers/mcp'
@@ -407,84 +409,101 @@ describe('re-runs from the view (Code Mode)', () => {
     expect(viewTools.filter((t) => t.outputSchema).map((t) => t.name)).toEqual([])
   })
 
-  it('gives the view D1’s body as structuredContent too: ChatGPT hands a view only that', async () => {
-    // Arrange
-    const call = (sql: string) =>
-      exports.default.fetch(
-        modernMcpRequest(
-          TOKEN,
-          'tools/call',
-          {
-            name: 'd1_raw',
-            arguments: { path: { account_id: ACCOUNT, database_id: DB }, body: { sql } }
-          },
-          { mcpApps: true }
-        )
-      )
+  describe('the view’s own d1_raw read (Code Mode, app-only)', () => {
     type Result = { isError?: boolean; content: { text: string }[]; structuredContent?: unknown }
-    mockD1((sql) =>
-      sql.includes('nope')
-        ? HttpResponse.json(
-            cfError([{ code: 7500, message: 'no such table: nope: SQLITE_ERROR' }]),
-            {
-              status: 400
-            }
+    const call = async (sql: string, url = MCP_URL) =>
+      (
+        (await parseMcpResult(
+          await exports.default.fetch(
+            modernMcpRequest(
+              TOKEN,
+              'tools/call',
+              {
+                name: 'd1_raw',
+                arguments: { path: { account_id: ACCOUNT, database_id: DB }, body: { sql } }
+              },
+              { mcpApps: true, url }
+            )
           )
-        : HttpResponse.json(raw(['id'], [[1], [2]]))
-    )
+        )) as { result: Result }
+      ).result
+    const sqlError = cfError([
+      { code: 7500, message: 'no such column: nope at offset 7: SQLITE_ERROR' }
+    ])
 
-    // Act
-    const rows = (
-      (await parseMcpResult(await call('SELECT id FROM runs LIMIT 2'))) as { result: Result }
-    ).result
-    const failed = ((await parseMcpResult(await call('SELECT * FROM nope'))) as { result: Result })
-      .result
+    it('gives the view D1’s body as structuredContent too: ChatGPT hands a view only that', async () => {
+      // Arrange
+      mockD1(() => HttpResponse.json(raw(['id'], [[1], [2]])))
 
-    // Assert: the text as a view from before #470 reads it (C-18: a host may keep an old view after a deploy):
-    // the whole text is D1's JSON on success, and on an error D1's JSON follows the status line.
-    expect(JSON.parse(rows.content[0]!.text)).toMatchObject({ success: true })
-    const [line, after] = failed.content[0]!.text.split('\n\n')
-    expect(line).toMatch(/returned HTTP 400/)
-    expect(JSON.parse(after!)).toMatchObject({ success: false, errors: [{ code: 7500 }] })
-    // And the body whole on success, `{ status, body }` on an error, as structuredContent.
-    expect(rows.structuredContent).toEqual(JSON.parse(rows.content[0]!.text))
-    expect(rows.structuredContent).toMatchObject({ result: [{ results: { rows: [[1], [2]] } }] })
-    expect(failed.isError).toBe(true)
-    expect(failed.structuredContent).toMatchObject({
-      status: 400,
-      body: { success: false, errors: [{ code: 7500 }] }
+      // Act
+      const rows = await call('SELECT id FROM runs LIMIT 2')
+
+      // Assert: the whole text is D1's JSON, as a view from before #470 reads it (C-18), and the body whole as
+      // structuredContent.
+      expect(JSON.parse(rows.content[0]!.text)).toMatchObject({ success: true })
+      expect(rows.structuredContent).toEqual(JSON.parse(rows.content[0]!.text))
+      expect(rows.structuredContent).toMatchObject({ result: [{ results: { rows: [[1], [2]] } }] })
     })
-  })
 
-  it('answers a SQL error from d1_raw with D1’s body after the status line, which the view parses', async () => {
-    mockD1(() =>
-      HttpResponse.json(cfError([{ code: 7500, message: 'no such table: nope: SQLITE_ERROR' }]), {
-        status: 400
+    it('answers D1’s SQL error as a result, not a tool error: ChatGPT strips a view’s error results (C-21)', async () => {
+      // Arrange
+      mockD1(() => HttpResponse.json(sqlError, { status: 400 }))
+
+      // Act
+      const failed = await call('SELECT nope FROM runs')
+
+      // Assert: shaped like a success, D1's envelope saying the query failed, in the text and structuredContent.
+      expect(failed.isError).toBeUndefined()
+      expect(JSON.parse(failed.content[0]!.text)).toEqual(sqlError)
+      expect(failed.structuredContent).toEqual(sqlError)
+      // Every view reads that as D1's failed query: main's (before #470) from the text, as it reads a success
+      // (`rawOutcome(200, JSON.parse(text))`; raw.ts is main's), and #470's from structuredContent.
+      expect(rawOutcome(200, JSON.parse(failed.content[0]!.text))).toMatchObject({
+        status: 'failed',
+        error: 'no such column: nope at offset 7'
       })
-    )
-    const response = await exports.default.fetch(
-      modernMcpRequest(
-        TOKEN,
-        'tools/call',
-        {
-          name: 'd1_raw',
-          arguments: {
-            path: { account_id: ACCOUNT, database_id: DB },
-            body: { sql: 'SELECT * FROM nope' }
-          }
-        },
-        { mcpApps: true }
+      expect(rawOutcome(200, failed.structuredContent)).toMatchObject({
+        status: 'failed',
+        error: 'no such column: nope at offset 7'
+      })
+    })
+
+    it('keeps a refusal a tool error, with its explanation and { status, body }', async () => {
+      // Arrange
+      mockD1(() =>
+        HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+          status: 403
+        })
       )
-    )
-    const result = (
-      (await parseMcpResult(response)) as {
-        result: { isError?: boolean; content: { text: string }[] }
-      }
-    ).result
-    expect(result.isError).toBe(true)
-    const [status, body] = result.content[0]!.text.split('\n\n')
-    expect(status).toMatch(/returned HTTP 400/)
-    expect(JSON.parse(body!)).toMatchObject({ success: false, errors: [{ code: 7500 }] })
+
+      // Act
+      const refused = await call('SELECT id FROM runs')
+
+      // Assert
+      expect(refused.isError).toBe(true)
+      expect(refused.content[0]!.text).toMatch(/returned HTTP 403/)
+      expect(refused.structuredContent).toMatchObject({ status: 403, body: { success: false } })
+    })
+
+    it('leaves the direct tools’ d1_raw a tool error for a SQL error: the model reads it there', async () => {
+      // Arrange
+      mockD1(() => HttpResponse.json(sqlError, { status: 400 }))
+
+      // Act
+      const failed = await call('SELECT nope FROM runs', `${MCP_URL}?codemode=false`)
+
+      // Assert
+      expect(failed.isError).toBe(true)
+      expect(failed.content[0]!.text).toMatch(/returned HTTP 400/)
+    })
+
+    it('answers only for the Apps that declare the status: D1 Studio’s 400 on /raw, no write tool', () => {
+      expect(appToolAnswers('d1_raw')).toEqual([
+        { template: '/accounts/{account_id}/d1/database/{database_id}/raw', answers: [400] }
+      ])
+      expect(appToolAnswers('alerting_policies_create')).toEqual([])
+      expect(appToolAnswers('alerting_policies_update')).toEqual([])
+    })
   })
 
   it('stops reading a view read past 1 MB, like the tool’s own reads', async () => {

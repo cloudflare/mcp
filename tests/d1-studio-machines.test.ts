@@ -1065,6 +1065,19 @@ describe('runRead', () => {
       expect(o).toEqual({ status: 'failed', error: 'The query failed.' })
     })
 
+    it('reads the server’s answer to a SQL error, a result with D1’s envelope, as a failed run (C-21b)', async () => {
+      // Arrange: the server answers D1's 400 for a view as a result, which ChatGPT passes on, structuredContent only.
+      const app = answer({ content: [], structuredContent: { ...d1Error, result: null } })
+
+      // Act
+      const read = await runRead(app, database, 'SELECT nope FROM runs')
+      const viewRead = await runViewRead(app, database, 'SELECT nope FROM runs')
+
+      // Assert
+      expect(read).toMatchObject({ status: 'failed', error: 'no such column: nope' })
+      expect(viewRead).toMatchObject({ status: 'failed', error: 'no such column: nope' })
+    })
+
     it('keeps a refusal as Cloudflare’s refusal, not D1’s envelope', async () => {
       // Arrange
       const text = `Cloudflare API error: POST /accounts/a/d1/database/d/raw returned HTTP 403.\n\n${JSON.stringify({ success: false, errors: [{ code: 10000, message: 'Authentication error' }] })}`
