@@ -242,7 +242,10 @@ await check('hintFor: a refused Save says the setting was not changed', () => {
 const source = (file: string) => readFileSync(`${root}${file}`, 'utf8')
 const view = source('src/workers-usage-alert/app/usage-alert-app.tsx')
 const guards: ReadonlyArray<[string, string, string]> = [
-  ['Unlocked', view, "const locked = !ready || (phase.kind !== 'editing' && phase.kind !== 'failed')"],
+  ['Unlocked', view, "const busy = phase.kind !== 'editing' && phase.kind !== 'failed'"],
+  // The form's writes go through `formLocked` (C-23: usable with no history too), which is `busy` once it is usable.
+  ['Unlocked (the form)', view, 'const formLocked = !formReady || busy'],
+  ['Unlocked (submit)', view, 'if (formLocked || !app) {'],
   [
     'Deleted (the view passes an earlier unanswered Create to afterUndo)',
     view,

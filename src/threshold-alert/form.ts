@@ -60,6 +60,24 @@ export const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 export const EDITING: Phase = { kind: 'editing' }
 
 /**
+ * Whether the card's form (the limit, the address and its button) can be used, and whether it still waits for a
+ * number, from what the card shows and whether the user gave the limit (C-23). With a chart the line always holds
+ * one. With no history there's no suggestion, and the card says "tell me a number in chat": a number named there, or
+ * typed, is created as given, and until there is one the button asks for it instead of doing nothing. A card that
+ * is loading, failed or can't create has no form to use.
+ */
+export function limitForm(
+  view: string,
+  userSet: boolean
+): { usable: boolean; needsNumber: boolean } {
+  return view === 'chart'
+    ? { usable: true, needsNumber: false }
+    : view === 'empty'
+      ? { usable: true, needsNumber: !userSet }
+      : { usable: false, needsNumber: false }
+}
+
+/**
  * How Create reaches Cloudflare in this host: the App writes it (`server`),
  * hands it to the chat (`chat`), or shows the request to send (`request`).
  * The button says which, so it never reads "Create alert" when the click only

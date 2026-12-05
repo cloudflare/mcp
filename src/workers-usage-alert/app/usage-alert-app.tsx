@@ -30,6 +30,7 @@ import { createSetting, deleteSetting, updateSetting } from '../../threshold-ale
 import type { CallTool, WriteResult } from '../../threshold-alert/create'
 import {
   EDITING,
+  limitForm,
   afterCreate,
   afterSave,
   afterUndo,
@@ -296,6 +297,7 @@ function UsageAlertCard({
   const tipEl = useRef<HTMLDivElement>(null)
   const barsEl = useRef<HTMLDivElement>(null)
   const emailEl = useRef<HTMLInputElement>(null)
+  const limitEl = useRef<HTMLInputElement>(null)
   const doneEl = useRef<HTMLDivElement>(null)
   const createEl = useRef<HTMLButtonElement>(null)
   // The live axis: `top` is drawn, `target` is where it settles; `line` is the drawn line, `limit` the snapped value.
@@ -316,7 +318,11 @@ function UsageAlertCard({
     setLimitState(v)
   }
 
-  const locked = !ready || (phase.kind !== 'editing' && phase.kind !== 'failed')
+  const busy = phase.kind !== 'editing' && phase.kind !== 'failed'
+  const locked = !ready || busy
+  // The form works with no history too (C-23); only the chart's own controls need `ready`.
+  const { usable: formReady, needsNumber } = limitForm(view, userSet)
+  const formLocked = !formReady || busy
   const address = email.trim()
   const invalid = touched && !EMAIL.test(address)
   const done = phase.kind === 'created' || phase.kind === 'sent' || phase.kind === 'review'
@@ -652,7 +658,7 @@ function UsageAlertCard({
     }
     const placed = placeTyped(limitText)
     if (!placed.ok) {
-      const example = preset.unit.format === 'bytes' ? '2 TB' : '50M'
+      const example = LIMIT_EXAMPLE[preset.unit.format]
       setLimitError({
         say:
           placed.reason === 'low' && placed.bound !== undefined
@@ -694,9 +700,11 @@ function UsageAlertCard({
         aria-label={copy.sliderLabel}
         aria-describedby={`${ids.limHint} ${ids.limPer}`}
         aria-invalid={limitError !== null}
-        disabled={!ready}
-        readOnly={locked}
-        value={limitText ?? shownLimit}
+        ref={limitEl}
+        placeholder={needsNumber ? LIMIT_EXAMPLE[preset.unit.format] : undefined}
+        disabled={!formReady}
+        readOnly={formLocked}
+        value={limitText ?? (needsNumber ? '' : shownLimit)}
         onChange={(e) => typeLimit(e.target.value)}
         onBlur={commitLimit}
         onKeyDown={(e) => {
@@ -779,8 +787,14 @@ function UsageAlertCard({
   // failed write's own sentence is the status line.
   const missedNote = phase.kind === 'failed' ? null : unconfirmedNote(phase, noun)
   const submit = async () => {
-    if (locked || !app) {
+    if (formLocked || !app) {
       return
+    }
+    if (needsNumber) {
+      setLimitError({
+        say: `Enter the number to email at, like ${LIMIT_EXAMPLE[preset.unit.format]}.`
+      })
+      return limitEl.current?.focus()
     }
     setTouched(true)
     if (!EMAIL.test(address)) {
@@ -1140,7 +1154,7 @@ function UsageAlertCard({
                 aria-describedby={ids.hint}
                 aria-invalid={invalid}
                 readOnly={phase.kind === 'sending'}
-                disabled={!ready}
+                disabled={!formReady}
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value)
@@ -1175,7 +1189,7 @@ function UsageAlertCard({
               variant="primary"
               className="create"
               loading={phase.kind === 'sending'}
-              disabled={!ready}
+              disabled={!formReady}
               onClick={() => void submit()}
             >
               {buttonLabel({ phase, action, saving, handoff })}
@@ -1297,6 +1311,9 @@ const refused = (error: unknown): WriteResult => ({ status: 'refused', error: St
 
 const plain = (parts: ReadonlyArray<FactPart>) =>
   parts.map((part) => (typeof part === 'string' ? part : part.b)).join('')
+
+/** A number the limit field reads, as an example in its placeholder and its messages. */
+const LIMIT_EXAMPLE = { count: '50M', bytes: '2 TB' } as const
 
 /** The loading bars, in % of the plot: a plausible week shape, not data. */
 const SKELETON = [40, 52, 66, 50, 44, 40, 36]

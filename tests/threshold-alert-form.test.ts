@@ -6,6 +6,7 @@ import {
   buttonLabel,
   handoffOf,
   hintFor,
+  limitForm,
   undoFailureLine,
   readFailure,
   unconfirmedNote,
@@ -534,5 +535,24 @@ describe('the typical period', () => {
     const m = deriveModel(days, '2026-11-19', { kind: 'month' })
     expect(m.typical).not.toBeNull()
     expect(m.typical!).toBeLessThanOrEqual(m.peak)
+  })
+})
+
+describe('limitForm (C-23: "tell me a number in chat" must lead somewhere)', () => {
+  it('lets a card with no history create at a number the user gave, named in chat or typed', () => {
+    expect(limitForm('empty', true)).toEqual({ usable: true, needsNumber: false })
+  })
+
+  it('keeps the form usable with no history and no number, so Create asks for one rather than doing nothing', () => {
+    expect(limitForm('empty', false)).toEqual({ usable: true, needsNumber: true })
+  })
+
+  it("always has a number on the chart: the suggested line or the user's", () => {
+    expect(limitForm('chart', false)).toEqual({ usable: true, needsNumber: false })
+    expect(limitForm('chart', true)).toEqual({ usable: true, needsNumber: false })
+  })
+
+  it.each(['loading', 'error', 'unavailable'])('has no form to use while %s', (view) => {
+    expect(limitForm(view, true)).toEqual({ usable: false, needsNumber: false })
   })
 })
