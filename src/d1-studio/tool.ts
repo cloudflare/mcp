@@ -79,7 +79,7 @@ export function shownNote(result: D1StudioResult): string {
     ? ' The steps are not on the card, only in its full-screen view: tell the user what they found in words rather than pointing to them.'
     : ''
   return result.answer.outcome.status === 'failed'
-    ? `The card above your reply shows only this query's error, no rows.${steps} Say what failed and what you will try next.`
+    ? `The card above your reply shows only this query's error, no rows.${steps} Say in a sentence what failed and what you will try next; do not repeat the SQL.`
     : `The user already sees these rows in the card above your reply. Reply with the takeaway in one or two sentences. Do not repeat the rows as a table, a list or figures, and do not repeat the SQL; mention a query only to say why it changed.${steps}`
 }
 

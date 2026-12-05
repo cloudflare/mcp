@@ -103,6 +103,7 @@ describe('shownNote', () => {
       steps: [query(rows)]
     })
     expect(note).toContain("only this query's error, no rows")
+    expect(note).toContain('Say in a sentence what failed and what you will try next; do not repeat the SQL.')
     expect(note).toContain('only in its full-screen view')
   })
 
