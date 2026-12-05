@@ -854,6 +854,32 @@ describe('runRead', () => {
     expect(o.status === 'rows' && o.rows).toEqual([[1], [2]])
   })
 
+  describe('a server from before #470, which sends the body only as text (a view newer than its server, C-18)', () => {
+    it('reads the rows from the text', async () => {
+      const o = await runRead(
+        answer({ content: [{ type: 'text', text: JSON.stringify(d1Rows) }] }),
+        database,
+        'SELECT id FROM runs'
+      )
+      expect(o.status === 'rows' && o.rows).toEqual([[1], [2]])
+    })
+
+    it('reads a SQL error from the text', async () => {
+      const body = {
+        success: false,
+        errors: [{ code: 7500, message: 'no such column: nope: SQLITE_ERROR' }],
+        result: []
+      }
+      const text = `Cloudflare API error: POST /accounts/a/d1/database/d/raw returned HTTP 400.\n\n${JSON.stringify(body)}`
+      const o = await runRead(
+        answer({ isError: true, content: [{ type: 'text', text }] }),
+        database,
+        'SELECT nope FROM runs'
+      )
+      expect(o.status === 'failed' && o.error).toBe('no such column: nope')
+    })
+  })
+
   it('reads the JSON block when the text has words around it', async () => {
     const text = `Here is the result:\n${JSON.stringify(d1Rows)}\n\nRate limit: 1199 left.`
     const o = await runRead(

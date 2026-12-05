@@ -440,7 +440,13 @@ describe('re-runs from the view (Code Mode)', () => {
     const failed = ((await parseMcpResult(await call('SELECT * FROM nope'))) as { result: Result })
       .result
 
-    // Assert: the body whole on success, `{ status, body }` on an error; the text as before.
+    // Assert: the text as a view from before #470 reads it (C-18: a host may keep an old view after a deploy):
+    // the whole text is D1's JSON on success, and on an error D1's JSON follows the status line.
+    expect(JSON.parse(rows.content[0]!.text)).toMatchObject({ success: true })
+    const [line, after] = failed.content[0]!.text.split('\n\n')
+    expect(line).toMatch(/returned HTTP 400/)
+    expect(JSON.parse(after!)).toMatchObject({ success: false, errors: [{ code: 7500 }] })
+    // And the body whole on success, `{ status, body }` on an error, as structuredContent.
     expect(rows.structuredContent).toEqual(JSON.parse(rows.content[0]!.text))
     expect(rows.structuredContent).toMatchObject({ result: [{ results: { rows: [[1], [2]] } }] })
     expect(failed.isError).toBe(true)
