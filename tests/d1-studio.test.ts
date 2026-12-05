@@ -120,7 +120,7 @@ describe('shownNote', () => {
       answer: query(rows),
       steps: []
     })
-    expect(note).toContain('already sees these rows in the card above your reply')
+    expect(note).toContain('already sees every row of the answer in the card above your reply')
     expect(note).toContain(
       'Do not repeat the rows as a table, a list or figures, and do not repeat the SQL'
     )
@@ -296,7 +296,13 @@ describe('d1_studio', () => {
     // The user sees the rows in the view, so the model is told not to repeat them.
     expect(text.shown).toContain('Do not repeat the rows')
     expect(text.answer.rows).toHaveLength(20)
-    expect(text.answer.note).toContain('First 20 of 150 rows')
+    // The card shows all 150 (C-17: Codex's model said "the card shows the first 20").
+    expect(text.answer.note).toBe(
+      "A sample: the first 20 of 150 rows. The card shows the user all 150, so don't say it shows 20."
+    )
+    expect(text.shown).toContain(
+      'sees every row of the answer in the card above your reply (this text holds at most 20, a sample)'
+    )
     const outcome = withView.structuredContent!.answer.outcome
     expect(outcome.status === 'rows' && outcome.rows.length).toBe(150)
     // ChatGPT shows the model structuredContent too (C-12): the note is the answer's there, beside its rows.

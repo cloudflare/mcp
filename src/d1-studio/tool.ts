@@ -80,7 +80,7 @@ export function shownNote(result: D1StudioResult): string {
     : ''
   return result.answer.outcome.status === 'failed'
     ? `The card above your reply shows only this query's error, no rows.${steps} Say in a sentence what failed and what you will try next; do not repeat the SQL.`
-    : `The user already sees these rows in the card above your reply. Reply with the takeaway in one or two sentences. Do not repeat the rows as a table, a list or figures, and do not repeat the SQL; mention a query only to say why it changed.${steps}`
+    : `The user already sees every row of the answer in the card above your reply (this text holds at most ${MODEL_ROWS}, a sample). Reply with the takeaway in one or two sentences. Do not repeat the rows as a table, a list or figures, and do not repeat the SQL; mention a query only to say why it changed.${steps}`
 }
 
 /** The most of one string cell the model reads: a row count bounds the rows, not their size. */
@@ -109,7 +109,7 @@ function brief(q: D1Query, view = true) {
     rowCount: o.rowCount,
     ...(o.rowCount > MODEL_ROWS && {
       note: view
-        ? `First ${MODEL_ROWS} of ${o.rowCount} rows; the user sees up to ${o.rows.length} in the view.`
+        ? `A sample: the first ${MODEL_ROWS} of ${o.rowCount} rows. The card shows the user all ${o.rowCount}, so don't say it shows ${MODEL_ROWS}.`
         : `First ${MODEL_ROWS} of ${o.rowCount} rows.`
     }),
     meta: o.meta
