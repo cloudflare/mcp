@@ -8,6 +8,7 @@
  * made, so the card and the model never say it wasn't.
  */
 import type { WriteResult } from './create'
+import type { TypedLimit } from './limit-text'
 import type { PresetAction, SettingRef, ThresholdAlertPreset } from './presets'
 
 /** Which write a failed or unanswered click was. */
@@ -58,6 +59,34 @@ export interface UndoFailure {
 export const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 
 export const EDITING: Phase = { kind: 'editing' }
+
+/** What Create sends as the limit: the line's, the number in the field, or nothing yet and why. */
+export type LimitToSend =
+  | { readonly send: 'line' }
+  | { readonly send: 'typed'; readonly value: number }
+  | { readonly send: 'none'; readonly why: 'empty' | 'unplaceable' }
+
+/**
+ * What Create sends as the limit, from the limit field's text (`null` while it shows the line's value). Create
+ * sends what the field says, never a number it no longer shows (C-23b): a field left empty or blank asks for a
+ * number, as a card with no history does before one is given, whatever the line held before. A number the field
+ * reads is sent as typed, even before typing pauses long enough to move the line. Text it can't place is kept,
+ * and says why.
+ */
+export function limitToSend(
+  text: string | null,
+  needsNumber: boolean,
+  place: (text: string) => TypedLimit
+): LimitToSend {
+  if (text === null) {
+    return needsNumber ? { send: 'none', why: 'empty' } : { send: 'line' }
+  }
+  if (text.trim() === '') {
+    return { send: 'none', why: 'empty' }
+  }
+  const placed = place(text)
+  return placed.ok ? { send: 'typed', value: placed.value } : { send: 'none', why: 'unplaceable' }
+}
 
 /**
  * Whether the card's form (the limit, the address and its button) can be used, and whether it still waits for a

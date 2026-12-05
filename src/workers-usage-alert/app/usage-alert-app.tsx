@@ -31,6 +31,7 @@ import type { CallTool, WriteResult } from '../../threshold-alert/create'
 import {
   EDITING,
   limitForm,
+  limitToSend,
   afterCreate,
   afterSave,
   afterUndo,
@@ -651,6 +652,10 @@ function UsageAlertCard({
     if (limitText === null) {
       return
     }
+    // An emptied field waits for a number, as an untouched empty one does: Create asks for it (C-23b).
+    if (limitText.trim() === '') {
+      return
+    }
     if (limitText.trim() === shownLimit) {
       typedFrom.current = null
       setLimitText(null)
@@ -701,7 +706,7 @@ function UsageAlertCard({
         aria-describedby={`${ids.limHint} ${ids.limPer}`}
         aria-invalid={limitError !== null}
         ref={limitEl}
-        placeholder={needsNumber ? LIMIT_EXAMPLE[preset.unit.format] : undefined}
+        placeholder={LIMIT_EXAMPLE[preset.unit.format]}
         disabled={!formReady}
         readOnly={formLocked}
         value={limitText ?? (needsNumber ? '' : shownLimit)}
@@ -722,10 +727,13 @@ function UsageAlertCard({
 
   // ── Writes: editing → sending → created | failed, or hand-off → sent | review ──
   // The policy's name is stored in Cloudflare and read by everyone on the account: one fixed format.
-  const name = preset.name(fmtPolicy(limit))
-  const policy = preset.policy(p.accountId, limit, address)
   const target = preset.target
-  const request = target.request(p.accountId, policy)
+  /** The write at a limit: the line's, or the number Create reads from the field. */
+  const writeAt = (v: number) => {
+    const policy = preset.policy(p.accountId, v, address)
+    return { name: preset.name(fmtPolicy(v)), policy, request: target.request(p.accountId, policy) }
+  }
+  const { name, request } = writeAt(limit)
   /** A Create got no answer: it may have made a setting the card doesn't hold, for as long as the card is open. */
   const [unansweredCreate, setUnansweredCreate] = useState(false)
   const written: WriteContext = {
@@ -790,26 +798,49 @@ function UsageAlertCard({
     if (formLocked || !app) {
       return
     }
-    if (needsNumber) {
-      setLimitError({
-        say: `Enter the number to email at, like ${LIMIT_EXAMPLE[preset.unit.format]}.`
-      })
+    const sent = limitToSend(limitText, needsNumber, placeTyped)
+    if (sent.send === 'none') {
+      if (sent.why === 'empty') {
+        setLimitError({
+          say: `Enter the number to email at, like ${LIMIT_EXAMPLE[preset.unit.format]}.`
+        })
+      } else {
+        commitLimit()
+      }
       return limitEl.current?.focus()
+    }
+    const value = sent.send === 'typed' ? sent.value : limit
+    if (sent.send === 'typed') {
+      // The field's number is the line's from now on, as Enter would have placed it.
+      clearTimeout(typedMove.current)
+      typedFrom.current = null
+      setLimitText(null)
+      setLimitError(null)
+      if (value !== limit) {
+        moveTo(value)
+      }
     }
     setTouched(true)
     if (!EMAIL.test(address)) {
       return emailEl.current?.focus()
+    }
+    const at = writeAt(value)
+    const policy = at.policy
+    const sentContext: WriteContext = {
+      ...written,
+      name: at.name,
+      what: preset.passes(value)
     }
     const caps = app.getHostCapabilities()
     setPhase({ kind: 'sending' })
     const call: CallTool = (c) => app.callServerTool(c)
     if (saving && made) {
       const saved = await updateSetting(call, target, p.accountId, made, policy).catch(refused)
-      return step(afterSave(saved, made, written))
+      return step(afterSave(saved, made, sentContext))
     }
     if (caps?.serverTools) {
       const created = await createSetting(call, target, p.accountId, policy).catch(refused)
-      const next = afterCreate(created, written)
+      const next = afterCreate(created, sentContext)
       if (next !== 'handoff') {
         return step(next)
       }
@@ -823,7 +854,7 @@ function UsageAlertCard({
           content: [
             {
               type: 'text',
-              text: `Not created yet: the user confirmed this ${noun} in the ${preset.toolName} App. Create it only with a write the user approves, exactly as written:\n${request}`
+              text: `Not created yet: the user confirmed this ${noun} in the ${preset.toolName} App. Create it only with a write the user approves, exactly as written:\n${at.request}`
             }
           ]
         })
@@ -833,7 +864,7 @@ function UsageAlertCard({
         content: [
           {
             type: 'text',
-            text: `Create the ${noun} on account ${account} (${p.accountId}): it ${written.does} when ${written.what}.`
+            text: `Create the ${noun} on account ${account} (${p.accountId}): it ${sentContext.does} when ${sentContext.what}.`
           }
         ]
       })

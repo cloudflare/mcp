@@ -7,6 +7,7 @@ import {
   handoffOf,
   hintFor,
   limitForm,
+  limitToSend,
   undoFailureLine,
   readFailure,
   unconfirmedNote,
@@ -554,5 +555,32 @@ describe('limitForm (C-23: "tell me a number in chat" must lead somewhere)', () 
 
   it.each(['loading', 'error', 'unavailable'])('has no form to use while %s', (view) => {
     expect(limitForm(view, true)).toEqual({ usable: false, needsNumber: false })
+  })
+})
+
+describe('limitToSend (C-23b: Create sends what the limit field says)', () => {
+  const place = (text: string) => {
+    const n = Number(text)
+    return Number.isInteger(n) && n > 0
+      ? ({ ok: true, value: n } as const)
+      : ({ ok: false, reason: 'unreadable' } as const)
+  }
+
+  it('asks for a number when a pre-filled field is cleared, as an untouched empty one does', () => {
+    expect(limitToSend('', false, place)).toEqual({ send: 'none', why: 'empty' })
+    expect(limitToSend('   ', false, place)).toEqual({ send: 'none', why: 'empty' })
+    expect(limitToSend(null, true, place)).toEqual({ send: 'none', why: 'empty' })
+  })
+
+  it('never sends the line’s old number for text the field can’t place', () => {
+    expect(limitToSend('abc', false, place)).toEqual({ send: 'none', why: 'unplaceable' })
+  })
+
+  it('sends a number typed and not yet placed, as typed', () => {
+    expect(limitToSend('523', false, place)).toEqual({ send: 'typed', value: 523 })
+  })
+
+  it('sends the line’s number while the field shows it', () => {
+    expect(limitToSend(null, false, place)).toEqual({ send: 'line' })
   })
 })
