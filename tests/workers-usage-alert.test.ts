@@ -1,4 +1,6 @@
 import { env, exports } from 'cloudflare:workers'
+import { Validator } from '@cfworker/json-schema'
+import type { Schema } from '@cfworker/json-schema'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { fillDays, historyWindows } from '../src/workers-usage-alert/history'
@@ -22,6 +24,7 @@ import { connectWithOAuth } from './helpers/oauth'
 import { clearSpec, seedSpec } from './helpers/spec'
 import { server } from './setup/msw'
 import { appHtml } from '../src/workers-usage-alert/app-html.generated'
+import released from './fixtures/usage-alert-output-schema.json'
 
 const ACCOUNT = '023e105f4ecef8ad9ca31a8372d0c353'
 const TOKEN = 'usage-alert-token'
@@ -601,6 +604,46 @@ describe('usage_alert reads', () => {
   })
 })
 
+describe('structuredContent and the released outputSchema (Claude validates against the one it listed)', () => {
+  /** Every error of `schema` for `value`, as Claude Desktop reports them (additionalProperties: false included). */
+  const errorsOf = (schema: unknown, value: unknown) =>
+    new Validator(schema as Schema, '2020-12', false)
+      .validate(value)
+      .errors.map((e) => `${e.instanceLocation} ${e.error}`)
+  const listedSchema = async (mcpApps: boolean) => {
+    const listed = await exports.default.fetch(
+      modernMcpRequest(TOKEN, 'tools/list', {}, { mcpApps })
+    )
+    const tools = ((await parseMcpResult(listed)) as { result: { tools: Tool[] } }).result.tools
+    return tools.find((t) => t.name === 'usage_alert')!.outputSchema
+  }
+
+  it.each([
+    ['with', true],
+    ['without', false]
+  ])(
+    'validates the result %s a view against the released schema and the listed one',
+    async (_, mcpApps) => {
+      // Arrange: the tool as tools/list sends it now.
+      const schema = await listedSchema(mcpApps)
+      mockApi()
+
+      // Act
+      const result = await call({ as_of: AS_OF }, MCP_URL, { mcpApps })
+
+      // Assert: a client that listed the schema before this deploy still accepts the result.
+      expect(result?.isError).toBeUndefined()
+      expect(errorsOf(released, result?.structuredContent)).toEqual([])
+      expect(errorsOf(schema, result?.structuredContent)).toEqual([])
+    }
+  )
+
+  it('lists the released schema: a change must update the fixture, minding clients that cached the old one', async () => {
+    expect(await listedSchema(true)).toEqual(released)
+    expect(await listedSchema(false)).toEqual(released)
+  })
+})
+
 describe.each([
   ['Code Mode', MCP_URL],
   ['direct tools', `${MCP_URL}?codemode=false`]
@@ -919,6 +962,24 @@ describe.each([
     const result = await createPolicy(callTool, ACCOUNT, policy)
 
     expect(result.status).toBe('unknown')
+  })
+
+  it('creates at a limit typed exactly, never snapped, and the write guard serves it (C-07, C-18)', async () => {
+    // The new view sends what the user typed (523, not 500) to a server that may predate it: the guard takes any
+    // whole limit whose name is the card's own.
+    let sent: unknown
+    server.use(
+      http.post(`${ALERTING}/policies`, async ({ request }) => {
+        sent = await request.json()
+        return HttpResponse.json(cfSuccess({ id: 'c'.repeat(32) }))
+      })
+    )
+    const typed = WORKERS_REQUESTS_MONITOR.policy(ACCOUNT, 523, 'me@example.com')
+
+    const result = await createPolicy(callTool, ACCOUNT, typed)
+
+    expect(result).toEqual({ status: 'done', ref: { id: 'c'.repeat(32) } })
+    expect(sent).toEqual(typed)
   })
 
   it('creates exactly the policy the App shows, in one call', async () => {
