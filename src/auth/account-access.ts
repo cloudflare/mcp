@@ -4,8 +4,9 @@ import type { AccountSchema, AuthProps } from './types'
 /** Concise Code-Mode guidance for unresolved multi-account execution errors. */
 export const ACCOUNT_DISCOVERY_GUIDANCE = 'Call GET /accounts to discover available accounts.'
 
-/** Detailed Code-Mode guidance for tool descriptions. */
-export const ACCOUNT_DISCOVERY_DESCRIPTION = `${ACCOUNT_DISCOVERY_GUIDANCE} Paginate as needed, or filter by exact name with GET /accounts?name=<exact account name>.`
+/** How to find the accounts, stated as facts, for the `execute` tool description. */
+export const ACCOUNT_DISCOVERY_DESCRIPTION =
+  'GET /accounts lists the available accounts, paginated, and GET /accounts?name=<exact account name> finds one by name.'
 
 /**
  * Account selection helpers — the single source of truth for how a session's
