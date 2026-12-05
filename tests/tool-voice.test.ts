@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { docsToolDescription } from '../src/tools/docs-search'
+import { TRUNCATE_ARGUMENT_DESCRIPTION } from '../src/truncate'
 
 // ChatGPT's permission prompt flags a call as a "Suspicious Instruction" when the connector's text
 // tells the model how to decide, what to confirm or leave out, or how to word its reply (C-26). These
@@ -30,5 +31,19 @@ describe('docs description', () => {
 
   it.each(ADDRESSES_THE_MODEL)('does not address the model: %s', (pattern) => {
     expect(docsToolDescription).not.toMatch(pattern)
+  })
+})
+
+describe('truncate argument description', () => {
+  it.each([
+    ['the cap', '~6,000 tokens'],
+    ['why it is capped', 'a broad query can return megabytes'],
+    ['when uncapped fits', 'suits a file or pipe more than the conversation']
+  ])('keeps %s', (_fact, text) => {
+    expect(TRUNCATE_ARGUMENT_DESCRIPTION).toContain(text)
+  })
+
+  it.each(ADDRESSES_THE_MODEL)('does not address the model: %s', (pattern) => {
+    expect(TRUNCATE_ARGUMENT_DESCRIPTION).not.toMatch(pattern)
   })
 })
