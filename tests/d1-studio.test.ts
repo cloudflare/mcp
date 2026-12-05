@@ -1,3 +1,4 @@
+import { viewMetaKey } from '../src/mcp-apps/view-meta'
 import { env, exports } from 'cloudflare:workers'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -288,16 +289,20 @@ describe('d1_studio', () => {
     expect(text.shown).toContain('do not repeat the rows')
     expect(text.answer.rows).toHaveLength(20)
     expect(text.answer.note).toContain('First 20 of 150 rows')
-    const outcome = withView.structuredContent!.answer.outcome
-    expect(outcome.status === 'rows' && outcome.rows.length).toBe(150)
+    // ChatGPT shows the model structuredContent too (C-12): it holds the model's 20 rows, the view's 150 are in _meta.
+    const brief = withView.structuredContent!.answer.outcome
+    expect(brief.status === 'rows' && [brief.rows.length, brief.rowCount]).toEqual([20, 150])
+    const whole = (withView._meta?.[viewMetaKey('d1_studio')] as D1StudioResult).answer.outcome
+    expect(whole.status === 'rows' && whole.rows.length).toBe(150)
 
     // A client without Apps gets the same bounded text (textResult), with no word of a view; structuredContent stays whole.
     const textOnly = await call(args)
     const bounded = JSON.parse(textOnly.content![0]!.text) as { answer: { rows: unknown[] } }
     expect(bounded.answer.rows).toHaveLength(20)
     expect(textOnly.content![0]!.text).not.toContain('do not repeat the rows')
-    const whole = textOnly.structuredContent!.answer.outcome
-    expect(whole.status === 'rows' && whole.rows.length).toBe(150)
+    const all = textOnly.structuredContent!.answer.outcome
+    expect(all.status === 'rows' && all.rows.length).toBe(150)
+    expect(textOnly._meta?.[viewMetaKey('d1_studio')]).toBeUndefined()
   })
 
   it('clips long cells in the model text, and keeps it under Code Mode’s cap whatever the steps hold', async () => {

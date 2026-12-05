@@ -1,3 +1,4 @@
+import { viewMetaKey, viewValueOf } from '../src/mcp-apps/view-meta'
 import { env, exports } from 'cloudflare:workers'
 import { Client } from '@modelcontextprotocol/client'
 import { InMemoryTransport, McpServer } from '@modelcontextprotocol/server'
@@ -129,6 +130,7 @@ describe('defineMcpApp', () => {
   it('lists an output that is a union of objects as an object schema, as MCP requires', () => {
     const union = defineMcpApp({
       ...fixtureDefinition,
+      modelStructured: undefined,
       output: z.discriminatedUnion('kind', [
         z.object({ kind: z.literal('a'), names: z.array(z.string()) }),
         z.object({ kind: z.literal('b'), count: z.number() })
@@ -244,6 +246,60 @@ describe('defineMcpApp', () => {
     // A host without the view has only the text, so it gets the whole result.
     const text = await app.call({}, context(), ctx)
     expect(text.content).toEqual([{ type: 'text', text: '{"kind":"fixture","names":["api-mcp"]}' }])
+  })
+
+  describe('an App whose model reads less than its view (modelStructured, C-12)', () => {
+    const app = defineMcpApp({
+      ...fixtureDefinition,
+      modelStructured: (value) => ({ ...value, names: value.names.slice(0, 1) })
+    })
+    const ctx = { mcpReq: { signal: new AbortController().signal } } as never
+    beforeEach(() => {
+      server.use(
+        http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () =>
+          HttpResponse.json(cfSuccess([{ id: 'api-mcp' }, { id: 'docs' }]))
+        )
+      )
+    })
+
+    it('gives the view the whole value in _meta, hidden from the model, and the model its brief', async () => {
+      const viewed = await app.call({}, { ...context(), view: true }, ctx)
+      expect(viewed.structuredContent).toEqual({ kind: 'fixture', names: ['api-mcp'] })
+      expect(viewed._meta?.[viewMetaKey('fixture_app')]).toEqual({
+        kind: 'fixture',
+        names: ['api-mcp', 'docs']
+      })
+    })
+
+    it('gives a client without the view the whole value, with no _meta', async () => {
+      const text = await app.call({}, context(), ctx)
+      expect(text.structuredContent).toEqual({ kind: 'fixture', names: ['api-mcp', 'docs'] })
+      expect(text._meta).toBeUndefined()
+    })
+
+    it('lets the view read the whole value first, and the brief on a host that drops _meta', () => {
+      const key = viewMetaKey('fixture_app')
+      const brief = { kind: 'fixture', names: ['api-mcp'] }
+      const whole = { kind: 'fixture', names: ['api-mcp', 'docs'] }
+      const read = (result: Parameters<typeof viewValueOf>[1], k: string | null = key) => {
+        const parsed = viewValueOf(FixtureOutput, result, k ?? undefined)
+        return parsed.success ? parsed.data : undefined
+      }
+      expect(read({ structuredContent: brief, _meta: { [key]: whole } })).toEqual(whole)
+      expect(read({ structuredContent: brief })).toEqual(brief)
+      expect(read({ structuredContent: brief, _meta: { [key]: { kind: 'nope' } } })).toEqual(brief)
+      expect(read({ structuredContent: brief, _meta: { [key]: whole } }, null)).toEqual(brief)
+    })
+
+    it('leaves an App without it as it was', async () => {
+      const viewed = await defineMcpApp(fixtureDefinition).call(
+        {},
+        { ...context(), view: true },
+        ctx
+      )
+      expect(viewed.structuredContent).toEqual({ kind: 'fixture', names: ['api-mcp', 'docs'] })
+      expect(viewed._meta).toBeUndefined()
+    })
   })
 })
 

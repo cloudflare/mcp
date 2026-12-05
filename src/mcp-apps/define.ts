@@ -9,6 +9,7 @@ import type { AuthProps } from '../auth/types'
 import { CLOUDFLARE_ICONS } from '../constants'
 import type { Connection } from '../api-permissions'
 import type { ScopeChallenge } from '../scope-challenge'
+import { viewMetaKey } from './view-meta'
 import type { StaticResource } from '../skills/handlers'
 import type { FormatToolResult } from '../truncate'
 import type { ApiReader } from './api-read'
@@ -193,6 +194,14 @@ export interface McpAppDefinition<Input extends z.ZodObject, Output extends z.Zo
    * without Apps gets {@link McpAppDefinition.textResult} instead.
    */
   readonly modelText?: (value: z.output<Output>) => string
+  /**
+   * The `structuredContent` for a client that renders the view, when the model shouldn't read the whole value:
+   * ChatGPT shows the model `structuredContent` too, not only the text (C-12). The view then gets the whole value in
+   * `_meta[viewMetaKey(name)]`, which every host hides from the model, and reads it first (mount.tsx's `viewMeta`).
+   * It must still match the output schema, so a view on a host that drops `_meta` shows this instead. Omitted,
+   * `structuredContent` is the whole value, as for a client without Apps.
+   */
+  readonly modelStructured?: (value: z.output<Output>) => z.output<Output>
   /** Collect the result. Reads must stop when `signal` aborts. */
   run(
     input: z.output<Input>,
@@ -357,6 +366,13 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
         context.view && definition.modelText
           ? definition.modelText(output)
           : format(definition.textResult(output))
+      if (context.view && definition.modelStructured) {
+        return {
+          content: [{ type: 'text', text }],
+          structuredContent: definition.modelStructured(output),
+          _meta: { ...outcome.meta, [viewMetaKey(definition.name)]: value }
+        }
+      }
       return {
         content: [{ type: 'text', text }],
         structuredContent: value,

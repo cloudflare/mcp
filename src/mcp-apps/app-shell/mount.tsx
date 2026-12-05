@@ -4,6 +4,7 @@ import { App, applyHostFonts, applyHostStyleVariables } from '@modelcontextproto
 import type { McpUiDisplayMode } from '@modelcontextprotocol/ext-apps'
 import type { CallToolResult } from '@modelcontextprotocol/client'
 import type { z } from 'zod'
+import { viewValueOf } from '../view-meta'
 import { appCapabilities } from './app-capabilities'
 import { applyLocale } from './apply-locale'
 import { isChatGptHost } from './host-name'
@@ -24,6 +25,12 @@ export interface MountOptions<Output extends z.ZodType> {
   readonly version?: string
   /** The tool's output schema; a result that doesn't match is shown as malformed, never guessed at. */
   readonly output: Output
+  /**
+   * The `_meta` key a result carries the view's whole value under when the model gets less
+   * (`viewMetaKey(tool)`, defineMcpApp's `modelStructured`): read first, then `structuredContent`, for a host
+   * that drops `_meta`.
+   */
+  readonly viewMeta?: string
   /** Render a validated result. */
   readonly render: (value: z.output<Output>, mounted: MountedApp) => ReactNode
   /**
@@ -273,7 +280,7 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
       const text = result.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('\n')
       return draw(() => renderError(text, retryFor(toolName()), toolName(), input))
     }
-    const parsed = options.output.safeParse(result.structuredContent)
+    const parsed = viewValueOf(options.output, result, options.viewMeta)
     draw(() => (parsed.success ? options.render(parsed.data, mounted) : state('malformed')))
   }
 

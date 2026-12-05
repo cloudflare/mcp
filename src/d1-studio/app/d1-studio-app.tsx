@@ -26,9 +26,10 @@ import {
 } from '@phosphor-icons/react'
 import type { App } from '@modelcontextprotocol/ext-apps'
 import { mountMcpApp } from '../../mcp-apps/app-shell/mount'
-import { D1StudioInputSchema, D1StudioResultSchema, MODEL_ROWS } from '../contract'
+import { D1_STUDIO_TOOL, D1StudioInputSchema, D1StudioResultSchema, MODEL_ROWS } from '../contract'
 import type { D1Cell, D1Outcome, D1Query, D1StudioResult } from '../contract'
 import { answerEntryId, Console, titleOf, useConsoleHistory } from './console'
+import { viewMetaKey } from '../../mcp-apps/view-meta'
 import { CopyToastHost, copyAllRows, copyRows, copyScope, copyText, useCopyToast } from './copy'
 import {
   FORMAT_LABEL,
@@ -2665,6 +2666,8 @@ mountMcpApp({
   name: 'D1 Studio',
   measure: measureView,
   output: D1StudioResultSchema,
+  // The whole result, when structuredContent is the model's few rows (modelStructured in tool.ts, C-12).
+  viewMeta: viewMetaKey(D1_STUDIO_TOOL),
   copy: { pending: 'Running the query…' },
   // Cancelled, malformed or disconnected, the card says which query: the agent's title, else its SQL's start.
   subject: (_tool, input) => {

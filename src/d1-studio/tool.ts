@@ -133,6 +133,22 @@ export function modelText(result: D1StudioResult): string {
   return compact.length <= MODEL_TEXT_CHARS ? compact : truncateResponse(text)
 }
 
+/** A query with at most {@link MODEL_ROWS} of its rows: still a whole query to the view, which reads the rest. */
+const fewRows = (q: D1Query): D1Query =>
+  q.outcome.status === 'rows' && q.outcome.rows.length > MODEL_ROWS
+    ? { ...q, outcome: { ...q.outcome, rows: q.outcome.rows.slice(0, MODEL_ROWS) } }
+    : q
+
+/**
+ * The `structuredContent` a client with the view gets: ChatGPT shows it to the model (C-12), so each query holds
+ * at most {@link MODEL_ROWS} rows, as the text does; the view gets the whole result in `_meta`. Still a
+ * D1StudioResult, so on a host that dropped `_meta` the view would draw these rows rather than fail (only the
+ * first 20 of a longer answer: a known limit, since MCP Apps hosts forward `_meta` to the view).
+ */
+export function modelStructured(result: D1StudioResult): D1StudioResult {
+  return { ...result, answer: fewRows(result.answer), steps: result.steps.map(fewRows) }
+}
+
 /**
  * The text for a client without the view, which has nothing else: the same
  * bounded queries as {@link modelText} (at most {@link MODEL_ROWS} rows each),
@@ -160,6 +176,7 @@ export const d1StudioApp = defineMcpApp({
   // can't run (a typo, an unknown column) with 400: that is the answer, a SQL error card; anything else is a tool error.
   readPosts: [{ template: '/accounts/{account_id}/d1/database/{database_id}/raw', answers: [400] }],
   modelText,
+  modelStructured,
   textResult,
   async run(input, context, signal) {
     const accountId = input.account_id ?? autoResolvedAccountId(context.props)
