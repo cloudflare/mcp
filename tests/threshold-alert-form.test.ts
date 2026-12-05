@@ -15,7 +15,7 @@ import {
 } from '../src/threshold-alert/form'
 import type { Phase, WriteContext } from '../src/threshold-alert/form'
 import { isPresetWrite } from '../src/threshold-alert/write-guard'
-import { LIMIT_TEXT_MAX, parseLimitText } from '../src/threshold-alert/limit-text'
+import { LIMIT_TEXT_MAX, parseLimitText, placeTypedLimit } from '../src/threshold-alert/limit-text'
 import { policyNumber } from '../src/threshold-alert/units'
 import {
   PRESETS,
@@ -24,7 +24,7 @@ import {
   WORKERS_REQUESTS_MONITOR,
   monitorPolicy
 } from '../src/threshold-alert/presets'
-import { deriveModel, typicalPeriod } from '../src/threshold-alert/model'
+import { ROLLING_7_DAYS, deriveModel, typicalPeriod } from '../src/threshold-alert/model'
 import type { Day } from '../src/threshold-alert/model'
 
 const ACCOUNT = '023e105f4ecef8ad9ca31a8372d0c353'
@@ -574,6 +574,20 @@ describe('limitToSend (C-23b: Create sends what the limit field says)', () => {
 
   it('never sends the line’s old number for text the field can’t place', () => {
     expect(limitToSend('abc', false, place)).toEqual({ send: 'none', why: 'unplaceable' })
+  })
+
+  it('sends nothing for a number followed by other words, though the line may have moved to the number first', () => {
+    const days = Array.from({ length: 28 }, (_, i): [string, number] => [
+      new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(0, 10),
+      100
+    ])
+    const week = deriveModel(days, '2026-11-29', ROLLING_7_DAYS)
+    const real = (text: string) => placeTypedLimit(parseLimitText(text, 'count'), week)
+    expect(limitToSend('523 list my alerts', false, real)).toEqual({
+      send: 'none',
+      why: 'unplaceable'
+    })
+    expect(limitToSend('523', false, real)).toEqual({ send: 'typed', value: 523 })
   })
 
   it('sends a number typed and not yet placed, as typed', () => {

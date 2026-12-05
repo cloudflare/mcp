@@ -38,6 +38,18 @@ describe('parseLimitText: a threshold as the user types it', () => {
     expect(parseLimitText(text, 'bytes')).toBe(want)
   })
 
+  it('reads nothing from a number followed by other words, such as a chat prompt typed into the field', () => {
+    for (const text of [
+      '523 list my alerts',
+      '523 requests please',
+      '50M then email me',
+      '2 TB or so'
+    ]) {
+      expect(parseLimitText(text, 'count')).toBeNull()
+      expect(parseLimitText(text, 'bytes')).toBeNull()
+    }
+  })
+
   it('reads the field’s own text back, “about” sign and all, as its value', () => {
     expect(parseLimitText('~540', 'count')).toBe(540)
     expect(parseLimitText('≈ 1.2M', 'count')).toBe(1_200_000)
