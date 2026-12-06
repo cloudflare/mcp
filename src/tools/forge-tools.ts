@@ -43,11 +43,17 @@ import { endpointPermissions } from '../endpoint-permissions'
 import { NOT_SENT_META, notSentError, toolError } from './tool-error'
 import { taggedLike } from '../tool-errors'
 import { binaryContent, bodyValue, bufferedWithin, readResponse } from './response-body'
+import { resendsAfterNetworkError } from './network-retry'
 import type { ScopeChallenge } from '../scope-challenge'
 import type { CallPlan } from '../forge-tools/plan'
 import { FORGE_ACCOUNT_DISCOVERY_GUIDANCE, PERMISSIONS_EXTENSION } from '../forge-tools/policy'
 import { policyRefusalHint, subscriptionCreate } from '../policy-guards'
 import { DECLINED_HINT, askToConfirm, canConfirm, confirmationOf } from '../charge-confirmation'
+
+/** The generated tools an App's view writes with, which are never resent after a network error. */
+const APP_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set(
+  MCP_APP_GENERATED_TOOLS.map((tool) => tool.name)
+)
 
 /**
  * The tools this Worker serves itself in direct mode, listed before the
@@ -290,9 +296,9 @@ async function callForgeTool(
     case 'unknown':
       return toolError(`Tool ${name} not found`, 'unknown_tool')
     case 'invalid':
-      return toolError(plan.message, 'invalid_arguments')
+      return notSentError(plan.message, 'invalid_arguments')
     case 'needs_account':
-      return toolError(
+      return notSentError(
         missingAccountMessage(props, FORGE_ACCOUNT_DISCOVERY_GUIDANCE, plan.argument),
         'needs_account'
       )
@@ -309,12 +315,12 @@ async function callForgeTool(
       return await askToConfirm(subscription)
     }
     if (confirmation === 'declined') {
-      return toolError(DECLINED_HINT, 'declined')
+      return notSentError(DECLINED_HINT, 'declined')
     }
   }
   const refusal = await policyRefusalHint(request, subscription)
   if (refusal) {
-    return toolError(refusal, 'policy_refused')
+    return notSentError(refusal, 'policy_refused')
   }
 
   const response = await fetchWithRetry(
@@ -326,8 +332,8 @@ async function callForgeTool(
     },
     {
       caller: 'forge_tool_call',
-      // A POST or PATCH that may have reached Cloudflare isn't sent again: it could create a second policy.
-      retryNetworkErrors: !['POST', 'PATCH'].includes(plan.method.toUpperCase())
+      // Never a POST or PATCH, nor a tool an App's view writes with: see resendsAfterNetworkError.
+      retryNetworkErrors: resendsAfterNetworkError(plan.method, name, APP_WRITE_TOOL_NAMES)
     }
   )
   // A 429's headers say how long to wait; the agent only sees the body.
