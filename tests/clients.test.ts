@@ -26,6 +26,28 @@ describe('identifyClient', () => {
     expect(redirectUris).not.toHaveBeenCalled()
   })
 
+  it('recognises a per-connection ChatGPT Client ID Metadata Document without reading redirect URIs', async () => {
+    const redirectUris = vi.fn(noRedirectUris)
+    const client = await identifyClient({
+      clientId: 'https://chatgpt.com/oauth/1a2b3c4d/client.json',
+      redirectUris
+    })
+
+    expect(client).toEqual({ id: 'chatgpt', behavior: { scopeChallenge: 'tool' } })
+    expect(redirectUris).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    'https://chatgpt.com/oauth/1a2b3c4d/client.json?redirect=x',
+    'https://chatgpt.com/oauth/1a2b3c4d/extra/client.json',
+    'https://chatgpt.com.evil.example/oauth/1a2b3c4d/client.json',
+    'http://chatgpt.com/oauth/1a2b3c4d/client.json'
+  ])('does not treat %s as ChatGPT', async (clientId) => {
+    const client = await identifyClient({ clientId, redirectUris: noRedirectUris })
+
+    expect(client).toEqual({ id: undefined, behavior: SPEC_BEHAVIOR })
+  })
+
   it('gives any other metadata document client the spec behavior without reading redirect URIs', async () => {
     const redirectUris = vi.fn(noRedirectUris)
     const client = await identifyClient({

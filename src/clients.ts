@@ -33,6 +33,11 @@ interface KnownClient {
   readonly name: string
   /** The exact client ID the client publishes as its Client ID Metadata Document. */
   readonly clientIdMetadataDocument?: string
+  /**
+   * Client IDs the client publishes one per connection, as a pattern. Exact
+   * {@link KnownClient.clientIdMetadataDocument} matches win over patterns.
+   */
+  readonly clientIdMetadataDocumentPattern?: URLPattern
   /** A registered client is this one when any of its redirect URIs is on one of these hosts. */
   readonly redirectUriHosts?: ReadonlyArray<string>
   readonly behavior: Partial<ClientBehavior>
@@ -54,6 +59,20 @@ const KNOWN_CLIENTS: ReadonlyArray<KnownClient> = [
     // The ChatGPT connector authorizes with this Client ID Metadata Document; older
     // connections were dynamically registered with a chatgpt.com redirect URI.
     clientIdMetadataDocument: 'https://chatgpt.com/oauth/client.json',
+    // When the authorization server doesn't support RFC 9207 issuer identification,
+    // ChatGPT publishes one document per connection instead
+    // (https://developers.openai.com/apps-sdk/build/auth). Codex's document has the
+    // same shape and is matched exactly first.
+    clientIdMetadataDocumentPattern: new URLPattern({
+      protocol: 'https',
+      username: '',
+      password: '',
+      hostname: 'chatgpt.com',
+      port: '',
+      pathname: '/oauth/:callbackId/client.json',
+      search: '',
+      hash: ''
+    }),
     redirectUriHosts: ['chatgpt.com'],
     behavior: { scopeChallenge: 'tool' }
   }
@@ -66,8 +85,9 @@ function hostname(value: string): string | undefined {
 /**
  * Find the known client a connection belongs to.
  *
- * A URL client ID is a Client ID Metadata Document and is matched exactly
- * without I/O. Only a registered client ID needs its redirect URIs.
+ * A URL client ID is a Client ID Metadata Document and is matched without I/O,
+ * exactly first and then by pattern. Only a registered client ID needs its
+ * redirect URIs.
  *
  * @param identity - The connection's client.
  * @returns The matching entry's id and behavior, or the spec's behavior.
@@ -76,12 +96,19 @@ export async function identifyClient(
   identity: ClientIdentity
 ): Promise<{ readonly id: string | undefined; readonly behavior: ClientBehavior }> {
   const known = URL.canParse(identity.clientId)
-    ? KNOWN_CLIENTS.find((client) => client.clientIdMetadataDocument === identity.clientId)
+    ? matchClientIdMetadataDocument(identity.clientId)
     : await matchRegisteredClient(identity)
   return {
     id: known?.id,
     behavior: { ...SPEC_BEHAVIOR, ...known?.behavior }
   }
+}
+
+function matchClientIdMetadataDocument(clientId: string): KnownClient | undefined {
+  return (
+    KNOWN_CLIENTS.find((client) => client.clientIdMetadataDocument === clientId) ??
+    KNOWN_CLIENTS.find((client) => client.clientIdMetadataDocumentPattern?.test(clientId))
+  )
 }
 
 async function matchRegisteredClient(identity: ClientIdentity): Promise<KnownClient | undefined> {
