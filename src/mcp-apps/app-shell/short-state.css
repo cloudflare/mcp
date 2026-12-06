@@ -1,0 +1,188 @@
+/*
+ * ShortState (short-state.tsx): a state with little to say, composed like the usage alert's empty and failed
+ * reads. The copy at the top start at a reading width, an optional action under it, and the dashed cloud standing
+ * on the card's floor at the end, a step back in tone, behind the copy's end so it never takes width from the
+ * words. base.css imports this; an App that doesn't use base.css (the Worker diagram) imports it itself, and may
+ * set the --mcp-ss-* colours to its own tokens.
+ *
+ * --mcp-app-min-height (below) is 200 px in ChatGPT inline, which sizes the frame to its content however short,
+ * and 0 elsewhere; the card is never shorter than the drawing needs either.
+ */
+/*
+ * The height a short inline view takes, so the host's frame is never a thin strip: 200 px in ChatGPT, which sizes
+ * an inline frame to its content however short (mount.tsx sets data-host), and nothing elsewhere or in fullscreen.
+ * An App's own short cards (an error, a refusal) use it too: `min-height: var(--mcp-app-min-height)`, with their
+ * content composed in that height rather than floating at the top.
+ */
+:root {
+  --mcp-app-min-height: 0px;
+}
+:root[data-host='chatgpt']:not([data-display='fullscreen'], [data-display='pip']) {
+  --mcp-app-min-height: 200px;
+}
+:root {
+  --mcp-app-short-state-height: max(var(--mcp-app-min-height, 0px), 168px);
+}
+.mcp-app-state {
+  --mcp-ss-bg: var(--color-kumo-base, Canvas);
+  --mcp-ss-ring: var(--color-kumo-hairline, color-mix(in srgb, CanvasText 12%, transparent));
+  --mcp-ss-fg: var(--text-color-kumo-default, CanvasText);
+  --mcp-ss-subtle: var(--text-color-kumo-subtle, color-mix(in srgb, CanvasText 62%, transparent));
+  --mcp-ss-danger: var(--text-color-kumo-danger, #d92d20);
+  /* The card's two sizes, in px: not the host's or App's --text-* (ChatGPT's are in rem, so 12.25 px in the diagram). */
+  --mcp-ss-size: 14px;
+  --mcp-ss-small-size: 12px;
+  container: mcp-ss / inline-size;
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: var(--mcp-app-short-state-height);
+  margin: 0;
+  padding: 16px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--mcp-ss-bg);
+  /* Inset: ChatGPT sizes the frame to the content, and a ring outside the box loses its top and bottom edges. */
+  box-shadow: inset 0 0 0 1px var(--mcp-ss-ring);
+  color: var(--mcp-ss-fg);
+  font-size: var(--mcp-ss-size);
+  line-height: 20px;
+  text-align: start;
+}
+.mcp-ss-copy {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-inline-size: min(100%, 360px);
+}
+/* Two sizes, as in the Apps: the title at the card's larger size and medium weight, the rest smaller and secondary. */
+.mcp-ss-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: var(--mcp-ss-fg);
+  font-size: var(--mcp-ss-size);
+  font-weight: 500;
+  line-height: 20px;
+  text-wrap: balance;
+}
+.mcp-ss-glyph {
+  flex: none;
+  margin-block-start: 2px;
+  color: var(--mcp-ss-danger);
+}
+.mcp-ss-subject,
+.mcp-ss-body {
+  margin: 0;
+  color: var(--mcp-ss-subtle);
+  font-size: var(--mcp-ss-small-size);
+  font-weight: 400;
+  line-height: 16px;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.mcp-ss-action {
+  position: relative;
+  z-index: 1;
+}
+/* One corner in every App: Kumo's rounded-md is 0.375rem, 5.25 px under D1's 14 px root and 6 px under usage's 16. */
+.mcp-app-state .mcp-ss-action {
+  border-radius: 6px;
+}
+/* 44 px taps on a coarse pointer or a narrow card, as the Apps' own buttons. */
+@media (pointer: coarse) {
+  .mcp-ss-action {
+    min-block-size: 44px;
+  }
+}
+.mcp-ss-stage {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: 0;
+  display: flex;
+  pointer-events: none;
+}
+/*
+ * Copy long enough to reach the drawing (a Worker's refusal: H4-01) puts the drawing under it instead, standing
+ * on the card's floor, and the card grows: text is never over the drawing. ShortState measures and sets
+ * data-art="below".
+ */
+.mcp-app-state[data-art='below'] .mcp-ss-stage {
+  position: static;
+  align-self: flex-end;
+  margin-block: -4px -16px;
+  margin-inline-end: -16px;
+}
+/* Ink enough to read as a drawing, faint enough that copy over its edge stays the thing you read. */
+.mcp-ss-art {
+  display: block;
+  width: auto;
+  height: 132px;
+  overflow: visible;
+  color: color-mix(in oklch, var(--mcp-ss-subtle) 40%, transparent);
+}
+[data-mode='dark'] .mcp-ss-art {
+  color: color-mix(in oklch, var(--mcp-ss-subtle) 38%, transparent);
+}
+:root:dir(rtl) .mcp-ss-art {
+  transform: scaleX(-1);
+}
+/* Dashes crawl, 6 units per 0.4 s; the outer circle and the floor run the other way. */
+.mcp-ss-dash {
+  animation: mcp-ss-dash 0.4s linear infinite;
+}
+.mcp-ss-dash-r {
+  animation: mcp-ss-dash-r 0.4s linear infinite;
+}
+@keyframes mcp-ss-dash {
+  to {
+    stroke-dashoffset: 6;
+  }
+}
+@keyframes mcp-ss-dash-r {
+  to {
+    stroke-dashoffset: -6;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mcp-ss-dash,
+  .mcp-ss-dash-r {
+    animation: none;
+  }
+}
+/* Narrow cards: the drawing shrinks and runs off the end edge, so the copy keeps the card's width. */
+@container mcp-ss (max-width: 460px) {
+  .mcp-ss-action {
+    min-block-size: 44px;
+  }
+  .mcp-ss-stage {
+    inset-inline-end: -56px;
+  }
+  .mcp-app-state[data-art='below'] .mcp-ss-stage {
+    margin-inline-end: -72px;
+  }
+  .mcp-ss-art {
+    height: 96px;
+    color: color-mix(in oklch, var(--mcp-ss-subtle) 35%, transparent);
+  }
+}
+/*
+ * Without a host connection the App can't report its size, so the frame keeps whatever height the host gave it:
+ * the card fills it instead of leaving empty host background under it.
+ */
+#root:has(> .mcp-app-state[data-state='disconnected']) {
+  box-sizing: border-box;
+  display: flex;
+  min-height: 100vh;
+}
+.mcp-app-state[data-state='disconnected'] {
+  flex: 1;
+  /* The frame's height, whatever it is: no minimum of its own to overflow a short frame with. */
+  min-height: 0;
+}

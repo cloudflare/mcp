@@ -3,6 +3,7 @@
 
 import { OPERATION, type Tool, encodePath } from "../../_/tool.js";
 import {
+  dns$$records_api$$response$$common,
   dns$$records_api$$response$$common$$failure,
   dns$$records_api$$response$$single,
   dns$$records_messages,
@@ -30,7 +31,6 @@ import {
   dns$$records_TXTRecord,
   dns$$records_URIRecord,
   dns$$records_api$$response$$collection,
-  dns$$records_api$$response$$common,
   dns$$records_dns$$record$$response,
   dns$$records_dns$$record$$shared$$fields,
   dns$$records_dns$$record$$with$$data,
@@ -190,6 +190,7 @@ export const tools: readonly Tool[] = [
         "dns-records_TLSARecord": dns$$records_TLSARecord,
         "dns-records_TXTRecord": dns$$records_TXTRecord,
         "dns-records_URIRecord": dns$$records_URIRecord,
+        "dns-records_api-response-common": dns$$records_api$$response$$common,
         "dns-records_api-response-single": dns$$records_api$$response$$single,
         "dns-records_dns-record-response": dns$$records_dns$$record$$response,
         "dns-records_dns-record-shared-fields": dns$$records_dns$$record$$shared$$fields,
@@ -231,7 +232,10 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "dns.write"
+        ]
       },
       responses: {
         schemas: {
@@ -264,6 +268,7 @@ export const tools: readonly Tool[] = [
           "dns-records_TLSARecord": dns$$records_TLSARecord,
           "dns-records_TXTRecord": dns$$records_TXTRecord,
           "dns-records_URIRecord": dns$$records_URIRecord,
+          "dns-records_api-response-common": dns$$records_api$$response$$common,
           "dns-records_api-response-common-failure": dns$$records_api$$response$$common$$failure,
           "dns-records_api-response-single": dns$$records_api$$response$$single,
           "dns-records_dns-record-response": dns$$records_dns$$record$$response,
@@ -373,6 +378,7 @@ export const tools: readonly Tool[] = [
         "dns-records_TLSARecord": dns$$records_TLSARecord,
         "dns-records_TXTRecord": dns$$records_TXTRecord,
         "dns-records_URIRecord": dns$$records_URIRecord,
+        "dns-records_api-response-common": dns$$records_api$$response$$common,
         "dns-records_api-response-single": dns$$records_api$$response$$single,
         "dns-records_dns-record-response": dns$$records_dns$$record$$response,
         "dns-records_dns-record-shared-fields": dns$$records_dns$$record$$shared$$fields,
@@ -413,7 +419,10 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "dns.write"
+        ]
       },
       responses: {
         schemas: {
@@ -446,6 +455,7 @@ export const tools: readonly Tool[] = [
           "dns-records_TLSARecord": dns$$records_TLSARecord,
           "dns-records_TXTRecord": dns$$records_TXTRecord,
           "dns-records_URIRecord": dns$$records_URIRecord,
+          "dns-records_api-response-common": dns$$records_api$$response$$common,
           "dns-records_api-response-common-failure": dns$$records_api$$response$$common$$failure,
           "dns-records_api-response-single": dns$$records_api$$response$$single,
           "dns-records_dns-record-response": dns$$records_dns$$record$$response,
@@ -529,7 +539,10 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "dns.write"
+        ]
       },
       responses: {
         schemas: {
@@ -673,6 +686,7 @@ export const tools: readonly Tool[] = [
         "dns-records_TLSARecord": dns$$records_TLSARecord,
         "dns-records_TXTRecord": dns$$records_TXTRecord,
         "dns-records_URIRecord": dns$$records_URIRecord,
+        "dns-records_api-response-common": dns$$records_api$$response$$common,
         "dns-records_api-response-single": dns$$records_api$$response$$single,
         "dns-records_dns-record-response": dns$$records_dns$$record$$response,
         "dns-records_dns-record-shared-fields": dns$$records_dns$$record$$shared$$fields,
@@ -713,7 +727,10 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "dns.write"
+        ]
       },
       responses: {
         schemas: {
@@ -746,6 +763,7 @@ export const tools: readonly Tool[] = [
           "dns-records_TLSARecord": dns$$records_TLSARecord,
           "dns-records_TXTRecord": dns$$records_TXTRecord,
           "dns-records_URIRecord": dns$$records_URIRecord,
+          "dns-records_api-response-common": dns$$records_api$$response$$common,
           "dns-records_api-response-common-failure": dns$$records_api$$response$$common$$failure,
           "dns-records_api-response-single": dns$$records_api$$response$$single,
           "dns-records_dns-record-response": dns$$records_dns$$record$$response,
@@ -1021,7 +1039,11 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "dns.read",
+          "dns.write"
+        ]
       },
       responses: {
         schemas: {
@@ -1103,6 +1125,7 @@ export const tools: readonly Tool[] = [
         "dns-records_TLSARecord": dns$$records_TLSARecord,
         "dns-records_TXTRecord": dns$$records_TXTRecord,
         "dns-records_URIRecord": dns$$records_URIRecord,
+        "dns-records_api-response-common": dns$$records_api$$response$$common,
         "dns-records_api-response-single": dns$$records_api$$response$$single,
         "dns-records_dns-record-response": dns$$records_dns$$record$$response,
         "dns-records_dns-record-shared-fields": dns$$records_dns$$record$$shared$$fields,
@@ -1143,7 +1166,11 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "dns.read",
+          "dns.write"
+        ]
       },
       responses: {
         schemas: {
@@ -1176,6 +1203,7 @@ export const tools: readonly Tool[] = [
           "dns-records_TLSARecord": dns$$records_TLSARecord,
           "dns-records_TXTRecord": dns$$records_TXTRecord,
           "dns-records_URIRecord": dns$$records_URIRecord,
+          "dns-records_api-response-common": dns$$records_api$$response$$common,
           "dns-records_api-response-common-failure": dns$$records_api$$response$$common$$failure,
           "dns-records_api-response-single": dns$$records_api$$response$$single,
           "dns-records_dns-record-response": dns$$records_dns$$record$$response,
@@ -1193,7 +1221,7 @@ export const tools: readonly Tool[] = [
   {
     name: "dns_records_import",
     title: "Import DNS Records",
-    description: "You can upload your [BIND config](https://en.wikipedia.org/wiki/Zone_file \"Zone file\") through this endpoint. It assumes that cURL is called from a location with bind_config.txt (valid BIND config) present.\n\nSee [the documentation](https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/ \"Import and export records\") for more information.\n\nPOST /zones/{zone_id}/dns_records/import",
+    description: "You can upload your [BIND config](https://en.wikipedia.org/wiki/Zone_file \"Zone file\") through this endpoint. It assumes that cURL is called from a location with bind_config.txt (valid BIND config) present.\n\nEach import accepts zone files up to 32 MiB and parses at most the zone or account record quota plus a small buffer for skipped records, including records expanded by `$GENERATE` directives, which may expand to at most 1,000,000 records in total. Up to 1,000 warning or error messages are returned per import, followed by a warning with the number of messages left out, if any.\n\nSee [the documentation](https://developers.cloudflare.com/dns/manage-dns-records/how-to/import-and-export/ \"Import and export records\") for more information.\n\nPOST /zones/{zone_id}/dns_records/import",
     inputSchema: {
       type: "object",
       properties: {
@@ -1237,6 +1265,7 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/dns-records_dns_response_import_scan",
       $defs: {
+        "dns-records_api-response-common": dns$$records_api$$response$$common,
         "dns-records_api-response-single": dns$$records_api$$response$$single,
         "dns-records_dns_response_import_scan": dns$$records_dns_response_import_scan,
         "dns-records_messages": dns$$records_messages,
@@ -1268,7 +1297,10 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "dns.write"
+        ]
       },
       responses: {
         schemas: {
@@ -1280,6 +1312,7 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "dns-records_api-response-common": dns$$records_api$$response$$common,
           "dns-records_api-response-common-failure": dns$$records_api$$response$$common$$failure,
           "dns-records_api-response-single": dns$$records_api$$response$$single,
           "dns-records_dns_response_import_scan": dns$$records_dns_response_import_scan,
@@ -1414,7 +1447,9 @@ export const tools: readonly Tool[] = [
                 "name",
                 "content",
                 "ttl",
-                "proxied"
+                "proxied",
+                "created_on",
+                "modified_on"
               ],
               "type": "string"
             },
@@ -1624,6 +1659,10 @@ export const tools: readonly Tool[] = [
           "free": true,
           "pro": true
         },
+        "x-forge-oauth-scopes": [
+          "dns.read",
+          "dns.write"
+        ],
         "x-forge-params": {
           "zone_id": {
             "description": "Zone ID"
@@ -1764,7 +1803,11 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "dns.read",
+          "dns.write"
+        ]
       },
       responses: {
         schemas: {
@@ -1898,6 +1941,7 @@ export const tools: readonly Tool[] = [
         "dns-records_TLSARecord": dns$$records_TLSARecord,
         "dns-records_TXTRecord": dns$$records_TXTRecord,
         "dns-records_URIRecord": dns$$records_URIRecord,
+        "dns-records_api-response-common": dns$$records_api$$response$$common,
         "dns-records_api-response-single": dns$$records_api$$response$$single,
         "dns-records_dns-record-response": dns$$records_dns$$record$$response,
         "dns-records_dns-record-shared-fields": dns$$records_dns$$record$$shared$$fields,
@@ -1936,7 +1980,10 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "dns.write"
+        ]
       },
       responses: {
         schemas: {
@@ -1969,6 +2016,7 @@ export const tools: readonly Tool[] = [
           "dns-records_TLSARecord": dns$$records_TLSARecord,
           "dns-records_TXTRecord": dns$$records_TXTRecord,
           "dns-records_URIRecord": dns$$records_URIRecord,
+          "dns-records_api-response-common": dns$$records_api$$response$$common,
           "dns-records_api-response-common-failure": dns$$records_api$$response$$common$$failure,
           "dns-records_api-response-single": dns$$records_api$$response$$single,
           "dns-records_dns-record-response": dns$$records_dns$$record$$response,
@@ -2013,6 +2061,8 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/dns-records_dns_response_trigger_scan",
       $defs: {
+        "dns-records_api-response-common": dns$$records_api$$response$$common,
+        "dns-records_api-response-single": dns$$records_api$$response$$single,
         "dns-records_dns_response_trigger_scan": dns$$records_dns_response_trigger_scan,
         "dns-records_messages": dns$$records_messages,
       },
@@ -2042,7 +2092,10 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "dns.write"
+        ]
       },
       responses: {
         schemas: {
@@ -2054,7 +2107,9 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "dns-records_api-response-common": dns$$records_api$$response$$common,
           "dns-records_api-response-common-failure": dns$$records_api$$response$$common$$failure,
+          "dns-records_api-response-single": dns$$records_api$$response$$single,
           "dns-records_dns_response_trigger_scan": dns$$records_dns_response_trigger_scan,
           "dns-records_messages": dns$$records_messages,
         },
@@ -2160,6 +2215,7 @@ export const tools: readonly Tool[] = [
         "dns-records_TLSARecord": dns$$records_TLSARecord,
         "dns-records_TXTRecord": dns$$records_TXTRecord,
         "dns-records_URIRecord": dns$$records_URIRecord,
+        "dns-records_api-response-common": dns$$records_api$$response$$common,
         "dns-records_api-response-single": dns$$records_api$$response$$single,
         "dns-records_dns-record-response": dns$$records_dns$$record$$response,
         "dns-records_dns-record-shared-fields": dns$$records_dns$$record$$shared$$fields,
@@ -2200,7 +2256,10 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "dns.write"
+        ]
       },
       responses: {
         schemas: {
@@ -2233,6 +2292,7 @@ export const tools: readonly Tool[] = [
           "dns-records_TLSARecord": dns$$records_TLSARecord,
           "dns-records_TXTRecord": dns$$records_TXTRecord,
           "dns-records_URIRecord": dns$$records_URIRecord,
+          "dns-records_api-response-common": dns$$records_api$$response$$common,
           "dns-records_api-response-common-failure": dns$$records_api$$response$$common$$failure,
           "dns-records_api-response-single": dns$$records_api$$response$$single,
           "dns-records_dns-record-response": dns$$records_dns$$record$$response,

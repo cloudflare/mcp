@@ -21,6 +21,7 @@ import { tools as accounts_tokens_permissionGroupsTools } from "./accounts/token
 import { tools as accounts_tokensTools } from "./accounts/tokens/tools.js";
 import { tools as accountsTools } from "./accounts/tools.js";
 import { tools as accounts_transformationsTools } from "./accounts/transformations/tools.js";
+import { tools as accounts_transformations_workersTools } from "./accounts/transformations/workers/tools.js";
 import { tools as accounts_utBillingTools } from "./accounts/utBilling/tools.js";
 import { tools as acm_customTrustStoreTools } from "./acm/customTrustStore/tools.js";
 import { tools as acm_totalTlsTools } from "./acm/totalTls/tools.js";
@@ -58,6 +59,7 @@ import { tools as aiGateway_evaluationsTools } from "./aiGateway/evaluations/too
 import { tools as aiGateway_gateways_providersTools } from "./aiGateway/gateways/providers/tools.js";
 import { tools as aiGateway_gatewaysTools } from "./aiGateway/gateways/tools.js";
 import { tools as aiGateway_logsTools } from "./aiGateway/logs/tools.js";
+import { tools as aiGateway_modelAliasesTools } from "./aiGateway/modelAliases/tools.js";
 import { tools as aiSearch_itemsTools } from "./aiSearch/items/tools.js";
 import { tools as aiSearch_jobsTools } from "./aiSearch/jobs/tools.js";
 import { tools as aiSearch_namespaceTools } from "./aiSearch/namespace/tools.js";
@@ -132,7 +134,6 @@ import { tools as brandProtection_matchesTools } from "./brandProtection/matches
 import { tools as brandProtection_queriesTools } from "./brandProtection/queries/tools.js";
 import { tools as brandProtectionTools } from "./brandProtection/tools.js";
 import { tools as brandProtection_trialTools } from "./brandProtection/trial/tools.js";
-import { tools as brandProtection_urlsTools } from "./brandProtection/urls/tools.js";
 import { tools as browserRun_crawlTools } from "./browserRun/crawl/tools.js";
 import { tools as browserRun_devtools_browser_liveViewTools } from "./browserRun/devtools/browser/liveView/tools.js";
 import { tools as browserRun_devtools_browser_targetsTools } from "./browserRun/devtools/browser/targets/tools.js";
@@ -155,7 +156,6 @@ import { tools as builds_triggers_environmentVariablesTools } from "./builds/tri
 import { tools as builds_triggersTools } from "./builds/triggers/tools.js";
 import { tools as builds_versionsTools } from "./builds/versions/tools.js";
 import { tools as builds_workersTools } from "./builds/workers/tools.js";
-import { tools as cache_originCloudRegions_bulkTools } from "./cache/originCloudRegions/bulk/tools.js";
 import { tools as cache_originCloudRegions_regionsTools } from "./cache/originCloudRegions/regions/tools.js";
 import { tools as cache_originCloudRegionsTools } from "./cache/originCloudRegions/tools.js";
 import { tools as cache_settings_regionalTieredCacheTools } from "./cache/settings/regionalTieredCache/tools.js";
@@ -232,6 +232,7 @@ import { tools as cloudforceOne_threatIntel_tags_indicatorsTools } from "./cloud
 import { tools as cloudforceOne_threatIntel_tags_relationshipsTools } from "./cloudforceOne/threatIntel/tags/relationships/tools.js";
 import { tools as cloudforceOne_threatIntel_tagsTools } from "./cloudforceOne/threatIntel/tags/tools.js";
 import { tools as cloudforceOne_threatIntelTools } from "./cloudforceOne/threatIntel/tools.js";
+import { tools as cloudforceOne_threatSignals_articles_processingTools } from "./cloudforceOne/threatSignals/articles/processing/tools.js";
 import { tools as cloudforceOne_threatSignals_articles_skillsTools } from "./cloudforceOne/threatSignals/articles/skills/tools.js";
 import { tools as cloudforceOne_threatSignals_articles_tagsTools } from "./cloudforceOne/threatSignals/articles/tags/tools.js";
 import { tools as cloudforceOne_threatSignals_articlesTools } from "./cloudforceOne/threatSignals/articles/tools.js";
@@ -267,6 +268,7 @@ import { tools as customNameserversTools } from "./customNameservers/tools.js";
 import { tools as customPages_accountAssetsTools } from "./customPages/accountAssets/tools.js";
 import { tools as customPages_accountCustomPages_previewTokensTools } from "./customPages/accountCustomPages/previewTokens/tools.js";
 import { tools as customPages_accountCustomPagesTools } from "./customPages/accountCustomPages/tools.js";
+import { tools as d1_insights_settingsTools } from "./d1/insights/settings/tools.js";
 import { tools as d1_insightsTools } from "./d1/insights/tools.js";
 import { tools as d1_timeTravelTools } from "./d1/timeTravel/tools.js";
 import { tools as d1Tools } from "./d1/tools.js";
@@ -274,13 +276,13 @@ import { tools as diagnostics_endpointHealthchecksTools } from "./diagnostics/en
 import { tools as diagnostics_traceroutesTools } from "./diagnostics/traceroutes/tools.js";
 import { tools as dls_regionalServices_prefixBindingsTools } from "./dls/regionalServices/prefixBindings/tools.js";
 import { tools as dls_regionsTools } from "./dls/regions/tools.js";
-import { tools as dns_dnssec_listTools } from "./dns/dnssec/list/tools.js";
 import { tools as dns_dnssecTools } from "./dns/dnssec/tools.js";
+import { tools as dns_dnssec_zsksTools } from "./dns/dnssec/zsks/tools.js";
 import { tools as dns_recordsTools } from "./dns/records/tools.js";
 import { tools as dns_settings_account_nameserverSetsTools } from "./dns/settings/account/nameserverSets/tools.js";
 import { tools as dns_settings_accountTools } from "./dns/settings/account/tools.js";
-import { tools as dns_settings_account_viewsTools } from "./dns/settings/account/views/tools.js";
 import { tools as dns_usage_accountTools } from "./dns/usage/account/tools.js";
+import { tools as dns_viewsTools } from "./dns/views/tools.js";
 import { tools as dns_zoneTransfers_aclsTools } from "./dns/zoneTransfers/acls/tools.js";
 import { tools as dns_zoneTransfers_incomingTools } from "./dns/zoneTransfers/incoming/tools.js";
 import { tools as dns_zoneTransfers_outgoingTools } from "./dns/zoneTransfers/outgoing/tools.js";
@@ -326,6 +328,7 @@ import { tools as emailSending_subdomains_reputationTools } from "./emailSending
 import { tools as emailSending_subdomainsTools } from "./emailSending/subdomains/tools.js";
 import { tools as emailSending_suppressionsTools } from "./emailSending/suppressions/tools.js";
 import { tools as emailSendingTools } from "./emailSending/tools.js";
+import { tools as feedbackTools } from "./feedback/tools.js";
 import { tools as fieldExtractorsTools } from "./fieldExtractors/tools.js";
 import { tools as firewall_accessRulesTools } from "./firewall/accessRules/tools.js";
 import { tools as firewall_lockdownsTools } from "./firewall/lockdowns/tools.js";
@@ -341,6 +344,7 @@ import { tools as googleTagGateway_configTools } from "./googleTagGateway/config
 import { tools as healthchecks_previewsTools } from "./healthchecks/previews/tools.js";
 import { tools as healthchecksTools } from "./healthchecks/tools.js";
 import { tools as hyperdrive_integration_planetscaleTools } from "./hyperdrive/integration/planetscale/tools.js";
+import { tools as hyperdrive_mtlsTools } from "./hyperdrive/mtls/tools.js";
 import { tools as hyperdriveTools } from "./hyperdrive/tools.js";
 import { tools as iam_oauthClientsTools } from "./iam/oauthClients/tools.js";
 import { tools as iam_oauthScopesTools } from "./iam/oauthScopes/tools.js";
@@ -349,6 +353,7 @@ import { tools as iam_resourceGroupsTools } from "./iam/resourceGroups/tools.js"
 import { tools as iam_ssoTools } from "./iam/sso/tools.js";
 import { tools as iam_userGroups_membersTools } from "./iam/userGroups/members/tools.js";
 import { tools as iam_userGroupsTools } from "./iam/userGroups/tools.js";
+import { tools as images_configTools } from "./images/config/tools.js";
 import { tools as images_flowsTools } from "./images/flows/tools.js";
 import { tools as images_import_sourcesTools } from "./images/import/sources/tools.js";
 import { tools as images_importTools } from "./images/import/tools.js";
@@ -458,7 +463,6 @@ import { tools as managedDefense_vulnerabilityDiscovery_scansTools } from "./man
 import { tools as managedTransformsTools } from "./managedTransforms/tools.js";
 import { tools as mcp_portalsTools } from "./mcp/portals/tools.js";
 import { tools as mcp_serversTools } from "./mcp/servers/tools.js";
-import { tools as media_usageTools } from "./media/usage/tools.js";
 import { tools as mesh_nodes_configurationsTools } from "./mesh/nodes/configurations/tools.js";
 import { tools as mesh_nodes_connectionsTools } from "./mesh/nodes/connections/tools.js";
 import { tools as mesh_nodes_connectorsTools } from "./mesh/nodes/connectors/tools.js";
@@ -478,6 +482,8 @@ import { tools as networkInterconnects_cnisTools } from "./networkInterconnects/
 import { tools as networkInterconnects_interconnectsTools } from "./networkInterconnects/interconnects/tools.js";
 import { tools as networkInterconnects_settingsTools } from "./networkInterconnects/settings/tools.js";
 import { tools as networkInterconnects_slotsTools } from "./networkInterconnects/slots/tools.js";
+import { tools as networkQuality_settingsTools } from "./networkQuality/settings/tools.js";
+import { tools as networkQuality_tokensTools } from "./networkQuality/tokens/tools.js";
 import { tools as o11y_agents_tracesTools } from "./o11y/agents/traces/tools.js";
 import { tools as o11y_destinationsTools } from "./o11y/destinations/tools.js";
 import { tools as o11y_issues_automationsTools } from "./o11y/issues/automations/tools.js";
@@ -495,13 +501,13 @@ import { tools as organizations_accountsTools } from "./organizations/accounts/t
 import { tools as organizations_billing_usageTools } from "./organizations/billing/usage/tools.js";
 import { tools as organizations_invitesTools } from "./organizations/invites/tools.js";
 import { tools as organizations_logs_auditTools } from "./organizations/logs/audit/tools.js";
-import { tools as organizations_members_batchTools } from "./organizations/members/batch/tools.js";
 import { tools as organizations_membersTools } from "./organizations/members/tools.js";
 import { tools as organizations_profileTools } from "./organizations/profile/tools.js";
 import { tools as organizations_sharesTools } from "./organizations/shares/tools.js";
 import { tools as organizationsTools } from "./organizations/tools.js";
 import { tools as pageRulesTools } from "./pageRules/tools.js";
 import { tools as pages_buildCacheTools } from "./pages/buildCache/tools.js";
+import { tools as pages_deployHooksTools } from "./pages/deployHooks/tools.js";
 import { tools as pages_deployments_history_logsTools } from "./pages/deployments/history/logs/tools.js";
 import { tools as pages_deploymentsTools } from "./pages/deployments/tools.js";
 import { tools as pages_domainsTools } from "./pages/domains/tools.js";
@@ -514,7 +520,9 @@ import { tools as payPerCrawl_crawlersTools } from "./payPerCrawl/crawlers/tools
 import { tools as payPerCrawl_publisher_stripeTools } from "./payPerCrawl/publisher/stripe/tools.js";
 import { tools as payPerCrawl_termsTools } from "./payPerCrawl/terms/tools.js";
 import { tools as payPerCrawl_zonesTools } from "./payPerCrawl/zones/tools.js";
+import { tools as payPerUse_agreementsTools } from "./payPerUse/agreements/tools.js";
 import { tools as payPerUse_enabledDomainsTools } from "./payPerUse/enabledDomains/tools.js";
+import { tools as payPerUse_enabledPublishersTools } from "./payPerUse/enabledPublishers/tools.js";
 import { tools as payPerUse_operatorTools } from "./payPerUse/operator/tools.js";
 import { tools as payPerUse_pricingTools } from "./payPerUse/pricing/tools.js";
 import { tools as payPerUse_proposalsTools } from "./payPerUse/proposals/tools.js";
@@ -746,7 +754,6 @@ import { tools as stream_keysTools } from "./stream/keys/tools.js";
 import { tools as stream_liveInputs_outputsTools } from "./stream/liveInputs/outputs/tools.js";
 import { tools as stream_liveInputsTools } from "./stream/liveInputs/tools.js";
 import { tools as streamTools } from "./stream/tools.js";
-import { tools as stream_usageTools } from "./stream/usage/tools.js";
 import { tools as stream_videos_audioTracksTools } from "./stream/videos/audioTracks/tools.js";
 import { tools as stream_videos_captions_languageTools } from "./stream/videos/captions/language/tools.js";
 import { tools as stream_videos_captions_language_vttTools } from "./stream/videos/captions/language/vtt/tools.js";
@@ -797,8 +804,9 @@ import { tools as user_tenantsTools } from "./user/tenants/tools.js";
 import { tools as user_tokens_permissionGroupsTools } from "./user/tokens/permissionGroups/tools.js";
 import { tools as user_tokensTools } from "./user/tokens/tools.js";
 import { tools as userTools } from "./user/tools.js";
-import { tools as vectorize_metadataIndexTools } from "./vectorize/metadataIndex/tools.js";
+import { tools as vectorize_metadataIndexesTools } from "./vectorize/metadataIndexes/tools.js";
 import { tools as vectorizeTools } from "./vectorize/tools.js";
+import { tools as vectorize_vectorsTools } from "./vectorize/vectors/tools.js";
 import { tools as waitingRooms_accountWaitingRoomsTools } from "./waitingRooms/accountWaitingRooms/tools.js";
 import { tools as waitingRooms_events_detailsTools } from "./waitingRooms/events/details/tools.js";
 import { tools as waitingRooms_eventsTools } from "./waitingRooms/events/tools.js";
@@ -1002,7 +1010,10 @@ import { tools as zeroTrust_organizationTools } from "./zeroTrust/organization/t
 import { tools as zeroTrust_organization_trustSettingsTools } from "./zeroTrust/organization/trustSettings/tools.js";
 import { tools as zeroTrust_regionTools } from "./zeroTrust/region/tools.js";
 import { tools as zeroTrust_regionsTools } from "./zeroTrust/regions/tools.js";
+import { tools as zeroTrust_riskScoring_behaviours_highDlpTools } from "./zeroTrust/riskScoring/behaviours/highDlp/tools.js";
+import { tools as zeroTrust_riskScoring_behaviours_singleTools } from "./zeroTrust/riskScoring/behaviours/single/tools.js";
 import { tools as zeroTrust_riskScoring_behavioursTools } from "./zeroTrust/riskScoring/behaviours/tools.js";
+import { tools as zeroTrust_riskScoring_eventClustersTools } from "./zeroTrust/riskScoring/eventClusters/tools.js";
 import { tools as zeroTrust_riskScoring_integrations_referencesTools } from "./zeroTrust/riskScoring/integrations/references/tools.js";
 import { tools as zeroTrust_riskScoring_integrationsTools } from "./zeroTrust/riskScoring/integrations/tools.js";
 import { tools as zeroTrust_riskScoring_summaryTools } from "./zeroTrust/riskScoring/summary/tools.js";
@@ -1068,6 +1079,7 @@ export const tools: readonly Tool[] = [
   ...accounts_tokensTools,
   ...accounts_tokens_permissionGroupsTools,
   ...accounts_transformationsTools,
+  ...accounts_transformations_workersTools,
   ...accounts_utBillingTools,
   ...acm_customTrustStoreTools,
   ...acm_totalTlsTools,
@@ -1105,6 +1117,7 @@ export const tools: readonly Tool[] = [
   ...aiGateway_gatewaysTools,
   ...aiGateway_gateways_providersTools,
   ...aiGateway_logsTools,
+  ...aiGateway_modelAliasesTools,
   ...aiSearchTools,
   ...aiSearch_itemsTools,
   ...aiSearch_jobsTools,
@@ -1179,7 +1192,6 @@ export const tools: readonly Tool[] = [
   ...brandProtection_matchesTools,
   ...brandProtection_queriesTools,
   ...brandProtection_trialTools,
-  ...brandProtection_urlsTools,
   ...browserRun_crawlTools,
   ...browserRun_devtools_browserTools,
   ...browserRun_devtools_browser_liveViewTools,
@@ -1204,7 +1216,6 @@ export const tools: readonly Tool[] = [
   ...builds_workersTools,
   ...cacheTools,
   ...cache_originCloudRegionsTools,
-  ...cache_originCloudRegions_bulkTools,
   ...cache_originCloudRegions_regionsTools,
   ...cache_settings_regionalTieredCacheTools,
   ...cache_settings_reserveTools,
@@ -1281,6 +1292,7 @@ export const tools: readonly Tool[] = [
   ...cloudforceOne_threatIntel_tags_relationshipsTools,
   ...cloudforceOne_threatSignalsTools,
   ...cloudforceOne_threatSignals_articlesTools,
+  ...cloudforceOne_threatSignals_articles_processingTools,
   ...cloudforceOne_threatSignals_articles_skillsTools,
   ...cloudforceOne_threatSignals_articles_tagsTools,
   ...cloudforceOne_threatSignals_categoriesTools,
@@ -1316,18 +1328,19 @@ export const tools: readonly Tool[] = [
   ...customPages_accountCustomPages_previewTokensTools,
   ...d1Tools,
   ...d1_insightsTools,
+  ...d1_insights_settingsTools,
   ...d1_timeTravelTools,
   ...diagnostics_endpointHealthchecksTools,
   ...diagnostics_traceroutesTools,
   ...dls_regionalServices_prefixBindingsTools,
   ...dls_regionsTools,
   ...dns_dnssecTools,
-  ...dns_dnssec_listTools,
+  ...dns_dnssec_zsksTools,
   ...dns_recordsTools,
   ...dns_settings_accountTools,
   ...dns_settings_account_nameserverSetsTools,
-  ...dns_settings_account_viewsTools,
   ...dns_usage_accountTools,
+  ...dns_viewsTools,
   ...dns_zoneTransfersTools,
   ...dns_zoneTransfers_aclsTools,
   ...dns_zoneTransfers_incomingTools,
@@ -1373,6 +1386,7 @@ export const tools: readonly Tool[] = [
   ...emailSending_subdomains_dnsTools,
   ...emailSending_subdomains_reputationTools,
   ...emailSending_suppressionsTools,
+  ...feedbackTools,
   ...fieldExtractorsTools,
   ...firewall_accessRulesTools,
   ...firewall_lockdownsTools,
@@ -1389,6 +1403,7 @@ export const tools: readonly Tool[] = [
   ...healthchecks_previewsTools,
   ...hyperdriveTools,
   ...hyperdrive_integration_planetscaleTools,
+  ...hyperdrive_mtlsTools,
   ...iam_oauthClientsTools,
   ...iam_oauthScopesTools,
   ...iam_permissionGroupsTools,
@@ -1397,6 +1412,7 @@ export const tools: readonly Tool[] = [
   ...iam_userGroupsTools,
   ...iam_userGroups_membersTools,
   ...imagesTools,
+  ...images_configTools,
   ...images_flowsTools,
   ...images_importTools,
   ...images_import_sourcesTools,
@@ -1505,7 +1521,6 @@ export const tools: readonly Tool[] = [
   ...managedTransformsTools,
   ...mcp_portalsTools,
   ...mcp_serversTools,
-  ...media_usageTools,
   ...mesh_nodesTools,
   ...mesh_nodes_configurationsTools,
   ...mesh_nodes_connectionsTools,
@@ -1525,6 +1540,8 @@ export const tools: readonly Tool[] = [
   ...networkInterconnects_interconnectsTools,
   ...networkInterconnects_settingsTools,
   ...networkInterconnects_slotsTools,
+  ...networkQuality_settingsTools,
+  ...networkQuality_tokensTools,
   ...o11yTools,
   ...o11y_agents_tracesTools,
   ...o11y_destinationsTools,
@@ -1544,12 +1561,12 @@ export const tools: readonly Tool[] = [
   ...organizations_invitesTools,
   ...organizations_logs_auditTools,
   ...organizations_membersTools,
-  ...organizations_members_batchTools,
   ...organizations_profileTools,
   ...organizations_sharesTools,
   ...pageRulesTools,
   ...pagesTools,
   ...pages_buildCacheTools,
+  ...pages_deployHooksTools,
   ...pages_deploymentsTools,
   ...pages_deployments_history_logsTools,
   ...pages_domainsTools,
@@ -1561,7 +1578,9 @@ export const tools: readonly Tool[] = [
   ...payPerCrawl_publisher_stripeTools,
   ...payPerCrawl_termsTools,
   ...payPerCrawl_zonesTools,
+  ...payPerUse_agreementsTools,
   ...payPerUse_enabledDomainsTools,
+  ...payPerUse_enabledPublishersTools,
   ...payPerUse_operatorTools,
   ...payPerUse_pricingTools,
   ...payPerUse_proposalsTools,
@@ -1793,7 +1812,6 @@ export const tools: readonly Tool[] = [
   ...stream_keysTools,
   ...stream_liveInputsTools,
   ...stream_liveInputs_outputsTools,
-  ...stream_usageTools,
   ...stream_videosTools,
   ...stream_videos_audioTracksTools,
   ...stream_videos_captionsTools,
@@ -1844,7 +1862,8 @@ export const tools: readonly Tool[] = [
   ...user_tokensTools,
   ...user_tokens_permissionGroupsTools,
   ...vectorizeTools,
-  ...vectorize_metadataIndexTools,
+  ...vectorize_metadataIndexesTools,
+  ...vectorize_vectorsTools,
   ...waitingRoomsTools,
   ...waitingRooms_accountWaitingRoomsTools,
   ...waitingRooms_eventsTools,
@@ -2050,6 +2069,9 @@ export const tools: readonly Tool[] = [
   ...zeroTrust_regionsTools,
   ...zeroTrust_riskScoringTools,
   ...zeroTrust_riskScoring_behavioursTools,
+  ...zeroTrust_riskScoring_behaviours_highDlpTools,
+  ...zeroTrust_riskScoring_behaviours_singleTools,
+  ...zeroTrust_riskScoring_eventClustersTools,
   ...zeroTrust_riskScoring_integrationsTools,
   ...zeroTrust_riskScoring_integrations_referencesTools,
   ...zeroTrust_riskScoring_summaryTools,

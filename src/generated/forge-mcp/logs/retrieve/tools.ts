@@ -102,8 +102,16 @@ export const tools: readonly Tool[] = [
       headers: ["r2-access-key-id", "r2-secret-access-key"],
       extensions: {
         "x-api-token-group": [
+          "Observability Write",
+          "Observability Read",
           "Logs Write",
           "Logs Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "account-logs.read",
+          "observability.read",
+          "account-logs.write",
+          "observability.write"
         ]
       },
       responses: {

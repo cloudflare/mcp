@@ -37,6 +37,32 @@ beforeEach(async () => {
           'x-api-token-group': ['Billing Write', 'Billing Read'],
           parameters: [{ name: 'account_id', in: 'path', required: true }]
         }
+      },
+      '/zones/{zone_id}/rulesets/phases/{ruleset_phase}/entrypoint': {
+        get: {
+          summary: 'Get a zone entry point ruleset',
+          // What the pinned spec lists: forge kept only the account variant's permissions.
+          'x-api-token-group': ['Account Rulesets Read', 'Account Rulesets Write', 'Logs Read'],
+          parameters: [{ name: 'zone_id', in: 'path', required: true }]
+        }
+      },
+      // What the pinned spec lists for Spend Policies: no permissions at all.
+      '/accounts/{account_id}/billing/spend-policies': {
+        get: {
+          summary: 'List spend policies',
+          parameters: [{ name: 'account_id', in: 'path', required: true }]
+        },
+        post: {
+          summary: 'Create spend policy',
+          parameters: [{ name: 'account_id', in: 'path', required: true }]
+        }
+      },
+      '/accounts/{account_id}/tokens': {
+        get: {
+          summary: 'List Tokens',
+          'x-api-token-group': ['API Tokens Write', 'API Tokens Read'],
+          parameters: [{ name: 'account_id', in: 'path', required: true }]
+        }
       }
     },
     ['dns']
@@ -109,6 +135,25 @@ describe('execute explains a refused request', () => {
       name: 'Acc'
     })
     server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/tokens`, () =>
+        HttpResponse.json(AUTHENTICATION_ERROR, { status: 403 })
+      )
+    )
+
+    const text = await execute(
+      token,
+      `async () => cloudflare.request({ method: "GET", path: "/accounts/${ACCOUNT_ID}/tokens" })`
+    )
+
+    expect(text).toContain('No OAuth scope covers this endpoint')
+  })
+
+  it('names the internal billing scope a billing endpoint needs', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read'], {
+      id: ACCOUNT_ID,
+      name: 'Acc'
+    })
+    server.use(
       http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/billing/profile`, () =>
         HttpResponse.json(AUTHENTICATION_ERROR, { status: 403 })
       )
@@ -119,7 +164,8 @@ describe('execute explains a refused request', () => {
       `async () => cloudflare.request({ method: "GET", path: "/accounts/${ACCOUNT_ID}/billing/profile" })`
     )
 
-    expect(text).toContain('No OAuth scope covers this endpoint')
+    expect(text).toContain('was not granted a scope this endpoint accepts')
+    expect(text).toContain('`billing:read` (Billing Read)')
   })
 
   it('lists the permissions an API token needs', async () => {
@@ -203,6 +249,226 @@ describe('direct tools explain a refused request', () => {
     expect(text).toContain(`Cloudflare API error: GET ${DNS_PATH} returned HTTP 403.`)
     expect(text).toContain('Authentication error')
     expect(text).toContain('`dns.read` (DNS Read)')
+  })
+})
+
+describe('a refused Cache Rules request asks for Cache Settings', () => {
+  const CACHE_RULES = `/zones/${ZONE_ID}/rulesets/phases/http_request_cache_settings/entrypoint`
+
+  function refuseCacheRules(): void {
+    server.use(
+      http.get(`${API_BASE}${CACHE_RULES}`, () =>
+        HttpResponse.json(AUTHENTICATION_ERROR, { status: 403 })
+      )
+    )
+  }
+
+  it('in execute, even when the connection holds Account Rulesets', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read', 'account-rulesets.read'])
+    refuseCacheRules()
+
+    const body = await parseMcpResult(
+      await exports.default.fetch(
+        modernMcpRequest(
+          token,
+          'tools/call',
+          {
+            name: 'execute',
+            arguments: {
+              code: `async () => cloudflare.request({ method: "GET", path: "${CACHE_RULES}" })`
+            }
+          },
+          { url: `${MCP_URL}?scopeChallenge=tool` }
+        )
+      )
+    )
+    const text = body.result?.content?.[0]?.text ?? ''
+
+    expect(text).toContain('was not granted a scope this endpoint accepts')
+    expect(text).toContain('`cache-settings.read` (Cache Settings Read)')
+    expect(text).not.toContain('already has')
+    const challenges = body.result?._meta?.['mcp/www_authenticate'] as string[]
+    expect(challenges).toHaveLength(1)
+    expect(challenges[0]).toContain('cache-settings.read')
+    expect(challenges[0]).toContain('account-rulesets.read')
+  })
+
+  it('in the direct tools', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read'])
+    refuseCacheRules()
+
+    const body = await parseMcpResult(
+      await exports.default.fetch(
+        modernMcpRequest(
+          token,
+          'tools/call',
+          {
+            name: 'rulesets_entrypoint_get',
+            arguments: {
+              path: {
+                account_or_zone: 'zones',
+                account_or_zone_id: ZONE_ID,
+                ruleset_phase: 'http_request_cache_settings'
+              }
+            }
+          },
+          { url: `${MCP_URL}?codemode=false&scopeChallenge=tool` }
+        )
+      )
+    )
+    const text = body.result?.content?.[0]?.text ?? ''
+
+    expect(body.result?.isError).toBe(true)
+    expect(text).toContain(`Cloudflare API error: GET ${CACHE_RULES} returned HTTP 403.`)
+    expect(text).toContain('`cache-settings.read` (Cache Settings Read)')
+    expect(text).not.toContain('account-rulesets')
+    const challenges = body.result?._meta?.['mcp/www_authenticate'] as string[]
+    expect(challenges[0]).toContain('cache-settings.read')
+  })
+})
+
+describe('a refused Spend Policies request asks for a billing scope', () => {
+  const POLICIES = `/accounts/${ACCOUNT_ID}/billing/spend-policies`
+  const ACCOUNT = { id: ACCOUNT_ID, name: 'Acc' }
+  const POLICY = {
+    action: 'notification',
+    enabled: true,
+    name: 'Workers over $10',
+    notification_email: 'user@example.com',
+    product_id: 'workers',
+    threshold_cents: 1000
+  }
+  const CREATE = `async () => cloudflare.request({
+    method: "POST",
+    path: "${POLICIES}",
+    body: {
+      action: "notification",
+      enabled: true,
+      name: "Workers over $10",
+      notification_email: "user@example.com",
+      product_id: "workers",
+      threshold_cents: 1000
+    }
+  })`
+  const LIST = `async () => cloudflare.request({ method: "GET", path: "${POLICIES}" })`
+
+  function refusePolicies(): void {
+    server.use(
+      http.all(`${API_BASE}${POLICIES}`, () =>
+        HttpResponse.json(AUTHENTICATION_ERROR, { status: 403 })
+      )
+    )
+  }
+
+  async function executeResult(token: string, code: string) {
+    return parseMcpResult(
+      await exports.default.fetch(
+        modernMcpRequest(
+          token,
+          'tools/call',
+          { name: 'execute', arguments: { code } },
+          { url: `${MCP_URL}?scopeChallenge=tool` }
+        )
+      )
+    )
+  }
+
+  it('in execute, challenges billing:write for a refused create', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read'], ACCOUNT)
+    refusePolicies()
+
+    const body = await executeResult(token, CREATE)
+    const text = body.result?.content?.[0]?.text ?? ''
+
+    expect(text).toContain('was not granted a scope this endpoint accepts')
+    expect(text).toContain('`billing:write` (Billing Write)')
+    expect(text).not.toContain('lists no permissions')
+    const challenges = body.result?._meta?.['mcp/www_authenticate'] as string[]
+    expect(challenges).toHaveLength(1)
+    expect(challenges[0]).toContain('billing:write')
+  })
+
+  it('in execute, challenges billing:read for a refused list', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read'], ACCOUNT)
+    refusePolicies()
+
+    const body = await executeResult(token, LIST)
+
+    const challenges = body.result?._meta?.['mcp/www_authenticate'] as string[]
+    expect(challenges).toHaveLength(1)
+    expect(challenges[0]).toContain('billing:read')
+    expect(challenges[0]).not.toContain('billing:write')
+  })
+
+  it('in execute, does not challenge again once the connection holds billing:write', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read', 'billing:write'], ACCOUNT)
+    refusePolicies()
+
+    const body = await executeResult(token, CREATE)
+    const text = body.result?.content?.[0]?.text ?? ''
+
+    expect(text).toContain('already has `billing:write` (Billing Write)')
+    expect(text).toContain('reconnecting will not help')
+    expect(body.result?._meta?.['mcp/www_authenticate']).toBeUndefined()
+  })
+
+  it('in execute, names the permission an API token needs', async () => {
+    mockIdentityProbe({ accounts: [ACCOUNT] })
+    refusePolicies()
+
+    const text = toolText(await callTool('cfat_refused', 'execute', { code: CREATE }))
+
+    expect(text).toContain(`POST ${POLICIES} returned HTTP 403.`)
+    expect(text).toContain('needs one of these permissions: Billing Write (`billing:write`)')
+  })
+
+  it('in the direct tools, challenges billing:write for a refused create', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read'], ACCOUNT)
+    refusePolicies()
+
+    const body = await parseMcpResult(
+      await exports.default.fetch(
+        modernMcpRequest(
+          token,
+          'tools/call',
+          {
+            name: 'billing_spendPolicies_create',
+            arguments: { path: { account_id: ACCOUNT_ID }, body: POLICY }
+          },
+          { url: `${MCP_URL}?codemode=false&scopeChallenge=tool` }
+        )
+      )
+    )
+    const text = body.result?.content?.[0]?.text ?? ''
+
+    expect(body.result?.isError).toBe(true)
+    expect(text).toContain(`Cloudflare API error: POST ${POLICIES} returned HTTP 403.`)
+    expect(text).toContain('`billing:write` (Billing Write)')
+    const challenges = body.result?._meta?.['mcp/www_authenticate'] as string[]
+    expect(challenges).toHaveLength(1)
+    expect(challenges[0]).toContain('billing:write')
+  })
+
+  it('in the direct tools, names the permission an API token needs', async () => {
+    mockIdentityProbe({ accounts: [ACCOUNT] })
+    refusePolicies()
+
+    const body = await parseMcpResult(
+      await exports.default.fetch(
+        modernMcpRequest(
+          'cfat_refused',
+          'tools/call',
+          { name: 'billing_spendPolicies_list', arguments: { path: { account_id: ACCOUNT_ID } } },
+          { url: `${MCP_URL}?codemode=false` }
+        )
+      )
+    )
+    const text = body.result?.content?.[0]?.text ?? ''
+
+    expect(text).toContain(`GET ${POLICIES} returned HTTP 403.`)
+    expect(text).toContain(
+      'needs one of these permissions: Billing Read (`billing:read`), Billing Write (`billing:write`)'
+    )
   })
 })
 

@@ -8,6 +8,142 @@ import { OPERATION, type Tool, encodePath } from "../../../../../_/tool.js";
  */
 export const tools: readonly Tool[] = [
   {
+    name: "cloudforceOne_threatIntel_events_legacy_raw_edit",
+    title: "Update raw event data by raw ID (legacy)",
+    description: "Legacy. Updates raw data stored under a `raw_id`, which new events don't use. There is no direct replacement.\n\nPATCH /accounts/{account_id}/cloudforce-one/events/{event_id}/raw/{raw_id}",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "body": {
+          "properties": {
+            "data": {
+              "type": "object"
+            },
+            "source": {
+              "type": "string"
+            },
+            "tlp": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Account ID.",
+              "type": "string"
+            },
+            "event_id": {
+              "description": "Event UUID.",
+              "type": "string"
+            },
+            "raw_id": {
+              "description": "Raw Event UUID.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "event_id",
+            "raw_id"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path"
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      "properties": {
+        "data": {
+          "type": "object"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "data",
+        "id"
+      ],
+      "type": "object",
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Update raw event data by raw ID (legacy)"
+    },
+    [OPERATION]: {
+      method: "PATCH",
+      path: "/accounts/{account_id}/cloudforce-one/events/{event_id}/raw/{raw_id}",
+      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/events/${"event_id"}/raw/${"raw_id"}`,
+      body: { mediaTypes: ["application/json"] },
+      extensions: {
+        "x-api-token-group": [
+          "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "properties": {
+              "data": {
+                "type": "object"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "data",
+              "id"
+            ],
+            "type": "object"
+          },
+          "400": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "result": {
+                "type": "object"
+              },
+              "success": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "result",
+              "success"
+            ],
+            "type": "object"
+          }
+        },
+      },
+    },
+  },
+  {
     name: "cloudforceOne_threatIntel_events_legacy_raw_get",
     title: "Get raw event data by raw ID (legacy)",
     description: "Legacy. Returns raw data stored under a `raw_id`, which new events don't use. Use `threat-intel events raw get` (`GET /events/datasets/{dataset_id}/events/{event_id}/raw`) instead.\n\nGET /accounts/{account_id}/cloudforce-one/events/{event_id}/raw/{raw_id}",
@@ -89,6 +225,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -121,139 +261,6 @@ export const tools: readonly Tool[] = [
               "id",
               "source",
               "tlp"
-            ],
-            "type": "object"
-          },
-          "400": {
-            "properties": {
-              "errors": {
-                "items": {
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "message"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "result": {
-                "type": "object"
-              },
-              "success": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "errors",
-              "result",
-              "success"
-            ],
-            "type": "object"
-          }
-        },
-      },
-    },
-  },
-  {
-    name: "cloudforceOne_threatIntel_events_legacy_raw_update",
-    title: "Update raw event data by raw ID (legacy)",
-    description: "Legacy. Updates raw data stored under a `raw_id`, which new events don't use. There is no direct replacement.\n\nPATCH /accounts/{account_id}/cloudforce-one/events/{event_id}/raw/{raw_id}",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "body": {
-          "properties": {
-            "data": {
-              "type": "object"
-            },
-            "source": {
-              "type": "string"
-            },
-            "tlp": {
-              "type": "string"
-            }
-          },
-          "type": "object"
-        },
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "description": "Account ID.",
-              "type": "string"
-            },
-            "event_id": {
-              "description": "Event UUID.",
-              "type": "string"
-            },
-            "raw_id": {
-              "description": "Raw Event UUID.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id",
-            "event_id",
-            "raw_id"
-          ],
-          "type": "object"
-        }
-      },
-      required: [
-        "path"
-      ],
-      additionalProperties: false,
-    },
-    outputSchema: {
-      "properties": {
-        "data": {
-          "type": "object"
-        },
-        "id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "data",
-        "id"
-      ],
-      "type": "object",
-    },
-    annotations: {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Update raw event data by raw ID (legacy)"
-    },
-    [OPERATION]: {
-      method: "PATCH",
-      path: "/accounts/{account_id}/cloudforce-one/events/{event_id}/raw/{raw_id}",
-      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/events/${"event_id"}/raw/${"raw_id"}`,
-      body: { mediaTypes: ["application/json"] },
-      extensions: {
-        "x-api-token-group": [
-          "Cloudforce One Write"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "properties": {
-              "data": {
-                "type": "object"
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "data",
-              "id"
             ],
             "type": "object"
           },

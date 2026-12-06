@@ -17,8 +17,10 @@ import {
   modernMcpRequest,
   parseMcpResult
 } from './helpers/mcp'
+import { CODE_MODE_INSTRUCTIONS, DIRECT_TOOLS_INSTRUCTIONS, SERVER_SCOPE } from '../src/constants'
 import { clearSpec, seedSpec } from './helpers/spec'
 import { server } from './setup/msw'
+import { MCP_APP_TOOLS } from '../src/mcp-apps/registry'
 
 const API_TOKEN = 'modern-mcp-token'
 const ACCOUNT_ID = '00000000000000000000000000000001'
@@ -32,6 +34,29 @@ const SPEC_PATHS = {
       responses: {}
     }
   }
+}
+
+/** A 2025-era `initialize` request, which the SDK answers on its stateless compatibility path. */
+function legacyInitializeRequest(url = MCP_URL): Request {
+  return new Request(url, {
+    method: 'POST',
+    headers: {
+      Host: MCP_HOST,
+      Authorization: `Bearer ${API_TOKEN}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream'
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'cloudflare-mcp-tests', version: '1.0.0' }
+      }
+    })
+  })
 }
 
 beforeEach(async () => {
@@ -78,6 +103,84 @@ describe('MCP 2026-07-28 stateless handler', () => {
     expect(response.status).toBe(200)
     expect(body.result?.capabilities?.tools).toBeDefined()
     expect(body.result?.capabilities?.tools?.listChanged).not.toBe(true)
+  })
+
+  // Hosts that defer tools (Codex) describe the server by its instructions, from server/discover
+  // on 2026-07-28 and initialize on 2025-era connections, so both carry the mode's wording.
+  describe('server instructions', () => {
+    const modes = [
+      {
+        mode: 'Code Mode',
+        url: MCP_URL,
+        instructions: CODE_MODE_INSTRUCTIONS,
+        tools: /`search`.*`execute`/
+      },
+      {
+        mode: 'non-Code-Mode',
+        url: `${MCP_URL}?codemode=false`,
+        instructions: DIRECT_TOOLS_INSTRUCTIONS,
+        tools: /one tool per API operation/i
+      }
+    ]
+
+    it.each(modes)('are in the server/discover result in $mode', async ({ url, instructions }) => {
+      const response = await exports.default.fetch(
+        modernMcpRequest(API_TOKEN, 'server/discover', {}, { url })
+      )
+      const body = (await parseMcpResult(response)) as { result?: { instructions?: string } }
+
+      expect(response.status).toBe(200)
+      expect(body.result?.instructions).toBe(instructions)
+    })
+
+    it.each(modes)('are in the 2025 initialize result in $mode', async ({ url, instructions }) => {
+      const response = await exports.default.fetch(legacyInitializeRequest(url))
+      const body = (await parseMcpResult(response)) as { result?: { instructions?: string } }
+
+      expect(response.status).toBe(200)
+      expect(body.result?.instructions).toBe(instructions)
+    })
+
+    it.each(modes)(
+      'describe Cloudflare resources and only the $mode tools',
+      ({ instructions, tools }) => {
+        expect(instructions).toMatch(/Cloudflare resources/)
+        expect(instructions).toMatch(tools)
+        expect(instructions).toContain('`docs`')
+        expect(instructions).not.toMatch(/\bapps?\b/i)
+        expect(instructions.length).toBeLessThanOrEqual(500)
+        // A `missing` refusal tells the agent to reconnect, so the instructions must not
+        // discourage it.
+        expect(instructions).toContain(
+          'A refused call explains why and names the scope or permission to grant.'
+        )
+        expect(instructions).not.toMatch(/reconnect/i)
+      }
+    )
+
+    // Codex shows the model only about the first 250 characters of the description.
+    it.each(modes)(
+      'say in the first 200 characters to look here for what is deployed in $mode',
+      ({ instructions }) => {
+        // The routing lead opens the string and ends within 200 characters; how the tools work
+        // only follows it.
+        expect(instructions.startsWith(SERVER_SCOPE)).toBe(true)
+        expect(SERVER_SCOPE.length).toBeLessThanOrEqual(200)
+        expect(SERVER_SCOPE).toMatch(/deployed Cloudflare resources/)
+        expect(SERVER_SCOPE).toMatch(
+          /For what is deployed, how it's set up or what it's connected to, look here/
+        )
+        // Local files stay in play: the Worker's repo shows what's intended.
+        expect(SERVER_SCOPE).toMatch(/local files show only what's intended/)
+        expect(SERVER_SCOPE).not.toMatch(/not in local files/)
+        expect(SERVER_SCOPE).not.toMatch(/`search`|`execute`|`docs`|one tool per API operation/i)
+      }
+    )
+
+    it('name neither mode in the other', () => {
+      expect(CODE_MODE_INSTRUCTIONS).not.toMatch(/one tool per API operation/i)
+      expect(DIRECT_TOOLS_INSTRUCTIONS).not.toMatch(/`search`|`execute`/)
+    })
   })
 
   it('advertises no tool list change notifications to 2025 clients', async () => {
@@ -163,7 +266,8 @@ describe('MCP 2026-07-28 stateless handler', () => {
       'docs',
       'search',
       'execute',
-      'whoami'
+      'whoami',
+      ...MCP_APP_TOOLS.map((tool) => tool.name)
     ])
   })
 
@@ -283,10 +387,15 @@ describe('MCP 2026-07-28 stateless handler', () => {
       'docs',
       'search',
       'execute',
-      'whoami'
+      'whoami',
+      ...MCP_APP_TOOLS.map((tool) => tool.name)
     ])
     const direct = endpoints.result?.tools?.map((tool) => tool.name) ?? []
-    expect(direct.slice(0, 2)).toEqual(['docs', 'whoami'])
+    expect(direct.slice(0, 2 + MCP_APP_TOOLS.length)).toEqual([
+      'docs',
+      'whoami',
+      ...MCP_APP_TOOLS.map((tool) => tool.name)
+    ])
     expect(direct).toContain('workers_legacy_scripts_list')
     expect(codemodeResponse.headers.get('mcp-session-id')).toBeNull()
     expect(endpointResponse.headers.get('mcp-session-id')).toBeNull()
@@ -323,7 +432,8 @@ describe('MCP 2026-07-28 stateless handler', () => {
       'docs',
       'search',
       'execute',
-      'whoami'
+      'whoami',
+      ...MCP_APP_TOOLS.map((tool) => tool.name)
     ])
   })
 

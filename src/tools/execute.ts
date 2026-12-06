@@ -16,10 +16,43 @@ import {
 } from '../auth/account-access'
 import type { AuthProps } from '../auth/types'
 import type { Connection } from '../api-permissions'
-import { authorize, explainRefusal, isCatalogScope } from '../api-permissions'
-import { MISSING_SCOPE_HEADER, REFUSAL_HINT_HEADER, reviewResponse } from '../api-refusals'
-import { policyRefusalHint } from '../policy-guards'
-import { WWW_AUTHENTICATE_META_KEY, type ScopeChallenge } from '../scope-challenge'
+import {
+  authorize,
+  explainRefusal,
+  GRAPHQL_PERMISSIONS,
+  GRAPHQL_REQUEST,
+  isCatalogScope
+} from '../api-permissions'
+import {
+  ERROR_KIND_HEADER,
+  MISSING_SCOPE_HEADER,
+  REFUSAL_HINT_HEADER,
+  reviewResponse
+} from '../api-refusals'
+import { policyRefusalHint, sameSubscription, subscriptionCreate } from '../policy-guards'
+import type { SubscriptionKey } from '../policy-guards'
+import { assetUploadAuthorization } from '../asset-upload-token'
+import {
+  DECLINED_HINT,
+  NEEDS_CONFIRMATION_HEADER,
+  UNSAFE_TO_CONFIRM,
+  answeredSubscription,
+  askToConfirm,
+  canConfirm,
+  reportSubscription,
+  reportedSubscription
+} from '../charge-confirmation'
+import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
+import type { ScopeChallenge } from '../scope-challenge'
+import {
+  apiFailureKind,
+  classified,
+  isCodeSyntaxError,
+  isHttpStatus,
+  isToolErrorKind,
+  refusalKind
+} from '../tool-errors'
+import type { ToolErrorKind } from '../tool-errors'
 import {
   getWaitBudgetMs,
   FIRST_BACKOFF_MS,
@@ -32,8 +65,8 @@ import {
   withRateLimitNotice
 } from '../rate-limit'
 
-interface CodeExecutorEntrypoint {
-  evaluate(): Promise<unknown>
+declare class CodeExecutorEntrypoint extends WorkerEntrypoint {
+  evaluate(): Promise<Execution>
 }
 
 /** What a run's rate limits did to it: requests refused, not sent, and time spent waiting. */
@@ -43,27 +76,80 @@ const RateLimitStats = z
 
 /** What the sandbox reports back. It is untrusted, so it is parsed. */
 const Evaluation = z.union([
-  z.object({ ok: z.literal(true), result: z.unknown(), rateLimits: RateLimitStats }),
+  z.object({
+    ok: z.literal(true),
+    result: z.unknown(),
+    rateLimits: RateLimitStats,
+    needsConfirmation: z.string().optional(),
+    replaySafe: z.boolean().optional()
+  }),
   z.object({
     ok: z.literal(false),
     rateLimits: RateLimitStats,
     message: z.string(),
     // The OAuth scope GlobalOutbound said the failing request lacked.
     missingScope: z.string().optional(),
+    // The subscription GlobalOutbound said the failing request would create, once the user confirms it.
+    needsConfirmation: z.string().optional(),
     // The analytics permission a failed GraphQL query lacked, by dataset kind.
     graphqlRefusal: z.enum(['zone', 'account']).optional(),
     // Whether every request the code sent was a read or was refused, so rerunning repeats no change.
-    replaySafe: z.boolean()
+    replaySafe: z.boolean(),
+    // Why it failed, for metrics only: the failing request's status, the kind
+    // GlobalOutbound named (any other string is dropped), whether it was never
+    // sent, whether the code read a missing accountId, and whether the run was stopped.
+    // Code can throw its own error with any apiStatus: one that isn't an HTTP
+    // status is dropped rather than failing the whole result.
+    apiStatus: z
+      .unknown()
+      .optional()
+      .transform((status) => (isHttpStatus(status) ? status : undefined)),
+    errorKind: z
+      .string()
+      .optional()
+      .transform((kind) => (isToolErrorKind(kind) ? kind : undefined)),
+    notSent: z.boolean().optional(),
+    needsAccount: z.boolean().optional(),
+    stopped: z.boolean().optional()
   })
 ])
 
 /** The outcome of running the agent's code. */
 type Execution = z.infer<typeof Evaluation>
 
+/** Why a run failed, for metrics, from what the sandbox reported about the error its code ended with. */
+export function executionErrorKind(
+  execution: Extract<Execution, { ok: false }>,
+  connection: Connection
+): ToolErrorKind {
+  if (execution.needsAccount) {
+    return 'needs_account'
+  }
+  if (execution.stopped) {
+    return 'run_stopped'
+  }
+  if (execution.graphqlRefusal) {
+    const permissions = GRAPHQL_PERMISSIONS[execution.graphqlRefusal]
+    return refusalKind(authorize(connection, GRAPHQL_REQUEST, permissions).kind)
+  }
+  if (execution.errorKind) {
+    return execution.errorKind
+  }
+  if (execution.notSent) {
+    return 'not_sent'
+  }
+  if (execution.apiStatus !== undefined) {
+    return apiFailureKind(execution.apiStatus)
+  }
+  return 'code_error'
+}
+
 type GlobalOutboundProps = {
   apiToken: string
   fetchWithRetryCaller: string
   connection: Connection
+  /** The subscription the user confirmed for this run, the one chargeable write it may send. */
+  confirmedSubscription?: SubscriptionKey
 }
 
 /**
@@ -77,40 +163,77 @@ type GlobalOutboundProps = {
  */
 export class GlobalOutbound extends WorkerEntrypoint<Env, GlobalOutboundProps> {
   async fetch(request: Request): Promise<Response> {
-    const allowed = new URL(this.env.CLOUDFLARE_API_BASE).hostname
-    const requested = new URL(request.url).hostname
-    if (requested !== allowed) {
-      return new Response(`Forbidden: requests to ${requested} are not allowed`, { status: 403 })
+    const apiBase = new URL(this.env.CLOUDFLARE_API_BASE)
+    const requested = new URL(request.url)
+    const basePath = apiBase.pathname.replace(/\/$/, '')
+    if (
+      requested.origin !== apiBase.origin ||
+      (requested.pathname !== basePath && !requested.pathname.startsWith(`${basePath}/`))
+    ) {
+      return new Response('Forbidden: request is outside the Cloudflare API base URL.', {
+        status: 403,
+        headers: { [NOT_SENT_HEADER]: '1', [ERROR_KIND_HEADER]: 'policy_refused' }
+      })
     }
-    const policyHint = await policyRefusalHint(request)
+    const policyHint = await policyRefusalHint(request, this.ctx.props.confirmedSubscription)
     if (policyHint) {
+      // A subscription is sent once the user confirms it: name it, so the host can ask.
+      const subscription = await subscriptionCreate(request)
+      const body = subscription ? await request.clone().text() : ''
       return Response.json(
         { success: false, errors: [{ message: policyHint }], messages: [], result: null },
-        { status: 403, headers: { [NOT_SENT_HEADER]: '1' } }
+        {
+          status: 403,
+          headers: {
+            [NOT_SENT_HEADER]: '1',
+            [ERROR_KIND_HEADER]: 'policy_refused',
+            ...(subscription && {
+              [NEEDS_CONFIRMATION_HEADER]: reportSubscription(subscription.accountId, body)
+            })
+          }
+        }
       )
     }
-    // Inject auth header — token comes from props, never enters user code isolate.
-    // It replaces any Authorization the code sent: appended, the two would be
-    // joined into one value the API can't read. The headers are rebuilt from
-    // their entries: in workerd, a copy made with new Headers(request.headers)
+    const path = requested.pathname.slice(basePath.length)
+    const { apiToken } = this.ctx.props
+    const upload = assetUploadAuthorization(request, path, apiToken)
+    if (upload && !upload.token) {
+      return new Response(
+        'This endpoint requires an upload JWT. Get one from the Pages upload-token or Workers assets-upload-session endpoint, then pass it in headers: { Authorization: "Bearer <upload JWT>" }.',
+        { status: 401, headers: { [NOT_SENT_HEADER]: '1', [ERROR_KIND_HEADER]: 'policy_refused' } }
+      )
+    }
+
+    // Appending Authorization would join two bearers into one unusable value.
+    // Rebuild from entries: in workerd, a copy made with new Headers(request.headers)
     // lost every header but Authorization when fetchWithRetry copied it again.
     const headers = new Headers([
       ...[...request.headers].filter(([name]) => name.toLowerCase() !== 'authorization'),
-      ['Authorization', `Bearer ${this.ctx.props.apiToken}`]
+      ['Authorization', `Bearer ${upload?.token ?? apiToken}`]
     ])
-    const authedRequest = new Request(request, { headers })
+    const authedRequest = new Request(request, {
+      headers,
+      redirect: upload ? 'manual' : request.redirect
+    })
     // No 429 is retried here: the sandbox waits out rate limits, where the wait
     // holds back the run's other requests and counts against its wait budget.
     const response = await fetchWithRetry(authedRequest, undefined, {
       caller: this.ctx.props.fetchWithRetryCaller,
-      retryRateLimited: false
+      retryRateLimited: false,
+      ...(upload && { maxRetries: 0 })
     })
+    if (upload && [301, 302, 303, 307, 308].includes(response.status)) {
+      const redirectHeaders = new Headers(response.headers)
+      redirectHeaders.delete('Location')
+      return new Response(response.body, { status: response.status, headers: redirectHeaders })
+    }
 
-    const basePath = new URL(this.env.CLOUDFLARE_API_BASE).pathname.replace(/\/$/, '')
-    const path = new URL(request.url).pathname.slice(basePath.length)
     // What the response's rate limits ask of the run: the sandbox holds its
     // next requests back for it, and tells the agent about a 429.
     const noticed = await withRateLimitNotice(response, request.method, path)
+    if (upload) {
+      return noticed
+    }
 
     // Cloudflare's 401/403 bodies don't say why, and some lists come back empty
     // instead of refused. Report both as refusals with an explanation the
@@ -132,7 +255,8 @@ async function runExecute(
   accountId: string | undefined,
   apiToken: string,
   unresolvedAccountMessage: string,
-  connection: Connection
+  connection: Connection,
+  confirmedSubscription?: SubscriptionKey
 ): Promise<Execution> {
   const apiBase = env.CLOUDFLARE_API_BASE
   const workerId = `cloudflare-api-${crypto.randomUUID()}`
@@ -144,13 +268,20 @@ async function runExecute(
   const accountIdPrelude = accountId
     ? `const accountId = ${JSON.stringify(accountId)};`
     : `Object.defineProperty(globalThis, "accountId", { configurable: true, get() {
-        throw new Error(${JSON.stringify(unresolvedAccountMessage)});
+        const error = new Error(${JSON.stringify(unresolvedAccountMessage)});
+        error.needsAccount = true;
+        throw error;
       } });`
 
   const worker = env.LOADER.get(workerId, () => ({
     compatibilityDate: '2026-01-12',
     globalOutbound: exports.GlobalOutbound({
-      props: { apiToken, fetchWithRetryCaller: 'codemode_execute_tool_call', connection }
+      props: {
+        apiToken,
+        fetchWithRetryCaller: 'codemode_execute_tool_call',
+        connection,
+        ...(confirmedSubscription && { confirmedSubscription })
+      }
     }),
     mainModule: 'worker.js',
     modules: {
@@ -163,6 +294,8 @@ ${accountIdPrelude}
 // Every request the code sends, and the status it got. Replaying the code after a
 // step-up is safe only if each one was a read or was refused.
 const sentRequests = [];
+
+let refusedSubscription;
 
 // The holds Cloudflare's rate limits ask of this run: requests to wait before
 // sending, by the method and path they cover, and until when. The server
@@ -357,6 +490,14 @@ function apiError(method, path, response, body) {
     notice.hint || ""].filter(Boolean).join("\\n\\n"));
   const missingScope = response.headers.get(${JSON.stringify(MISSING_SCOPE_HEADER)});
   if (missingScope) error.missingScope = missingScope;
+  // Why it failed, for metrics: the status, and the kind GlobalOutbound named.
+  // A request this sandbox or GlobalOutbound answered itself has no Cloudflare status.
+  error.notSent = response.headers.has(${JSON.stringify(NOT_SENT_HEADER)});
+  if (!error.notSent) error.apiStatus = response.status;
+  const errorKind = response.headers.get(${JSON.stringify(ERROR_KIND_HEADER)});
+  if (errorKind) error.errorKind = errorKind;
+  const needsConfirmation = response.headers.get(${JSON.stringify(NEEDS_CONFIRMATION_HEADER)});
+  if (needsConfirmation) error.needsConfirmation = refusedSubscription = needsConfirmation;
   return error;
 }
 
@@ -512,6 +653,8 @@ export default class CodeExecutor extends WorkerEntrypoint {
           if (graphqlErrors.length > 0 && (data.data === null || data.data === undefined)) {
             const error = new Error("GraphQL error: " + graphqlErrors.map(e => e.message).join(", "));
             error.graphqlRefusal = graphqlRefusal(graphqlErrors);
+            // A refusal comes as a 200; record it as the 403 the host explains it as.
+            error.apiStatus = error.graphqlRefusal ? 403 : response.status;
             throw error;
           }
           return data;
@@ -529,15 +672,27 @@ export default class CodeExecutor extends WorkerEntrypoint {
 
     try {
       const result = await Promise.race([(${code})(), runStopped]);
-      return { ok: true, result: encodeBytes(result), rateLimits: rateLimitStats };
+      return {
+        ok: true,
+        result: encodeBytes(result),
+        rateLimits: rateLimitStats,
+        needsConfirmation: refusedSubscription,
+        replaySafe: sentRequests.every(({ read, status }) => read || status === 401 || status === 403)
+      };
     } catch (err) {
       return {
         ok: false,
         message: err instanceof Error ? err.message : String(err),
         missingScope: typeof err?.missingScope === "string" ? err.missingScope : undefined,
+        needsConfirmation: typeof err?.needsConfirmation === "string" ? err.needsConfirmation : undefined,
         graphqlRefusal: err?.graphqlRefusal === "zone" || err?.graphqlRefusal === "account" ? err.graphqlRefusal : undefined,
         replaySafe: sentRequests.every(({ read, status }) => read || status === 401 || status === 403),
-        rateLimits: rateLimitStats
+        rateLimits: rateLimitStats,
+        apiStatus: typeof err?.apiStatus === "number" ? err.apiStatus : undefined,
+        errorKind: typeof err?.errorKind === "string" ? err.errorKind : undefined,
+        notSent: err?.notSent === true,
+        needsAccount: err?.needsAccount === true,
+        stopped: runIsStopped
       };
     }
   }
@@ -546,9 +701,11 @@ export default class CodeExecutor extends WorkerEntrypoint {
     }
   }))
 
-  const entrypoint = worker.getEntrypoint() as unknown as CodeExecutorEntrypoint
+  const entrypoint = worker.getEntrypoint<CodeExecutorEntrypoint>()
   const evaluation = Evaluation.safeParse(await entrypoint.evaluate())
-  if (!evaluation.success) throw new Error('The code sandbox returned an unreadable result')
+  if (!evaluation.success) {
+    throw new Error('The code sandbox returned an unreadable result')
+  }
   logRateLimits(evaluation.data.rateLimits)
   return evaluation.data
 }
@@ -559,7 +716,9 @@ export default class CodeExecutor extends WorkerEntrypoint {
  * Cloudflare refused, `not_sent` ones the hold saved, and the time spent pacing.
  */
 function logRateLimits(stats: z.infer<typeof RateLimitStats>): void {
-  if (!stats || (!stats.limited && !stats.notSent && !stats.waitedMs)) return
+  if (!stats || (!stats.limited && !stats.notSent && !stats.waitedMs)) {
+    return
+  }
   console.log(
     `execute rate limits: limited=${stats.limited} not_sent=${stats.notSent} waited_ms=${Math.round(stats.waitedMs)}`
   )
@@ -580,18 +739,11 @@ function challengeableScope(
   execution: Execution,
   connection: Connection
 ): string | undefined {
-  if (execution.ok || connection.kind !== 'oauth' || !scope) return undefined
+  if (execution.ok || connection.kind !== 'oauth' || !scope) {
+    return undefined
+  }
   return isCatalogScope(scope) && !connection.scopes.includes(scope) ? scope : undefined
 }
-
-/** The GraphQL Analytics API, which the spec doesn't list. */
-const GRAPHQL_REQUEST = { method: 'POST', path: '/graphql' }
-
-/** The permission each kind of GraphQL dataset needs. */
-const GRAPHQL_PERMISSIONS = {
-  zone: ['Analytics Read'],
-  account: ['Account Analytics Read']
-} as const
 
 /**
  * The account in the path of the refused request a failure names, such as
@@ -606,20 +758,30 @@ function refusedAccountId(message: string): string | undefined {
  * Description for the `execute` tool: the Cloudflare type declarations, how
  * `accountId` is resolved, and a multipart Worker-upload example.
  *
+ * It describes what the tool does and never addresses the model: no "must",
+ * "first", "do not" or "stop", and nothing about confirmation or authorization
+ * flows the server enforces anyway. ChatGPT's safety classifier flagged the
+ * imperative wording as a suspicious instruction on read-only calls.
+ *
  * It is the same for every session. MCP clients cache tool metadata and may
  * serve one user's tool list to another, so nothing here may depend on the
  * token: no account ids or names, and no branching on token shape.
  */
-const EXECUTE_TOOL_DESCRIPTION = `Execute JavaScript code that can read, create, update, or delete resources through the Cloudflare API. First use the 'search' tool to find the right endpoints, then write code using the cloudflare.request() function.
+export const EXECUTE_TOOL_DESCRIPTION = `Runs JavaScript against the Cloudflare API, which can read, create, update or delete resources. Endpoints and their parameters come from the 'search' tool; this tool calls them with cloudflare.request().
 
-Available in your code:
+The code is an async arrow function, and its return value is the result.
+
+Available in the code:
 ${CLOUDFLARE_TYPES}
-// accountId is the account_id tool argument when passed; otherwise the session's account when it is authorized for exactly one. Reading it when neither applies throws an error.
+// accountId is the account_id tool argument when given, otherwise the session's account when it is authorized for exactly one. Reading it when neither applies throws an error.
 
-When the session has access to multiple accounts, pass account_id. ${ACCOUNT_DISCOVERY_DESCRIPTION}
+account_id selects the account when the session has access to more than one. ${ACCOUNT_DISCOVERY_DESCRIPTION}
 
-Your code must be an async arrow function that returns the result.
-A failed request throws an Error naming the method, path, HTTP status and Cloudflare's errors. For HTTP 401/403 it also says which permission the endpoint needs and whether reconnecting will help. Requests slow down by themselves near a rate limit. For HTTP 429 the error says how long Cloudflare asks to wait; until then, requests under the same limit are not sent and throw too, so stop instead of catching and continuing.
+An account subscription turns on a product for an account, such as R2: POST /accounts/{account_id}/subscriptions with body { rate_plan: { id } }. Rate plan IDs include r2_paid (R2 Storage) and teams_free (Zero Trust). Plans with a base charge can't be created this way.
+
+A failed request throws an Error with the method, path, HTTP status and Cloudflare's errors. For HTTP 401/403 on a request using the MCP connection, it also names the permission the endpoint needs. Requests are paced near a rate limit. After HTTP 429 the error gives how long Cloudflare asks to wait, and until then requests under the same limit throw without being sent.
+
+Static asset uploads use an upload JWT from the Pages project's GET upload-token or the Worker's POST assets-upload-session endpoint. The Pages asset POSTs (check-missing, upload, upsert-hashes) and the Workers assets/upload POST (multipart FormData with query: { base64: true }) take it in headers: { Authorization: "Bearer <upload JWT>" }. Deployments and Worker versions use the session's authorization, and the Workers upload completion JWT goes in version metadata at assets.jwt.
 
 Example: Worker with bindings (a multipart/form-data upload):
 async () => {
@@ -678,8 +840,15 @@ export function registerExecuteTool(
         destructiveHint: true
       }
     },
-    async ({ code, account_id, truncate }) => {
+    async ({ code, account_id, truncate }, ctx) => {
       try {
+        // A retry carries the user's answer about the subscription the code creates.
+        const answered = answeredSubscription(ctx)
+        if (answered?.confirmation === 'declined') {
+          return formatError(DECLINED_HINT, 'declined')
+        }
+        const confirmed = answered?.confirmation === 'confirmed' ? answered.subscription : undefined
+
         // Undefined accountId lets account-independent requests such as
         // GET /accounts run before the caller has selected an account; any
         // code that reads `accountId` then fails fast with a clear message.
@@ -690,43 +859,82 @@ export function registerExecuteTool(
           effectiveAccountId,
           apiToken,
           missingAccountMessage(props, ACCOUNT_DISCOVERY_GUIDANCE),
-          connection
+          connection,
+          confirmed
         )
+        const caughtSubscription =
+          execution.ok && canConfirm(ctx)
+            ? await reportedSubscription(execution.needsConfirmation)
+            : undefined
+        if (
+          caughtSubscription &&
+          execution.replaySafe &&
+          !sameSubscription(caughtSubscription, confirmed)
+        ) {
+          return await askToConfirm(caughtSubscription)
+        }
         if (execution.ok) {
           const text = formatterFor(truncate, truncateByDefault)(execution.result)
           return { content: [{ type: 'text', text }] }
         }
 
-        const failure = formatError(execution.message)
+        const kind = executionErrorKind(execution, connection)
+        const failure = formatError(execution.message, kind, execution.apiStatus)
         const pathAccount = account_id ? undefined : refusedAccountId(execution.message)
         const hint = account_id
           ? unknownAccountHint(props, account_id)
           : pathAccount
             ? unknownPathAccountHint(props, pathAccount)
             : ''
-        if (hint) failure.content[0].text += `\n\n${hint}`
+        if (hint) {
+          failure.content[0].text += `\n\n${hint}`
+        }
+        // Creating a subscription spends money: ask the user, then rerun with their answer.
+        const subscription = canConfirm(ctx)
+          ? await reportedSubscription(execution.needsConfirmation)
+          : undefined
+        if (subscription && !sameSubscription(subscription, confirmed)) {
+          if (execution.replaySafe) {
+            return await askToConfirm(subscription)
+          }
+          failure.content[0].text += `\n\n${UNSAFE_TO_CONFIRM}`
+          return failure
+        }
         const graphql = execution.graphqlRefusal
           ? authorize(connection, GRAPHQL_REQUEST, GRAPHQL_PERMISSIONS[execution.graphqlRefusal])
           : undefined
-        if (graphql) failure.content[0].text += `\n\n${explainRefusal(403, graphql)}`
+        if (graphql) {
+          failure.content[0].text += `\n\n${explainRefusal(403, graphql)}`
+        }
         const scope = challengeableScope(
           execution.missingScope ?? (graphql?.kind === 'missing' ? graphql.scope : undefined),
           execution,
           connection
         )
-        if (!scope) return failure
+        if (!scope) {
+          return failure
+        }
         if (!execution.replaySafe) {
           failure.content[0].text += `\n\n${UNSAFE_TO_REPLAY}`
           return failure
         }
         const challenge = scopeChallenge.require(scope)
-        return challenge
-          ? { ...failure, _meta: { [WWW_AUTHENTICATE_META_KEY]: [challenge] } }
-          : failure
+        if (!challenge) {
+          return failure
+        }
+        return classified(
+          { ...failure, _meta: { [WWW_AUTHENTICATE_META_KEY]: [challenge] } },
+          kind,
+          execution.apiStatus
+        )
       } catch (error) {
-        const failure = formatError(error)
+        // Code that doesn't parse fails here, before the sandbox can catch it.
+        const kind = isCodeSyntaxError(error) ? 'code_error' : 'internal'
+        const failure = formatError(error, kind)
         const hint = account_id ? unknownAccountHint(props, account_id) : ''
-        if (hint) failure.content[0].text += `\n\n${hint}`
+        if (hint) {
+          failure.content[0].text += `\n\n${hint}`
+        }
         return failure
       }
     }

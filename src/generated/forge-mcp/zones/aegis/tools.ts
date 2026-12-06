@@ -95,7 +95,11 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": false,
           "pro": false
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "zone.write",
+          "zone-settings.write"
+        ]
       },
       responses: {
         schemas: {
@@ -130,7 +134,7 @@ export const tools: readonly Tool[] = [
   {
     name: "zones_aegis_edit",
     title: "Change aegis setting",
-    description: "Aegis provides dedicated egress IPs (from Cloudflare to your origin) for your layer 7 WAF and CDN services. The egress IPs are reserved exclusively for your account so that you can increase your origin security by only allowing traffic from a small list of IP addresses.\n\nPATCH /zones/{zone_id}/settings/aegis",
+    description: "Aegis provides dedicated egress IPs (from Cloudflare to your origin) for your layer 7 WAF and CDN services. The egress IPs are reserved exclusively for your account so that you can increase your origin security by only allowing traffic from a small list of IP addresses.\n\nSend a `value` with every request:\n\n- `enabled: false` turns Aegis off and removes its `pool_id`, whatever else the request sets.\n- A `pool_id` sets the pool, which must belong to your account. Send `enabled: true` with it. Currently a `pool_id` without `enabled` also turns Aegis on while it's off, but don't rely on that: it may be rejected in the future.\n- A request without `pool_id` is rejected unless it sends `enabled: false` to turn Aegis off.\n\nPATCH /zones/{zone_id}/settings/aegis",
     inputSchema: {
       type: "object",
       properties: {
@@ -216,7 +220,11 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": false,
           "pro": false
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "zone.write",
+          "zone-settings.write"
+        ]
       },
       responses: {
         schemas: {
@@ -322,7 +330,13 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": false,
           "pro": false
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "zone.read",
+          "zone.write",
+          "zone-settings.read",
+          "zone-settings.write"
+        ]
       },
       responses: {
         schemas: {

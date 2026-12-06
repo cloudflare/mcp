@@ -103,7 +103,7 @@ export const email_account_rules_plan_rule: JSONObject = {
     },
     "matchers": {
       "$ref": "#/$defs/email_rule_matchers",
-      "description": "Matching patterns to forward to your actions."
+      "description": "Matching patterns to forward to your actions. Creating or updating a rule requires exactly one matcher."
     }
   },
   "required": [
@@ -133,7 +133,7 @@ export const email_create_rule_properties: JSONObject = {
     },
     "matchers": {
       "$ref": "#/$defs/email_rule_matchers",
-      "description": "Matching patterns to forward to your actions."
+      "description": "Matching patterns to forward to your actions. Creating or updating a rule requires exactly one matcher."
     },
     "name": {
       "description": "Routing rule name.",
@@ -289,7 +289,7 @@ export const email_rule_matcher: JSONObject = {
   "description": "Matching pattern to forward your actions.",
   "properties": {
     "field": {
-      "description": "Field for type matcher.",
+      "description": "Field for type matcher. Required for `literal` matchers, and must be `to`.",
       "enum": [
         "to"
       ],
@@ -318,7 +318,7 @@ export const email_rule_matcher: JSONObject = {
  * The schema of `email_rule_matchers`.
  */
 export const email_rule_matchers: JSONObject = {
-  "description": "Matching patterns to forward to your actions.",
+  "description": "Matching patterns to forward to your actions. Creating or updating a rule requires exactly one matcher.",
   "items": {
     "$ref": "#/$defs/email_rule_matcher"
   },
@@ -345,7 +345,7 @@ export const email_update_rule_properties: JSONObject = {
     },
     "matchers": {
       "$ref": "#/$defs/email_rule_matchers",
-      "description": "Matching patterns to forward to your actions."
+      "description": "Matching patterns to forward to your actions. Creating or updating a rule requires exactly one matcher."
     },
     "name": {
       "description": "Routing rule name.",

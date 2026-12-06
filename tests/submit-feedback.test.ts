@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { AuthProps } from '../src/auth/types'
 import {
+  MAX_MESSAGE_LENGTH,
   SUBMIT_FEEDBACK_TOOL,
   feedbackCallerKey,
   feedbackSubmission,
@@ -14,6 +15,7 @@ import {
   retryAfterSeconds,
   runSubmitFeedbackTool
 } from '../src/tools/submit-feedback'
+import { toolErrorOf } from '../src/tool-errors'
 import { mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, mcpToolListRequest, modernMcpRequest, parseMcpResult } from './helpers/mcp'
@@ -100,9 +102,13 @@ describe('submit_feedback definition', () => {
     )
     expect(description).toContain('Include the submission ID.')
     expect(description).toContain('Leave out secrets')
-    expect(description).toContain('at most once per task')
+    expect(description).toContain('project or company details')
+    expect(description).toContain('at most once per distinct problem')
+    expect(description).toContain('broader goal')
     expect(description).not.toContain('permission')
     expect(SUBMIT_FEEDBACK_TOOL.inputSchema.required).toEqual(['message', 'type', 'impact'])
+    expect(SUBMIT_FEEDBACK_TOOL.inputSchema.properties).toHaveProperty('intent')
+    expect(SUBMIT_FEEDBACK_TOOL.inputSchema.properties).toHaveProperty('task')
   })
 })
 
@@ -150,7 +156,6 @@ describe('submit_feedback report', () => {
     expect(body).toEqual({
       schema_version: 1,
       submission_id: '7f0c2b8e-2f43-4c1a-9a51-0d3f6c1e8b2a',
-      source: 'mcp',
       message: 'execute failed',
       type: 'bug',
       impact: 'blocked',
@@ -170,6 +175,7 @@ describe('submit_feedback report', () => {
     expect(JSON.stringify(received[0].body)).not.toContain(user.accessToken)
     expect(JSON.stringify(received[0].body)).not.toContain(feedbackCallerKey(user))
     expect(received[0].headers['user-agent']).toMatch(/^cloudflare-mcp/)
+    expect(received[0].body).not.toHaveProperty('source')
   })
 
   it('sends no server key headers when FEEDBACK_MCP_KEY is unset', async () => {
@@ -236,32 +242,62 @@ describe('submit_feedback report', () => {
 
     expect(result).toMatchObject({ isError: true })
     expect(result.content).toEqual([{ type: 'text', text: expect.stringContaining('60 seconds') }])
+    expect(toolErrorOf(result)).toEqual({ kind: 'rate_limited', status: 429 })
   })
 
   it('reports a refused or unreachable endpoint as an error', async () => {
     respondWith(() => HttpResponse.json({ error: 'invalid' }, { status: 422 }))
-    expect(
-      await runSubmitFeedbackTool(
-        { ...REPORT, message: 'the docs search returned nothing' },
-        'codemode',
-        freshUser()
-      )
-    ).toMatchObject({
+    const refused = await runSubmitFeedbackTool(
+      { ...REPORT, message: 'the docs search returned nothing' },
+      'codemode',
+      freshUser()
+    )
+    expect(refused).toMatchObject({
       isError: true,
       content: [{ type: 'text', text: expect.stringContaining('HTTP 422') }]
     })
+    expect(toolErrorOf(refused)).toEqual({ kind: 'api_4xx', status: 422 })
+
+    respondWith(() => HttpResponse.json({ error: 'down' }, { status: 503 }))
+    const failed = await runSubmitFeedbackTool(
+      { ...REPORT, message: 'the docs search returned nothing' },
+      'codemode',
+      freshUser()
+    )
+    expect(toolErrorOf(failed)).toEqual({ kind: 'api_5xx', status: 503 })
 
     respondWith(() => HttpResponse.error())
-    expect(
-      await runSubmitFeedbackTool(
-        { ...REPORT, message: 'the docs search returned nothing' },
-        'codemode',
-        freshUser()
-      )
-    ).toMatchObject({
+    const unreachable = await runSubmitFeedbackTool(
+      { ...REPORT, message: 'the docs search returned nothing' },
+      'codemode',
+      freshUser()
+    )
+    expect(unreachable).toMatchObject({
       isError: true,
       content: [{ type: 'text', text: expect.stringContaining('Could not reach') }]
     })
+    expect(toolErrorOf(unreachable)).toEqual({ kind: 'internal' })
+  })
+
+  it('sends a message up to 32,000 characters and refuses a longer one without sending', async () => {
+    const received = acceptFeedback()
+
+    const longest = 'a'.repeat(MAX_MESSAGE_LENGTH)
+    const accepted = await runSubmitFeedbackTool(
+      { ...REPORT, message: longest },
+      'direct',
+      freshUser()
+    )
+    const refused = await runSubmitFeedbackTool(
+      { ...REPORT, message: `${longest}a` },
+      'direct',
+      freshUser()
+    )
+
+    expect(MAX_MESSAGE_LENGTH).toBe(32_000)
+    expect(accepted.isError).toBeUndefined()
+    expect(refused).toMatchObject({ isError: true })
+    expect(received.map(({ body }) => body.message)).toEqual([longest])
   })
 
   it('refuses arguments outside the schema without sending', async () => {
@@ -269,6 +305,103 @@ describe('submit_feedback report', () => {
 
     const result = await runSubmitFeedbackTool(
       { ...REPORT, message: 'the docs search returned nothing', account_id: ACCOUNT_ID },
+      'direct',
+      freshUser()
+    )
+
+    expect(result).toMatchObject({ isError: true })
+    expect(toolErrorOf(result)).toEqual({ kind: 'invalid_arguments' })
+    expect(received).toHaveLength(0)
+  })
+
+  it('sends intent in fields, trimmed by the schema, and omits blank intent', async () => {
+    const id = '7f0c2b8e-2f43-4c1a-9a51-0d3f6c1e8b2a'
+    const direct = feedbackSubmission(
+      {
+        message: 'deleting unused container tags fails in bulk',
+        type: 'friction',
+        impact: 'worked_around',
+        task: 'Delete unused container image tags',
+        intent: 'Keep the container registry from filling up automatically'
+      },
+      'codemode',
+      id
+    )
+    expect(direct).toEqual({
+      schema_version: 1,
+      submission_id: id,
+      message: 'deleting unused container tags fails in bulk',
+      type: 'friction',
+      impact: 'worked_around',
+      task: 'Delete unused container image tags',
+      fields: {
+        mcp_mode: 'codemode',
+        intent: 'Keep the container registry from filling up automatically'
+      }
+    })
+    expect(direct).not.toHaveProperty('intent')
+    expect(
+      feedbackSubmission({ message: 'x', type: 'bug', impact: 'none', intent: '' }, 'direct', id)
+        .fields
+    ).toEqual({ mcp_mode: 'direct' })
+
+    const received = acceptFeedback()
+    const maxIntent = 'a'.repeat(2000)
+
+    const withIntent = await runSubmitFeedbackTool(
+      {
+        message: 'deleting unused container tags fails in bulk',
+        type: 'friction',
+        impact: 'worked_around',
+        task: 'Delete unused container image tags',
+        intent: '  Keep the container registry from filling up automatically  '
+      },
+      'codemode',
+      freshUser()
+    )
+    const blank = await runSubmitFeedbackTool(
+      { message: 'x', type: 'bug', impact: 'none', intent: '   ' },
+      'direct',
+      freshUser()
+    )
+    const trimmedMax = await runSubmitFeedbackTool(
+      {
+        ...REPORT,
+        message: 'preview database setup is awkward',
+        intent: `  ${maxIntent}  `
+      },
+      'direct',
+      freshUser()
+    )
+
+    expect(withIntent.isError).toBeUndefined()
+    expect(blank.isError).toBeUndefined()
+    expect(trimmedMax.isError).toBeUndefined()
+    expect(received[0].body).toEqual({
+      schema_version: 1,
+      submission_id: expect.stringMatching(UUID),
+      message: 'deleting unused container tags fails in bulk',
+      type: 'friction',
+      impact: 'worked_around',
+      task: 'Delete unused container image tags',
+      fields: {
+        mcp_mode: 'codemode',
+        intent: 'Keep the container registry from filling up automatically'
+      }
+    })
+    expect(received[1].body.fields).toEqual({ mcp_mode: 'direct' })
+    expect(received[2].body.fields).toEqual({ mcp_mode: 'direct', intent: maxIntent })
+  })
+
+  it('refuses an intent longer than 2,000 characters without sending', async () => {
+    const received = acceptFeedback()
+
+    const result = await runSubmitFeedbackTool(
+      {
+        ...REPORT,
+        message: 'preview database setup is awkward',
+        intent: 'a'.repeat(2001)
+      },
       'direct',
       freshUser()
     )
@@ -324,6 +457,7 @@ describe('submit_feedback report', () => {
         isError: true,
         content: [{ type: 'text', text: expect.stringContaining('placeholder') }]
       })
+      expect(toolErrorOf(result)).toEqual({ kind: 'invalid_arguments' })
       expect(received).toHaveLength(0)
     }
   )
@@ -354,6 +488,7 @@ describe('submit_feedback report', () => {
     const sixth = await runSubmitFeedbackTool({ ...REPORT, message: 'r5' }, 'direct', user)
 
     expect(sixth).toMatchObject({ isError: true })
+    expect(toolErrorOf(sixth)).toEqual({ kind: 'policy_refused' })
     expect(received).toHaveLength(5)
     expect(
       (await runSubmitFeedbackTool({ ...REPORT, message: 'other user' }, 'direct', freshUser()))

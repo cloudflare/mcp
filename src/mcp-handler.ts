@@ -10,16 +10,22 @@ import {
   hostHeaderValidationResponse,
   localhostAllowedHostnames,
   localhostAllowedOrigins,
-  originValidationResponse
+  originValidationResponse,
+  readRequestBody
 } from '@modelcontextprotocol/server'
 import type { McpServer } from '@modelcontextprotocol/server'
-import { createServer, type RequestContext, type ServerOptions } from './server'
+import { createServer } from './server'
+import type { RequestContext, ServerOptions } from './server'
 import { connectionFromAuth } from './api-permissions'
 import { ScopeChallenge } from './scope-challenge'
-import { identifyClient, type ClientBehavior } from './clients'
-import { AuthProps as AuthPropsSchema, type AuthProps } from './auth/types'
+import { identifyClient } from './clients'
+import type { ClientBehavior } from './clients'
+import { AuthProps as AuthPropsSchema } from './auth/types'
+import type { AuthProps } from './auth/types'
 import { cachedToolListResponse } from './tools/tool-list-response'
 import { getForgeToolList } from './isolate-cache'
+import { protocolVersionHeader, userAgentProduct } from './metrics'
+import { declaresMcpApps, mcpAppsLogLine } from './mcp-apps/capability'
 
 export const MCP_ROUTE = '/mcp'
 
@@ -49,17 +55,37 @@ const ALLOWED_MCP_ORIGIN_HOSTNAMES = [
 function serverOptionsFromUrl(url: string): ServerOptions {
   const params = new URL(url).searchParams
   const truncate = params.get('truncateToolResult')
-  return {
+  const options = {
     codemode: params.get('codemode') !== 'false',
-    experimentalOutputSchema: params.get('experimentalOutputSchema') === 'true',
-    ...(truncate === null ? {} : { truncateToolResult: truncate !== 'false' })
+    experimentalOutputSchema: params.get('experimentalOutputSchema') === 'true'
   }
+  return truncate === null ? options : { ...options, truncateToolResult: truncate !== 'false' }
 }
 
 /** `/mcp?scopeChallenge=http|tool` overrides the client's challenge delivery, for testing a client. */
 function challengeDeliveryOverride(url: string): ClientBehavior['scopeChallenge'] | undefined {
   const value = new URL(url).searchParams.get('scopeChallenge')
   return value === 'http' || value === 'tool' ? value : undefined
+}
+
+/** The share of requests `mcpAppsLogLine` is logged for. */
+const MCP_APPS_LOG_SAMPLE_RATE = 0.01
+
+/**
+ * A POST's JSON-RPC body, read from a clone so the request stays readable, or
+ * `undefined` when it isn't JSON or is too large; the SDK answers those.
+ */
+// oxlint-disable-next-line quality/no-unknown-returns -- An untrusted JSON-RPC body; its readers narrow the fields they use.
+async function parsedBodyOf(request: Request): Promise<unknown> {
+  if (request.method !== 'POST') {
+    return undefined
+  }
+  try {
+    const read = await readRequestBody(request.clone())
+    return read.tooLarge || read.text.length === 0 ? undefined : JSON.parse(read.text)
+  } catch {
+    return undefined
+  }
 }
 
 function createAuthenticatedHandler(props: AuthProps, context: RequestContext) {
@@ -123,7 +149,9 @@ export function rejectInvalidMcpRequest(request: Request): Response | undefined 
 
 function corsHeaders(request: Request): Headers | undefined {
   const origin = request.headers.get('Origin')
-  if (!origin) return undefined
+  if (!origin) {
+    return undefined
+  }
 
   const requestedHeaders = request.headers.get('Access-Control-Request-Headers')
   const headers = new Headers({
@@ -141,10 +169,14 @@ function corsHeaders(request: Request): Headers | undefined {
 
 function withCors(response: Response, request: Request): Response {
   const cors = corsHeaders(request)
-  if (!cors) return response
+  if (!cors) {
+    return response
+  }
 
   const headers = new Headers(response.headers)
-  for (const [name, value] of cors) headers.set(name, value)
+  for (const [name, value] of cors) {
+    headers.set(name, value)
+  }
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -158,7 +190,7 @@ export function handleMcpPreflight(request: Request): Response {
 }
 
 /** Reads a registered OAuth client's redirect URIs. */
-export type LookupRedirectUris = (clientId: string) => Promise<readonly string[]>
+export type LookupRedirectUris = (clientId: string) => Promise<ReadonlyArray<string>>
 
 /**
  * How this request's client takes a step-up challenge: the URL override, else
@@ -171,7 +203,9 @@ async function challengeDelivery(
   lookupRedirectUris: LookupRedirectUris
 ): Promise<ClientBehavior['scopeChallenge']> {
   const override = challengeDeliveryOverride(url)
-  if (override) return override
+  if (override) {
+    return override
+  }
   const { behavior } = await identifyClient({
     clientId,
     redirectUris: () => lookupRedirectUris(clientId)
@@ -206,14 +240,28 @@ export async function handleAuthenticatedMcpRequest(
   }
 
   const rejected = rejectInvalidMcpRequest(request)
-  if (rejected) return rejected
+  if (rejected) {
+    return rejected
+  }
 
   const props = AuthPropsSchema.parse(rawProps)
   const options = serverOptionsFromUrl(request.url)
   if (!options.codemode) {
     // 2025-era listings never carry output schemas.
     const listed = await cachedToolListResponse(request, () => getForgeToolList())
-    if (listed) return withCors(listed, request)
+    if (listed) {
+      return withCors(listed, request)
+    }
+  }
+  const body = await parsedBodyOf(request)
+  const mcpApps = declaresMcpApps(body)
+  // A 1% sample of which clients declare MCP Apps, to check that the hosts
+  // that render them (Claude, ChatGPT) do.
+  if (Math.random() < MCP_APPS_LOG_SAMPLE_RATE) {
+    const line = mcpAppsLogLine(body, mcpApps)
+    if (line) {
+      console.log(line)
+    }
   }
   const connection = connectionFromAuth(auth)
   // Only tokens this server issued can step up; their tools can ask for a scope.
@@ -223,6 +271,11 @@ export async function handleAuthenticatedMcpRequest(
   const context: RequestContext = {
     connection,
     scopeChallenge,
+    client: {
+      userAgent: userAgentProduct(request.headers.get('User-Agent')),
+      protocolVersion: protocolVersionHeader(request.headers.get('MCP-Protocol-Version'))
+    },
+    mcpApps,
     ...(env && {
       events: {
         env,
@@ -232,7 +285,7 @@ export async function handleAuthenticatedMcpRequest(
   }
 
   const response =
-    request.method === 'POST' && (await isLegacyRequest(request))
+    request.method === 'POST' && (await isLegacyRequest(request, body))
       ? await serveLegacyAsJson(request, createServer(props, options, context))
       : await createAuthenticatedHandler(props, context).fetch(request)
 

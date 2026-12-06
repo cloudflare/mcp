@@ -4,9 +4,9 @@
 import type { JSONObject } from "@modelcontextprotocol/server";
 
 /**
- * The schema of `tunnel_patch_tunnel_hostname_body`.
+ * The schema of `tunnel_patch_hostname_record_body`.
  */
-export const tunnel_patch_tunnel_hostname_body: JSONObject = {
+export const tunnel_patch_hostname_record_body: JSONObject = {
   "properties": {
     "canonical": {
       "description": "Makes this hostname canonical. `false` is not accepted; make a different hostname canonical to unset this one.",
@@ -24,9 +24,9 @@ export const tunnel_patch_tunnel_hostname_body: JSONObject = {
 };
 
 /**
- * The schema of `tunnel_post_tunnel_hostname_body`.
+ * The schema of `tunnel_post_hostname_record_body`.
  */
-export const tunnel_post_tunnel_hostname_body: JSONObject = {
+export const tunnel_post_hostname_record_body: JSONObject = {
   "properties": {
     "canonical": {
       "description": "Set to `true` to make the new hostname canonical, replacing any existing canonical hostname.\nIf `false` or omitted, the new hostname is canonical only if the tunnel has no active hostnames.",

@@ -654,7 +654,7 @@ export const access_destinations: JSONObject = {
             "type": "string"
           },
           "uri": {
-            "description": "The URI of the destination. Public destinations' URIs can include a domain and path with [wildcards](https://developers.cloudflare.com/cloudflare-one/policies/access/app-paths/).",
+            "description": "The URI of the destination. Public destinations' URIs can include a domain and path with [wildcards](https://developers.cloudflare.com/cloudflare-one/policies/access/app-paths/). Non-ASCII whitespace in the path must be percent-encoded.",
             "type": "string"
           }
         },
@@ -1015,7 +1015,7 @@ export const access_end_user_public_destination: JSONObject = {
       "type": "string"
     },
     "uri": {
-      "description": "The public hostname and optional path to secure.",
+      "description": "The public hostname and optional path to secure. Non-ASCII whitespace in the path must be percent-encoded.",
       "type": "string"
     }
   },
@@ -1540,6 +1540,17 @@ export const access_mcp_props: JSONObject = {
 export const access_oauth_configuration: JSONObject = {
   "description": "**Beta:** Optional configuration for managing an OAuth authorization flow controlled by Access. When set, Access will act as the OAuth authorization server for this application. Only compatible with OAuth clients that support [RFC 8707](https://datatracker.ietf.org/doc/html/rfc8707) (Resource Indicators for OAuth 2.0). This feature is currently in beta.",
   "properties": {
+    "device_authorization": {
+      "description": "Settings for the OAuth 2.0 Device Authorization Grant ([RFC 8628](https://datatracker.ietf.org/doc/html/rfc8628)), which lets input-constrained devices and command-line tools obtain tokens by having the user approve the request on another device.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "description": "Whether clients can use the device authorization grant for this application. Has no effect when the OAuth configuration is disabled. Defaults to `false` if omitted.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "dynamic_client_registration": {
       "description": "Settings for OAuth dynamic client registration.",
       "properties": {

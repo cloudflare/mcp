@@ -4,12 +4,21 @@
 import type { JSONObject } from "@modelcontextprotocol/server";
 
 /**
- * The schema of `organizations-api_Account` in responses.
+ * The schema of `organizations_Account` in responses.
  */
-export const organizations$$api_Account: JSONObject = {
+export const organizations_Account: JSONObject = {
   "properties": {
     "created_on": {
       "format": "date-time",
+      "type": "string"
+    },
+    "enterprise_provisioning_status": {
+      "enum": [
+        "pending",
+        "completed",
+        "rejected",
+        "cancelled"
+      ],
       "type": "string"
     },
     "id": {
@@ -24,6 +33,12 @@ export const organizations$$api_Account: JSONObject = {
           "type": "null"
         }
       ]
+    },
+    "provisioning_mode": {
+      "enum": [
+        "assisted"
+      ],
+      "type": "string"
     },
     "settings": {
       "properties": {
