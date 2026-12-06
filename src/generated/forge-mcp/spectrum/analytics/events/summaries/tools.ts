@@ -3,6 +3,7 @@
 
 import { OPERATION, type Tool, encodePath } from "../../../../_/tool.js";
 import {
+  spectrum$$analytics_api$$response$$common,
   spectrum$$analytics_api$$response$$common$$failure,
   spectrum$$analytics_api$$response$$single,
   spectrum$$analytics_messages,
@@ -104,6 +105,7 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/spectrum-analytics_query-response-single",
       $defs: {
+        "spectrum-analytics_api-response-common": spectrum$$analytics_api$$response$$common,
         "spectrum-analytics_api-response-single": spectrum$$analytics_api$$response$$single,
         "spectrum-analytics_column": spectrum$$analytics_column,
         "spectrum-analytics_dimensions": spectrum$$analytics_dimensions,
@@ -136,7 +138,14 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
+          "Observability Write",
+          "Observability Read",
           "Analytics Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "analytics.read",
+          "observability.read",
+          "observability.write"
         ]
       },
       responses: {
@@ -149,6 +158,7 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "spectrum-analytics_api-response-common": spectrum$$analytics_api$$response$$common,
           "spectrum-analytics_api-response-common-failure": spectrum$$analytics_api$$response$$common$$failure,
           "spectrum-analytics_api-response-single": spectrum$$analytics_api$$response$$single,
           "spectrum-analytics_column": spectrum$$analytics_column,

@@ -151,6 +151,10 @@ export const bot$$management_base_config: JSONObject = {
     "jsd_api_results_enabled": {
       "description": "Whether to use JavaScript Detection results submitted through the API for this zone.",
       "type": "boolean"
+    },
+    "site_insights_sharing_enabled": {
+      "description": "Whether Cloudflare can collect and share site and page insights for this zone to help search and AI services discover your pages and keep up as they change. Omitted when no explicit choice is stored.",
+      "type": "boolean"
     }
   },
   "type": "object"

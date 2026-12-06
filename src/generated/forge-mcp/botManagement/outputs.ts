@@ -53,6 +53,32 @@ export const bot$$management_ai_agents: JSONObject = {
 };
 
 /**
+ * The schema of `bot-management_api-response-common` in responses.
+ */
+export const bot$$management_api$$response$$common: JSONObject = {
+  "properties": {
+    "errors": {
+      "$ref": "#/$defs/bot-management_messages"
+    },
+    "messages": {
+      "$ref": "#/$defs/bot-management_messages"
+    },
+    "success": {
+      "enum": [
+        true
+      ],
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "errors",
+    "messages",
+    "success"
+  ],
+  "type": "object"
+};
+
+/**
  * The schema of `bot-management_api-response-common-failure` in responses.
  */
 export const bot$$management_api$$response$$common$$failure: JSONObject = {
@@ -86,26 +112,7 @@ export const bot$$management_api$$response$$common$$failure: JSONObject = {
  * The schema of `bot-management_api-response-single` in responses.
  */
 export const bot$$management_api$$response$$single: JSONObject = {
-  "properties": {
-    "errors": {
-      "$ref": "#/$defs/bot-management_messages"
-    },
-    "messages": {
-      "$ref": "#/$defs/bot-management_messages"
-    },
-    "success": {
-      "enum": [
-        true
-      ],
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "errors",
-    "messages",
-    "success"
-  ],
-  "type": "object"
+  "$ref": "#/$defs/bot-management_api-response-common"
 };
 
 /**
@@ -183,6 +190,9 @@ export const bot$$management_base_config: JSONObject = {
       "type": "boolean"
     },
     "jsd_api_results_enabled": {
+      "type": "boolean"
+    },
+    "site_insights_sharing_enabled": {
       "type": "boolean"
     },
     "using_latest_model": {

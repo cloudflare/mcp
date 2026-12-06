@@ -66,3 +66,134 @@ export const d1_insights$$query$$usage: JSONObject = {
   },
   "type": "object"
 };
+
+/**
+ * The schema of `d1_insights-recommendation` in responses.
+ */
+export const d1_insights$$recommendation: JSONObject = {
+  "properties": {
+    "database_id": {
+      "type": "string"
+    },
+    "database_name": {
+      "type": "string"
+    },
+    "generated_at": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "id": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "impacted_queries": {
+      "items": {
+        "properties": {
+          "metrics": {
+            "properties": {
+              "execution_count": {
+                "type": "number"
+              },
+              "p95_query_duration_ms": {
+                "type": "number"
+              },
+              "total_rows_read": {
+                "type": "number"
+              },
+              "total_rows_written": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "execution_count",
+              "p95_query_duration_ms",
+              "total_rows_read",
+              "total_rows_written"
+            ],
+            "type": "object"
+          },
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "metrics",
+          "query"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "priority": {
+      "enum": [
+        "high",
+        "low"
+      ],
+      "type": "string"
+    },
+    "query_window": {
+      "properties": {
+        "from": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "to": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "reasoning": {
+      "type": "string"
+    },
+    "suggestions": {
+      "items": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "index_creation"
+            ],
+            "type": "string"
+          },
+          "sql": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "sql"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "type": {
+      "enum": [
+        "index_suggestion"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "database_id",
+    "database_name",
+    "generated_at",
+    "id",
+    "impacted_queries",
+    "priority",
+    "query_window",
+    "reasoning",
+    "suggestions",
+    "summary",
+    "type"
+  ],
+  "type": "object"
+};

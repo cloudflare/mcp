@@ -4,6 +4,7 @@ import type { CallToolResult, McpServer, Tool } from '@modelcontextprotocol/serv
 import type { AuthProps } from '../auth/types'
 import { USER_AGENT } from '../constants'
 import { withCachedJsonSchema } from '../lib/isolate-json-schema'
+import { apiFailureKind } from '../tool-errors'
 import { toolError } from './tool-error'
 
 const NAME = 'submit_feedback'
@@ -14,12 +15,15 @@ const DESCRIPTION =
   'While you work, keep track of what went wrong: failed calls, errors, wrong or confusing results, missing tools. ' +
   'Call this near the end of the task if it hit a Cloudflare problem: several failed attempts, an error that looks like a Cloudflare bug, or a workaround you had to find. ' +
   'Also use this tool to send feedback at the user’s request. ' +
-  "Skip it if the task went fine or the problem was in the user's own code. Call it at most once per task; never use it to test it or to log progress. " +
-  'Describe what was attempted, what was expected and what happened. ' +
-  'Leave out secrets, API tokens, personal data, account or zone IDs and full conversations. ' +
+  "Skip it if the task went fine or the problem was in the user's own code. " +
+  'Call it at most once per distinct problem (in a long thread that hits separate Cloudflare issues, one report per issue is fine); never use it to test it or to log progress. ' +
+  'Describe the broader goal (in general terms), what was attempted, what was expected and what happened. ' +
+  'Leave out secrets, API tokens, personal data, project or company details, account or zone IDs and full conversations. ' +
   'After a successful submission, if you are an agent, tell the user at the next natural break, such as the end of the current turn, that you sent feedback to Cloudflare. Include the submission ID.'
 
 const SEND_TIMEOUT_MS = 5000
+
+export const MAX_MESSAGE_LENGTH = 32_000
 
 const OTHER_TYPE_LABEL = /^\S+(?:\s+\S+){0,2}$/
 
@@ -37,12 +41,12 @@ const PLACEHOLDER_MESSAGES = new Set([
 ])
 
 export function isPlaceholderMessage(text: string): boolean {
-  return PLACEHOLDER_MESSAGES.has(text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''))
+  return PLACEHOLDER_MESSAGES.has(text.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, ''))
 }
 
 const InputSchema = withCachedJsonSchema(
   z.strictObject({
-    message: z.string().min(1).max(4000).describe('The feedback, in plain words.'),
+    message: z.string().min(1).max(MAX_MESSAGE_LENGTH).describe('The feedback, in plain words.'),
     type: z
       .enum(['bug', 'friction', 'feature', 'docs', 'praise', 'other'])
       .describe('What kind of feedback this is.'),
@@ -68,7 +72,19 @@ const InputSchema = withCachedJsonSchema(
       .max(128)
       .optional()
       .describe('The tool of this server the feedback is about, e.g. "execute".'),
-    task: z.string().max(2000).optional().describe('What the user was trying to do.'),
+    task: z
+      .string()
+      .max(2000)
+      .optional()
+      .describe('The specific operation or step being attempted.'),
+    intent: z
+      .string()
+      .trim()
+      .max(2000)
+      .optional()
+      .describe(
+        'The broader outcome or goal behind the task, in general terms without project or company details (the "why", not just the failing step or workaround).'
+      ),
     expected: z.string().max(2000).optional().describe('What should have happened.'),
     actual: z.string().max(2000).optional().describe('What happened instead.')
   })
@@ -97,19 +113,19 @@ export function feedbackUrl(): string | undefined {
 }
 
 export function feedbackSubmission(
-  { tool, other_type: otherType, ...report }: FeedbackInput,
+  { tool, other_type: otherType, intent, ...report }: FeedbackInput,
   mode: ToolMode,
   submissionId: string
-): Record<string, unknown> {
+) {
   return {
     schema_version: 1,
     submission_id: submissionId,
-    source: 'mcp',
     ...report,
     fields: {
       mcp_mode: mode,
       ...(tool && { mcp_tool: tool }),
-      ...(otherType && report.type === 'other' && { other_type: otherType })
+      ...(otherType && report.type === 'other' && { other_type: otherType }),
+      ...(intent && { intent })
     }
   }
 }
@@ -153,13 +169,16 @@ export async function feedbackUserHash(key: string, props: AuthProps): Promise<s
 }
 
 export async function feedbackHeaders(props: AuthProps): Promise<Record<string, string>> {
+  // oxlint-disable-next-line quality/no-known-value-widening -- Authentication mode determines the final header names.
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'User-Agent': USER_AGENT,
     Authorization: `Bearer ${props.accessToken}`
   }
   const key = feedbackServerKey()
-  if (!key) return headers
+  if (!key) {
+    return headers
+  }
   return {
     ...headers,
     'X-Feedback-MCP-Key': key,
@@ -168,10 +187,16 @@ export async function feedbackHeaders(props: AuthProps): Promise<Record<string, 
 }
 
 export function retryAfterSeconds(value: string | null, now: number): number | undefined {
-  if (!value) return undefined
-  if (/^\d+$/.test(value.trim())) return Number(value.trim())
+  if (!value) {
+    return undefined
+  }
+  if (/^\d+$/.test(value.trim())) {
+    return Number(value.trim())
+  }
   const date = Date.parse(value)
-  if (Number.isNaN(date)) return undefined
+  if (Number.isNaN(date)) {
+    return undefined
+  }
   return Math.max(0, Math.ceil((date - now) / 1000))
 }
 
@@ -179,9 +204,17 @@ function refusal(response: Response): CallToolResult {
   if (response.status === 429) {
     const seconds = retryAfterSeconds(response.headers.get('Retry-After'), Date.now())
     const wait = seconds === undefined ? '' : ` Try again in ${seconds} seconds.`
-    return toolError(`Cloudflare is receiving too much feedback right now.${wait}`)
+    return toolError(
+      `Cloudflare is receiving too much feedback right now.${wait}`,
+      'rate_limited',
+      response.status
+    )
   }
-  return toolError(`Cloudflare did not accept the feedback (HTTP ${response.status}).`)
+  return toolError(
+    `Cloudflare did not accept the feedback (HTTP ${response.status}).`,
+    apiFailureKind(response.status),
+    response.status
+  )
 }
 
 async function send(
@@ -192,10 +225,13 @@ async function send(
 ): Promise<CallToolResult> {
   if (isPlaceholderMessage(input.message)) {
     return toolError(
-      '`message` is a placeholder. Describe what was attempted and what went wrong, or skip this tool if there is nothing to report.'
+      '`message` is a placeholder. Describe what was attempted and what went wrong, or skip this tool if there is nothing to report.',
+      'invalid_arguments'
     )
   }
-  if (!(await withinCallerLimit(props))) return toolError(PER_CALLER_LIMIT_TEXT)
+  if (!(await withinCallerLimit(props))) {
+    return toolError(PER_CALLER_LIMIT_TEXT, 'policy_refused')
+  }
   const submissionId = crypto.randomUUID()
   let response: Response
   try {
@@ -207,9 +243,11 @@ async function send(
       redirect: 'manual'
     })
   } catch {
-    return toolError('Could not reach the Cloudflare feedback service.')
+    return toolError('Could not reach the Cloudflare feedback service.', 'internal')
   }
-  if (response.status !== 202) return refusal(response)
+  if (response.status !== 202) {
+    return refusal(response)
+  }
   const accepted = AcceptedSchema.safeParse(await response.json().catch(() => undefined))
   const id = accepted.success ? accepted.data.submission_id : submissionId
   return {
@@ -229,10 +267,15 @@ export async function runSubmitFeedbackTool(
   props: AuthProps
 ): Promise<CallToolResult> {
   const url = feedbackUrl()
-  if (!url) return toolError(`Unknown tool: ${NAME}`)
+  if (!url) {
+    return toolError(`Unknown tool: ${NAME}`, 'unknown_tool')
+  }
   const parsed = InputSchema.safeParse(args)
   if (!parsed.success) {
-    return toolError(`Invalid arguments for tool ${NAME}: ${parsed.error.message}`)
+    return toolError(
+      `Invalid arguments for tool ${NAME}: ${parsed.error.message}`,
+      'invalid_arguments'
+    )
   }
   return send(parsed.data, mode, url, props)
 }
@@ -251,13 +294,15 @@ export const SUBMIT_FEEDBACK_TOOL: Tool = {
   annotations: ANNOTATIONS
 }
 
-export function feedbackTools(): Tool[] {
+export function feedbackTools(): Array<Tool> {
   return feedbackUrl() ? [SUBMIT_FEEDBACK_TOOL] : []
 }
 
 export function registerSubmitFeedbackTool(server: McpServer, props: AuthProps): void {
   const url = feedbackUrl()
-  if (!url) return
+  if (!url) {
+    return
+  }
   server.registerTool(
     NAME,
     {

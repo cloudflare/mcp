@@ -4,8 +4,10 @@
 import { OPERATION, type Tool, encodePath } from "../../../_/tool.js";
 import {
   cws_DeletedResult,
+  cws_ErrorDetails,
   cws_ErrorResponse,
   cws_MessageSource,
+  cws_ResourceReference,
   cws_ResponseDeletedResult,
   cws_ResponseMessage,
   cws_ResultInfo,
@@ -60,7 +62,9 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/cws_ResponseWorkload",
       $defs: {
+        "cws_ErrorDetails": cws_ErrorDetails,
         "cws_MessageSource": cws_MessageSource,
+        "cws_ResourceReference": cws_ResourceReference,
         "cws_ResponseMessage": cws_ResponseMessage,
         "cws_ResponseWorkload": cws_ResponseWorkload,
         "cws_Workload": cws_Workload,
@@ -94,8 +98,10 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "cws_ErrorDetails": cws_ErrorDetails,
           "cws_ErrorResponse": cws_ErrorResponse,
           "cws_MessageSource": cws_MessageSource,
+          "cws_ResourceReference": cws_ResourceReference,
           "cws_ResponseMessage": cws_ResponseMessage,
           "cws_ResponseWorkload": cws_ResponseWorkload,
           "cws_Workload": cws_Workload,
@@ -106,7 +112,7 @@ export const tools: readonly Tool[] = [
   {
     name: "zeroTrust_cws_workloads_delete",
     title: "Delete a workload",
-    description: "Deletes the workload if it is not targeted by a policy set.\n\nThis method is beta.\n\nConfirm with the user before calling this tool. Delete this workload?\n\nDELETE /accounts/{account_id}/cws/workloads/{workload_id}",
+    description: "Deletes the workload if it is not targeted by a policy set. When policy sets still reference it, the error identifies each policy set by ID and name so those relationships can be removed first.\n\nThis method is beta.\n\nConfirm with the user before calling this tool. Delete this workload?\n\nDELETE /accounts/{account_id}/cws/workloads/{workload_id}",
     inputSchema: {
       type: "object",
       properties: {
@@ -139,7 +145,9 @@ export const tools: readonly Tool[] = [
       "$ref": "#/$defs/cws_ResponseDeletedResult",
       $defs: {
         "cws_DeletedResult": cws_DeletedResult,
+        "cws_ErrorDetails": cws_ErrorDetails,
         "cws_MessageSource": cws_MessageSource,
+        "cws_ResourceReference": cws_ResourceReference,
         "cws_ResponseDeletedResult": cws_ResponseDeletedResult,
         "cws_ResponseMessage": cws_ResponseMessage,
       },
@@ -172,8 +180,10 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "cws_DeletedResult": cws_DeletedResult,
+          "cws_ErrorDetails": cws_ErrorDetails,
           "cws_ErrorResponse": cws_ErrorResponse,
           "cws_MessageSource": cws_MessageSource,
+          "cws_ResourceReference": cws_ResourceReference,
           "cws_ResponseDeletedResult": cws_ResponseDeletedResult,
           "cws_ResponseMessage": cws_ResponseMessage,
         },
@@ -215,7 +225,9 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/cws_ResponseWorkload",
       $defs: {
+        "cws_ErrorDetails": cws_ErrorDetails,
         "cws_MessageSource": cws_MessageSource,
+        "cws_ResourceReference": cws_ResourceReference,
         "cws_ResponseMessage": cws_ResponseMessage,
         "cws_ResponseWorkload": cws_ResponseWorkload,
         "cws_Workload": cws_Workload,
@@ -248,8 +260,10 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "cws_ErrorDetails": cws_ErrorDetails,
           "cws_ErrorResponse": cws_ErrorResponse,
           "cws_MessageSource": cws_MessageSource,
+          "cws_ResourceReference": cws_ResourceReference,
           "cws_ResponseMessage": cws_ResponseMessage,
           "cws_ResponseWorkload": cws_ResponseWorkload,
           "cws_Workload": cws_Workload,
@@ -329,8 +343,10 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/cws_PageResponseWorkload",
       $defs: {
+        "cws_ErrorDetails": cws_ErrorDetails,
         "cws_MessageSource": cws_MessageSource,
         "cws_PageResponseWorkload": cws_PageResponseWorkload,
+        "cws_ResourceReference": cws_ResourceReference,
         "cws_ResponseMessage": cws_ResponseMessage,
         "cws_ResultInfo": cws_ResultInfo,
         "cws_Workload": cws_Workload,
@@ -371,9 +387,11 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "cws_ErrorDetails": cws_ErrorDetails,
           "cws_ErrorResponse": cws_ErrorResponse,
           "cws_MessageSource": cws_MessageSource,
           "cws_PageResponseWorkload": cws_PageResponseWorkload,
+          "cws_ResourceReference": cws_ResourceReference,
           "cws_ResponseMessage": cws_ResponseMessage,
           "cws_ResultInfo": cws_ResultInfo,
           "cws_Workload": cws_Workload,
@@ -423,7 +441,9 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/cws_ResponseWorkload",
       $defs: {
+        "cws_ErrorDetails": cws_ErrorDetails,
         "cws_MessageSource": cws_MessageSource,
+        "cws_ResourceReference": cws_ResourceReference,
         "cws_ResponseMessage": cws_ResponseMessage,
         "cws_ResponseWorkload": cws_ResponseWorkload,
         "cws_Workload": cws_Workload,
@@ -457,8 +477,10 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "cws_ErrorDetails": cws_ErrorDetails,
           "cws_ErrorResponse": cws_ErrorResponse,
           "cws_MessageSource": cws_MessageSource,
+          "cws_ResourceReference": cws_ResourceReference,
           "cws_ResponseMessage": cws_ResponseMessage,
           "cws_ResponseWorkload": cws_ResponseWorkload,
           "cws_Workload": cws_Workload,

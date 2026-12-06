@@ -4,8 +4,10 @@
 import { OPERATION, type Tool, encodePath } from "../../../../_/tool.js";
 import {
   cws_DeletedResult,
+  cws_ErrorDetails,
   cws_ErrorResponse,
   cws_MessageSource,
+  cws_ResourceReference,
   cws_ResponseDeletedResult,
   cws_ResponseMessage,
   cws_ResultInfo,
@@ -64,7 +66,9 @@ export const tools: readonly Tool[] = [
       "$ref": "#/$defs/cws_ResponseBasicAuthSecretResponse",
       $defs: {
         "cws_BasicAuthSecretResponse": cws_BasicAuthSecretResponse,
+        "cws_ErrorDetails": cws_ErrorDetails,
         "cws_MessageSource": cws_MessageSource,
+        "cws_ResourceReference": cws_ResourceReference,
         "cws_ResponseBasicAuthSecretResponse": cws_ResponseBasicAuthSecretResponse,
         "cws_ResponseMessage": cws_ResponseMessage,
       },
@@ -101,8 +105,10 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "cws_BasicAuthSecretResponse": cws_BasicAuthSecretResponse,
+          "cws_ErrorDetails": cws_ErrorDetails,
           "cws_ErrorResponse": cws_ErrorResponse,
           "cws_MessageSource": cws_MessageSource,
+          "cws_ResourceReference": cws_ResourceReference,
           "cws_ResponseBasicAuthSecretResponse": cws_ResponseBasicAuthSecretResponse,
           "cws_ResponseMessage": cws_ResponseMessage,
         },
@@ -151,7 +157,9 @@ export const tools: readonly Tool[] = [
       "$ref": "#/$defs/cws_ResponseDeletedResult",
       $defs: {
         "cws_DeletedResult": cws_DeletedResult,
+        "cws_ErrorDetails": cws_ErrorDetails,
         "cws_MessageSource": cws_MessageSource,
+        "cws_ResourceReference": cws_ResourceReference,
         "cws_ResponseDeletedResult": cws_ResponseDeletedResult,
         "cws_ResponseMessage": cws_ResponseMessage,
       },
@@ -184,8 +192,10 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "cws_DeletedResult": cws_DeletedResult,
+          "cws_ErrorDetails": cws_ErrorDetails,
           "cws_ErrorResponse": cws_ErrorResponse,
           "cws_MessageSource": cws_MessageSource,
+          "cws_ResourceReference": cws_ResourceReference,
           "cws_ResponseDeletedResult": cws_ResponseDeletedResult,
           "cws_ResponseMessage": cws_ResponseMessage,
         },
@@ -234,7 +244,9 @@ export const tools: readonly Tool[] = [
       "$ref": "#/$defs/cws_ResponseBasicAuthSecretResponse",
       $defs: {
         "cws_BasicAuthSecretResponse": cws_BasicAuthSecretResponse,
+        "cws_ErrorDetails": cws_ErrorDetails,
         "cws_MessageSource": cws_MessageSource,
+        "cws_ResourceReference": cws_ResourceReference,
         "cws_ResponseBasicAuthSecretResponse": cws_ResponseBasicAuthSecretResponse,
         "cws_ResponseMessage": cws_ResponseMessage,
       },
@@ -267,8 +279,10 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "cws_BasicAuthSecretResponse": cws_BasicAuthSecretResponse,
+          "cws_ErrorDetails": cws_ErrorDetails,
           "cws_ErrorResponse": cws_ErrorResponse,
           "cws_MessageSource": cws_MessageSource,
+          "cws_ResourceReference": cws_ResourceReference,
           "cws_ResponseBasicAuthSecretResponse": cws_ResponseBasicAuthSecretResponse,
           "cws_ResponseMessage": cws_ResponseMessage,
         },
@@ -343,8 +357,10 @@ export const tools: readonly Tool[] = [
       "$ref": "#/$defs/cws_PageResponseBasicAuthSecretResponse",
       $defs: {
         "cws_BasicAuthSecretResponse": cws_BasicAuthSecretResponse,
+        "cws_ErrorDetails": cws_ErrorDetails,
         "cws_MessageSource": cws_MessageSource,
         "cws_PageResponseBasicAuthSecretResponse": cws_PageResponseBasicAuthSecretResponse,
+        "cws_ResourceReference": cws_ResourceReference,
         "cws_ResponseMessage": cws_ResponseMessage,
         "cws_ResultInfo": cws_ResultInfo,
       },
@@ -383,9 +399,11 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "cws_BasicAuthSecretResponse": cws_BasicAuthSecretResponse,
+          "cws_ErrorDetails": cws_ErrorDetails,
           "cws_ErrorResponse": cws_ErrorResponse,
           "cws_MessageSource": cws_MessageSource,
           "cws_PageResponseBasicAuthSecretResponse": cws_PageResponseBasicAuthSecretResponse,
+          "cws_ResourceReference": cws_ResourceReference,
           "cws_ResponseMessage": cws_ResponseMessage,
           "cws_ResultInfo": cws_ResultInfo,
         },

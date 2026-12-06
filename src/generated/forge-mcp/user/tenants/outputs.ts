@@ -4,9 +4,9 @@
 import type { JSONObject } from "@modelcontextprotocol/server";
 
 /**
- * The schema of `organizations-api_Feature` in responses.
+ * The schema of `organizations_Feature` in responses.
  */
-export const organizations$$api_Feature: JSONObject = {
+export const organizations_Feature: JSONObject = {
   "properties": {
     "key": {
       "type": "string"
@@ -19,9 +19,9 @@ export const organizations$$api_Feature: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_LegacyTenant` in responses.
+ * The schema of `organizations_LegacyTenant` in responses.
  */
-export const organizations$$api_LegacyTenant: JSONObject = {
+export const organizations_LegacyTenant: JSONObject = {
   "properties": {
     "cdate": {
       "format": "date-time",
@@ -121,13 +121,13 @@ export const organizations$$api_LegacyTenant: JSONObject = {
         },
         "innate_account_entitlements": {
           "items": {
-            "$ref": "#/$defs/organizations-api_UserTenantEntitlement"
+            "$ref": "#/$defs/organizations_UserTenantEntitlement"
           },
           "type": "array"
         },
         "tenant_entitlements": {
           "items": {
-            "$ref": "#/$defs/organizations-api_UserTenantEntitlement"
+            "$ref": "#/$defs/organizations_UserTenantEntitlement"
           },
           "type": "array"
         }
@@ -161,7 +161,7 @@ export const organizations$$api_LegacyTenant: JSONObject = {
       "oneOf": [
         {
           "items": {
-            "$ref": "#/$defs/organizations-api_TenantUnit"
+            "$ref": "#/$defs/organizations_TenantUnit"
           },
           "type": "array"
         },
@@ -205,15 +205,15 @@ export const organizations$$api_LegacyTenant: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_TenantUnit` in responses.
+ * The schema of `organizations_TenantUnit` in responses.
  */
-export const organizations$$api_TenantUnit: JSONObject = {
+export const organizations_TenantUnit: JSONObject = {
   "properties": {
     "unit_memberships": {
       "oneOf": [
         {
           "items": {
-            "$ref": "#/$defs/organizations-api_TenantUnitMembership"
+            "$ref": "#/$defs/organizations_TenantUnitMembership"
           },
           "type": "array"
         },
@@ -246,9 +246,9 @@ export const organizations$$api_TenantUnit: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_TenantUnitMembership` in responses.
+ * The schema of `organizations_TenantUnitMembership` in responses.
  */
-export const organizations$$api_TenantUnitMembership: JSONObject = {
+export const organizations_TenantUnitMembership: JSONObject = {
   "properties": {
     "member_metadata": {
       "type": "object"
@@ -269,15 +269,15 @@ export const organizations$$api_TenantUnitMembership: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_UserTenantAllocation` in responses.
+ * The schema of `organizations_UserTenantAllocation` in responses.
  */
-export const organizations$$api_UserTenantAllocation: JSONObject = {
+export const organizations_UserTenantAllocation: JSONObject = {
   "properties": {
     "type": {
       "type": "string"
     },
     "value": {
-      "$ref": "#/$defs/organizations-api_UserTenantAllocationValue"
+      "$ref": "#/$defs/organizations_UserTenantAllocationValue"
     }
   },
   "required": [
@@ -288,9 +288,9 @@ export const organizations$$api_UserTenantAllocation: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_UserTenantAllocationValue` in responses.
+ * The schema of `organizations_UserTenantAllocationValue` in responses.
  */
-export const organizations$$api_UserTenantAllocationValue: JSONObject = {
+export const organizations_UserTenantAllocationValue: JSONObject = {
   "anyOf": [
     {
       "type": "boolean"
@@ -306,7 +306,7 @@ export const organizations$$api_UserTenantAllocationValue: JSONObject = {
     },
     {
       "items": {
-        "type": "object"
+        "$ref": "#/$defs/organizations_UserTenantAllocationValue"
       },
       "type": "array"
     },
@@ -317,15 +317,15 @@ export const organizations$$api_UserTenantAllocationValue: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_UserTenantEntitlement` in responses.
+ * The schema of `organizations_UserTenantEntitlement` in responses.
  */
-export const organizations$$api_UserTenantEntitlement: JSONObject = {
+export const organizations_UserTenantEntitlement: JSONObject = {
   "properties": {
     "allocation": {
-      "$ref": "#/$defs/organizations-api_UserTenantAllocation"
+      "$ref": "#/$defs/organizations_UserTenantAllocation"
     },
     "feature": {
-      "$ref": "#/$defs/organizations-api_Feature"
+      "$ref": "#/$defs/organizations_Feature"
     }
   },
   "required": [

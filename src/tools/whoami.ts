@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { CallToolResult, McpServer, Tool } from '@modelcontextprotocol/server'
 import type { AuthProps } from '../auth/types'
+import { classified } from '../tool-errors'
 
 const TITLE = 'Current Cloudflare Identity'
 
@@ -66,7 +67,7 @@ export const WHOAMI_TOOL: Tool = {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
     type: 'object',
     properties: {
-      id: { type: 'string', minLength: 1, pattern: '\\S', description: ID_DESCRIPTION },
+      id: { type: 'string', minLength: 1, pattern: String.raw`\S`, description: ID_DESCRIPTION },
       name: { type: 'string', description: NAME_DESCRIPTION },
       email: { type: 'string', description: EMAIL_DESCRIPTION }
     },
@@ -90,7 +91,9 @@ function whoamiFor(props: AuthProps): Whoami | undefined {
   const subject = SubjectIdSchema.safeParse(
     props.type === 'user_token' ? props.user.id : props.account.id
   )
-  if (!subject.success) return undefined
+  if (!subject.success) {
+    return undefined
+  }
   return props.type === 'user_token'
     ? { id: `user:${subject.data}`, ...(props.user.email && { email: props.user.email }) }
     : { id: `account:${subject.data}`, ...(props.account.name && { name: props.account.name }) }
@@ -108,10 +111,13 @@ export function runWhoamiTool(props: AuthProps): CallToolResult {
   // OpenAI requires an error here rather than a placeholder identity.
   const whoami = whoamiFor(props)
   if (!whoami) {
-    return {
-      content: [{ type: 'text', text: 'This credential has no Cloudflare user or account ID.' }],
-      isError: true
-    }
+    return classified(
+      {
+        content: [{ type: 'text', text: 'This credential has no Cloudflare user or account ID.' }],
+        isError: true
+      },
+      'internal'
+    )
   }
   return {
     content: [{ type: 'text', text: JSON.stringify(whoami) }],

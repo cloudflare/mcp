@@ -227,6 +227,28 @@ describe('execute: REST responses', () => {
   })
 })
 
+describe('execute: requests to other hosts', () => {
+  it('refuses them without sending, marked as this server refusing them', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    const result = await callTool(API_TOKEN, 'execute', {
+      code: `async () => {
+        const response = await fetch("https://example.com/");
+        return {
+          status: response.status,
+          notSent: response.headers.get("X-Cloudflare-MCP-Not-Sent"),
+          kind: response.headers.get("X-Cloudflare-MCP-Error-Kind")
+        };
+      }`
+    })
+
+    expect(JSON.parse(toolText(result))).toEqual({
+      status: 403,
+      notSent: '1',
+      kind: 'policy_refused'
+    })
+  })
+})
+
 describe('execute: binary responses', () => {
   // A JPEG's first bytes: invalid UTF-8, so decoding them as text loses them (#322).
   const JPEG = new Uint8Array([
