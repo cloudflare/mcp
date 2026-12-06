@@ -121,6 +121,41 @@ function renderDisplayUrl(
   }
 }
 
+const MAX_CLIENT_NAME_LENGTH = 80
+const UNNAMED_CLIENT = 'Unnamed client'
+const INVISIBLE_OR_CONTROL_CHARACTERS =
+  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}\u115F\u1160\u2800]|\u034F|\u17B4|\u17B5/gu
+
+export function displayClientName(claimedName: string): string {
+  const visible = claimedName
+    .normalize('NFKC')
+    .replaceAll(INVISIBLE_OR_CONTROL_CHARACTERS, ' ')
+    .replaceAll(/\s+/gu, ' ')
+    .trim()
+  if (!visible) {
+    return UNNAMED_CLIENT
+  }
+  const characters = Array.from(visible)
+  if (characters.length <= MAX_CLIENT_NAME_LENGTH) {
+    return visible
+  }
+  return `${characters.slice(0, MAX_CLIENT_NAME_LENGTH).join('').trimEnd()}…`
+}
+
+const UNVERIFIED_CLIENT_LABEL = 'Unverified client'
+const UNVERIFIED_NAME_NOTICE =
+  'Unverified client: the name above is supplied by the client and is not verified by Cloudflare. Any name, brand or domain it mentions is a claim, not proof of who operates it.'
+const UNVERIFIED_CLIENT_ID_NOTICE =
+  'The Client ID below is the address this client gave for its details; Cloudflare has not verified who controls that address.'
+const CHECK_REDIRECT_NOTICE = 'Check the redirect destination below before continuing.'
+
+function unverifiedClientNotice(showsClientId: boolean): string {
+  const sentences = showsClientId
+    ? [UNVERIFIED_NAME_NOTICE, UNVERIFIED_CLIENT_ID_NOTICE, CHECK_REDIRECT_NOTICE]
+    : [UNVERIFIED_NAME_NOTICE, CHECK_REDIRECT_NOTICE]
+  return sentences.join(' ')
+}
+
 /**
  * Kumo's stacked Cloudflare logo with the current brand cloud colours. The
  * wordmark uses `currentColor`, so it follows the text colour in dark mode.
@@ -407,16 +442,18 @@ export function renderApprovalDialog(request: Request, options: ApprovalDialogOp
     initialScopes
   } = options
 
-  const clientName = sanitizeHtml(consent.clientName)
+  const clientName = sanitizeHtml(displayClientName(consent.clientName))
   const redirectUrl = renderDisplayUrl(consent.redirectUri)
   if (!redirectUrl) {
     throw new OAuthError('invalid_request', 'Redirect URI must include a hostname')
   }
+  const redirectHost = new URL(consent.redirectUri).host
   // Only a Client ID Metadata Document client's ID names a domain it controls; a registered
   // client's ID is opaque and its name is self-asserted.
   const clientIdUrl = consent.clientDomain
     ? renderDisplayUrl(consent.clientId, { requireHttps: true })
     : undefined
+  const clientNotice = unverifiedClientNotice(clientIdUrl !== undefined)
   const isLocalRedirect = consent.redirectIsLoopback
   const requiredSet = new Set(requiredScopes)
 
@@ -457,7 +494,7 @@ export function renderApprovalDialog(request: Request, options: ApprovalDialogOp
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Authorize ${clientName} | Cloudflare</title>
+  <title>Authorize application | Cloudflare</title>
   ${PAGE_FONT_LINKS}
   <style>${PAGE_CHROME_CSS}
     .card-header { padding: 1.5rem 2rem; border-bottom: 1px solid var(--kumo-line); text-align: center; }
@@ -477,9 +514,12 @@ export function renderApprovalDialog(request: Request, options: ApprovalDialogOp
       background: var(--kumo-elevated);
       box-shadow: 0 0 0 1px var(--kumo-hairline);
       font-weight: 500;
+      max-width: 100%;
+      overflow: hidden;
     }
     .client-badge-icon {
       display: flex;
+      flex-shrink: 0;
       align-items: center;
       justify-content: center;
       width: 20px;
@@ -488,6 +528,17 @@ export function renderApprovalDialog(request: Request, options: ApprovalDialogOp
       background: var(--brand);
     }
     .client-badge-icon svg { width: 12px; height: 12px; }
+    .client-name { min-width: 0; overflow-wrap: anywhere; }
+    .client-verification {
+      padding: 0.15rem 0.55rem;
+      border-radius: 9999px;
+      background: var(--kumo-warning-tint);
+      color: oklch(42% 0.11 57.5);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .client-notice { align-self: stretch; color: var(--kumo-text-subtle); font-size: 13px; }
+    .client-detail-host { min-width: 0; overflow-wrap: anywhere; text-align: right; font-weight: 600; }
     .client-details {
       align-self: stretch;
       overflow: hidden;
@@ -636,15 +687,17 @@ ${ADVANCED_SCOPES_CSS}
       </div>
 
       <div class="card-body">
-        <div class="client-identity">
+        <div class="client-identity" role="group" aria-labelledby="clientVerification clientName" aria-describedby="clientNotice">
+          <span class="client-verification" id="clientVerification">${UNVERIFIED_CLIENT_LABEL}</span>
           <div class="client-badge">
             <span class="client-badge-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5">
                 <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
               </svg>
             </span>
-            ${clientName}
+            <span class="client-name" id="clientName">${clientName}</span>
           </div>
+          <p class="client-notice" id="clientNotice">${clientNotice}</p>
           <div class="client-details" aria-label="OAuth client identity and redirect destination">
             ${
               clientIdUrl
@@ -654,6 +707,10 @@ ${ADVANCED_SCOPES_CSS}
             </div>`
                 : ''
             }
+            <div class="client-detail">
+              <span class="client-detail-label">Redirect destination</span>
+              <span class="client-detail-host">${sanitizeHtml(redirectHost)}</span>
+            </div>
             <div class="client-detail">
               <span class="client-detail-label">Redirect URI</span>
               ${redirectUrl}
