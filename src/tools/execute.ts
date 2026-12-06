@@ -16,8 +16,19 @@ import {
 } from '../auth/account-access'
 import type { AuthProps } from '../auth/types'
 import type { Connection } from '../api-permissions'
-import { authorize, explainRefusal, isCatalogScope } from '../api-permissions'
-import { MISSING_SCOPE_HEADER, REFUSAL_HINT_HEADER, reviewResponse } from '../api-refusals'
+import {
+  authorize,
+  explainRefusal,
+  GRAPHQL_PERMISSIONS,
+  GRAPHQL_REQUEST,
+  isCatalogScope
+} from '../api-permissions'
+import {
+  ERROR_KIND_HEADER,
+  MISSING_SCOPE_HEADER,
+  REFUSAL_HINT_HEADER,
+  reviewResponse
+} from '../api-refusals'
 import { policyRefusalHint, sameSubscription, subscriptionCreate } from '../policy-guards'
 import type { SubscriptionKey } from '../policy-guards'
 import { assetUploadAuthorization } from '../asset-upload-token'
@@ -33,6 +44,15 @@ import {
 } from '../charge-confirmation'
 import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
 import type { ScopeChallenge } from '../scope-challenge'
+import {
+  apiFailureKind,
+  classified,
+  isCodeSyntaxError,
+  isHttpStatus,
+  isToolErrorKind,
+  refusalKind
+} from '../tool-errors'
+import type { ToolErrorKind } from '../tool-errors'
 import {
   getWaitBudgetMs,
   FIRST_BACKOFF_MS,
@@ -74,12 +94,55 @@ const Evaluation = z.union([
     // The analytics permission a failed GraphQL query lacked, by dataset kind.
     graphqlRefusal: z.enum(['zone', 'account']).optional(),
     // Whether every request the code sent was a read or was refused, so rerunning repeats no change.
-    replaySafe: z.boolean()
+    replaySafe: z.boolean(),
+    // Why it failed, for metrics only: the failing request's status, the kind
+    // GlobalOutbound named (any other string is dropped), whether it was never
+    // sent, whether the code read a missing accountId, and whether the run was stopped.
+    // Code can throw its own error with any apiStatus: one that isn't an HTTP
+    // status is dropped rather than failing the whole result.
+    apiStatus: z
+      .unknown()
+      .optional()
+      .transform((status) => (isHttpStatus(status) ? status : undefined)),
+    errorKind: z
+      .string()
+      .optional()
+      .transform((kind) => (isToolErrorKind(kind) ? kind : undefined)),
+    notSent: z.boolean().optional(),
+    needsAccount: z.boolean().optional(),
+    stopped: z.boolean().optional()
   })
 ])
 
 /** The outcome of running the agent's code. */
 type Execution = z.infer<typeof Evaluation>
+
+/** Why a run failed, for metrics, from what the sandbox reported about the error its code ended with. */
+export function executionErrorKind(
+  execution: Extract<Execution, { ok: false }>,
+  connection: Connection
+): ToolErrorKind {
+  if (execution.needsAccount) {
+    return 'needs_account'
+  }
+  if (execution.stopped) {
+    return 'run_stopped'
+  }
+  if (execution.graphqlRefusal) {
+    const permissions = GRAPHQL_PERMISSIONS[execution.graphqlRefusal]
+    return refusalKind(authorize(connection, GRAPHQL_REQUEST, permissions).kind)
+  }
+  if (execution.errorKind) {
+    return execution.errorKind
+  }
+  if (execution.notSent) {
+    return 'not_sent'
+  }
+  if (execution.apiStatus !== undefined) {
+    return apiFailureKind(execution.apiStatus)
+  }
+  return 'code_error'
+}
 
 type GlobalOutboundProps = {
   apiToken: string
@@ -109,7 +172,7 @@ export class GlobalOutbound extends WorkerEntrypoint<Env, GlobalOutboundProps> {
     ) {
       return new Response('Forbidden: request is outside the Cloudflare API base URL.', {
         status: 403,
-        headers: { [NOT_SENT_HEADER]: '1' }
+        headers: { [NOT_SENT_HEADER]: '1', [ERROR_KIND_HEADER]: 'policy_refused' }
       })
     }
     const policyHint = await policyRefusalHint(request, this.ctx.props.confirmedSubscription)
@@ -123,6 +186,7 @@ export class GlobalOutbound extends WorkerEntrypoint<Env, GlobalOutboundProps> {
           status: 403,
           headers: {
             [NOT_SENT_HEADER]: '1',
+            [ERROR_KIND_HEADER]: 'policy_refused',
             ...(subscription && {
               [NEEDS_CONFIRMATION_HEADER]: reportSubscription(subscription.accountId, body)
             })
@@ -136,7 +200,7 @@ export class GlobalOutbound extends WorkerEntrypoint<Env, GlobalOutboundProps> {
     if (upload && !upload.token) {
       return new Response(
         'This endpoint requires an upload JWT. Get one from the Pages upload-token or Workers assets-upload-session endpoint, then pass it in headers: { Authorization: "Bearer <upload JWT>" }.',
-        { status: 401, headers: { [NOT_SENT_HEADER]: '1' } }
+        { status: 401, headers: { [NOT_SENT_HEADER]: '1', [ERROR_KIND_HEADER]: 'policy_refused' } }
       )
     }
 
@@ -204,7 +268,9 @@ async function runExecute(
   const accountIdPrelude = accountId
     ? `const accountId = ${JSON.stringify(accountId)};`
     : `Object.defineProperty(globalThis, "accountId", { configurable: true, get() {
-        throw new Error(${JSON.stringify(unresolvedAccountMessage)});
+        const error = new Error(${JSON.stringify(unresolvedAccountMessage)});
+        error.needsAccount = true;
+        throw error;
       } });`
 
   const worker = env.LOADER.get(workerId, () => ({
@@ -424,6 +490,12 @@ function apiError(method, path, response, body) {
     notice.hint || ""].filter(Boolean).join("\\n\\n"));
   const missingScope = response.headers.get(${JSON.stringify(MISSING_SCOPE_HEADER)});
   if (missingScope) error.missingScope = missingScope;
+  // Why it failed, for metrics: the status, and the kind GlobalOutbound named.
+  // A request this sandbox or GlobalOutbound answered itself has no Cloudflare status.
+  error.notSent = response.headers.has(${JSON.stringify(NOT_SENT_HEADER)});
+  if (!error.notSent) error.apiStatus = response.status;
+  const errorKind = response.headers.get(${JSON.stringify(ERROR_KIND_HEADER)});
+  if (errorKind) error.errorKind = errorKind;
   const needsConfirmation = response.headers.get(${JSON.stringify(NEEDS_CONFIRMATION_HEADER)});
   if (needsConfirmation) error.needsConfirmation = refusedSubscription = needsConfirmation;
   return error;
@@ -581,6 +653,8 @@ export default class CodeExecutor extends WorkerEntrypoint {
           if (graphqlErrors.length > 0 && (data.data === null || data.data === undefined)) {
             const error = new Error("GraphQL error: " + graphqlErrors.map(e => e.message).join(", "));
             error.graphqlRefusal = graphqlRefusal(graphqlErrors);
+            // A refusal comes as a 200; record it as the 403 the host explains it as.
+            error.apiStatus = error.graphqlRefusal ? 403 : response.status;
             throw error;
           }
           return data;
@@ -613,7 +687,12 @@ export default class CodeExecutor extends WorkerEntrypoint {
         needsConfirmation: typeof err?.needsConfirmation === "string" ? err.needsConfirmation : undefined,
         graphqlRefusal: err?.graphqlRefusal === "zone" || err?.graphqlRefusal === "account" ? err.graphqlRefusal : undefined,
         replaySafe: sentRequests.every(({ read, status }) => read || status === 401 || status === 403),
-        rateLimits: rateLimitStats
+        rateLimits: rateLimitStats,
+        apiStatus: typeof err?.apiStatus === "number" ? err.apiStatus : undefined,
+        errorKind: typeof err?.errorKind === "string" ? err.errorKind : undefined,
+        notSent: err?.notSent === true,
+        needsAccount: err?.needsAccount === true,
+        stopped: runIsStopped
       };
     }
   }
@@ -666,15 +745,6 @@ function challengeableScope(
   return isCatalogScope(scope) && !connection.scopes.includes(scope) ? scope : undefined
 }
 
-/** The GraphQL Analytics API, which the spec doesn't list. */
-const GRAPHQL_REQUEST = { method: 'POST', path: '/graphql' }
-
-/** The permission each kind of GraphQL dataset needs. */
-const GRAPHQL_PERMISSIONS = {
-  zone: ['Analytics Read'],
-  account: ['Account Analytics Read']
-} as const
-
 /**
  * The account in the path of the refused request a failure names, such as
  * `GET /accounts/<id>/workers/scripts returned HTTP 403`. The sandbox writes
@@ -688,24 +758,30 @@ function refusedAccountId(message: string): string | undefined {
  * Description for the `execute` tool: the Cloudflare type declarations, how
  * `accountId` is resolved, and a multipart Worker-upload example.
  *
+ * It describes what the tool does and never addresses the model: no "must",
+ * "first", "do not" or "stop", and nothing about confirmation or authorization
+ * flows the server enforces anyway. ChatGPT's safety classifier flagged the
+ * imperative wording as a suspicious instruction on read-only calls.
+ *
  * It is the same for every session. MCP clients cache tool metadata and may
  * serve one user's tool list to another, so nothing here may depend on the
  * token: no account ids or names, and no branching on token shape.
  */
-const EXECUTE_TOOL_DESCRIPTION = `Execute JavaScript code that can read, create, update, or delete resources through the Cloudflare API. First use the 'search' tool to find the right endpoints, then write code using the cloudflare.request() function.
+export const EXECUTE_TOOL_DESCRIPTION = `Runs JavaScript against the Cloudflare API, which can read, create, update or delete resources. Endpoints and their parameters come from the 'search' tool; this tool calls them with cloudflare.request().
 
-Available in your code:
+The code is an async arrow function, and its return value is the result.
+
+Available in the code:
 ${CLOUDFLARE_TYPES}
-// accountId is the account_id tool argument when passed; otherwise the session's account when it is authorized for exactly one. Reading it when neither applies throws an error.
+// accountId is the account_id tool argument when given, otherwise the session's account when it is authorized for exactly one. Reading it when neither applies throws an error.
 
-When the session has access to multiple accounts, pass account_id. ${ACCOUNT_DISCOVERY_DESCRIPTION}
+account_id selects the account when the session has access to more than one. ${ACCOUNT_DISCOVERY_DESCRIPTION}
 
-To turn on a product for an account, such as R2, create an account subscription: POST /accounts/{account_id}/subscriptions with body { rate_plan: { id } }. Rate plan IDs include r2_paid (R2 Storage) and teams_free (Zero Trust). Only plans with no base charge can be created. The server asks the user to confirm first.
+An account subscription turns on a product for an account, such as R2: POST /accounts/{account_id}/subscriptions with body { rate_plan: { id } }. Rate plan IDs include r2_paid (R2 Storage) and teams_free (Zero Trust). Plans with a base charge can't be created this way.
 
-Your code must be an async arrow function that returns the result.
-A failed request throws an Error naming the method, path, HTTP status and Cloudflare's errors. For HTTP 401/403 on a request using the MCP connection, it also says which permission the endpoint needs and whether reconnecting will help. Requests slow down by themselves near a rate limit. For HTTP 429 the error says how long Cloudflare asks to wait; until then, requests under the same limit are not sent and throw too, so stop instead of catching and continuing.
+A failed request throws an Error with the method, path, HTTP status and Cloudflare's errors. For HTTP 401/403 on a request using the MCP connection, it also names the permission the endpoint needs. Requests are paced near a rate limit. After HTTP 429 the error gives how long Cloudflare asks to wait, and until then requests under the same limit throw without being sent.
 
-For static assets, first get a JWT using the Pages project's GET upload-token or the Worker's POST assets-upload-session endpoint. Pass that JWT in headers: { Authorization: "Bearer <upload JWT>" } only to the Pages asset POSTs (check-missing, upload, upsert-hashes) or the Workers assets/upload POST (multipart FormData with query: { base64: true }). Do not pass the JWT as authorization when creating a deployment or Worker version; the Workers upload completion JWT goes in version metadata at assets.jwt. An upload JWT refusal is not an MCP OAuth scope challenge.
+Static asset uploads use an upload JWT from the Pages project's GET upload-token or the Worker's POST assets-upload-session endpoint. The Pages asset POSTs (check-missing, upload, upsert-hashes) and the Workers assets/upload POST (multipart FormData with query: { base64: true }) take it in headers: { Authorization: "Bearer <upload JWT>" }. Deployments and Worker versions use the session's authorization, and the Workers upload completion JWT goes in version metadata at assets.jwt.
 
 Example: Worker with bindings (a multipart/form-data upload):
 async () => {
@@ -769,7 +845,7 @@ export function registerExecuteTool(
         // A retry carries the user's answer about the subscription the code creates.
         const answered = answeredSubscription(ctx)
         if (answered?.confirmation === 'declined') {
-          return formatError(DECLINED_HINT)
+          return formatError(DECLINED_HINT, 'declined')
         }
         const confirmed = answered?.confirmation === 'confirmed' ? answered.subscription : undefined
 
@@ -802,7 +878,8 @@ export function registerExecuteTool(
           return { content: [{ type: 'text', text }] }
         }
 
-        const failure = formatError(execution.message)
+        const kind = executionErrorKind(execution, connection)
+        const failure = formatError(execution.message, kind, execution.apiStatus)
         const pathAccount = account_id ? undefined : refusedAccountId(execution.message)
         const hint = account_id
           ? unknownAccountHint(props, account_id)
@@ -842,11 +919,18 @@ export function registerExecuteTool(
           return failure
         }
         const challenge = scopeChallenge.require(scope)
-        return challenge
-          ? { ...failure, _meta: { [WWW_AUTHENTICATE_META_KEY]: [challenge] } }
-          : failure
+        if (!challenge) {
+          return failure
+        }
+        return classified(
+          { ...failure, _meta: { [WWW_AUTHENTICATE_META_KEY]: [challenge] } },
+          kind,
+          execution.apiStatus
+        )
       } catch (error) {
-        const failure = formatError(error)
+        // Code that doesn't parse fails here, before the sandbox can catch it.
+        const kind = isCodeSyntaxError(error) ? 'code_error' : 'internal'
+        const failure = formatError(error, kind)
         const hint = account_id ? unknownAccountHint(props, account_id) : ''
         if (hint) {
           failure.content[0].text += `\n\n${hint}`

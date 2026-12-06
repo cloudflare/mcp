@@ -16,7 +16,8 @@ describe('computeRetryDelay', () => {
     backoffFactor: 2,
     maxDelayMs: 30_000,
     jitter: false,
-    retryRateLimited: true
+    retryRateLimited: true,
+    retryNetworkErrors: true
   }
 
   it('computes exponential delays without jitter', () => {
@@ -292,6 +293,34 @@ describe('fetchWithRetry', () => {
     ).rejects.toThrow(TypeError)
 
     // 1 initial + 1 retry = 2 total
+    expect(api.calls()).toBe(2)
+  })
+
+  it('sends a request once and rethrows a network error without retrying, when told the request may have landed', async () => {
+    const api = respondInSequence(TEST_URL, 'network', 200)
+
+    const failure = await fetchWithRetry(
+      TEST_URL,
+      { method: 'POST', body: '{}' },
+      { maxRetries: 3, baseDelayMs: 10, jitter: false, retryNetworkErrors: false }
+    ).catch((error: unknown) => error)
+
+    expect(failure).toBeInstanceOf(TypeError)
+    expect(api.calls()).toBe(1)
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('not retried'))
+  })
+
+  it('does not retry a network error after a 429 retry either, when told the request may have landed', async () => {
+    const api = respondInSequence(TEST_URL, 429, 'network', 200)
+
+    const failure = await fetchWithRetry(
+      TEST_URL,
+      { method: 'POST', body: '{}' },
+      { maxRetries: 3, baseDelayMs: 10, jitter: false, retryNetworkErrors: false }
+    ).catch((error: unknown) => error)
+
+    // The 429 is retried (nothing landed); the network error on the retry is not.
+    expect(failure).toBeInstanceOf(TypeError)
     expect(api.calls()).toBe(2)
   })
 

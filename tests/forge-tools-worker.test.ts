@@ -16,6 +16,7 @@ import {
   toolText
 } from './helpers/mcp'
 import { server } from './setup/msw'
+import { MCP_APP_TOOLS } from '../src/mcp-apps/registry'
 
 /**
  * The generated direct tools at /mcp?codemode=false,
@@ -68,12 +69,13 @@ afterEach(async () => {
 })
 
 describe('generated direct tools (?codemode=false)', () => {
-  it('lists docs, whoami and every generated tool, without their request code or response schemas', async () => {
+  it('lists the local tools and every generated tool, without their request code or response schemas', async () => {
     const tools = await listForgeTools(ACCOUNT_TOKEN)
 
     expect(tools.map((tool) => tool.name)).toEqual([
       'docs',
       'whoami',
+      ...MCP_APP_TOOLS.map((tool) => tool.name),
       ...generatedTools.map((tool) => tool.name)
     ])
     const d1 = tools.find((tool) => tool.name === 'd1_list')!
@@ -213,6 +215,53 @@ describe('generated direct tools (?codemode=false)', () => {
 
     expect(result.result?.isError).toBeFalsy()
     expect(body).toEqual({ name: 'prod', primary_location_hint: 'weur' })
+  })
+
+  it('sends a POST once when the network fails, since it may have created the resource', async () => {
+    let calls = 0
+    server.use(
+      http.post(`${API_BASE}/accounts/${ACCOUNT_ID}/d1/database`, () => {
+        calls++
+        return HttpResponse.error()
+      })
+    )
+
+    const result = await callForgeTool(ACCOUNT_TOKEN, 'd1_create', {
+      body: { name: 'prod' }
+    })
+
+    expect(calls).toBe(1)
+    expect(result.result?.isError).toBe(true)
+  })
+
+  it('sends a DELETE again after a network error, unless an App view writes with the tool', async () => {
+    let d1 = 0
+    let alerting = 0
+    server.use(
+      http.delete(`${API_BASE}/accounts/${ACCOUNT_ID}/d1/database/db-1`, () => {
+        d1++
+        return d1 === 1 ? HttpResponse.error() : HttpResponse.json(cfSuccess(null))
+      }),
+      http.delete(`${API_BASE}/accounts/${ACCOUNT_ID}/alerting/v3/policies/p-1`, () => {
+        alerting++
+        return HttpResponse.error()
+      })
+    )
+
+    // Any other DELETE is resent, as before (#453).
+    const deleted = await callForgeTool(ACCOUNT_TOKEN, 'd1_delete', {
+      path: { database_id: 'db-1' }
+    })
+    // The threshold alert card reads its Undo's answer: a resent DELETE would answer 404 for a
+    // policy it did delete, so an App's write tool is sent once (resendsAfterNetworkError).
+    const undone = await callForgeTool(ACCOUNT_TOKEN, 'alerting_policies_delete', {
+      path: { policy_id: 'p-1' }
+    })
+
+    expect(d1).toBe(2)
+    expect(deleted.result?.isError).toBeFalsy()
+    expect(alerting).toBe(1)
+    expect(undone.result?.isError).toBe(true)
   })
 
   it('fills in the account for a merged path called with accounts, and needs the ID for zones', async () => {
@@ -451,7 +500,13 @@ describe('generated direct tools (?codemode=false)', () => {
     const codemode = (await listTools(ACCOUNT_TOKEN, MCP_URL)).map((t) => t.name)
 
     expect(direct).toContain('d1_list')
-    expect(codemode).toEqual(['docs', 'search', 'execute', 'whoami'])
+    expect(codemode).toEqual([
+      'docs',
+      'search',
+      'execute',
+      'whoami',
+      ...MCP_APP_TOOLS.map((tool) => tool.name)
+    ])
   })
 
   describe('results', () => {
@@ -515,6 +570,7 @@ describe('generated direct tools (?codemode=false)', () => {
       expect(tools.filter((tool) => tool.outputSchema).map((tool) => tool.name)).toEqual([
         'docs',
         'whoami',
+        ...MCP_APP_TOOLS.map((tool) => tool.name),
         ...withOutput
       ])
     })
@@ -528,7 +584,7 @@ describe('generated direct tools (?codemode=false)', () => {
 
       expect(tools.length).toBeGreaterThan(0)
       const named = tools.filter((tool) => tool.outputSchema).map((tool) => tool.name)
-      expect(named.filter((name) => name !== 'docs' && name !== 'whoami')).toEqual([])
+      expect(named).toEqual(['docs', 'whoami', ...MCP_APP_TOOLS.map((tool) => tool.name)])
     })
 
     describe('calls', () => {
