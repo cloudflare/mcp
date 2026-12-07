@@ -98,19 +98,13 @@ export class EventApi {
    * briefly share a name while a signing secret rotates.
    */
   async findAll(path: string, name: string): Promise<Array<string>> {
-    const ids: Array<string> = []
-    for (let page = 1; page <= 100; page++) {
-      const envelope = await this.request(`${path}?page=${page}&per_page=100`)
-      const resources = z.array(Resource).parse(envelope.result)
-      ids.push(...resources.filter((resource) => resource.name === name).map(({ id }) => id))
-      if (!envelope.result_info?.total_pages || page >= envelope.result_info.total_pages) {
-        return ids
-      }
-    }
-    throw new EventApiError(503)
+    return z
+      .array(Resource)
+      .parse(await this.list(path))
+      .filter((resource) => resource.name === name)
+      .map(({ id }) => id)
   }
 
-  /** Every item of a paged list, unparsed, so a caller can skip the ones it does not recognise. */
   async list(path: string): Promise<Array<unknown>> {
     const items: Array<unknown> = []
     for (let page = 1; page <= 100; page++) {

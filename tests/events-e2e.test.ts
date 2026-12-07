@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AUTOMATIONS, POLICIES, WEBHOOKS } from '../src/events/api'
 import { USER_AGENT } from '../src/constants'
-import { SWEEP_GRACE_MS, SWEEP_LIMIT, managedName } from '../src/events/service'
+import { SWEEP_GRACE_MS, MOST_REMOVED_PER_SWEEP, managedName } from '../src/events/service'
 import { decryptState, encryptState } from '../src/events/state'
 import { API_BASE, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
@@ -62,10 +62,6 @@ interface SeededSubscription {
   automationId: string
 }
 
-/**
- * Put a subscription's policy, destination and automation straight into the
- * simulated account, as an earlier subscribe would have left them.
- */
 async function seedSubscription(
   n: number,
   options: {
@@ -124,8 +120,7 @@ type SweepLog = Record<
   number
 >
 
-/** The sweep runs in `waitUntil` after the answer, so wait for its one log line. */
-async function sweepLog(log: { mock: { calls: unknown[][] } }): Promise<SweepLog> {
+async function awaitSweepLog(log: { mock: { calls: unknown[][] } }): Promise<SweepLog> {
   return vi.waitFor(() => {
     const line = log.mock.calls
       .map(([value]) => String(value))
@@ -795,7 +790,7 @@ describe('sweeping expired subscriptions', () => {
       delivery: { ...params.delivery, url: otherCallbackUrl }
     })
     expect(second.error).toBeUndefined()
-    expect(await sweepLog(log)).toEqual({
+    expect(await awaitSweepLog(log)).toEqual({
       candidates: 1,
       expired: 1,
       removed: 1,
@@ -815,8 +810,8 @@ describe('sweeping expired subscriptions', () => {
 
   it('leaves what it cannot prove is expired and owned by the caller', async () => {
     const log = vi.spyOn(console, 'log')
-    const first = await rpc('events/subscribe', params)
-    const expiry = Date.parse(first.result!.refreshBefore!)
+    const withinGrace = await rpc('events/subscribe', params)
+    const expiry = Date.parse(withinGrace.result!.refreshBefore!)
     moveClockTo(expiry + SWEEP_GRACE_MS - 1)
     const foreign = await seedSubscription(1, { principal: 'account:someone-else', expiresAt: 1 })
     const unreadable = await seedSubscription(2, { expiresAt: 1, description: 'not encrypted' })
@@ -825,13 +820,12 @@ describe('sweeping expired subscriptions', () => {
       expiresAt: 1,
       name: `MCP Events ${'SUB_'.padEnd(68, 'A')}`
     })
-    const second = await rpc('events/subscribe', {
+    const current = await rpc('events/subscribe', {
       ...params,
       delivery: { ...params.delivery, url: otherCallbackUrl }
     })
-    expect(second.error).toBeUndefined()
-    // The first expired a millisecond short of the grace, the second is the call's own.
-    expect(await sweepLog(log)).toEqual({
+    expect(current.error).toBeUndefined()
+    expect(await awaitSweepLog(log)).toEqual({
       candidates: 3,
       expired: 0,
       removed: 0,
@@ -851,7 +845,7 @@ describe('sweeping expired subscriptions', () => {
     moveClockTo(Date.parse(first.result!.refreshBefore!) + SWEEP_GRACE_MS)
     const result = await rpc('events/unsubscribe', unsubscribeParams(otherCallbackUrl))
     expect(result.error).toBeUndefined()
-    expect(await sweepLog(log)).toMatchObject({ candidates: 1, expired: 1, removed: 1 })
+    expect(await awaitSweepLog(log)).toMatchObject({ candidates: 1, expired: 1, removed: 1 })
     expect([...resources.values()].every((collection) => collection.size === 0)).toBe(true)
   })
 
@@ -873,8 +867,7 @@ describe('sweeping expired subscriptions', () => {
     const newer = await seedSubscription(2, { expiresAt: 2_000 })
     failNext = `DELETE ${AUTOMATIONS}`
     expect((await rpc('events/subscribe', params)).error).toBeUndefined()
-    expect(await sweepLog(log)).toMatchObject({ expired: 2, removed: 1, failed: 1 })
-    // Oldest first: it failed at its automation after the policy was disabled.
+    expect(await awaitSweepLog(log)).toMatchObject({ expired: 2, removed: 1, failed: 1 })
     expect(isSeeded(older)).toEqual([true, true, true])
     expect(records(POLICIES).get(older.policyId)!.enabled).toBe(false)
     expect(isSeeded(newer)).toEqual([false, false, false])
@@ -883,26 +876,25 @@ describe('sweeping expired subscriptions', () => {
   it('removes at most ten per call, oldest first, and the rest on the next call', async () => {
     const log = vi.spyOn(console, 'log')
     const seeded: Array<SeededSubscription> = []
-    for (let n = 1; n <= SWEEP_LIMIT + 2; n++) {
+    for (let n = 1; n <= MOST_REMOVED_PER_SWEEP + 2; n++) {
       seeded.push(await seedSubscription(n, { expiresAt: n * 1_000 }))
     }
     expect((await rpc('events/subscribe', params)).error).toBeUndefined()
-    expect(await sweepLog(log)).toMatchObject({ candidates: 12, expired: 12, removed: 10 })
+    expect(await awaitSweepLog(log)).toMatchObject({ candidates: 12, expired: 12, removed: 10 })
     expect(seeded.map((subscription) => isSeeded(subscription)[0])).toEqual([
-      ...Array(SWEEP_LIMIT).fill(false),
+      ...Array(MOST_REMOVED_PER_SWEEP).fill(false),
       true,
       true
     ])
     log.mockClear()
     expect((await rpc('events/subscribe', params)).error).toBeUndefined()
-    expect(await sweepLog(log)).toMatchObject({ candidates: 2, removed: 2 })
+    expect(await awaitSweepLog(log)).toMatchObject({ candidates: 2, removed: 2 })
     expect(records(POLICIES).size).toBe(1)
   })
 
   it('leaves a subscription a refresh extended after the sweep listed it', async () => {
     const log = vi.spyOn(console, 'log')
     const seeded = await seedSubscription(1, { expiresAt: 1_000 })
-    // Another isolate refreshes it between the listing and the fresh read.
     const refreshed = await encryptState(env, `policy:${seeded.id}`, {
       version: 2,
       id: seeded.id,
@@ -921,7 +913,7 @@ describe('sweeping expired subscriptions', () => {
       )
     )
     expect((await rpc('events/subscribe', params)).error).toBeUndefined()
-    expect(await sweepLog(log)).toMatchObject({ expired: 1, removed: 0, failed: 0 })
+    expect(await awaitSweepLog(log)).toMatchObject({ expired: 1, removed: 0, failed: 0 })
     expect(isSeeded(seeded)).toEqual([true, true, true])
   })
 
@@ -935,6 +927,6 @@ describe('sweeping expired subscriptions', () => {
       )
     )
     expect((await rpc('events/subscribe', params)).error).toBeUndefined()
-    expect(await sweepLog(log)).toMatchObject({ expired: 1, removed: 0, failed: 0 })
+    expect(await awaitSweepLog(log)).toMatchObject({ expired: 1, removed: 0, failed: 0 })
   })
 })
