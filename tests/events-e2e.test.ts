@@ -425,6 +425,75 @@ describe('MCP Events through the real Worker', () => {
     expect(deliveries).toHaveLength(1)
   })
 
+  it('records a subscribe, a list and an unsubscribe as mcp_events_call events', async () => {
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    await rpc('events/list')
+    await rpc('events/subscribe', params)
+    await rpc('events/unsubscribe', { ...params, delivery: { url: params.delivery.url } })
+    const calls = dataPoints(write, 'mcp_events_call').map(({ blobs, doubles }) => ({
+      method: blobs?.[3],
+      client: blobs?.slice(4, 10),
+      error: blobs?.slice(10, 12),
+      eventName: blobs?.[12],
+      doubles
+    }))
+    const client = ['cloudflare-mcp-tests', '1.0.0', null, '2026-07-28', 'codemode', 'direct']
+    expect(calls).toEqual([
+      { method: 'events/list', client, error: [null, null], eventName: null, doubles: [0, 0] },
+      {
+        method: 'events/subscribe',
+        client,
+        error: [null, null],
+        eventName: params.name,
+        doubles: [0, 0]
+      },
+      {
+        method: 'events/unsubscribe',
+        client,
+        error: [null, null],
+        eventName: params.name,
+        doubles: [0, 0]
+      }
+    ])
+  })
+
+  it('records why an events method failed', async () => {
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    rejectVerification = true
+    await rpc('events/subscribe', params)
+    rejectVerification = false
+    await rpc('events/subscribe', { ...params, name: 'cloudflare.alert.http_alert_origin_error' })
+    failNext = `POST ${AUTOMATIONS}`
+    await rpc('events/subscribe', params)
+    await rpc('events/subscribe', params)
+    policyReadStatus = 403
+    await rpc('events/subscribe', params)
+    const failures = dataPoints(write, 'mcp_events_call')
+      .filter(({ blobs }) => blobs?.[10])
+      .map(({ blobs, doubles }) => ({
+        kind: blobs?.[10],
+        reason: blobs?.[11],
+        eventName: blobs?.[12],
+        doubles
+      }))
+    expect(failures).toEqual([
+      {
+        kind: 'callback_endpoint',
+        reason: 'challenge_failed',
+        eventName: params.name,
+        doubles: [-32_015, 0]
+      },
+      {
+        kind: 'not_found',
+        reason: null,
+        eventName: 'cloudflare.alert.http_alert_origin_error',
+        doubles: [-32_011, 0]
+      },
+      { kind: 'api_error', reason: null, eventName: params.name, doubles: [-32_603, 503] },
+      { kind: 'forbidden', reason: null, eventName: params.name, doubles: [-32_012, 403] }
+    ])
+  })
+
   it('records a delivered alert as an mcp_events_callback event', async () => {
     const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
     const subscribed = await rpc('events/subscribe', params)

@@ -58,6 +58,23 @@
  *             (arrays past 25 items unchecked, or too large to count)
  * No blob holds a response value: those are customer data.
  *
+ * `mcp_events_call` (one per `events/list`, `events/subscribe` and
+ * `events/unsubscribe` request, see `src/events/methods.ts`) takes the
+ * `tool_call` slots, with the method as the name:
+ *   blob3   = userId (user tokens only)
+ *   blob4   = method (`events/list` | `events/subscribe` | `events/unsubscribe`)
+ *   blob5–blob10 = the client, exactly as `tool_call` (null where unknown)
+ *   blob11  = error kind (`not_found`, `forbidden`, `callback_endpoint`,
+ *             `api_error`, `internal`, see {@link EventsCallError}), null on success
+ *   blob12  = the callback failure reason, for `callback_endpoint` only
+ *             (`connection_refused`, `timeout`, `tls_error`, `http_4xx`,
+ *             `http_5xx`, `challenge_failed`)
+ *   blob13  = event name (`cloudflare.alert.…`, up to 128 characters) for
+ *             subscribe and unsubscribe, null for list
+ *   double1 = JSON-RPC error code (`-32011`, `-32012`, `-32015`, `-32603`), 0 on success
+ *   double2 = HTTP status of the Cloudflare API answer that failed it, else 0
+ * Params the SDK rejects before the handler runs are not recorded.
+ *
  * `mcp_events_callback` (one per request ANS makes to `/events/ans/{id}`, see
  * `src/events/callback.ts`) has no user:
  *   blob3   = null
@@ -91,6 +108,7 @@ import {
 import type { McpServer, ServerContext } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import type { AuthProps } from './auth/types'
+import type { CallbackFailureReason } from './events/ans-bridge'
 import type { CallbackOutcome } from './events/callback-outcome'
 import { SERVER_INFO } from './constants'
 import type { ServerInfo } from './constants'
@@ -101,6 +119,7 @@ export enum MetricsEventIndexId {
   AUTH_USER = 'auth_user',
   TOOL_CALL = 'tool_call',
   RESPONSE_SCHEMA_MISMATCH = 'response_schema_mismatch',
+  MCP_EVENTS_CALL = 'mcp_events_call',
   MCP_EVENTS_CALLBACK = 'mcp_events_callback'
 }
 
@@ -332,6 +351,62 @@ export class ResponseSchemaMismatch extends MetricsEvent {
   }
 }
 
+/** The MCP Events methods a client calls, as recorded in `mcp_events_call`. */
+export type EventsMethod = 'events/list' | 'events/subscribe' | 'events/unsubscribe'
+
+/** Why an MCP Events method failed, one variant per way `src/events/methods.ts` maps an error. */
+export type EventsCallError =
+  | { readonly kind: 'not_found' }
+  | { readonly kind: 'forbidden'; readonly status?: number }
+  | { readonly kind: 'callback_endpoint'; readonly reason: CallbackFailureReason }
+  | { readonly kind: 'api_error'; readonly status: number }
+  | { readonly kind: 'internal' }
+
+export interface McpEventsCallFields {
+  userId?: string
+  method: EventsMethod
+  client?: ToolCallClient
+  /** The event the call names; `events/list` names none. */
+  eventName?: string
+  /** Why the call failed, with the JSON-RPC code it answered; absent on success. */
+  failure?: { readonly error: EventsCallError; readonly code: number }
+}
+
+const MAX_EVENT_NAME = 128
+
+export class McpEventsCall extends MetricsEvent {
+  constructor(private call: McpEventsCallFields) {
+    super()
+  }
+
+  toDataPoint(): AnalyticsEngineDataPoint {
+    const { call } = this
+    const { client, failure } = call
+    const error = failure?.error
+    return {
+      indexes: [MetricsEventIndexId.MCP_EVENTS_CALL],
+      // Blobs are positional: every slot is named, so a success still fills blob11-blob13.
+      blobs: this.mapBlobs({
+        blob3: call.userId,
+        blob4: call.method,
+        blob5: client?.name,
+        blob6: client?.version,
+        blob7: client?.userAgent,
+        blob8: client?.protocol,
+        blob9: client?.mode,
+        blob10: client?.connection,
+        blob11: error?.kind,
+        blob12: error?.kind === 'callback_endpoint' ? error.reason : undefined,
+        blob13: call.eventName?.slice(0, MAX_EVENT_NAME)
+      }),
+      doubles: this.mapDoubles({
+        double1: failure?.code ?? 0,
+        double2: error && 'status' in error ? (error.status ?? 0) : 0
+      })
+    }
+  }
+}
+
 export interface McpEventsCallbackFields {
   outcome: CallbackOutcome['outcome']
   detail?: CallbackOutcome['detail']
@@ -517,6 +592,16 @@ export function recordResponseSchemaMismatch(
 ): void {
   const metrics = new MetricsTracker(env.MCP_METRICS, SERVER_INFO)
   metrics.logEvent(new ResponseSchemaMismatch({ ...mismatch, userId: userIdFromProps(props) }))
+}
+
+/** Record one `events/*` method call, and why it failed. */
+export function recordMcpEventsCall(
+  props: AuthProps,
+  call: Omit<McpEventsCallFields, 'userId'>
+): void {
+  new MetricsTracker(env.MCP_METRICS, SERVER_INFO).logEvent(
+    new McpEventsCall({ ...call, userId: userIdFromProps(props) })
+  )
 }
 
 /** Record one request ANS made to a subscription's callback endpoint. */
