@@ -45,7 +45,8 @@ function fits(field: SchemaField, value: unknown): boolean {
 function expectMatchesSchema(row: ApiRequestRow): void {
   expect(Object.keys(row).sort()).toEqual(schema.fields.map(({ name }) => name).sort())
   for (const field of schema.fields) {
-    const value: unknown = (row as unknown as Record<string, unknown>)[field.name]
+    const entries: Record<string, unknown> = { ...row }
+    const value = entries[field.name]
     expect(fits(field, value), `${field.name} = ${String(value)} is not ${field.type}`).toBe(true)
   }
 }
@@ -54,7 +55,24 @@ function expectMatchesSchema(row: ApiRequestRow): void {
 // ("The RPC receiver does not implement the method apply"), and miniflare's
 // pipeline accepts and discards records anyway.
 function spyOnSink() {
-  return vi.spyOn(env.API_REQUESTS!, 'send').mockResolvedValue(undefined)
+  const binding = env.API_REQUESTS
+  if (!binding) {
+    throw new Error(
+      'API_REQUESTS binding missing: vitest.config.ts should add it to the test Worker'
+    )
+  }
+  return vi.spyOn(binding, 'send').mockResolvedValue(undefined)
+}
+
+/** Run `body` with the `API_REQUESTS` binding removed, as in production until the streams exist. */
+async function withoutBinding(body: () => Promise<void>): Promise<void> {
+  const binding = env.API_REQUESTS
+  Object.defineProperty(env, 'API_REQUESTS', { value: undefined, configurable: true })
+  try {
+    await body()
+  } finally {
+    Object.defineProperty(env, 'API_REQUESTS', { value: binding, configurable: true })
+  }
 }
 
 let sent: ReturnType<typeof spyOnSink>
@@ -239,10 +257,8 @@ describe('execute', () => {
   it('records nothing, and fails nothing, without the binding', async () => {
     mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
     server.use(http.get(`${API_BASE}/zones`, () => HttpResponse.json(cfSuccess([{ id: 'z1' }]))))
-    const binding = env.API_REQUESTS
-    Object.defineProperty(env, 'API_REQUESTS', { value: undefined, configurable: true })
 
-    try {
+    await withoutBinding(async () => {
       const result = await callTool(API_TOKEN, 'execute', {
         code: `async () => cloudflare.request({ method: "GET", path: "/zones" })`
       })
@@ -250,9 +266,19 @@ describe('execute', () => {
       expect(result.result?.isError).toBeFalsy()
       expect(toolText(result)).toContain('z1')
       expect(sent).not.toHaveBeenCalled()
-    } finally {
-      Object.defineProperty(env, 'API_REQUESTS', { value: binding, configurable: true })
-    }
+    })
+  })
+
+  it('records no row for a request that fails with a network error', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    server.use(http.get(`${API_BASE}/zones`, () => HttpResponse.error()))
+
+    const result = await callTool(API_TOKEN, 'execute', {
+      code: `async () => cloudflare.request({ method: "GET", path: "/zones" })`
+    })
+
+    expect(result.result?.isError).toBe(true)
+    expect(sent).not.toHaveBeenCalled()
   })
 })
 
@@ -342,6 +368,29 @@ describe('direct tools', () => {
 
     expect(result.result?.isError).toBe(true)
     expect(sentRowsMatchingSchema()).toEqual([])
+  })
+
+  it('records no row for a request that fails with a network error', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    server.use(
+      http.post(`${API_BASE}/accounts/${ACCOUNT_ID}/d1/database`, () => HttpResponse.error())
+    )
+
+    const result = await callDirect('d1_create', { body: { name: 'prod' } })
+
+    expect(result.result?.isError).toBe(true)
+    expect(sent).not.toHaveBeenCalled()
+  })
+
+  it('records nothing, and fails nothing, without the binding', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+
+    await withoutBinding(async () => {
+      const result = await callDirect('accounts_list', {})
+
+      expect(result.result?.isError).toBeFalsy()
+      expect(sent).not.toHaveBeenCalled()
+    })
   })
 
   it('leaves the tool result as it is when the send rejects', async () => {
