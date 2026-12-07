@@ -1,0 +1,55 @@
+import type { CallToolResult, Tool as SdkTool } from '@modelcontextprotocol/server'
+import type { HandleContext } from './context.js'
+import type { Infer, JsonSchema, Schema } from './schema.js'
+
+/**
+ * A tool the model can call. Define one with {@link tool}, or get many from a
+ * {@link Source}. `Tool` without type arguments is any tool.
+ *
+ * `name` is 1 to 128 characters from `A-Z a-z 0-9 _ - .`, unique within the
+ * server. Clients see it with its optional `title`, `description`,
+ * `annotations` (such as `readOnlyHint`), `icons` and `_meta`.
+ */
+export interface Tool<
+  Input extends Schema = Schema,
+  Output extends Schema = Schema
+> extends Readonly<
+  Pick<SdkTool, 'name' | 'title' | 'description' | 'annotations' | 'icons' | '_meta'>
+> {
+  /**
+   * The arguments the tool takes, as an object schema. The server checks
+   * arguments against it before `handle` runs, and sends invalid ones back to
+   * the model as an error result. Without it, the tool takes any object.
+   */
+  readonly inputSchema?: Input
+  /** The shape of the `structuredContent` the tool returns, as an object schema. */
+  readonly outputSchema?: Output
+  /**
+   * Runs the tool with validated arguments. If it throws an error, the model
+   * gets an error result with the error's message.
+   *
+   * MCP allows `401` and `403` responses to challenge for credentials. To support these use cases
+   * and potentially more, call can throw a `Response`. The `Response` will be sent to the client as-is.
+   */
+  handle(args: Infer<Input>, context: HandleContext): CallToolResult | Promise<CallToolResult>
+}
+
+/**
+ * Defines a tool. With a Standard Schema such as a zod object as its
+ * `inputSchema`, `handle` receives arguments of that schema's type. With a
+ * JSON Schema object, they're a plain object.
+ *
+ * @example
+ * ```ts
+ * const add = tool({
+ *   name: 'add',
+ *   inputSchema: z.object({ a: z.number(), b: z.number() }),
+ *   handle: ({ a, b }) => ({ content: [{ type: 'text', text: String(a + b) }] })
+ * })
+ * ```
+ */
+export function tool<Input extends Schema = JsonSchema, Output extends Schema = JsonSchema>(
+  spec: Tool<Input, Output>
+): Tool {
+  return spec
+}

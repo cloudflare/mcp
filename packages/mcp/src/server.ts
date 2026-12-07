@@ -1,0 +1,520 @@
+import {
+  McpServer,
+  ProtocolError,
+  ProtocolErrorCode,
+  ResourceNotFoundError,
+  UriTemplate,
+  WebStandardStreamableHTTPServerTransport,
+  createMcpHandler,
+  isLegacyRequest
+} from '@modelcontextprotocol/server'
+import type {
+  CallToolResult,
+  GetPromptResult,
+  Icon,
+  Implementation,
+  Prompt as SdkPrompt,
+  PromptArgument,
+  ReadResourceResult,
+  Resource as SdkResource,
+  ResourceTemplateType,
+  ServerCapabilities,
+  ServerOptions as SdkServerOptions,
+  Tool as SdkTool
+} from '@modelcontextprotocol/server'
+import { handleContext, createContext } from './context.js'
+import type { HandleContext, Context } from './context.js'
+import type { Prompt } from './prompt.js'
+import type { Resource, ResourceTemplate } from './resource.js'
+import { lazyValidator, toJsonSchema } from './schema.js'
+import type { JsonSchema, Validation } from './schema.js'
+import type { Source } from './source.js'
+import type { Tool } from './tool.js'
+
+/**
+ * Options for {@link createServer}. They set what the server tells clients
+ * about itself and the tools, resources and prompts it serves. Those in
+ * `sources` come after the options' own.
+ */
+export interface ServerOptions extends Source {
+  /** The server's name, reported to clients. */
+  readonly name: string
+  /** The server's version, reported to clients. */
+  readonly version: string
+  /** A display name for the server. */
+  readonly title?: string
+  /** How to use the server. Clients may add it to the model's context. */
+  readonly instructions?: string
+  /** Further tools, resources and prompts, grouped in sources. */
+  readonly sources?: ReadonlyArray<Source>
+}
+
+/** Options for one call to `server.fetch`. */
+export interface ServeOptions {
+  /**
+   * The values the request's handlers get in their {@link HandleContext}.
+   * Without it, each request starts with an empty context.
+   */
+  readonly context?: Context
+}
+
+/**
+ * An MCP server over Streamable HTTP, created with {@link createServer}. Use
+ * it as a Worker's handler. Export it as the default, or call its `fetch`
+ * from your own handler, for example to pass a {@link Context}.
+ */
+export interface Server {
+  /**
+   * Serves an MCP request. The response is one JSON response, sent once the
+   * request's calls finish, or the `Response` a handler threw.
+   */
+  fetch(request: Request, options?: ServeOptions): Promise<Response>
+}
+
+/**
+ * What the calls of one HTTP request share.
+ */
+interface RequestState {
+  /**
+   * The first `Response` a call threw, which answers the request.
+   */
+  answer?: Response
+}
+
+interface ToolEntry {
+  readonly definition: Tool
+  readonly tool: SdkTool
+  readonly validate: (value: unknown) => Promise<Validation>
+}
+
+interface PromptEntry {
+  readonly definition: Prompt
+  readonly prompt: SdkPrompt
+  readonly validate: (value: unknown) => Promise<Validation>
+}
+
+const ANY_OBJECT: JsonSchema = { type: 'object' }
+
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- A type guard for any non-array object; callers narrow its fields.
+function isObject(value: unknown): value is { [key: string]: unknown } {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** Adds `item` to `index` under `key`, throwing when an earlier item has the key. */
+function addUnique<T>(index: Map<string, T>, kind: string, key: string, item: T): void {
+  if (index.has(key)) {
+    throw new Error(`Duplicate ${kind}: ${key}`)
+  }
+  index.set(key, item)
+}
+
+/** An MCP tool or prompt schema as JSON Schema, which must describe an object. */
+function objectSchema(kind: string, name: string, schema: JsonSchema): JsonSchema {
+  if (schema.type === undefined) {
+    return { type: 'object', ...schema }
+  }
+  if (schema.type !== 'object') {
+    throw new Error(
+      `The ${kind} schema of ${name} must describe an object, not ${JSON.stringify(schema.type)}`
+    )
+  }
+  return schema
+}
+
+/** Display metadata that tools, prompts and resources share. */
+type Metadata = Pick<SdkTool, 'title' | 'description' | 'icons' | '_meta'>
+
+/** Copies the display metadata `source` defines onto `target`. */
+function copyMetadata(
+  target: Metadata,
+  source: {
+    readonly title?: string | undefined
+    readonly description?: string | undefined
+    readonly icons?: ReadonlyArray<Icon> | undefined
+    readonly _meta?: Metadata['_meta']
+  }
+): void {
+  if (source.title !== undefined) {
+    target.title = source.title
+  }
+  if (source.description !== undefined) {
+    target.description = source.description
+  }
+  if (source.icons) {
+    target.icons = [...source.icons]
+  }
+  if (source._meta) {
+    target._meta = source._meta
+  }
+}
+
+function toolEntry(definition: Tool): ToolEntry {
+  const input = definition.inputSchema ?? ANY_OBJECT
+  const { name, outputSchema, annotations } = definition
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- objectSchema has checked the input schema describes an object, as the SDK's Tool requires.
+  const tool = { name, inputSchema: objectSchema('input', name, toJsonSchema(input)) } as SdkTool
+  copyMetadata(tool, definition)
+  if (outputSchema) {
+    tool.outputSchema = objectSchema(
+      'output',
+      name,
+      toJsonSchema(outputSchema, 'output')
+    ) as SdkTool['outputSchema']
+  }
+  if (annotations) {
+    tool.annotations = annotations
+  }
+  return { definition, tool, validate: lazyValidator(input) }
+}
+
+/** Each property of a prompt's argument schema as a prompt argument. */
+function promptArguments(schema: JsonSchema): Array<PromptArgument> {
+  const properties = isObject(schema.properties) ? schema.properties : {}
+  const required = new Set(Array.isArray(schema.required) ? schema.required : [])
+  const args: Array<PromptArgument> = []
+  for (const [name, property] of Object.entries(properties)) {
+    const arg: PromptArgument = { name }
+    if (isObject(property) && typeof property.description === 'string') {
+      arg.description = property.description
+    }
+    if (required.has(name)) {
+      arg.required = true
+    }
+    args.push(arg)
+  }
+  return args
+}
+
+function promptEntry(definition: Prompt): PromptEntry {
+  const { name } = definition
+  const prompt: SdkPrompt = { name }
+  copyMetadata(prompt, definition)
+  if (definition.arguments) {
+    prompt.arguments = promptArguments(
+      objectSchema('arguments', name, toJsonSchema(definition.arguments))
+    )
+  }
+  return { definition, prompt, validate: lazyValidator(definition.arguments ?? ANY_OBJECT) }
+}
+
+/** Copies the resource metadata `resources/list` and `resources/templates/list` send onto `target`. */
+function copyResourceMetadata(
+  target: SdkResource | ResourceTemplateType,
+  definition: Resource | ResourceTemplate
+): void {
+  copyMetadata(target, definition)
+  if (definition.mimeType !== undefined) {
+    target.mimeType = definition.mimeType
+  }
+  if (definition.annotations) {
+    target.annotations = definition.annotations
+  }
+}
+
+function resourceListing(resource: Resource): SdkResource {
+  const listing: SdkResource = { uri: resource.uri, name: resource.name }
+  copyResourceMetadata(listing, resource)
+  if (resource.size !== undefined) {
+    listing.size = resource.size
+  }
+  return listing
+}
+
+function templateListing(definition: ResourceTemplate): ResourceTemplateType {
+  const listing: ResourceTemplateType = {
+    uriTemplate: definition.uriTemplate,
+    name: definition.name
+  }
+  copyResourceMetadata(listing, definition)
+  return listing
+}
+
+/**
+ * Serves a 2025-era POST as one JSON response, where the SDK's stateless
+ * fallback answers with a stream opened before the call runs. As in the
+ * fallback, an aborted request closes the server, which aborts its calls;
+ * as on the modern path, it is then answered with `499`, which no one reads.
+ */
+async function serveLegacyAsJson(request: Request, server: McpServer): Promise<Response> {
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true
+  })
+  let teardown!: () => void
+  // The transport never answers a request it was closed during.
+  const closed = new Promise<Response>((resolve) => {
+    teardown = () => {
+      void transport.close()
+      void server.close()
+      resolve(new Response(null, { status: 499 }))
+    }
+  })
+  request.signal.addEventListener('abort', teardown, { once: true })
+  try {
+    await server.connect(transport)
+    return await Promise.race([transport.handleRequest(request), closed])
+  } finally {
+    request.signal.removeEventListener('abort', teardown)
+    await transport.close()
+    await server.close()
+  }
+}
+
+function errorResult(text: string): CallToolResult {
+  return { content: [{ type: 'text', text }], isError: true }
+}
+
+/**
+ * Hints for arguments passed at the top level that the schema takes inside one
+ * of its object properties, such as `petId goes in path: { "path": { "petId": … } }`.
+ */
+function misplacedHints(schema: JsonSchema, args: unknown): Array<string> {
+  const hints: Array<string> = []
+  if (!isObject(args) || !isObject(schema.properties)) {
+    return hints
+  }
+  const properties = schema.properties
+  for (const name of Object.keys(args)) {
+    if (Object.hasOwn(properties, name)) {
+      continue
+    }
+    for (const [group, property] of Object.entries(properties)) {
+      if (
+        isObject(property) &&
+        isObject(property.properties) &&
+        Object.hasOwn(property.properties, name)
+      ) {
+        hints.push(`${name} goes in ${group}: { "${group}": { "${name}": … } }.`)
+        break
+      }
+    }
+  }
+  return hints
+}
+
+/**
+ * Creates an MCP server for the tools, resources and prompts in the options
+ * and their sources.
+ *
+ * Create it once, at module scope, not per request. It prepares every
+ * definition when it's created, and all requests share the result.
+ *
+ * @example
+ * ```ts
+ * const server = createServer({ name: 'example', version: '1.0.0', tools: [add] })
+ *
+ * export default server
+ * ```
+ *
+ * @throws If two tools, prompts or resources share a name or URI, or a tool or prompt schema doesn't describe an object.
+ */
+export function createServer(options: ServerOptions): Server {
+  const tools = new Map<string, ToolEntry>()
+  const prompts = new Map<string, PromptEntry>()
+  const resources = new Map<string, Resource>()
+  const templates = new Map<string, { definition: ResourceTemplate; matcher: UriTemplate }>()
+  const toolList: Array<SdkTool> = []
+  const promptList: Array<SdkPrompt> = []
+  const resourceList: Array<SdkResource> = []
+  const templateList: Array<ResourceTemplateType> = []
+
+  // The options' own primitives first, then each source's.
+  const sources: ReadonlyArray<Source> = [options, ...(options.sources ?? [])]
+  for (const source of sources) {
+    for (const definition of source.tools ?? []) {
+      const entry = toolEntry(definition)
+      addUnique(tools, 'tool name', entry.tool.name, entry)
+      toolList.push(entry.tool)
+    }
+    for (const definition of source.prompts ?? []) {
+      const entry = promptEntry(definition)
+      addUnique(prompts, 'prompt name', entry.prompt.name, entry)
+      promptList.push(entry.prompt)
+    }
+    for (const resource of source.resources ?? []) {
+      addUnique(resources, 'resource URI', resource.uri, resource)
+      resourceList.push(resourceListing(resource))
+    }
+    for (const definition of source.resourceTemplates ?? []) {
+      addUnique(templates, 'resource template', definition.uriTemplate, {
+        definition,
+        matcher: new UriTemplate(definition.uriTemplate)
+      })
+      templateList.push(templateListing(definition))
+    }
+  }
+
+  const capabilities: ServerCapabilities = {}
+  if (tools.size > 0) {
+    capabilities.tools = { listChanged: false }
+  }
+  if (resources.size > 0 || templates.size > 0) {
+    capabilities.resources = { listChanged: false }
+  }
+  if (prompts.size > 0) {
+    capabilities.prompts = { listChanged: false }
+  }
+  const identity: Implementation = { name: options.name, version: options.version }
+  if (options.title !== undefined) {
+    identity.title = options.title
+  }
+  const serverOptions: SdkServerOptions = { capabilities }
+  if (options.instructions !== undefined) {
+    serverOptions.instructions = options.instructions
+  }
+
+  /** Calls a tool. Invalid arguments and errors the tool throws are error results, so the model can correct the call. */
+  async function callTool(
+    name: string,
+    args: unknown,
+    context: HandleContext
+  ): Promise<CallToolResult> {
+    const entry = tools.get(name)
+    if (!entry) {
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${name}`)
+    }
+    const given = args ?? {}
+    const validation = await entry.validate(given)
+    if ('issues' in validation) {
+      const hints = misplacedHints(entry.tool.inputSchema, given)
+      return errorResult(
+        [`Invalid arguments for tool ${name}: ${validation.issues.join(', ')}`, ...hints].join(' ')
+      )
+    }
+    try {
+      return await entry.definition.handle(validation.value, context)
+    } catch (error) {
+      // oxlint-disable-next-line @nkzw/no-instanceof -- A thrown Response answers the HTTP request, and only its class identifies it.
+      if (context.signal.aborted || ProtocolError.isInstance(error) || error instanceof Response) {
+        throw error
+      }
+      return errorResult(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  async function readResource(uri: string, context: HandleContext): Promise<ReadResourceResult> {
+    const resource = resources.get(uri)
+    if (resource) {
+      return resource.handle(context)
+    }
+    for (const { definition, matcher } of templates.values()) {
+      const variables = matcher.match(uri)
+      if (variables) {
+        return definition.handle(uri, variables, context)
+      }
+    }
+    throw new ResourceNotFoundError(uri)
+  }
+
+  async function getPrompt(
+    name: string,
+    args: unknown,
+    context: HandleContext
+  ): Promise<GetPromptResult> {
+    const entry = prompts.get(name)
+    if (!entry) {
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown prompt: ${name}`)
+    }
+    const validation = await entry.validate(args ?? {})
+    if ('issues' in validation) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        `Invalid arguments for prompt ${name}: ${validation.issues.join(', ')}`
+      )
+    }
+    return entry.definition.handle(validation.value, context)
+  }
+
+  async function listResources(context: HandleContext): Promise<Array<SdkResource>> {
+    // Templates list their resources concurrently.
+    const pending: Array<ReadonlyArray<SdkResource> | Promise<ReadonlyArray<SdkResource>>> = []
+    for (const { definition } of templates.values()) {
+      if (definition.list) {
+        pending.push(definition.list(context))
+      }
+    }
+    const all = [...resourceList]
+    for (const resourcesOfTemplate of await Promise.all(pending)) {
+      all.push(...resourcesOfTemplate)
+    }
+    return all
+  }
+
+  /**
+   * A fresh SDK server for one HTTP request. Its calls get `values`, and the
+   * SDK's signal, which aborts when the client cancels the call or the
+   * request is aborted. The first `Response` a call throws is kept in `state`.
+   */
+  function createSdkServer(values: Context, state: RequestState): McpServer {
+    /** Runs a call with its context. */
+    const run = async <T>(
+      signal: AbortSignal,
+      call: (context: HandleContext) => Promise<T>
+    ): Promise<T> => {
+      try {
+        return await call(handleContext(signal, values))
+      } catch (error) {
+        // oxlint-disable-next-line @nkzw/no-instanceof -- A thrown Response answers the HTTP request, and only its class identifies it.
+        if (!(error instanceof Response)) {
+          throw error
+        }
+        if (state.answer) {
+          await error.body?.cancel()
+        } else {
+          state.answer = error
+        }
+        // The JSON-RPC response this becomes is replaced by the answer.
+        throw new ProtocolError(
+          ProtocolErrorCode.InternalError,
+          `The call was answered with HTTP ${error.status}`
+        )
+      }
+    }
+    const server = new McpServer(identity, serverOptions)
+    const sdk = server.server
+    if (tools.size > 0) {
+      sdk.setRequestHandler('tools/list', () => ({ tools: toolList }))
+      sdk.setRequestHandler('tools/call', (message, ctx) =>
+        run(ctx.mcpReq.signal, (context) =>
+          callTool(message.params.name, message.params.arguments, context)
+        )
+      )
+    }
+    if (resources.size > 0 || templates.size > 0) {
+      sdk.setRequestHandler('resources/list', async (_message, ctx) => ({
+        resources: await run(ctx.mcpReq.signal, listResources)
+      }))
+      sdk.setRequestHandler('resources/templates/list', () => ({ resourceTemplates: templateList }))
+      sdk.setRequestHandler('resources/read', (message, ctx) =>
+        run(ctx.mcpReq.signal, (context) => readResource(message.params.uri, context))
+      )
+    }
+    if (prompts.size > 0) {
+      sdk.setRequestHandler('prompts/list', () => ({ prompts: promptList }))
+      sdk.setRequestHandler('prompts/get', (message, ctx) =>
+        run(ctx.mcpReq.signal, (context) =>
+          getPrompt(message.params.name, message.params.arguments, context)
+        )
+      )
+    }
+    return server
+  }
+
+  return {
+    async fetch(request, { context = createContext() } = {}) {
+      const state: RequestState = {}
+      const factory = () => createSdkServer(context, state)
+      // Always one JSON response, so a thrown `Response` can still replace it.
+      // A handler for each request, so its calls get the request's values.
+      const response =
+        request.method === 'POST' && (await isLegacyRequest(request))
+          ? await serveLegacyAsJson(request, factory())
+          : await createMcpHandler(factory, { responseMode: 'json' }).fetch(request)
+      if (!state.answer) {
+        return response
+      }
+      await response.body?.cancel()
+      return state.answer
+    }
+  }
+}
