@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { env } from 'cloudflare:workers'
+import { env, waitUntil } from 'cloudflare:workers'
 import { PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/server'
 import type {
   McpServer,
@@ -20,6 +20,8 @@ import {
 } from '../auth/account-access'
 import { recordToolCall, toolCallClient } from '../metrics'
 import type { RequestClient } from '../metrics'
+import { apiRequestRow, outcomeOf, recordApiRequest, startApiRun } from '../api-requests'
+import type { ApiRequestOutcome, ApiRun } from '../api-requests'
 import { checkResponse } from '../response-validation'
 import { DOCS_TOOL, runDocsTool } from './docs-search'
 import { WHOAMI_TOOL, WhoamiInputSchema, runWhoamiTool } from './whoami'
@@ -118,6 +120,7 @@ export function registerForgeTools(
   server.server.setRequestHandler('tools/call', async (request, ctx) => {
     const name = request.params.name
     const args = request.params.arguments ?? {}
+    const callClient = client && toolCallClient(client, ctx)
     let result: CallToolResult | InputRequiredResult
     const app = mcpAppNamed(name)
 
@@ -150,14 +153,15 @@ export function registerForgeTools(
         result = await callGeneratedTool(name, args, props, formatResult, ctx, {
           connection,
           scopeChallenge,
-          structured: outputSchema && isModern(ctx)
+          structured: outputSchema && isModern(ctx),
+          run: callClient && startApiRun('direct', callClient)
         })
       }
     } catch (error) {
       result = toolError(error instanceof Error ? error.message : String(error), 'internal')
     }
 
-    recordToolCall(props, name, result, client && toolCallClient(client, ctx))
+    recordToolCall(props, name, result, callClient)
     return result
   })
 }
@@ -182,6 +186,7 @@ export async function callGeneratedTool(
     connection: Connection
     scopeChallenge: ScopeChallenge
     structured: boolean
+    run: ApiRun | undefined
     maxBytes?: number
     bodyAsStructuredContent?: boolean
     answers?: ReadonlyArray<ReadPost>
@@ -251,6 +256,7 @@ export function registerAppGeneratedTools(
               connection: context.connection,
               scopeChallenge: context.scopeChallenge,
               structured: false,
+              run: undefined,
               // The App's view reads through these too (D1 Studio's Run): capped like the App's own reads.
               maxBytes: MAX_READ_BYTES,
               // A view gets the body as structuredContent too: ChatGPT hands a view's tools/call its
@@ -292,6 +298,7 @@ async function callForgeTool(
     connection,
     scopeChallenge,
     structured,
+    run,
     maxBytes,
     bodyAsStructuredContent,
     answers
@@ -299,6 +306,7 @@ async function callForgeTool(
     connection: Connection
     scopeChallenge: ScopeChallenge
     structured: boolean
+    run: ApiRun | undefined
     /** The most of the response read; past it the call is an error. An App's own tools cap it (MAX_READ_BYTES). */
     maxBytes?: number
     /**
@@ -338,9 +346,18 @@ async function callForgeTool(
   }
   const refusal = await policyRefusalHint(request, subscription)
   if (refusal) {
+    const now = Date.now()
+    recordRequest(run, plan, {
+      status: 0,
+      notSent: true,
+      errorKind: 'policy_refused',
+      arrivedAt: now,
+      answeredAt: now
+    })
     return notSentError(refusal, 'policy_refused')
   }
 
+  const arrivedAt = Date.now()
   const response = await fetchWithRetry(
     plan.url,
     {
@@ -354,6 +371,7 @@ async function callForgeTool(
       retryNetworkErrors: resendsAfterNetworkError(plan.method, name, APP_WRITE_TOOL_NAMES)
     }
   )
+  recordRequest(run, plan, outcomeOf(response, arrivedAt, Date.now()))
   // A 429's headers say how long to wait; the agent only sees the body.
   const rateLimit = rateLimitHint(response.status, response.headers)
   const read = maxBytes === undefined ? response : await bufferedWithin(response, maxBytes)
@@ -424,6 +442,19 @@ async function callForgeTool(
   }
   // The output schema describes the whole body, as the API sends it.
   return { ...toolResult, structuredContent: result }
+}
+
+function recordRequest(
+  run: ApiRun | undefined,
+  { method, template }: { method: string; template: string },
+  outcome: ApiRequestOutcome
+): void {
+  if (!run) {
+    return
+  }
+  recordApiRequest({ waitUntil }, env.API_REQUESTS, () =>
+    apiRequestRow(run, { method, template }, outcome)
+  )
 }
 
 /**

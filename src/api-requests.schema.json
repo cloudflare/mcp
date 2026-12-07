@@ -1,0 +1,23 @@
+{
+  "fields": [
+    { "name": "v", "type": "int32", "required": true },
+    { "name": "ts", "type": "timestamp", "required": true },
+    { "name": "run_id", "type": "string", "required": true },
+    { "name": "run_kind", "type": "string", "required": true },
+    { "name": "t_ms", "type": "int32", "required": true },
+    { "name": "method", "type": "string", "required": true },
+    { "name": "template", "type": "string", "required": true },
+    { "name": "product", "type": "string", "required": true },
+    { "name": "status", "type": "int32", "required": true },
+    { "name": "not_sent", "type": "bool", "required": true },
+    { "name": "error_kind", "type": "string", "required": false },
+    { "name": "duration_ms", "type": "int32", "required": true },
+    { "name": "harness", "type": "string", "required": false },
+    { "name": "harness_version", "type": "string", "required": false },
+    { "name": "user_agent", "type": "string", "required": false },
+    { "name": "protocol", "type": "string", "required": true },
+    { "name": "tool_mode", "type": "string", "required": true },
+    { "name": "connection", "type": "string", "required": true },
+    { "name": "server_version", "type": "string", "required": true }
+  ]
+}
