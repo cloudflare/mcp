@@ -65,6 +65,9 @@
 			"dataset": "mcp-metrics-dev"
 		}
 	],
+	// api_request rows (src/api-requests.ts): stream mcp_api_requests_dev, which
+	// mcp_api_requests_dev_pipeline writes to mcp_metrics.api_requests_dev.
+	"pipelines": [{ "binding": "API_REQUESTS", "stream": "36f4fe9800d34db88543fbdbba19734a" }],
 	"triggers": {
 		"crons": ["0 */6 * * *"]
 	},
@@ -124,6 +127,7 @@
 					"dataset": "mcp-metrics-staging"
 				}
 			],
+			"pipelines": [{ "binding": "API_REQUESTS", "stream": "2118d85080c74fd98a39091a7f25a281" }],
 			"triggers": {
 				"crons": ["0 */6 * * *"]
 			},
@@ -186,6 +190,7 @@
 					"dataset": "mcp-metrics-production"
 				}
 			],
+			"pipelines": [{ "binding": "API_REQUESTS", "stream": "4b1b4cf53d0f4eb086ea360d9c40e427" }],
 			"triggers": {
 				"crons": ["0 */6 * * *"]
 			},

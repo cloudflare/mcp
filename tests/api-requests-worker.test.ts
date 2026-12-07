@@ -3,7 +3,6 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import schema from '../src/api-requests.schema.json'
 import { UNMATCHED_TEMPLATE } from '../src/api-requests'
-import type { ApiRequestRow } from '../src/api-requests'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, callTool, modernMcpRequest, parseMcpResult, toolText } from './helpers/mcp'
@@ -42,7 +41,7 @@ function fits(field: SchemaField, value: unknown): boolean {
   }
 }
 
-function expectMatchesSchema(row: ApiRequestRow): void {
+function expectMatchesSchema(row: object): void {
   expect(Object.keys(row).sort()).toEqual(schema.fields.map(({ name }) => name).sort())
   for (const field of schema.fields) {
     const entries: Record<string, unknown> = { ...row }
@@ -55,29 +54,12 @@ function expectMatchesSchema(row: ApiRequestRow): void {
 // ("The RPC receiver does not implement the method apply"), and miniflare's
 // pipeline accepts and discards records anyway.
 function spyOnSink() {
-  const binding = env.API_REQUESTS
-  if (!binding) {
-    throw new Error(
-      'API_REQUESTS binding missing: vitest.config.ts should add it to the test Worker'
-    )
-  }
-  return vi.spyOn(binding, 'send').mockResolvedValue(undefined)
-}
-
-/** Run `body` with the `API_REQUESTS` binding removed, as in production until the streams exist. */
-async function withoutBinding(body: () => Promise<void>): Promise<void> {
-  const binding = env.API_REQUESTS
-  Object.defineProperty(env, 'API_REQUESTS', { value: undefined, configurable: true })
-  try {
-    await body()
-  } finally {
-    Object.defineProperty(env, 'API_REQUESTS', { value: binding, configurable: true })
-  }
+  return vi.spyOn(env.API_REQUESTS, 'send').mockResolvedValue(undefined)
 }
 
 let sent: ReturnType<typeof spyOnSink>
 
-function sentRowsMatchingSchema(): Array<ApiRequestRow> {
+function sentRowsMatchingSchema() {
   const all = sent.mock.calls.flatMap(([batch]) => batch)
   for (const row of all) {
     expectMatchesSchema(row)
@@ -254,21 +236,6 @@ describe('execute', () => {
     expect(warn.mock.calls.flat().join(' ')).not.toContain('boom')
   })
 
-  it('records nothing, and fails nothing, without the binding', async () => {
-    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
-    server.use(http.get(`${API_BASE}/zones`, () => HttpResponse.json(cfSuccess([{ id: 'z1' }]))))
-
-    await withoutBinding(async () => {
-      const result = await callTool(API_TOKEN, 'execute', {
-        code: `async () => cloudflare.request({ method: "GET", path: "/zones" })`
-      })
-
-      expect(result.result?.isError).toBeFalsy()
-      expect(toolText(result)).toContain('z1')
-      expect(sent).not.toHaveBeenCalled()
-    })
-  })
-
   it('gives every row of a run, and every run of a credential, the same caller key', async () => {
     mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
     server.use(http.get(`${API_BASE}/zones`, () => HttpResponse.json(cfSuccess([{ id: 'z1' }]))))
@@ -406,17 +373,6 @@ describe('direct tools', () => {
 
     expect(result.result?.isError).toBe(true)
     expect(sent).not.toHaveBeenCalled()
-  })
-
-  it('records nothing, and fails nothing, without the binding', async () => {
-    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
-
-    await withoutBinding(async () => {
-      const result = await callDirect('accounts_list', {})
-
-      expect(result.result?.isError).toBeFalsy()
-      expect(sent).not.toHaveBeenCalled()
-    })
   })
 
   it('leaves the tool result as it is when the send rejects', async () => {

@@ -17,19 +17,9 @@ export const API_REQUEST_SCHEMA_VERSION = 1
 
 export const UNMATCHED_TEMPLATE = '(unmatched)'
 
+/** What `recordApiRequest` needs of the `API_REQUESTS` Pipelines binding. */
 export interface ApiRequestSink {
   send(records: Array<ApiRequestRow>): Promise<void>
-}
-
-declare global {
-  namespace Cloudflare {
-    interface Env {
-      API_REQUESTS?: ApiRequestSink
-    }
-  }
-  interface Env {
-    API_REQUESTS?: ApiRequestSink
-  }
 }
 
 /** Plain data: it travels in GlobalOutbound props. */
@@ -230,12 +220,9 @@ export function apiRequestRow(
 
 export function recordApiRequest(
   ctx: { waitUntil(promise: Promise<unknown>): void },
-  sink: ApiRequestSink | undefined,
+  sink: ApiRequestSink,
   buildRow: () => ApiRequestRow
 ): void {
-  if (!sink) {
-    return
-  }
   let row: ApiRequestRow
   try {
     row = buildRow()
