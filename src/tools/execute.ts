@@ -773,24 +773,30 @@ function refusedAccountId(message: string): string | undefined {
  * Description for the `execute` tool: the Cloudflare type declarations, how
  * `accountId` is resolved, and a multipart Worker-upload example.
  *
+ * It describes what the tool does and never addresses the model: no "must",
+ * "first", "do not" or "stop", and nothing about confirmation or authorization
+ * flows the server enforces anyway. ChatGPT's safety classifier flagged the
+ * imperative wording as a suspicious instruction on read-only calls.
+ *
  * It is the same for every session. MCP clients cache tool metadata and may
  * serve one user's tool list to another, so nothing here may depend on the
  * token: no account ids or names, and no branching on token shape.
  */
-const EXECUTE_TOOL_DESCRIPTION = `Execute JavaScript code that can read, create, update, or delete resources through the Cloudflare API. First use the 'search' tool to find the right endpoints, then write code using the cloudflare.request() function.
+export const EXECUTE_TOOL_DESCRIPTION = `Runs JavaScript against the Cloudflare API, which can read, create, update or delete resources. Endpoints and their parameters come from the 'search' tool; this tool calls them with cloudflare.request().
 
-Available in your code:
+The code is an async arrow function, and its return value is the result.
+
+Available in the code:
 ${CLOUDFLARE_TYPES}
-// accountId is the account_id tool argument when passed; otherwise the session's account when it is authorized for exactly one. Reading it when neither applies throws an error.
+// accountId is the account_id tool argument when given, otherwise the session's account when it is authorized for exactly one. Reading it when neither applies throws an error.
 
-When the session has access to multiple accounts, pass account_id. ${ACCOUNT_DISCOVERY_DESCRIPTION}
+account_id selects the account when the session has access to more than one. ${ACCOUNT_DISCOVERY_DESCRIPTION}
 
-To turn on a product for an account, such as R2, create an account subscription: POST /accounts/{account_id}/subscriptions with body { rate_plan: { id } }. Rate plan IDs include r2_paid (R2 Storage) and teams_free (Zero Trust). Only plans with no base charge can be created. The server asks the user to confirm first.
+An account subscription turns on a product for an account, such as R2: POST /accounts/{account_id}/subscriptions with body { rate_plan: { id } }. Rate plan IDs include r2_paid (R2 Storage) and teams_free (Zero Trust). Plans with a base charge can't be created this way.
 
-Your code must be an async arrow function that returns the result.
-A failed request throws an Error naming the method, path, HTTP status and Cloudflare's errors. For HTTP 401/403 on a request using the MCP connection, it also says which permission the endpoint needs and whether reconnecting will help. Requests slow down by themselves near a rate limit. For HTTP 429 the error says how long Cloudflare asks to wait; until then, requests under the same limit are not sent and throw too, so stop instead of catching and continuing.
+A failed request throws an Error with the method, path, HTTP status and Cloudflare's errors. For HTTP 401/403 on a request using the MCP connection, it also names the permission the endpoint needs. Requests are paced near a rate limit. After HTTP 429 the error gives how long Cloudflare asks to wait, and until then requests under the same limit throw without being sent.
 
-For static assets, first get a JWT using the Pages project's GET upload-token or the Worker's POST assets-upload-session endpoint. Pass that JWT in headers: { Authorization: "Bearer <upload JWT>" } only to the Pages asset POSTs (check-missing, upload, upsert-hashes) or the Workers assets/upload POST (multipart FormData with query: { base64: true }). Do not pass the JWT as authorization when creating a deployment or Worker version; the Workers upload completion JWT goes in version metadata at assets.jwt. An upload JWT refusal is not an MCP OAuth scope challenge.
+Static asset uploads use an upload JWT from the Pages project's GET upload-token or the Worker's POST assets-upload-session endpoint. The Pages asset POSTs (check-missing, upload, upsert-hashes) and the Workers assets/upload POST (multipart FormData with query: { base64: true }) take it in headers: { Authorization: "Bearer <upload JWT>" }. Deployments and Worker versions use the session's authorization, and the Workers upload completion JWT goes in version metadata at assets.jwt.
 
 Example: Worker with bindings (a multipart/form-data upload):
 async () => {

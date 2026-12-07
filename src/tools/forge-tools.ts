@@ -35,21 +35,27 @@ import {
 } from '../mcp-apps/registry'
 import { APP_TOOL_CALL_REFUSED, toolSignal } from '../mcp-apps/define'
 import type { AppContext, AppToolCallCheck } from '../mcp-apps/define'
-import { ApiReadError, apiReader } from '../mcp-apps/api-read'
+import { ApiReadError, MAX_READ_BYTES, apiReader } from '../mcp-apps/api-read'
 import { stringifyResponse } from '../truncate'
 import type { AuthProps } from '../auth/types'
 import { acceptedPermissions } from '../api-permissions'
 import type { Connection } from '../api-permissions'
 import { apiCallResult } from './api-call-result'
-import { permissionsToAskFor, requestPermissions } from '../ruleset-permissions'
+import { endpointPermissions } from '../endpoint-permissions'
 import { NOT_SENT_META, notSentError, toolError } from './tool-error'
 import { taggedLike } from '../tool-errors'
-import { binaryContent, bodyValue, readResponse } from './response-body'
+import { binaryContent, bodyValue, bufferedWithin, readResponse } from './response-body'
+import { resendsAfterNetworkError } from './network-retry'
 import type { ScopeChallenge } from '../scope-challenge'
 import type { CallPlan } from '../forge-tools/plan'
 import { FORGE_ACCOUNT_DISCOVERY_GUIDANCE, PERMISSIONS_EXTENSION } from '../forge-tools/policy'
 import { policyRefusalHint, subscriptionCreate } from '../policy-guards'
 import { DECLINED_HINT, askToConfirm, canConfirm, confirmationOf } from '../charge-confirmation'
+
+/** The generated tools an App's view writes with, which are never resent after a network error. */
+const APP_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set(
+  MCP_APP_GENERATED_TOOLS.map((tool) => tool.name)
+)
 
 /**
  * The tools this Worker serves itself in direct mode, listed before the
@@ -180,6 +186,7 @@ export async function callGeneratedTool(
     scopeChallenge: ScopeChallenge
     structured: boolean
     run: ApiRun | undefined
+    maxBytes?: number
   }
 ): Promise<CallToolResult | InputRequiredResult> {
   const sessionAccountId = autoResolvedAccountId(props)
@@ -245,7 +252,9 @@ export function registerAppGeneratedTools(
               connection: context.connection,
               scopeChallenge: context.scopeChallenge,
               structured: false,
-              run: undefined
+              run: undefined,
+              // The App's view reads through these too (D1 Studio's Run): capped like the App's own reads.
+              maxBytes: MAX_READ_BYTES
             })
           : notSentError(refused, 'policy_refused')
       }
@@ -280,21 +289,24 @@ async function callForgeTool(
     connection,
     scopeChallenge,
     structured,
-    run
+    run,
+    maxBytes
   }: {
     connection: Connection
     scopeChallenge: ScopeChallenge
     structured: boolean
     run: ApiRun | undefined
+    /** The most of the response read; past it the call is an error. An App's own tools cap it (MAX_READ_BYTES). */
+    maxBytes?: number
   }
 ): Promise<CallToolResult | InputRequiredResult> {
   switch (plan.kind) {
     case 'unknown':
       return toolError(`Tool ${name} not found`, 'unknown_tool')
     case 'invalid':
-      return toolError(plan.message, 'invalid_arguments')
+      return notSentError(plan.message, 'invalid_arguments')
     case 'needs_account':
-      return toolError(
+      return notSentError(
         missingAccountMessage(props, FORGE_ACCOUNT_DISCOVERY_GUIDANCE, plan.argument),
         'needs_account'
       )
@@ -311,7 +323,7 @@ async function callForgeTool(
       return await askToConfirm(subscription)
     }
     if (confirmation === 'declined') {
-      return toolError(DECLINED_HINT, 'declined')
+      return notSentError(DECLINED_HINT, 'declined')
     }
   }
   const refusal = await policyRefusalHint(request, subscription)
@@ -324,7 +336,7 @@ async function callForgeTool(
       arrivedAt: now,
       answeredAt: now
     })
-    return toolError(refusal, 'policy_refused')
+    return notSentError(refusal, 'policy_refused')
   }
 
   const arrivedAt = Date.now()
@@ -337,14 +349,23 @@ async function callForgeTool(
     },
     {
       caller: 'forge_tool_call',
-      // A POST or PATCH that may have reached Cloudflare isn't sent again: it could create a second policy.
-      retryNetworkErrors: !['POST', 'PATCH'].includes(plan.method.toUpperCase())
+      // Never a POST or PATCH, nor a tool an App's view writes with: see resendsAfterNetworkError.
+      retryNetworkErrors: resendsAfterNetworkError(plan.method, name, APP_WRITE_TOOL_NAMES)
     }
   )
   recordRequest(run, plan, outcomeOf(response, arrivedAt, Date.now()))
   // A 429's headers say how long to wait; the agent only sees the body.
   const rateLimit = rateLimitHint(response.status, response.headers)
-  const body = await readResponse(response)
+  const read = maxBytes === undefined ? response : await bufferedWithin(response, maxBytes)
+  if (!read) {
+    return toolError(
+      `The response was larger than ${(maxBytes ?? 0) / (1024 * 1024)} MB, the most an App reads.`,
+      // Cloudflare answered, but more than an App reads: the call failed on its answer.
+      'api_other',
+      response.status
+    )
+  }
+  const body = await readResponse(read)
   const result = bodyValue(body)
 
   // Background check against the spec's response schema; never affects the result.
@@ -366,12 +387,11 @@ async function callForgeTool(
       method: plan.method,
       path,
       template: plan.template,
-      permissions: requestPermissions(
+      ...endpointPermissions(
         plan.method,
         path,
         acceptedPermissions({ [PERMISSIONS_EXTENSION]: plan.permissions })
       ),
-      askFor: permissionsToAskFor(plan.method, path),
       status: response.status,
       body: result
     },

@@ -25,6 +25,46 @@ function isJson(type: string): boolean {
  * that aren't are binary, and reading them as text would replace them with
  * U+FFFD.
  */
+/**
+ * `response` with its body read into memory, or `undefined` once it passes
+ * `maxBytes` (the read is cancelled there, so a huge body never fills the
+ * isolate). For callers that cap what they read, such as an App's own tools.
+ */
+export async function bufferedWithin(
+  response: Response,
+  maxBytes: number
+): Promise<Response | undefined> {
+  const declared = Number(response.headers.get('content-length'))
+  if (declared > maxBytes) {
+    await response.body?.cancel()
+    return undefined
+  }
+  const reader: ReadableStreamDefaultReader<Uint8Array> | undefined = response.body?.getReader()
+  const chunks: Array<Uint8Array> = []
+  let bytes = 0
+  if (reader) {
+    for (;;) {
+      const part = await reader.read()
+      if (part.done) {
+        break
+      }
+      bytes += part.value.byteLength
+      if (bytes > maxBytes) {
+        await reader.cancel()
+        return undefined
+      }
+      chunks.push(part.value)
+    }
+  }
+  // A 204, 205 or 304 can't carry a body, not even an empty one.
+  const noBody = [204, 205, 304].includes(response.status)
+  return new Response(noBody ? null : new Blob(chunks), {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers
+  })
+}
+
 export async function readResponse(response: Response): Promise<ResponseBody> {
   const type = mediaType(response.headers.get('content-type'))
   if (isJson(type)) {
