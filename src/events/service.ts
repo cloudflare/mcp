@@ -351,39 +351,51 @@ export class EventService {
     const id = await subscriptionId(`${this.env.MCP_RESOURCE}:${this.principal}`, params)
     return serialized(id, async () => {
       const api = this.api(params.arguments.account_id)
-      const name = managedName(id)
-      const policyId = await api.find(POLICIES, name)
+      const policyId = await api.find(POLICIES, managedName(id))
+      let policy: ManagedPolicy | undefined
       if (policyId) {
-        const policy = ManagedPolicy.parse(
+        policy = ManagedPolicy.parse(
           await api.result(`${POLICIES}/${encodeURIComponent(policyId)}`)
         )
         const state = await readPolicyState(this.env, policy, id)
         if (state.principal !== this.principal) {
           throw new SubscriptionForbidden()
         }
-        const { id: _policyId, ...body } = policy
-        await api.result(`${POLICIES}/${encodeURIComponent(policyId)}`, 'PUT', {
-          ...body,
-          enabled: false
-        })
-        // Stop forwarding before the rest of the cleanup, so delivery ends even
-        // if it fails. Not earlier: every token for an account shares its
-        // principal, so only Cloudflare accepting this change shows the caller
-        // may manage the subscription. With no policy, nothing delivers to the
-        // record, and it expires on its own.
-        await deleteSubscriptionRecord(this.env, id)
       }
-      const automationId = await api.find(AUTOMATIONS, name, AUTOMATIONS_LISTING)
-      if (automationId) {
-        await api.remove(`${AUTOMATIONS}/${encodeURIComponent(automationId)}`)
-      }
-      if (policyId) {
-        await api.remove(`${POLICIES}/${encodeURIComponent(policyId)}`)
-      }
-      for (const webhookId of await api.findAll(WEBHOOKS, name)) {
-        await api.remove(`${WEBHOOKS}/${encodeURIComponent(webhookId)}`)
-      }
+      await this.teardown(api, id, policy)
       return {}
     })
+  }
+
+  /**
+   * Remove everything a subscription holds: stop delivery, then the
+   * automation, the policy and every destination. The caller has already shown
+   * that the principal owns the policy, if there is one.
+   */
+  private async teardown(api: EventApi, id: string, policy: ManagedPolicy | undefined) {
+    const name = managedName(id)
+    if (policy) {
+      const { id: policyId, ...body } = policy
+      await api.result(`${POLICIES}/${encodeURIComponent(policyId)}`, 'PUT', {
+        ...body,
+        enabled: false
+      })
+      // Stop forwarding before the rest of the cleanup, so delivery ends even
+      // if it fails. Not earlier: every token for an account shares its
+      // principal, so only Cloudflare accepting this change shows the caller
+      // may manage the subscription. With no policy, nothing delivers to the
+      // record, and it expires on its own.
+      await deleteSubscriptionRecord(this.env, id)
+    }
+    const automationId = await api.find(AUTOMATIONS, name, AUTOMATIONS_LISTING)
+    if (automationId) {
+      await api.remove(`${AUTOMATIONS}/${encodeURIComponent(automationId)}`)
+    }
+    if (policy) {
+      await api.remove(`${POLICIES}/${encodeURIComponent(policy.id)}`)
+    }
+    for (const webhookId of await api.findAll(WEBHOOKS, name)) {
+      await api.remove(`${WEBHOOKS}/${encodeURIComponent(webhookId)}`)
+    }
   }
 }
