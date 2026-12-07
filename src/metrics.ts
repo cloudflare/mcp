@@ -7,7 +7,8 @@
  * the other servers and are picked up by existing dashboards/queries.
  *
  * Positional layout (must not change — the dataset columns are positional):
- *   index1  = event type (`tool_call` | `auth_user` | `response_schema_mismatch`)
+ *   index1  = event type (`tool_call` | `auth_user` | `response_schema_mismatch` |
+ *             `mcp_events_call` | `mcp_events_callback`)
  *   blob1   = MCP server name      (reserved, injected by the tracker)
  *   blob2   = MCP server version   (reserved, injected by the tracker)
  *   blob3   = userId
@@ -57,6 +58,22 @@
  *             (arrays past 25 items unchecked, or too large to count)
  * No blob holds a response value: those are customer data.
  *
+ * `mcp_events_callback` (one per request ANS makes to `/events/ans/{id}`, see
+ * `src/events/callback.ts`) has no user:
+ *   blob3   = null
+ *   blob4   = outcome (`delivered`, `mismatch`, `unreachable`, …, see
+ *             `src/events/callback-outcome.ts`)
+ *   blob5   = outcome detail: the field that differs for `mismatch`
+ *             (`account_id` | `policy_id` | `alert_type`), the transport
+ *             reason for `unreachable` (`timeout` | `connection_refused` |
+ *             `tls_error`), else null
+ *   blob6   = alert type from the subscription record, when known
+ *   blob7   = subscription id (`sub_…`, a hash), when the path matched
+ *   double1 = HTTP status this server answered ANS with
+ *   double2 = HTTP status the subscriber answered with, else 0
+ *   double3 = milliseconds the subscriber fetch took, else 0
+ * No blob holds a payload, callback URL or secret.
+ *
  * Note: this server is stateless (a fresh McpServer per request) so it does not
  * emit `session_start` events the way the Durable-Object-backed Cloudflare MCP
  * servers do. MCP 2026-07-28 has no protocol session or initialize handshake;
@@ -74,6 +91,7 @@ import {
 import type { McpServer, ServerContext } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import type { AuthProps } from './auth/types'
+import type { CallbackOutcome } from './events/callback-outcome'
 import { SERVER_INFO } from './constants'
 import type { ServerInfo } from './constants'
 import { toolErrorOf } from './tool-errors'
@@ -82,7 +100,8 @@ import type { ToolError } from './tool-errors'
 export enum MetricsEventIndexId {
   AUTH_USER = 'auth_user',
   TOOL_CALL = 'tool_call',
-  RESPONSE_SCHEMA_MISMATCH = 'response_schema_mismatch'
+  RESPONSE_SCHEMA_MISMATCH = 'response_schema_mismatch',
+  MCP_EVENTS_CALLBACK = 'mcp_events_callback'
 }
 
 type Range1To20 =
@@ -313,6 +332,42 @@ export class ResponseSchemaMismatch extends MetricsEvent {
   }
 }
 
+export interface McpEventsCallbackFields {
+  outcome: CallbackOutcome['outcome']
+  detail?: CallbackOutcome['detail']
+  alertType?: string
+  subscriptionId?: string
+  /** The status this server answered ANS with. */
+  status: number
+  subscriberStatus?: number
+  latencyMs?: number
+}
+
+export class McpEventsCallback extends MetricsEvent {
+  constructor(private callback: McpEventsCallbackFields) {
+    super()
+  }
+
+  toDataPoint(): AnalyticsEngineDataPoint {
+    const { callback } = this
+    return {
+      indexes: [MetricsEventIndexId.MCP_EVENTS_CALLBACK],
+      blobs: this.mapBlobs({
+        blob3: null,
+        blob4: callback.outcome,
+        blob5: callback.detail,
+        blob6: callback.alertType,
+        blob7: callback.subscriptionId
+      }),
+      doubles: this.mapDoubles({
+        double1: callback.status,
+        double2: callback.subscriberStatus ?? 0,
+        double3: callback.latencyMs ?? 0
+      })
+    }
+  }
+}
+
 /**
  * Wraps the Analytics Engine binding. Tolerates a missing binding (e.g. in
  * tests or local dev where MCP_METRICS isn't configured) by becoming a no-op.
@@ -462,6 +517,11 @@ export function recordResponseSchemaMismatch(
 ): void {
   const metrics = new MetricsTracker(env.MCP_METRICS, SERVER_INFO)
   metrics.logEvent(new ResponseSchemaMismatch({ ...mismatch, userId: userIdFromProps(props) }))
+}
+
+/** Record one request ANS made to a subscription's callback endpoint. */
+export function recordMcpEventsCallback(callback: McpEventsCallbackFields): void {
+  new MetricsTracker(env.MCP_METRICS, SERVER_INFO).logEvent(new McpEventsCallback(callback))
 }
 
 // Only `mcpReq` is read from the context, so it is all this checks.

@@ -1,3 +1,4 @@
+import { recordMcpEventsCallback } from '../metrics'
 import { forwardAnsWebhook } from './ans-bridge'
 import { callbackStatus } from './callback-outcome'
 import type { CallbackResult } from './callback-outcome'
@@ -39,6 +40,15 @@ function respond({ result, subscription }: ReceivedCallback): Response {
           : new Date(subscription.expiresAt).toISOString()
     })
   )
+  recordMcpEventsCallback({
+    outcome: result.outcome,
+    detail: result.detail,
+    alertType: subscription?.alertType,
+    subscriptionId: subscription?.id,
+    status,
+    subscriberStatus: result.subscriberStatus,
+    latencyMs: result.latencyMs
+  })
   return new Response(null, { status })
 }
 

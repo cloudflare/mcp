@@ -5,6 +5,7 @@ import {
   AuthUser,
   MetricsEventIndexId,
   MetricsError,
+  McpEventsCallback,
   MetricsTracker,
   ResponseSchemaMismatch,
   ToolCall,
@@ -331,6 +332,65 @@ describe('ResponseSchemaMismatch', () => {
     expect(dp.blobs?.[8]).toBe('default')
     expect(dp.blobs?.[12]).toBeNull()
     expect(dp.doubles).toEqual([0, 500, 1, 1, 0])
+  })
+})
+
+describe('McpEventsCallback', () => {
+  const subscriptionId = `sub_${'a'.repeat(64)}`
+
+  it('puts a delivery in the callback slots with no user', () => {
+    const event = new McpEventsCallback({
+      outcome: 'delivered',
+      alertType: 'workers_observability_real_time_issue',
+      subscriptionId,
+      status: 204,
+      subscriberStatus: 202,
+      latencyMs: 87
+    })
+    event.serverInfo = SERVER_INFO
+    const dp = event.toDataPoint()
+
+    expect(dp.indexes).toEqual(['mcp_events_callback'])
+    expect(dp.blobs).toEqual([
+      'cloudflare-api', // blob1 server name
+      '0.1.0', // blob2 server version
+      null, // blob3 no user
+      'delivered', // blob4 outcome
+      null, // blob5 detail
+      'workers_observability_real_time_issue', // blob6 alert type
+      subscriptionId // blob7 subscription id
+    ])
+    // double1 status to ANS, double2 subscriber status, double3 subscriber latency
+    expect(dp.doubles).toEqual([204, 202, 87])
+  })
+
+  it('names the mismatched field and keeps the subscriber doubles at 0', () => {
+    const event = new McpEventsCallback({
+      outcome: 'mismatch',
+      detail: 'policy_id',
+      alertType: 'workers_observability_real_time_issue',
+      subscriptionId,
+      status: 403
+    })
+    event.serverInfo = SERVER_INFO
+    const dp = event.toDataPoint()
+
+    expect(dp.blobs?.slice(3)).toEqual([
+      'mismatch',
+      'policy_id',
+      'workers_observability_real_time_issue',
+      subscriptionId
+    ])
+    expect(dp.doubles).toEqual([403, 0, 0])
+  })
+
+  it('leaves the subscription slots null when the path matched none', () => {
+    const event = new McpEventsCallback({ outcome: 'unknown_path', status: 404 })
+    event.serverInfo = SERVER_INFO
+    const dp = event.toDataPoint()
+
+    expect(dp.blobs).toEqual(['cloudflare-api', '0.1.0', null, 'unknown_path', null, null, null])
+    expect(dp.doubles).toEqual([404, 0, 0])
   })
 })
 

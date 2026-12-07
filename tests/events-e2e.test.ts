@@ -111,6 +111,16 @@ async function storedByServer(): Promise<string> {
   return JSON.stringify([kv, policies])
 }
 
+/** The data points of one event type that `writeDataPoint` was called with. */
+function dataPoints(
+  write: { mock: { calls: Array<[AnalyticsEngineDataPoint?]> } },
+  index: string
+): Array<AnalyticsEngineDataPoint> {
+  return write.mock.calls.flatMap(([dataPoint]) =>
+    dataPoint?.indexes?.[0] === index ? [dataPoint] : []
+  )
+}
+
 function toDashedUuid(hex: string): string {
   return /^[0-9a-f]{32}$/i.test(hex)
     ? `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
@@ -413,6 +423,55 @@ describe('MCP Events through the real Worker', () => {
     expect([...resources.values()].every((collection) => collection.size === 0)).toBe(true)
     expect((await exports.default.fetch(request.clone())).status).toBe(204)
     expect(deliveries).toHaveLength(1)
+  })
+
+  it('records a delivered alert as an mcp_events_callback event', async () => {
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    const subscribed = await rpc('events/subscribe', params)
+    write.mockClear()
+    expect((await exports.default.fetch(ansRequest())).status).toBe(204)
+    const [callback, ...others] = dataPoints(write, 'mcp_events_callback')
+    expect(others).toEqual([])
+    expect(callback.blobs).toEqual([
+      'cloudflare-api',
+      '0.1.0',
+      null,
+      'delivered',
+      null,
+      'workers_observability_real_time_issue',
+      subscribed.result?.id
+    ])
+    expect(callback.doubles?.slice(0, 2)).toEqual([204, 204])
+    expect(callback.doubles?.[2]).toBeGreaterThanOrEqual(0)
+  })
+
+  it('records why a callback was refused or not delivered', async () => {
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    await rpc('events/subscribe', params)
+    write.mockClear()
+    const destination = [...records(WEBHOOKS).values()][0]
+    const body = JSON.parse(await ansRequest(destination).text())
+    const send = (override: Record<string, unknown>) =>
+      exports.default.fetch(
+        new Request(destination.url as string, {
+          method: 'POST',
+          headers: { 'cf-webhook-auth': destination.secret as string },
+          body: JSON.stringify({ ...body, ...override })
+        })
+      )
+    expect((await send({ policy_id: 'f'.repeat(32) })).status).toBe(403)
+    callbackStatus = 500
+    expect((await send({})).status).toBe(503)
+    const outcomes = dataPoints(write, 'mcp_events_callback').map(({ blobs, doubles }) => ({
+      outcome: blobs?.[3],
+      detail: blobs?.[4],
+      status: doubles?.[0],
+      subscriberStatus: doubles?.[1]
+    }))
+    expect(outcomes).toEqual([
+      { outcome: 'mismatch', detail: 'policy_id', status: 403, subscriberStatus: 0 },
+      { outcome: 'subscriber_error', detail: null, status: 503, subscriberStatus: 500 }
+    ])
   })
 
   it('refreshes without duplicates and verifies a replacement signing key', async () => {
