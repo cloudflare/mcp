@@ -76,6 +76,8 @@ cloudflare-mcp/
 │   ├── skills/
 │   ├── worker.test.ts             # Real worker end to end via exports.default.fetch
 │   └── *.test.ts
+├── packages/                      # npm workspaces, each with its own package.json, tsconfig, vitest config and check script
+│   └── mcp/
 ├── scripts/
 │   ├── cloudflare-account.ts      # The account scripts run cf against
 │   ├── seed-r2.ts                 # Seed skills to R2 (cf r2 objects put)
