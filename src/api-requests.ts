@@ -58,8 +58,8 @@ export interface ApiRequestRow {
   /** The HTTP status Cloudflare answered with, or 0 when it gave no answer: a request that wasn't sent. */
   status: number
   not_sent: boolean
-  /** A {@link ToolErrorKind}, or an empty string for a success. */
-  error_kind: string
+  /** Empty for a success. */
+  error_kind: ToolErrorKind | ''
   /** Milliseconds from arrival at the host to its answer. */
   duration_ms: number
   harness: string

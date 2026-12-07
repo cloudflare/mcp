@@ -113,6 +113,7 @@ export function registerForgeTools(
   server.server.setRequestHandler('tools/call', async (request, ctx) => {
     const name = request.params.name
     const args = request.params.arguments ?? {}
+    const callClient = client && toolCallClient(client, ctx)
     let result: CallToolResult | InputRequiredResult
     const app = mcpAppNamed(name)
 
@@ -146,14 +147,14 @@ export function registerForgeTools(
           connection,
           scopeChallenge,
           structured: outputSchema && isModern(ctx),
-          run: client && startApiRun('direct', toolCallClient(client, ctx))
+          run: callClient && startApiRun('direct', callClient)
         })
       }
     } catch (error) {
       result = toolError(error instanceof Error ? error.message : String(error), 'internal')
     }
 
-    recordToolCall(props, name, result, client && toolCallClient(client, ctx))
+    recordToolCall(props, name, result, callClient)
     return result
   })
 }

@@ -169,19 +169,20 @@ type GlobalOutboundProps = {
 export class GlobalOutbound extends WorkerEntrypoint<Env, GlobalOutboundProps> {
   async fetch(request: Request): Promise<Response> {
     const arrivedAt = Date.now()
-    const response = await this.forward(request)
+    const path = apiPathOf(request.url, this.env.CLOUDFLARE_API_BASE)
+    const response = await this.forward(request, path)
     recordApiRequest(this.ctx, this.env.API_REQUESTS, () =>
       apiRequestRow(
         this.ctx.props.run,
-        { method: request.method, apiPath: apiPathOf(request.url, this.env.CLOUDFLARE_API_BASE) },
+        { method: request.method, apiPath: path },
         outcomeOf(response, arrivedAt, Date.now())
       )
     )
     return response
   }
 
-  private async forward(request: Request): Promise<Response> {
-    const path = apiPathOf(request.url, this.env.CLOUDFLARE_API_BASE)
+  /** @param path - The request's path below the API base, or `undefined` outside it. */
+  private async forward(request: Request, path: string | undefined): Promise<Response> {
     if (path === undefined) {
       return new Response('Forbidden: request is outside the Cloudflare API base URL.', {
         status: 403,
