@@ -133,7 +133,7 @@ export function createServer(
   attachMetrics(server, props, requestClient)
   registerDocsTool(server)
   registerSearchTool(server, truncateToolResult)
-  registerExecuteTool(server, props, truncateToolResult, connection, scopeChallenge)
+  registerExecuteTool(server, props, truncateToolResult, connection, scopeChallenge, requestClient)
   registerWhoamiTool(server, props)
   registerSubmitFeedbackTool(server, props)
   // Without MCP Apps, the Apps' tools are plain tools whose JSON text result is
