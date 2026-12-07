@@ -80,10 +80,17 @@ receives the one-hour maximum. `cursor` and `maxAgeMs` are accepted and ignored.
 before `refreshBefore`. Callback verification
 is cached in the policy for five minutes for the same owner, URL and key.
 
-Expiry stops delivery without a scheduler. Idle expired resources remain in ANS
-until refresh or unsubscribe. If permissions are revoked, refresh fails and delivery
-stops at expiry; an account administrator may need to remove the managed resources. `terminated` and
-`gap` control envelopes are not sent (ChatGPT does not support them).
+Expiry stops delivery without a scheduler. The expired policy, destination and
+automation stay in ANS until the owner next calls `events/subscribe` or
+`events/unsubscribe` for that account. Then the server removes, in the background and with
+the caller's own credentials, that principal's subscriptions in the account that
+expired at least 15 minutes ago: oldest first, at most 10 per call, the rest on the next
+call. It skips a policy it cannot decrypt or that belongs to another principal, and it
+re-reads each policy right before removal, so a refresh from another isolate wins. A
+failed removal is logged (`mcp_events_sweep`, counts only) and does not fail the call.
+Resources of an owner who never calls again remain. If permissions are revoked, refresh
+fails and delivery stops at expiry; an account administrator may need to remove the managed
+resources. `terminated` and `gap` control envelopes are not sent (ChatGPT does not support them).
 
 ANS creation does not expose atomic create-if-absent. Sequential retries reuse
 resources; overlapping calls within an isolate are serialized. Duplicate managed
