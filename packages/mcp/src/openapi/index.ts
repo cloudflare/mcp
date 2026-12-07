@@ -1,7 +1,8 @@
+import { ProtocolError } from '@modelcontextprotocol/server'
 import type { ToolAnnotations } from '@modelcontextprotocol/server'
 import type { HandleContext } from '../context.js'
 import type { Source } from '../source.js'
-import { tool } from '../tool.js'
+import { ToolError, tool } from '../tool.js'
 import type { Tool } from '../tool.js'
 import { compileOperation } from './compile.js'
 import type { CompiledOperation, SelectedMediaType, SerializationOptions } from './compile.js'
@@ -202,8 +203,13 @@ function openApiTool(
       try {
         response = await send(request, context)
       } catch (error) {
-        // oxlint-disable-next-line @nkzw/no-instanceof -- A thrown Response answers the HTTP request, and only its class identifies it.
-        if (context.signal.aborted || error instanceof Response) {
+        if (
+          context.signal.aborted ||
+          // oxlint-disable-next-line @nkzw/no-instanceof -- A thrown Response answers the HTTP request, and only its class identifies it.
+          error instanceof Response ||
+          error instanceof ToolError ||
+          ProtocolError.isInstance(error)
+        ) {
           throw error
         }
         const reason = error instanceof Error ? error.message : String(error)

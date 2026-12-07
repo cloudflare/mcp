@@ -1,0 +1,260 @@
+import { OAuthAuthorizationServer } from '@cloudflare/workers-oauth-provider'
+import type { RememberConsentOptions } from '@cloudflare/workers-oauth-provider'
+import type { Context } from '../index.js'
+import type { OAuth2Client, OAuth2Config, OAuth2Token } from './client.js'
+import { createResourceAuth } from './resource.js'
+import type { AuthResult, ResourceAuth } from './resource.js'
+import { handleUpstream, refreshUpstream } from './upstream-flow.js'
+import type { ConsentRenderer, GrantResolution, RefreshUpstreamOptions } from './upstream-flow.js'
+
+/** Execution context passed to Worker `fetch` handlers. */
+export interface WorkerContext {
+  waitUntil(promise: Promise<unknown>): void
+  passThroughOnException(): void
+}
+
+/** Custom OAuth endpoint paths for {@link createOAuth}. */
+export interface OAuthEndpoints {
+  /** Consent and authorization path. Defaults to `'/authorize'`. */
+  readonly authorize?: string
+  /** Upstream OAuth callback path. Defaults to `'/callback'`. */
+  readonly callback?: string
+  /** Token endpoint path. Defaults to `'/token'`. */
+  readonly token?: string
+  /** Dynamic client registration path. Defaults to `'/register'`. */
+  readonly register?: string
+}
+
+/** Options for {@link createOAuth}. */
+export interface OAuthOptions<
+  Env extends { readonly OAUTH_KV: object } = { readonly OAUTH_KV: object },
+  Props = unknown
+> {
+  /**
+   * Public URL of the MCP endpoint, such as `https://mcp.example.com/mcp`.
+   * Defaults to `/mcp` on the incoming request's origin for local development. Set this in production.
+   */
+  readonly resource?: string
+  /** Display name published as `resource_name` in protected-resource metadata. */
+  readonly resourceName?: string
+  /** Upstream OAuth 2.0 config, {@link OAuth2Client}, or a function returning one from `env`. */
+  readonly upstream: OAuth2Config | OAuth2Client | ((env: Env) => OAuth2Config | OAuth2Client)
+  /** All scopes clients can be granted. */
+  readonly scopes: ReadonlyArray<string>
+  /** Minimum scopes requested on first sign-in. Every scope must appear in `scopes`. */
+  readonly requiredScopes?: ReadonlyArray<string>
+  /** Custom OAuth endpoint paths (defaults: `/authorize`, `/callback`, `/token`, `/register`). */
+  readonly endpoints?: OAuthEndpoints
+  /** Upstream token refresh settings passed to {@link refreshUpstream}. */
+  readonly refresh?: RefreshUpstreamOptions
+  /**
+   * Maps an upstream token (including `token.raw`) to a stable `userId`, granted
+   * `scopes`, and encrypted `props`. Return `null` to reject sign-in.
+   */
+  readonly resolveGrant?: (input: {
+    readonly token: OAuth2Token
+    readonly requestedScopes: ReadonlyArray<string>
+    readonly request: Request
+    readonly env: Env
+  }) => Promise<GrantResolution<Props> | null> | GrantResolution<Props> | null
+  /** Consent page renderer and signed-cookie approval memory. */
+  readonly consent?: {
+    readonly render?: ConsentRenderer
+    readonly remember?: (env: Env) => RememberConsentOptions
+  }
+  /**
+   * Pre-configured `OAuthAuthorizationServer` for custom TTLs, redirect URI rules,
+   * or error hooks. Requires `resource` to be set.
+   */
+  readonly authorizationServer?: OAuthAuthorizationServer<Env>
+}
+
+/**
+ * Single-worker OAuth handler returned by {@link createOAuth}. Call `handle()` on
+ * incoming requests for OAuth routes and `authenticate()` before serving MCP requests.
+ */
+export interface OAuth<Env, Props = unknown> {
+  /**
+   * Serves OAuth routes (`/.well-known/*`, `/authorize`, `/callback`, `/token`, `/register`).
+   * Returns `null` for all other routes so your router can handle them.
+   */
+  handle(request: Request, env: Env, ctx: WorkerContext): Promise<Response | null>
+  /**
+   * Checks the request's Bearer token and returns a populated {@link Context} on
+   * success, or a `401`/`403` `Response` on failure.
+   */
+  authenticate(
+    request: Request,
+    env: Env,
+    options?: { readonly context?: Context }
+  ): Promise<AuthResult<Props>>
+  /**
+   * Underlying `OAuthAuthorizationServer` when `resource` is fixed, or `undefined`
+   * when `resource` is derived per request origin.
+   */
+  readonly authorizationServer?: OAuthAuthorizationServer<Env>
+}
+
+const MAX_DYNAMIC_ORIGINS = 32
+const DEFAULT_AUTHORIZE_PATH = '/authorize'
+const DEFAULT_CALLBACK_PATH = '/callback'
+const DEFAULT_TOKEN_PATH = '/token'
+const DEFAULT_REGISTER_PATH = '/register'
+const AS_METADATA_PATH = '/.well-known/oauth-authorization-server'
+
+interface OriginPair<Env, Props> {
+  readonly authServer: OAuthAuthorizationServer<Env>
+  readonly resourceAuth: ResourceAuth<Env, Props>
+  readonly callbackUrl: string
+}
+
+function isAuthorizationServerPath(
+  pathname: string,
+  tokenPath: string,
+  registerPath: string
+): boolean {
+  return (
+    pathname === AS_METADATA_PATH ||
+    pathname.startsWith(`${AS_METADATA_PATH}/`) ||
+    pathname === tokenPath ||
+    pathname === registerPath
+  )
+}
+
+/**
+ * Creates a single-worker OAuth handler backed by `OAuthAuthorizationServer` and
+ * {@link createResourceAuth}.
+ *
+ * Call `oauth.handle(request, env, ctx)` for OAuth routes and
+ * `oauth.authenticate(request, env)` on your MCP route. For separate Auth and MCP
+ * Workers, use `OAuthAuthorizationServer`, {@link handleUpstream}, and
+ * {@link refreshUpstream} in the Auth Worker, and {@link createResourceAuth} in the MCP Worker.
+ */
+export function createOAuth<
+  Env extends { readonly OAUTH_KV: object } = { readonly OAUTH_KV: object },
+  Props = unknown
+>(options: OAuthOptions<Env, Props>): OAuth<Env, Props> {
+  const supported = new Set(options.scopes)
+  for (const scope of options.requiredScopes ?? []) {
+    if (!supported.has(scope)) {
+      throw new Error(`The required scope ${scope} is not in scopes`)
+    }
+  }
+  if (options.authorizationServer && !options.resource) {
+    throw new TypeError('resource must be set when passing a custom authorizationServer')
+  }
+
+  const authorizePath = options.endpoints?.authorize ?? DEFAULT_AUTHORIZE_PATH
+  const callbackPath = options.endpoints?.callback ?? DEFAULT_CALLBACK_PATH
+  const tokenPath = options.endpoints?.token ?? DEFAULT_TOKEN_PATH
+  const registerPath = options.endpoints?.register ?? DEFAULT_REGISTER_PATH
+
+  const resolveUpstream = (env: Env): OAuth2Config | OAuth2Client =>
+    typeof options.upstream === 'function' ? options.upstream(env) : options.upstream
+
+  function buildPair(canonicalResource: string): OriginPair<Env, Props> {
+    const resourceUrl = new URL(canonicalResource)
+    const issuer = resourceUrl.origin
+    const authServer =
+      options.authorizationServer ??
+      new OAuthAuthorizationServer<Env>({
+        issuer,
+        resources: [resourceUrl.href],
+        authorizeEndpoint: authorizePath,
+        tokenEndpoint: tokenPath,
+        clientRegistrationEndpoint: registerPath,
+        clientIdMetadataDocumentEnabled: true,
+        scopesSupported: [...options.scopes],
+        tokenExchangeCallback: (exchangeOptions) =>
+          refreshUpstream(resolveUpstream(exchangeOptions.env), exchangeOptions, options.refresh)
+      })
+    const resourceAuth = createResourceAuth<Env, Props>({
+      resource: resourceUrl.href,
+      authorizationServers: [issuer],
+      scopes: options.scopes,
+      ...(options.requiredScopes !== undefined && { requiredScopes: options.requiredScopes }),
+      ...(options.resourceName !== undefined && { resourceName: options.resourceName }),
+      validateToken: (env) => (resource, token) => authServer.validateToken(resource, token, env)
+    })
+    return {
+      authServer,
+      resourceAuth,
+      callbackUrl: new URL(callbackPath, issuer).href
+    }
+  }
+
+  const fixed = options.resource ? buildPair(options.resource) : undefined
+  const byOrigin = new Map<string, OriginPair<Env, Props>>()
+
+  function pairFor(request: Request): OriginPair<Env, Props> {
+    if (fixed) {
+      return fixed
+    }
+    const resource = new URL('/mcp', request.url).href
+    const cached = byOrigin.get(resource)
+    if (cached) {
+      return cached
+    }
+    if (byOrigin.size >= MAX_DYNAMIC_ORIGINS) {
+      const oldest = byOrigin.keys().next().value
+      if (oldest !== undefined) {
+        byOrigin.delete(oldest)
+      }
+    }
+    const created = buildPair(resource)
+    byOrigin.set(resource, created)
+    return created
+  }
+
+  return {
+    ...(fixed !== undefined && { authorizationServer: fixed.authServer }),
+
+    async handle(request, env, ctx) {
+      const pair = pairFor(request)
+
+      const metadata = pair.resourceAuth.handle(request)
+      if (metadata) {
+        return metadata
+      }
+
+      const remember = options.consent?.remember?.(env)
+      const consent =
+        options.consent?.render !== undefined || remember !== undefined
+          ? {
+              ...(options.consent?.render !== undefined && { render: options.consent.render }),
+              ...(remember !== undefined && { remember })
+            }
+          : undefined
+
+      const resolveGrant = options.resolveGrant
+      const interactive = await handleUpstream<Props>(
+        request,
+        pair.authServer.getOAuthApi(env),
+        resolveUpstream(env),
+        {
+          authorizePath,
+          callbackPath,
+          callbackUrl: pair.callbackUrl,
+          ...(resolveGrant !== undefined && {
+            resolveGrant: (input) => resolveGrant({ ...input, env })
+          }),
+          ...(consent !== undefined && { consent })
+        }
+      )
+      if (interactive) {
+        return interactive
+      }
+
+      const { pathname } = new URL(request.url)
+      if (isAuthorizationServerPath(pathname, tokenPath, registerPath)) {
+        return pair.authServer.fetch(request, env, ctx)
+      }
+
+      return null
+    },
+
+    authenticate(request, env, authenticateOptions) {
+      return pairFor(request).resourceAuth.authenticate(request, env, authenticateOptions)
+    }
+  }
+}
