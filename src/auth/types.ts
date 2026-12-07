@@ -60,6 +60,11 @@ export const UserAuthProps = z.object({
 export const AuthProps = z.discriminatedUnion('type', [AccountAuthProps, UserAuthProps])
 
 export type AuthProps = z.infer<typeof AuthProps>
+
+/** The credential's subject, `user:<id>` or `account:<id>`: the same across token refresh and reconnection. */
+export function credentialSubject(props: AuthProps): string {
+  return props.type === 'user_token' ? `user:${props.user.id}` : `account:${props.account.id}`
+}
 export type UserSchema = z.infer<typeof UserSchema>
 export type AccountSchema = z.infer<typeof AccountSchema>
 export type AccountsSchema = z.infer<typeof AccountsSchema>
