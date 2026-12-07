@@ -44,7 +44,7 @@ import {
 } from '../charge-confirmation'
 import { apiPathOf, apiRequestRow, outcomeOf, recordApiRequest, startApiRun } from '../api-requests'
 import type { ApiRun } from '../api-requests'
-import type { ToolCallClient, RequestClient } from '../metrics'
+import type { RequestClient } from '../metrics'
 import { toolCallClient } from '../metrics'
 import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
 import type { ScopeChallenge } from '../scope-challenge'
@@ -269,7 +269,7 @@ async function runExecute(
   apiToken: string,
   unresolvedAccountMessage: string,
   connection: Connection,
-  client: ToolCallClient,
+  run: ApiRun,
   confirmedSubscription?: SubscriptionKey
 ): Promise<Execution> {
   const apiBase = env.CLOUDFLARE_API_BASE
@@ -294,7 +294,7 @@ async function runExecute(
         apiToken,
         fetchWithRetryCaller: 'codemode_execute_tool_call',
         connection,
-        run: startApiRun('execute', client),
+        run,
         ...(confirmedSubscription && { confirmedSubscription })
       }
     }),
@@ -876,7 +876,7 @@ export function registerExecuteTool(
           apiToken,
           missingAccountMessage(props, ACCOUNT_DISCOVERY_GUIDANCE),
           connection,
-          toolCallClient(requestClient, ctx),
+          await startApiRun('execute', toolCallClient(requestClient, ctx), props),
           confirmed
         )
         const caughtSubscription =

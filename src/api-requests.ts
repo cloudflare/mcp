@@ -1,3 +1,7 @@
+import { z } from 'zod'
+import { env } from 'cloudflare:workers'
+import { credentialSubject } from './auth/types'
+import type { AuthProps } from './auth/types'
 import { SERVER_INFO } from './constants'
 import { ERROR_KIND_HEADER } from './api-refusals'
 import { findOperation } from './api-permissions'
@@ -34,10 +38,50 @@ export interface ApiRun {
   readonly kind: 'execute' | 'direct'
   readonly startedAt: number
   readonly client: ToolCallClient
+  /** {@link callerKeyOf} of the run's credential. */
+  readonly caller: string
 }
 
-export function startApiRun(kind: ApiRun['kind'], client: ToolCallClient): ApiRun {
-  return { id: crypto.randomUUID(), kind, startedAt: Date.now(), client }
+export async function startApiRun(
+  kind: ApiRun['kind'],
+  client: ToolCallClient,
+  props: AuthProps
+): Promise<ApiRun> {
+  return {
+    id: crypto.randomUUID(),
+    kind,
+    startedAt: Date.now(),
+    client,
+    caller: await callerKeyOf(props)
+  }
+}
+
+const CallerKeySecretSchema = z.object({ API_REQUEST_CALLER_KEY: z.string().min(1) })
+
+/**
+ * A key for counting distinct callers without recording who they are: the
+ * first 16 bytes of HMAC-SHA256(`API_REQUEST_CALLER_KEY`, `user:<id>` or
+ * `account:<id>`), as hex. The same credential subject gets the same key
+ * until the secret changes. Its own secret, so it can't be matched with the
+ * feedback API's caller hash. Empty while the secret is unset.
+ */
+export async function callerKeyOf(props: AuthProps): Promise<string> {
+  const secret = CallerKeySecretSchema.safeParse(env)
+  if (!secret.success) {
+    return ''
+  }
+  const encoder = new TextEncoder()
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret.data.API_REQUEST_CALLER_KEY),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  )
+  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(credentialSubject(props)))
+  return Array.from(new Uint8Array(signature).slice(0, 16), (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('')
 }
 
 /**
@@ -50,6 +94,8 @@ export interface ApiRequestRow {
   ts: string
   run_id: string
   run_kind: ApiRun['kind']
+  /** {@link callerKeyOf}: the same for every request of one credential, empty without the secret. */
+  caller: string
   /** Milliseconds from the run's start to the request's arrival at the host. */
   t_ms: number
   method: string
@@ -163,6 +209,7 @@ export function apiRequestRow(
     ts: new Date(outcome.arrivedAt).toISOString(),
     run_id: run.id,
     run_kind: run.kind,
+    caller: run.caller,
     t_ms: outcome.arrivedAt - run.startedAt,
     method,
     template,

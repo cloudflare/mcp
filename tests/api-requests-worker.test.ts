@@ -269,6 +269,32 @@ describe('execute', () => {
     })
   })
 
+  it('gives every row of a run, and every run of a credential, the same caller key', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    server.use(http.get(`${API_BASE}/zones`, () => HttpResponse.json(cfSuccess([{ id: 'z1' }]))))
+    const code = `async () => Promise.all([
+      cloudflare.request({ method: "GET", path: "/zones" }),
+      cloudflare.request({ method: "GET", path: "/zones" })
+    ])`
+    Object.defineProperty(env, 'API_REQUEST_CALLER_KEY', {
+      value: 'test-secret',
+      configurable: true
+    })
+
+    try {
+      await callTool(API_TOKEN, 'execute', { code })
+      await callTool(API_TOKEN, 'execute', { code })
+    } finally {
+      Reflect.deleteProperty(env, 'API_REQUEST_CALLER_KEY')
+    }
+
+    const recorded = sentRowsMatchingSchema()
+    expect(recorded).toHaveLength(4)
+    expect(new Set(recorded.map((row) => row.run_id)).size).toBe(2)
+    expect(new Set(recorded.map((row) => row.caller))).toEqual(new Set([recorded[0].caller]))
+    expect(recorded[0].caller).toMatch(/^[0-9a-f]{32}$/)
+  })
+
   it('records no row for a request that fails with a network error', async () => {
     mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
     server.use(http.get(`${API_BASE}/zones`, () => HttpResponse.error()))
