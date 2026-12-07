@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { CallbackResult, MismatchField, TransportFailureReason } from './callback-outcome'
 
 export const MAX_EVENT_BYTES = 256 * 1024
 export const SUPPORTED_ALERT_TYPES: ReadonlySet<string> = new Set([
@@ -353,7 +354,8 @@ export type CallbackVerification =
   | { readonly _tag: 'verified' }
   | { readonly _tag: 'failed'; readonly reason: CallbackFailureReason }
 
-function transportFailureReason(error: unknown): CallbackFailureReason {
+/** Why a request to the subscriber's endpoint threw. */
+export function transportFailureReason(error: unknown): TransportFailureReason {
   if (
     error instanceof DOMException &&
     (error.name === 'TimeoutError' || error.name === 'AbortError')
@@ -493,13 +495,33 @@ function normalizePolicyId(value: string): string {
   return value
 }
 
+/** The first alert field that differs from what the subscription was made for. */
+function mismatchedField(
+  subscription: Subscription,
+  alert: { account_id?: string; policy_id: string; alert_type: string }
+): MismatchField | undefined {
+  if (alert.account_id !== undefined && alert.account_id !== subscription.accountId) {
+    return 'account_id'
+  }
+  if (normalizePolicyId(alert.policy_id) !== normalizePolicyId(subscription.policyId)) {
+    return 'policy_id'
+  }
+  if (
+    !SUPPORTED_ALERT_TYPES.has(subscription.alertType) ||
+    alert.alert_type !== subscription.alertType
+  ) {
+    return 'alert_type'
+  }
+  return undefined
+}
+
 export async function forwardAnsWebhook(
   request: Request,
   id: string,
   dependencies: BridgeDependencies
-): Promise<Response> {
+): Promise<CallbackResult> {
   if (request.method !== 'POST') {
-    return new Response(null, { status: 405 })
+    return { outcome: 'method_not_allowed' }
   }
   const subscription = await dependencies.loadSubscription(id)
   if (
@@ -510,18 +532,18 @@ export async function forwardAnsWebhook(
     )) ||
     !subscription.ingressSecret
   ) {
-    return new Response(null, { status: 401 })
+    return { outcome: 'unauthorized' }
   }
   const now = dependencies.now()
   // Access is checked on subscribe and every refresh, with the caller's live
   // credentials. No credential is stored for delivery, so a subscription whose
   // owner lost access lapses at expiry instead.
   if (subscription.expiresAt <= now) {
-    return new Response(null, { status: 204 })
+    return { outcome: 'expired' }
   }
   const reader = (request.body as ReadableStream<Uint8Array> | null)?.getReader()
   if (!reader) {
-    return new Response(null, { status: 400 })
+    return { outcome: 'invalid_payload' }
   }
   const chunks: Array<Uint8Array> = []
   let size = 0
@@ -530,7 +552,7 @@ export async function forwardAnsWebhook(
     size += part.value.length
     if (size > MAX_EVENT_BYTES) {
       await reader.cancel()
-      return new Response(null, { status: 413 })
+      return { outcome: 'too_large' }
     }
     chunks.push(part.value)
     part = await reader.read()
@@ -546,7 +568,7 @@ export async function forwardAnsWebhook(
   try {
     raw = JSON.parse(input)
   } catch {
-    return new Response(null, { status: 400 })
+    return { outcome: 'invalid_payload' }
   }
   const parsed = (EventPayloadSchemas[subscription.alertType] ?? AlertPayload).safeParse(raw)
   if (!parsed.success) {
@@ -562,24 +584,20 @@ export async function forwardAnsWebhook(
         shape: payloadShape(raw)
       })
     )
-    return new Response(null, { status: 400 })
+    return { outcome: 'invalid_payload' }
   }
   const alert = parsed.data
-  if (
-    !SUPPORTED_ALERT_TYPES.has(subscription.alertType) ||
-    (alert.account_id !== undefined && alert.account_id !== subscription.accountId) ||
-    normalizePolicyId(alert.policy_id) !== normalizePolicyId(subscription.policyId) ||
-    alert.alert_type !== subscription.alertType
-  ) {
-    return new Response(null, { status: 403 })
+  const mismatch = mismatchedField(subscription, alert)
+  if (mismatch) {
+    return { outcome: 'mismatch', detail: mismatch }
   }
   const occurrenceTime = new Date(alert.ts * 1000)
   if (!Number.isFinite(occurrenceTime.getTime())) {
-    return new Response(null, { status: 400 })
+    return { outcome: 'invalid_payload' }
   }
   const identity = await dependencies.eventIdentity(subscription, alert)
   if (!identity) {
-    return new Response(null, { status: 503 })
+    return { outcome: 'missing_event_id' }
   }
   const eventId = `evt_${await digest(JSON.stringify([subscription.id, identity]))}`
   const body = JSON.stringify({
@@ -590,8 +608,9 @@ export async function forwardAnsWebhook(
     cursor: null
   })
   if (new TextEncoder().encode(body).length > MAX_EVENT_BYTES) {
-    return new Response(null, { status: 413 })
+    return { outcome: 'too_large' }
   }
+  const startedAt = dependencies.now()
   try {
     CallbackUrl.parse(subscription.callbackUrl)
     const response = await dependencies.webhookFetch(subscription.callbackUrl, {
@@ -602,18 +621,27 @@ export async function forwardAnsWebhook(
       body
     })
     await response.body?.cancel().catch(() => {})
+    const attempt = {
+      subscriberStatus: response.status,
+      latencyMs: dependencies.now() - startedAt
+    }
     if (response.ok) {
-      return new Response(null, { status: 204 })
+      return { outcome: 'delivered', ...attempt }
     }
     // The draft makes 410 and 413 non-retryable for this delivery only; the
     // subscription itself stays active. Acknowledge so ANS does not retry.
     if (response.status === 410 || response.status === 413) {
-      return new Response(null, { status: 204 })
+      return { outcome: 'dropped', ...attempt }
     }
     // Every other non-2xx (including redirects, which are never followed) is
     // retried. ANS owns retries, with backoff and bounded attempts.
-    return new Response(null, { status: 503 })
-  } catch {
-    return new Response(null, { status: 503 })
+    return { outcome: 'subscriber_error', ...attempt }
+  } catch (error) {
+    return {
+      outcome: 'unreachable',
+      detail: transportFailureReason(error),
+      subscriberStatus: 0,
+      latencyMs: dependencies.now() - startedAt
+    }
   }
 }
