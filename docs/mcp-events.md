@@ -143,6 +143,54 @@ manually and never followed. Preserve those restrictions in other runtimes.
 Payloads are limited to 256 KiB. Events have no replay support (`cursor: null`).
 Callback acceptance acknowledges receipt, not completion of an investigation.
 
+## Observability
+
+Two Analytics Engine events in the `mcp-metrics-*` dataset (`blob1 = 'cloudflare-api'`)
+say what happens to MCP Events. Their column layout is in `src/metrics.ts`.
+
+- `mcp_events_call`: one per `events/list`, `events/subscribe` and `events/unsubscribe`.
+  It names the method, the client (as `tool_call` does), the event and, for a failure,
+  its kind (`not_found`, `forbidden`, `callback_endpoint`, `api_error`, `internal`),
+  the callback failure reason, the JSON-RPC code and the Cloudflare API status.
+  Params the SDK rejects before the method runs are not recorded.
+- `mcp_events_callback`: one per request ANS makes to `/events/ans/{id}`. `blob4` is the
+  outcome, `blob5` its detail, `double1` the status this server answered ANS with,
+  `double2` the subscriber's status and `double3` the milliseconds its fetch took.
+  Each callback also writes one `mcp_events_callback` log line with the same fields.
+
+| Outcome | Status to ANS | When |
+| --- | --- | --- |
+| `method_not_allowed` | 405 | The request is not a POST. |
+| `unknown_path` | 404 | The path is not `/events/ans/sub_<64 hex>`. |
+| `unauthorized` | 401 | The `cf-webhook-auth` header does not open the destination secret. |
+| `no_subscription` | 204 | No record: ANS probing a new destination, or the subscription ended. |
+| `expired` | 204 | The record has expired. |
+| `stale_destination` | 204 | The destination's signing secret is not the record's. |
+| `invalid_payload` | 400 | The body is not JSON, fails the payload schema, or has a bad `ts`. |
+| `too_large` | 413 | The inbound body or the outgoing event is over 256 KiB. |
+| `mismatch` | 403 | The alert's account, policy or alert type differs from the subscription's. `blob5` names the field: `account_id`, `policy_id` or `alert_type`. |
+| `missing_event_id` | 503 | The alert has no `alert_correlation_id`. |
+| `delivered` | 204 | The subscriber answered 2xx. |
+| `dropped` | 204 | The subscriber answered 410 or 413. |
+| `subscriber_error` | 503 | The subscriber answered any other status, redirects included. |
+| `unreachable` | 503 | The fetch threw. `blob5` is `timeout`, `connection_refused` or `tls_error`. |
+
+Delivery outcomes over the last day:
+
+```sql
+SELECT blob4 AS outcome, double1 AS status, SUM(_sample_interval) AS n
+FROM 'mcp-metrics-production'
+WHERE blob1 = 'cloudflare-api'
+  AND index1 = 'mcp_events_callback'
+  AND timestamp > NOW() - INTERVAL '1' DAY
+GROUP BY outcome, status
+```
+
+A healthy deployment is mostly `delivered`. `stale_destination` and `no_subscription` also
+come from ANS's creation probes. `no_subscription` also comes from subscriptions that
+expired without an unsubscribe: their ANS policy stays enabled and keeps calling. Any
+`mismatch`, `unauthorized` or `unreachable` needs a look.
+
 ## Local end-to-end tests
 
 ```sh
