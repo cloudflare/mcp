@@ -7,7 +7,9 @@ export default defineConfig({
   rules: {
     ...cloudflare.rules,
     // The Worker writes operational logs at these levels.
-    'no-console': ['error', { allow: ['error', 'log', 'warn'] }]
+    'no-console': ['error', { allow: ['error', 'log', 'warn'] }],
+    // Vitest's expect(actual, message) accepts a second custom failure message argument.
+    'vitest/valid-expect': ['warn', { maxArgs: 2 }]
   },
   overrides: [
     ...(cloudflare.overrides ?? []),

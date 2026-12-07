@@ -95,6 +95,22 @@ const server = createServer({
   prompts: [review]
 })
 
+/** A tool with an output schema whose handler returns `result`. */
+function countTool(result: CallToolResult) {
+  return tool({
+    name: 'count',
+    outputSchema: z.object({ n: z.number() }),
+    handle: () => result
+  })
+}
+
+async function callCount(result: CallToolResult) {
+  const client = await connect(
+    createServer({ name: 't', version: '1', tools: [countTool(result)] })
+  )
+  return client.callTool({ name: 'count', arguments: {} })
+}
+
 describe('tools', () => {
   it('lists Standard Schema and JSON Schema tools with JSON Schema inputs', async () => {
     const client = await connect(server)
@@ -141,28 +157,12 @@ describe('tools', () => {
   })
 
   describe('with an output schema', () => {
-    /** A tool with an output schema whose handler returns `result`. */
-    function count(result: CallToolResult) {
-      return tool({
-        name: 'count',
-        outputSchema: z.object({ n: z.number() }),
-        handle: () => result
-      })
-    }
-
-    async function callCount(result: CallToolResult) {
-      const client = await connect(
-        createServer({ name: 't', version: '1', tools: [count(result)] })
-      )
-      return client.callTool({ name: 'count', arguments: {} })
-    }
-
     it('lists the output schema and returns matching structured content', async () => {
       const client = await connect(
         createServer({
           name: 't',
           version: '1',
-          tools: [count({ ...text('{"n":1}'), structuredContent: { n: 1 } })]
+          tools: [countTool({ ...text('{"n":1}'), structuredContent: { n: 1 } })]
         })
       )
       expect((await client.listTools()).tools[0]?.outputSchema).toMatchObject({
@@ -439,7 +439,9 @@ describe('over Streamable HTTP', () => {
     )
 
     responses.length = 0
-    await expect(client.callTool({ name: 'write', arguments: {} })).rejects.toThrow()
+    await expect(client.callTool({ name: 'write', arguments: {} })).rejects.toThrow(
+      'Insufficient scope: required "repo"'
+    )
     const answered = responses[0]
     expect(answered?.status).toBe(403)
     expect(answered?.headers.get('www-authenticate')).toBe(
@@ -448,7 +450,9 @@ describe('over Streamable HTTP', () => {
     expect(await answered?.text()).toBe('Writing needs repo')
 
     responses.length = 0
-    await expect(client.readResource({ uri: 'docs://secret' })).rejects.toThrow()
+    await expect(client.readResource({ uri: 'docs://secret' })).rejects.toMatchObject({
+      status: 401
+    })
     expect(responses[0]?.status).toBe(401)
     expect(responses[0]?.headers.get('www-authenticate')).toBe('Bearer')
   })
