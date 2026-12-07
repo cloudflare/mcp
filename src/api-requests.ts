@@ -3,7 +3,6 @@ import { ERROR_KIND_HEADER } from './api-refusals'
 import { findOperation } from './api-permissions'
 import { getPermissionPaths } from './isolate-cache'
 import type { PermissionPaths } from './isolate-cache'
-import { isolate } from './lib/isolate'
 import { NOT_SENT_HEADER } from './rate-limit'
 import { productOf } from './response-validation'
 import { apiFailureKind, isToolErrorKind } from './tool-errors'
@@ -118,50 +117,23 @@ const GRAPHQL_TEMPLATE = '/graphql'
 /** Trailing parameters whose values contain `/`: R2 object keys and Workers AI model names. */
 const SLASHED_PARAMS = new Set(['{object_key}', '{model_name}'])
 
-type SlashedTemplate = {
-  template: string
-  parts: ReadonlyArray<string>
-  methods: ReadonlySet<string>
-}
-
-const slashedTemplates = isolate.derived((paths: PermissionPaths): ReadonlyArray<SlashedTemplate> =>
-  Object.entries(paths).flatMap(([template, item]) => {
-    const parts = template.split('/')
-    return SLASHED_PARAMS.has(parts.at(-1) ?? '')
-      ? [{ template, parts, methods: new Set(Object.keys(item)) }]
-      : []
-  })
-)
-
-const isParam = (part: string): boolean => /^\{[^}]+\}$/.test(part)
-
+/**
+ * The template of a path that ends in a slashed parameter: drop segments off
+ * the end until a template ending in one matches the rest, as `holdScope` does.
+ */
 function slashedTemplateOf(
   paths: PermissionPaths,
   method: string,
   path: string
 ): string | undefined {
   const segments = path.split('/')
-  let best: { template: string; literals: number } | undefined
-  for (const { template, parts, methods } of slashedTemplates(paths)) {
-    if (!methods.has(method) || segments.length <= parts.length) {
-      continue
-    }
-    let literals = 0
-    const matches = parts.every((part, index) => {
-      if (isParam(part)) {
-        return segments[index] !== ''
-      }
-      if (part !== segments[index]) {
-        return false
-      }
-      literals++
-      return true
-    })
-    if (matches && (!best || literals > best.literals)) {
-      best = { template, literals }
+  for (let length = segments.length - 1; length >= 2; length--) {
+    const template = findOperation(paths, method, segments.slice(0, length).join('/'))?.template
+    if (template && SLASHED_PARAMS.has(template.split('/').at(-1) ?? '')) {
+      return template
     }
   }
-  return best?.template
+  return undefined
 }
 
 function templateOf(method: string, apiPath: string): string | undefined {
@@ -169,9 +141,7 @@ function templateOf(method: string, apiPath: string): string | undefined {
   const path = apiPath.replace(/\/+$/, '')
   return (
     findOperation(paths, method, path)?.template ??
-    (path === GRAPHQL_TEMPLATE
-      ? GRAPHQL_TEMPLATE
-      : slashedTemplateOf(paths, method.toLowerCase(), path))
+    (path === GRAPHQL_TEMPLATE ? GRAPHQL_TEMPLATE : slashedTemplateOf(paths, method, path))
   )
 }
 

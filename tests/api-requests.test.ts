@@ -128,6 +128,29 @@ describe('apiRequestRow', () => {
     }
   })
 
+  it('leaves a slashed path (unmatched) when its template does not list the method', () => {
+    // The Workers AI run template lists only POST.
+    const row = apiRequestRow(
+      RUN,
+      { method: 'GET', apiPath: '/accounts/acc123/ai/run/@cf/meta/llama-3.1-8b-instruct' },
+      ANSWERED
+    )
+
+    expect(row.template).toBe(UNMATCHED_TEMPLATE)
+  })
+
+  it('matches /graphql and a slashed path with a trailing slash', () => {
+    const graphql = apiRequestRow(RUN, { method: 'POST', apiPath: '/graphql/' }, ANSWERED)
+    const model = apiRequestRow(
+      RUN,
+      { method: 'POST', apiPath: '/accounts/acc123/ai/run/@cf/meta/llama-3.1-8b-instruct/' },
+      ANSWERED
+    )
+
+    expect(graphql.template).toBe('/graphql')
+    expect(model.template).toBe('/accounts/{account_id}/ai/run/{model_name}')
+  })
+
   it('does not let any other trailing parameter swallow extra segments', () => {
     const row = apiRequestRow(RUN, { method: 'GET', apiPath: '/zones/abc/junk/more' }, ANSWERED)
 
