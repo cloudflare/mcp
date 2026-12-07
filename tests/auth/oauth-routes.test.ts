@@ -330,6 +330,32 @@ describe('GET /authorize', () => {
     expect(body).toContain('const INITIAL_TEMPLATE = "minimal";')
   })
 
+  it('defaults to Minimal and labels the client unverified when no scope is requested', async () => {
+    const clientId = await registerClient()
+    const response = await exports.default.fetch(
+      new Request(
+        authorizeUrl({
+          response_type: 'code',
+          client_id: clientId,
+          redirect_uri: REDIRECT_URI
+        })
+      )
+    )
+
+    expect(response.status).toBe(200)
+    const body = await response.text()
+    expect([...embeddedInitialScopes(body)].sort()).toEqual([
+      'account:read',
+      'offline_access',
+      'user:read'
+    ])
+    expect(body).toContain('const INITIAL_TEMPLATE = "minimal";')
+    expect(body).toContain(
+      '<span class="client-verification" id="clientVerification">Unverified client</span>'
+    )
+    expect(body).toContain('<span class="client-detail-host">app.example.com</span>')
+  })
+
   it('preserves valid requested scopes and preselects them with required scopes', async () => {
     const clientId = await registerClient()
     const response = await exports.default.fetch(

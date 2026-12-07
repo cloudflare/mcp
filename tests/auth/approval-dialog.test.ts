@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { REQUIRED_SCOPES, SCOPE_DEFINITIONS, SCOPE_TEMPLATES } from '../../src/auth/scopes'
 import {
+  displayClientName,
   renderApprovalDialog,
   renderErrorPage,
   type ApprovalDialogOptions
@@ -45,6 +46,11 @@ function visibleText(html: string): string {
     else if (!inTag) text += char
   }
   return text.replace(/\s+/g, ' ')
+}
+
+function noticeText(html: string): string {
+  const start = html.indexOf('id="clientNotice">')
+  return html.slice(start, html.indexOf('</p>', start))
 }
 
 describe('OAuth page colour scheme', () => {
@@ -138,7 +144,227 @@ describe('OAuth approval dialog identity details', () => {
   })
 })
 
+describe('OAuth approval dialog client verification', () => {
+  const ZERO_WIDTH_SPACE = String.fromCodePoint(0x200b)
+  const RIGHT_TO_LEFT_OVERRIDE = String.fromCodePoint(0x202e)
+  const BRAILLE_BLANK = String.fromCodePoint(0x2800)
+  const HANGUL_FILLER = String.fromCodePoint(0x3164)
+  const COMBINING_GRAPHEME_JOINER = String.fromCodePoint(0x034f)
+  const FULLWIDTH_LESS_THAN = String.fromCodePoint(0xff1c)
+  const FULLWIDTH_GREATER_THAN = String.fromCodePoint(0xff1e)
+
+  it('ties the label, name and notice together for assistive technology', async () => {
+    const body = await render()
+
+    expect(body).toContain(
+      'role="group" aria-labelledby="clientVerification clientName" aria-describedby="clientNotice"'
+    )
+    expect(body).toContain('id="clientVerification">Unverified client</span>')
+    expect(body).toContain('id="clientName">Test client</span>')
+    expect(body).toContain('<p class="client-notice" id="clientNotice">')
+  })
+
+  it('shows the cleaned client name on the page', async () => {
+    const body = await render({
+      consent: {
+        clientId: 'opaque-client-id',
+        clientName: `Example${ZERO_WIDTH_SPACE}Editor${RIGHT_TO_LEFT_OVERRIDE}Two`,
+        redirectUri: 'https://callback.example/oauth/callback',
+        redirectHost: 'callback.example',
+        redirectIsLoopback: false,
+        scope: []
+      }
+    })
+
+    expect(body).toContain('id="clientName">Example Editor Two</span>')
+    expect(body).not.toContain(ZERO_WIDTH_SPACE)
+    expect(body).not.toContain(RIGHT_TO_LEFT_OVERRIDE)
+  })
+
+  it('escapes markup that normalization produces from fullwidth characters', async () => {
+    const body = await render({
+      consent: {
+        clientId: 'opaque-client-id',
+        clientName: `${FULLWIDTH_LESS_THAN}b${FULLWIDTH_GREATER_THAN}Example`,
+        redirectUri: 'https://callback.example/oauth/callback',
+        redirectHost: 'callback.example',
+        redirectIsLoopback: false,
+        scope: []
+      }
+    })
+
+    expect(body).toContain('id="clientName">&lt;b&gt;Example</span>')
+    expect(body).not.toContain('<b>Example')
+  })
+
+  it('labels a registered client as unverified and its name as self-reported', async () => {
+    const body = await render()
+    const text = visibleText(body)
+
+    expect(text.indexOf('Unverified client')).toBeLessThan(text.indexOf('Test client'))
+    expect(noticeText(body)).toContain('supplied by the client')
+    expect(noticeText(body)).toContain('not verified by Cloudflare')
+    expect(noticeText(body)).toContain('Check the redirect destination')
+    expect(text).not.toContain('Client ID')
+    expect(text).not.toContain('Self-reported name')
+  })
+
+  it('labels a Client ID Metadata Document client as unverified too', async () => {
+    const body = await render({
+      consent: {
+        clientId: 'https://identity.example/oauth/client.json',
+        clientDomain: 'identity.example',
+        clientName: 'CIMD client',
+        redirectUri: 'https://callback.example/oauth/callback',
+        redirectHost: 'callback.example',
+        redirectIsLoopback: false,
+        scope: []
+      }
+    })
+    const text = visibleText(body)
+
+    expect(body).toContain('id="clientVerification">Unverified client</span>')
+    expect(text.indexOf('Unverified client')).toBeLessThan(text.indexOf('CIMD client'))
+    expect(noticeText(body)).toContain('not verified by Cloudflare')
+    expect(noticeText(body)).toContain('Cloudflare has not verified who controls that address')
+    expect(noticeText(body)).toContain('Check the redirect destination')
+    expect(noticeText(body)).not.toContain('identity.example')
+    expect(noticeText(body)).not.toMatch(/Cloudflare (has )?(confirmed|verified)/)
+    expect(text).toContain('Client ID https://identity.example/oauth/client.json')
+  })
+
+  it('labels a client with a non-HTTPS metadata URL as unverified', async () => {
+    const body = await render({
+      consent: {
+        clientId: 'http://identity.example/oauth/client.json',
+        clientDomain: 'identity.example',
+        clientName: 'Plain HTTP client',
+        redirectUri: 'https://callback.example/oauth/callback',
+        redirectHost: 'callback.example',
+        redirectIsLoopback: false,
+        scope: []
+      }
+    })
+    const text = visibleText(body)
+
+    expect(text.indexOf('Unverified client')).toBeLessThan(text.indexOf('Plain HTTP client'))
+    expect(text).not.toContain('identity.example')
+    expect(text).not.toContain('Client ID')
+  })
+
+  it('keeps the client name out of the page title', async () => {
+    const body = await render()
+
+    expect(body).toContain('<title>Authorize application | Cloudflare</title>')
+  })
+
+  it('shows the callback host on its own line, without credentials, path or query', async () => {
+    const body = await render({
+      consent: {
+        clientId: 'opaque-client-id',
+        clientName: 'Test client',
+        redirectUri: 'https://user@callback.example:8443/oauth/callback?next=other.example',
+        redirectHost: 'callback.example',
+        redirectIsLoopback: false,
+        scope: []
+      }
+    })
+
+    expect(visibleText(body)).toContain(
+      'Redirect destination callback.example:8443 Redirect URI https://callback.example:8443/oauth/callback?next=other.example'
+    )
+    expect(body).not.toContain('user@')
+  })
+
+  it('shows an internationalized callback host in its ASCII form', async () => {
+    const body = await render({
+      consent: {
+        clientId: 'opaque-client-id',
+        clientName: 'Test client',
+        redirectUri: 'https://bücher.example/callback',
+        redirectHost: 'bücher.example',
+        redirectIsLoopback: false,
+        scope: []
+      }
+    })
+
+    expect(visibleText(body)).toContain('Redirect destination xn--bcher-kva.example')
+  })
+
+  it('refuses to render a redirect URI without a hostname', () => {
+    expect(() =>
+      renderApprovalDialog(new Request('https://mcp.cloudflare.com/authorize'), {
+        consent: {
+          clientId: 'opaque-client-id',
+          clientName: 'Test client',
+          redirectUri: 'not a url',
+          redirectHost: '',
+          redirectIsLoopback: false,
+          scope: []
+        },
+        server: { name: 'Cloudflare API MCP' },
+        handle: 'test-consent-handle',
+        headers: new Headers(),
+        scopeTemplates: {},
+        scopeDefinitions: {},
+        requiredScopes: [],
+        initialScopes: []
+      })
+    ).toThrow('Redirect URI must include a hostname')
+  })
+
+  it('leaves an ordinary client name unchanged', () => {
+    expect(displayClientName('Example Editor 2')).toBe('Example Editor 2')
+  })
+
+  it('replaces invisible and direction-changing characters in a client name', () => {
+    const name = `Example${ZERO_WIDTH_SPACE}Editor${RIGHT_TO_LEFT_OVERRIDE}\n  Two`
+
+    expect(displayClientName(name)).toBe('Example Editor Two')
+  })
+
+  it('names a client whose name has no visible characters', () => {
+    expect(displayClientName(` ${ZERO_WIDTH_SPACE}\t`)).toBe('Unnamed client')
+  })
+
+  it.each([
+    ['a braille blank', BRAILLE_BLANK],
+    ['a Hangul filler', HANGUL_FILLER],
+    ['a combining grapheme joiner', COMBINING_GRAPHEME_JOINER]
+  ])('names a client whose name is only %s', (_description, blank) => {
+    expect(displayClientName(blank.repeat(3))).toBe('Unnamed client')
+  })
+
+  it('removes blank-rendering characters used as padding inside a name', () => {
+    const name = `Example${BRAILLE_BLANK.repeat(10)}${HANGUL_FILLER}Editor`
+
+    expect(displayClientName(name)).toBe('Example Editor')
+  })
+
+  it('shortens a long client name to 80 characters', () => {
+    const shown = displayClientName('a'.repeat(200))
+
+    expect(shown).toBe(`${'a'.repeat(80)}…`)
+  })
+
+  it('normalizes compatibility characters in a client name', () => {
+    expect(displayClientName('Ｅｘａｍｐｌｅ')).toBe('Example')
+  })
+})
+
 describe('OAuth approval dialog templates', () => {
+  it('preselects Minimal when only the required scopes are requested', async () => {
+    const body = await render({
+      scopeTemplates: SCOPE_TEMPLATES,
+      scopeDefinitions: SCOPE_DEFINITIONS,
+      requiredScopes: REQUIRED_SCOPES,
+      initialScopes: [...REQUIRED_SCOPES]
+    })
+
+    expect(body).toContain('const INITIAL_TEMPLATE = "minimal";')
+    expect(visibleText(body)).not.toContain('This client asked for')
+  })
+
   const templates = {
     scopeTemplates: SCOPE_TEMPLATES,
     scopeDefinitions: SCOPE_DEFINITIONS,
