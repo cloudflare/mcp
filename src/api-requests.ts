@@ -189,18 +189,34 @@ export function recordApiRequest(
   if (!sink) {
     return
   }
+  let row: ApiRequestRow
   try {
-    ctx.waitUntil(sink.send([buildRow()]).catch(logRecordFailure))
+    row = buildRow()
   } catch (error) {
-    logRecordFailure(error)
+    logRecordFailure('build', error)
+    return
+  }
+  const sendFailed = (error: unknown) => logRecordFailure('send', error, row)
+  try {
+    ctx.waitUntil(sink.send([row]).catch(sendFailed))
+  } catch (error) {
+    sendFailed(error)
   }
 }
 
-function logRecordFailure(error: unknown): void {
+/** The error's name only, never its message; a failed send also names the row, which holds no values. */
+function logRecordFailure(stage: 'build' | 'send', error: unknown, row?: ApiRequestRow): void {
   console.warn(
     JSON.stringify({
       message: 'api_request_record_failed',
-      error: error instanceof Error ? error.name : 'unknown'
+      stage,
+      error: error instanceof Error ? error.name : 'unknown',
+      ...(row && {
+        run_id: row.run_id,
+        run_kind: row.run_kind,
+        method: row.method,
+        template: row.template
+      })
     })
   )
 }

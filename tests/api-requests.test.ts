@@ -292,7 +292,15 @@ describe('recordApiRequest', () => {
     await expect(Promise.all(waited)).resolves.toBeDefined()
 
     const logged = warn.mock.calls.flat().join(' ')
-    expect(logged).toContain('api_request_record_failed')
+    expect(JSON.parse(logged)).toEqual({
+      message: 'api_request_record_failed',
+      stage: 'send',
+      error: 'Error',
+      run_id: row.run_id,
+      run_kind: row.run_kind,
+      method: 'GET',
+      template: '/zones'
+    })
     expect(logged).not.toContain('boom')
     expect(logged).not.toContain('secret-id')
   })
@@ -326,8 +334,11 @@ describe('recordApiRequest when the row cannot be built', () => {
     expect(send).not.toHaveBeenCalled()
     expect(waitUntil).not.toHaveBeenCalled()
     const logged = warn.mock.calls.flat().join(' ')
-    expect(logged).toContain('api_request_record_failed')
-    expect(logged).toContain('TypeError')
+    expect(JSON.parse(logged)).toEqual({
+      message: 'api_request_record_failed',
+      stage: 'build',
+      error: 'TypeError'
+    })
     expect(logged).not.toContain('secret-id')
   })
 })
