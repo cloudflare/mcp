@@ -275,7 +275,9 @@ export function createAuthHandlers() {
         scopeTemplates: SCOPE_TEMPLATES,
         scopeDefinitions: SCOPE_DEFINITIONS,
         requiredScopes: REQUIRED_SCOPES,
-        initialScopes: scopesToRequest
+        initialScopes: scopesToRequest,
+        // The client is unverified, so its request may preselect read access at most.
+        preselectableScopes: SCOPE_TEMPLATES['read-only'].scopes
       })
     } catch (error) {
       if (error instanceof CimdFetchError) {

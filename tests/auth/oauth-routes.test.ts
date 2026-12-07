@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cfAccountsSuccess, cfSuccess } from '../helpers/cloudflare-api'
 import { clearKv } from '../helpers/kv'
 import { modernMcpRequest, parseMcpResult } from '../helpers/mcp'
-import { ALL_SCOPES } from '../../src/auth/scopes'
+import { ALL_SCOPES, SCOPE_TEMPLATES } from '../../src/auth/scopes'
 import { server } from '../setup/msw'
 import { MCP_APP_TOOLS } from '../../src/mcp-apps/registry'
 
@@ -328,6 +328,27 @@ describe('GET /authorize', () => {
       'user:read'
     ])
     expect(body).toContain('const INITIAL_TEMPLATE = "minimal";')
+    expect(body).toContain('const PRESELECT = true;')
+  })
+
+  it('does not preselect Full access when a client asks for every scope', async () => {
+    const clientId = await registerClient()
+    const response = await exports.default.fetch(
+      new Request(
+        authorizeUrl({
+          response_type: 'code',
+          client_id: clientId,
+          redirect_uri: REDIRECT_URI,
+          scope: SCOPE_TEMPLATES['full-access'].scopes.join(' ')
+        })
+      )
+    )
+
+    expect(response.status).toBe(200)
+    const body = await response.text()
+    expect(body).toContain('const INITIAL_TEMPLATE = "full-access";')
+    expect(body).toContain('const PRESELECT = false;')
+    expect(body).toContain('id="chooseAccess"')
   })
 
   it('defaults to Minimal and labels the client unverified when no scope is requested', async () => {
@@ -380,6 +401,8 @@ describe('GET /authorize', () => {
     // The page lists what the client asked for, by name.
     expect(html).toContain('This client asked for:')
     expect(html).toContain('<li class="badge">Access: Apps and Policies Write</li>')
+    // A write scope is offered, not chosen for the user.
+    expect(html).toContain('const PRESELECT = false;')
   })
 
   it('accepts a step-up request for an internal billing scope', async () => {

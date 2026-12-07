@@ -82,6 +82,12 @@ export interface ApprovalDialogOptions {
   scopeDefinitions: Readonly<Record<string, ScopeDefinition>>
   requiredScopes: ReadonlyArray<string>
   initialScopes: ReadonlyArray<string>
+  /**
+   * The scopes a client's request may select for the user. A request for anything beyond them is
+   * still offered, but nothing is preselected: the user picks it, so one click on Continue can't
+   * grant write access an unverified client chose. Defaults to every scope.
+   */
+  preselectableScopes?: ReadonlyArray<string>
 }
 
 /**
@@ -148,6 +154,8 @@ const UNVERIFIED_NAME_NOTICE =
 const UNVERIFIED_CLIENT_ID_NOTICE =
   'The Client ID below is the address this client gave for its details; Cloudflare has not verified who controls that address.'
 const CHECK_REDIRECT_NOTICE = 'Check the redirect destination below before continuing.'
+const CHOOSE_ACCESS_NOTICE =
+  'This client asked for access that can change your account, so nothing is selected for you. Choose the access to grant.'
 
 function unverifiedClientNotice(showsClientId: boolean): string {
   const sentences = showsClientId
@@ -439,7 +447,8 @@ export function renderApprovalDialog(request: Request, options: ApprovalDialogOp
     scopeTemplates,
     scopeDefinitions,
     requiredScopes,
-    initialScopes
+    initialScopes,
+    preselectableScopes
   } = options
 
   const clientName = sanitizeHtml(displayClientName(consent.clientName))
@@ -467,6 +476,13 @@ export function renderApprovalDialog(request: Request, options: ApprovalDialogOp
 
   const initialTemplate =
     matchingTemplate(scopeTemplates, initialScopes, requiredScopes) ?? REQUESTED_TEMPLATE
+  const preselectable = preselectableScopes ? new Set(preselectableScopes) : undefined
+  const preselect =
+    !preselectable ||
+    initialScopes.every((scope) => requiredSet.has(scope) || preselectable.has(scope))
+  const chooseAccessHtml = preselect
+    ? ''
+    : `<p class="choose-access" id="chooseAccess">${CHOOSE_ACCESS_NOTICE}</p>`
   // List what the client asked for beyond the identity scopes every template
   // includes. A client that asked only for those sees them listed instead.
   const extraScopes = initialScopes.filter((scope) => !requiredSet.has(scope))
@@ -640,6 +656,7 @@ export function renderApprovalDialog(request: Request, options: ApprovalDialogOp
     .radio-input:checked::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--kumo-base); }
     .radio-input:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
     .requested-scopes { display: flex; flex-direction: column; gap: 0.5rem; }
+    .choose-access { margin: 0; color: var(--kumo-text-warning); font-size: 13px; font-weight: 500; }
     .requested-scopes[hidden] { display: none; }
     .requested-scopes-label { color: var(--kumo-text-subtle); font-size: 13px; }
     .scope-badges { display: flex; flex-wrap: wrap; gap: 0.375rem; list-style: none; }
@@ -728,6 +745,7 @@ ${ADVANCED_SCOPES_CSS}
 
         <div class="radio-group" role="radiogroup" aria-labelledby="templateLegend" aria-describedby="templateHelp">
           <div class="radio-legend" id="templateLegend">Base scopes</div>
+          ${chooseAccessHtml}
           <div class="radio-cards" id="templates"></div>
           ${requestedScopesHtml}
           ${ADVANCED_SCOPES_HTML}
@@ -764,6 +782,9 @@ ${ADVANCED_SCOPES_CSS}
       // The server preselects the matching template, or REQUESTED when the
       // client's scopes match none. Only then is "Requested scopes" offered.
       const INITIAL_TEMPLATE = ${JSON.stringify(initialTemplate)};
+      // False when the client asked for more than it may select for the user: the page then
+      // opens with nothing chosen, and Continue waits for the user to pick.
+      const PRESELECT = ${JSON.stringify(preselect)};
       const SCOPE_NAMES = ${JSON.stringify(Object.fromEntries(Object.entries(scopeDefinitions).map(([k, v]) => [k, v.name]))).replaceAll('<', String.raw`\u003c`)};
 
       const selected = new Set();
@@ -836,13 +857,14 @@ ${ADVANCED_SCOPES_CSS}
             const key = SAVED_PREFIX + button.dataset.name;
             removeSavedTemplate(button.dataset.name);
             renderTemplates();
-            if (activeTemplate === key) applyTemplate(INITIAL_TEMPLATE);
+            if (activeTemplate === key) resetSelection();
             else updateActiveTemplateUI();
           });
         });
       }
 
       function templateScopes(key) {
+        if (!key) return null;
         if (key === REQUESTED) return INITIAL_SCOPES;
         if (key.startsWith(SAVED_PREFIX)) {
           const saved = loadSavedTemplates().find(t => SAVED_PREFIX + t.name === key);
@@ -879,7 +901,9 @@ ${ADVANCED_SCOPES_SCRIPT}
         templatesEl.classList.toggle('overridden', scopesEdited);
         scopesBoxEl.classList.toggle('edited', scopesEdited);
         document.getElementById('advancedScopes').classList.toggle('edited', scopesEdited);
-        if (requestedScopesEl) requestedScopesEl.hidden = scopesEdited || activeTemplate !== REQUESTED;
+        // With nothing chosen yet, the list shows what the client asked for while the user decides.
+        if (requestedScopesEl)
+          requestedScopesEl.hidden = scopesEdited || (activeTemplate !== null && activeTemplate !== REQUESTED);
       }
 
       function renderHiddenInputs() {
@@ -895,11 +919,22 @@ ${ADVANCED_SCOPES_SCRIPT}
         // would reject a scope outside the catalog.
         const edited = withoutRequired([...selected]);
         continueBtn.disabled =
-          selected.size === 0 || (scopesEdited && (edited.length === 0 || edited.some(s => !KNOWN.has(s))));
+          selected.size === 0 ||
+          (!scopesEdited && activeTemplate === null) ||
+          (scopesEdited && (edited.length === 0 || edited.some(s => !KNOWN.has(s))));
+      }
+
+      // The opening state: the client's request, or nothing chosen when it may not be preselected.
+      function resetSelection() {
+        if (PRESELECT) return applyTemplate(INITIAL_TEMPLATE);
+        activeTemplate = null;
+        scopesEdited = false;
+        updateActiveTemplateUI();
+        recompute();
       }
 
       renderTemplates();
-      applyTemplate(INITIAL_TEMPLATE);
+      resetSelection();
     })();
   </script>
 </body>
