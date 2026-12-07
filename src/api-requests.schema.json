@@ -4,6 +4,7 @@
     { "name": "ts", "type": "timestamp", "required": true },
     { "name": "run_id", "type": "string", "required": true },
     { "name": "run_kind", "type": "string", "required": true },
+    { "name": "caller", "type": "string", "required": true },
     { "name": "t_ms", "type": "int32", "required": true },
     { "name": "method", "type": "string", "required": true },
     { "name": "template", "type": "string", "required": true },

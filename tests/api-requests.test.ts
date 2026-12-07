@@ -1,14 +1,17 @@
+import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import schema from '../src/api-requests.schema.json'
 import {
   UNMATCHED_TEMPLATE,
   apiPathOf,
+  callerKeyOf,
   apiRequestRow,
   outcomeOf,
   recordApiRequest,
   startApiRun
 } from '../src/api-requests'
 import type { ApiRequestRow, ApiRun } from '../src/api-requests'
+import type { AuthProps } from '../src/auth/types'
 import { ERROR_KIND_HEADER } from '../src/api-refusals'
 import { NOT_SENT_HEADER } from '../src/rate-limit'
 import { clearSpec, seedSpec } from './helpers/spec'
@@ -26,6 +29,34 @@ const RUN: ApiRun = {
     protocol: '2026-07-28',
     mode: 'codemode',
     connection: 'oauth'
+  },
+  caller: 'c0ffee'
+}
+
+const USER: AuthProps = {
+  type: 'user_token',
+  accessToken: 'token',
+  user: { id: 'user-123', email: 'someone@example.com' },
+  accounts: []
+}
+const ACCOUNT: AuthProps = {
+  type: 'account_token',
+  accessToken: 'token',
+  account: { id: 'acc-456', name: 'Acc' }
+}
+
+/** Run `body` with `API_REQUEST_CALLER_KEY` set to `secret`, or unset for `undefined`. */
+async function withCallerSecret(secret: string | undefined, body: () => Promise<void>) {
+  const previous = Object.getOwnPropertyDescriptor(env, 'API_REQUEST_CALLER_KEY')
+  Object.defineProperty(env, 'API_REQUEST_CALLER_KEY', { value: secret, configurable: true })
+  try {
+    await body()
+  } finally {
+    if (previous) {
+      Object.defineProperty(env, 'API_REQUEST_CALLER_KEY', previous)
+    } else {
+      Reflect.deleteProperty(env, 'API_REQUEST_CALLER_KEY')
+    }
   }
 }
 
@@ -68,6 +99,7 @@ describe('apiRequestRow', () => {
       ts: '1970-01-01T00:00:01.250Z',
       run_id: 'run-1',
       run_kind: 'execute',
+      caller: 'c0ffee',
       t_ms: 250,
       method: 'GET',
       template: '/zones/{zone_id}/dnssec',
@@ -344,11 +376,47 @@ describe('recordApiRequest when the row cannot be built', () => {
 })
 
 describe('startApiRun', () => {
-  it('gives each run its own ID', () => {
-    const first = startApiRun('direct', RUN.client)
-    const second = startApiRun('direct', RUN.client)
+  it('gives each run its own ID, and the caller key of its credential', async () => {
+    await withCallerSecret('test-secret', async () => {
+      const first = await startApiRun('direct', RUN.client, USER)
+      const second = await startApiRun('direct', RUN.client, USER)
 
-    expect(first.id).not.toBe(second.id)
-    expect(first).toMatchObject({ kind: 'direct', client: RUN.client })
+      expect(first.id).not.toBe(second.id)
+      expect(first).toMatchObject({ kind: 'direct', client: RUN.client })
+      expect(first.caller).toBe(await callerKeyOf(USER))
+      expect(second.caller).toBe(first.caller)
+    })
+  })
+})
+
+describe('callerKeyOf', () => {
+  it('is 32 hex characters, the same for one credential, and holds no ID', async () => {
+    await withCallerSecret('test-secret', async () => {
+      const user = await callerKeyOf(USER)
+      const account = await callerKeyOf(ACCOUNT)
+
+      expect(user).toMatch(/^[0-9a-f]{32}$/)
+      expect(await callerKeyOf({ ...USER, accessToken: 'refreshed' })).toBe(user)
+      expect(account).not.toBe(user)
+      for (const id of ['user-123', 'acc-456']) {
+        expect(user + account).not.toContain(id)
+      }
+    })
+  })
+
+  it('changes with the secret', async () => {
+    let first = ''
+    await withCallerSecret('one', async () => {
+      first = await callerKeyOf(USER)
+    })
+    await withCallerSecret('two', async () => {
+      expect(await callerKeyOf(USER)).not.toBe(first)
+    })
+  })
+
+  it('is empty while the secret is unset', async () => {
+    await withCallerSecret(undefined, async () => {
+      expect(await callerKeyOf(USER)).toBe('')
+    })
   })
 })

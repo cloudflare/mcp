@@ -153,7 +153,7 @@ export function registerForgeTools(
           connection,
           scopeChallenge,
           structured: outputSchema && isModern(ctx),
-          run: callClient && startApiRun('direct', callClient)
+          run: callClient && (await startApiRun('direct', callClient, props))
         })
       }
     } catch (error) {
