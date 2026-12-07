@@ -109,7 +109,7 @@ import type { McpServer, ServerContext } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import type { AuthProps } from './auth/types'
 import type { CallbackFailureReason } from './events/ans-bridge'
-import type { CallbackOutcome } from './events/callback-outcome'
+import type { CallbackResult } from './events/callback-outcome'
 import { SERVER_INFO } from './constants'
 import type { ServerInfo } from './constants'
 import { toolErrorOf } from './tool-errors'
@@ -351,10 +351,8 @@ export class ResponseSchemaMismatch extends MetricsEvent {
   }
 }
 
-/** The MCP Events methods a client calls, as recorded in `mcp_events_call`. */
 export type EventsMethod = 'events/list' | 'events/subscribe' | 'events/unsubscribe'
 
-/** Why an MCP Events method failed, one variant per way `src/events/methods.ts` maps an error. */
 export type EventsCallError =
   | { readonly kind: 'not_found' }
   | { readonly kind: 'forbidden'; readonly status?: number }
@@ -366,9 +364,7 @@ export interface McpEventsCallFields {
   userId?: string
   method: EventsMethod
   client?: ToolCallClient
-  /** The event the call names; `events/list` names none. */
   eventName?: string
-  /** Why the call failed, with the JSON-RPC code it answered; absent on success. */
   failure?: { readonly error: EventsCallError; readonly code: number }
 }
 
@@ -385,7 +381,6 @@ export class McpEventsCall extends MetricsEvent {
     const error = failure?.error
     return {
       indexes: [MetricsEventIndexId.MCP_EVENTS_CALL],
-      // Blobs are positional: every slot is named, so a success still fills blob11-blob13.
       blobs: this.mapBlobs({
         blob3: call.userId,
         blob4: call.method,
@@ -408,12 +403,11 @@ export class McpEventsCall extends MetricsEvent {
 }
 
 export interface McpEventsCallbackFields {
-  outcome: CallbackOutcome['outcome']
-  detail?: CallbackOutcome['detail']
+  outcome: CallbackResult['outcome']
+  detail?: CallbackResult['detail']
   alertType?: string
   subscriptionId?: string
-  /** The status this server answered ANS with. */
-  status: number
+  ansStatus: number
   subscriberStatus?: number
   latencyMs?: number
 }
@@ -435,7 +429,7 @@ export class McpEventsCallback extends MetricsEvent {
         blob7: callback.subscriptionId
       }),
       doubles: this.mapDoubles({
-        double1: callback.status,
+        double1: callback.ansStatus,
         double2: callback.subscriberStatus ?? 0,
         double3: callback.latencyMs ?? 0
       })
@@ -594,7 +588,6 @@ export function recordResponseSchemaMismatch(
   metrics.logEvent(new ResponseSchemaMismatch({ ...mismatch, userId: userIdFromProps(props) }))
 }
 
-/** Record one `events/*` method call, and why it failed. */
 export function recordMcpEventsCall(
   props: AuthProps,
   call: Omit<McpEventsCallFields, 'userId'>
@@ -604,7 +597,6 @@ export function recordMcpEventsCall(
   )
 }
 
-/** Record one request ANS made to a subscription's callback endpoint. */
 export function recordMcpEventsCallback(callback: McpEventsCallbackFields): void {
   new MetricsTracker(env.MCP_METRICS, SERVER_INFO).logEvent(new McpEventsCallback(callback))
 }

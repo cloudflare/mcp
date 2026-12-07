@@ -35,10 +35,6 @@ interface ClassifiedFailure {
   protocol: ProtocolError
 }
 
-/**
- * Project a service failure onto the draft's JSON-RPC error, and say what it
- * was for the metrics. The one place that maps errors.
- */
 function classify(error: unknown): ClassifiedFailure {
   if (error instanceof CallbackError) {
     return {
@@ -101,7 +97,6 @@ export function registerEventMethods(
   request: RequestClient
 ) {
   const service = new EventService(env, props, bearer)
-  /** Run one method, record it with its client, and answer a failure as the draft's error. */
   const operation = async <T>(
     method: EventsMethod,
     ctx: ServerContext,

@@ -445,7 +445,7 @@ describe('ANS synchronous delivery bridge', () => {
       throw thrown
     }) as unknown as typeof fetch
     const result = await forwardAnsWebhook(request(), subscription.id, deps)
-    expect(result).toMatchObject({ outcome: 'unreachable', detail, subscriberStatus: 0 })
+    expect(result).toMatchObject({ outcome: 'unreachable', detail, latencyMs: expect.any(Number) })
     expect(callbackStatus(result)).toBe(503)
     expect(deps.webhookFetch).toHaveBeenCalledOnce()
   })

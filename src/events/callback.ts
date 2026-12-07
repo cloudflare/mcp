@@ -6,7 +6,6 @@ import { publicWebhookFetch } from './service'
 import { hashSecret, openDeliverySecret, readSubscriptionRecord } from './state'
 import type { EventEnvironment } from './state'
 
-/** The subscription a callback names, when its path and secret matched one. */
 interface CallbackSubscription {
   readonly id: string
   readonly alertType?: string
@@ -18,11 +17,6 @@ interface ReceivedCallback {
   readonly subscription?: CallbackSubscription
 }
 
-/**
- * Answer ANS with the outcome's status, and say what happened in the one log
- * line and the one Analytics Engine event every callback gets, with safe
- * fields only: no payload, URL or secret.
- */
 function respond({ result, subscription }: ReceivedCallback): Response {
   const status = callbackStatus(result)
   console.log(
@@ -45,7 +39,7 @@ function respond({ result, subscription }: ReceivedCallback): Response {
     detail: result.detail,
     alertType: subscription?.alertType,
     subscriptionId: subscription?.id,
-    status,
+    ansStatus: status,
     subscriberStatus: result.subscriberStatus,
     latencyMs: result.latencyMs
   })

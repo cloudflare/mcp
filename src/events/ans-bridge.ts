@@ -354,7 +354,6 @@ export type CallbackVerification =
   | { readonly _tag: 'verified' }
   | { readonly _tag: 'failed'; readonly reason: CallbackFailureReason }
 
-/** Why a request to the subscriber's endpoint threw. */
 export function transportFailureReason(error: unknown): TransportFailureReason {
   if (
     error instanceof DOMException &&
@@ -495,7 +494,6 @@ function normalizePolicyId(value: string): string {
   return value
 }
 
-/** The first alert field that differs from what the subscription was made for. */
 function mismatchedField(
   subscription: Subscription,
   alert: { account_id?: string; policy_id: string; alert_type: string }
@@ -640,7 +638,6 @@ export async function forwardAnsWebhook(
     return {
       outcome: 'unreachable',
       detail: transportFailureReason(error),
-      subscriberStatus: 0,
       latencyMs: dependencies.now() - startedAt
     }
   }

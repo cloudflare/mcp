@@ -111,7 +111,6 @@ async function storedByServer(): Promise<string> {
   return JSON.stringify([kv, policies])
 }
 
-/** The data points of one event type that `writeDataPoint` was called with. */
 function dataPoints(
   write: { mock: { calls: Array<[AnalyticsEngineDataPoint?]> } },
   index: string

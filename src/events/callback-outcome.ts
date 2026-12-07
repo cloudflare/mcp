@@ -1,7 +1,6 @@
 /**
  * What became of one request ANS made to `/events/ans/{id}`, and the status
- * this server answered it with. One table decides the status, so an outcome
- * and its status can't disagree.
+ * this server answered it with.
  */
 const OUTCOME_STATUS = {
   method_not_allowed: 405,
@@ -22,29 +21,38 @@ const OUTCOME_STATUS = {
 
 type OutcomeName = keyof typeof OUTCOME_STATUS
 
-/** The alert field that differs from the subscription's, for a `mismatch`. */
 export type MismatchField = 'account_id' | 'policy_id' | 'alert_type'
 
-/** Why the subscriber could not be reached, for an `unreachable`. */
 export type TransportFailureReason = 'timeout' | 'connection_refused' | 'tls_error'
 
-/** What the subscriber's endpoint did, for the outcomes that called it. */
-export interface SubscriberAttempt {
-  /** The subscriber's HTTP status, 0 when it never answered. */
-  readonly subscriberStatus?: number
-  /** Milliseconds the subscriber fetch took. */
-  readonly latencyMs?: number
-}
+type SubscriberAnswered = 'delivered' | 'dropped' | 'subscriber_error'
 
-export type CallbackOutcome =
-  | { readonly outcome: 'mismatch'; readonly detail: MismatchField }
-  | { readonly outcome: 'unreachable'; readonly detail: TransportFailureReason }
-  | { readonly outcome: Exclude<OutcomeName, 'mismatch' | 'unreachable'>; readonly detail?: never }
+export type CallbackResult =
+  | {
+      readonly outcome: 'mismatch'
+      readonly detail: MismatchField
+      readonly subscriberStatus?: never
+      readonly latencyMs?: never
+    }
+  | {
+      readonly outcome: 'unreachable'
+      readonly detail: TransportFailureReason
+      readonly subscriberStatus?: never
+      readonly latencyMs: number
+    }
+  | {
+      readonly outcome: SubscriberAnswered
+      readonly detail?: never
+      readonly subscriberStatus: number
+      readonly latencyMs: number
+    }
+  | {
+      readonly outcome: Exclude<OutcomeName, 'mismatch' | 'unreachable' | SubscriberAnswered>
+      readonly detail?: never
+      readonly subscriberStatus?: never
+      readonly latencyMs?: never
+    }
 
-/** A callback's outcome with what the subscriber answered, when it was called. */
-export type CallbackResult = CallbackOutcome & SubscriberAttempt
-
-/** The HTTP status this server answers ANS with for an outcome. */
-export function callbackStatus(result: CallbackOutcome): number {
+export function callbackStatus(result: CallbackResult): number {
   return OUTCOME_STATUS[result.outcome]
 }
