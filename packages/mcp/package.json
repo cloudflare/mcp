@@ -1,0 +1,24 @@
+{
+  "name": "@cloudflare/mcp",
+  "description": "A library to build MCP servers on Cloudflare workers.",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint -c ../../oxlint.config.ts src/",
+    "format": "oxfmt --write src/ vitest.config.ts",
+    "format:check": "oxfmt --check src/ vitest.config.ts",
+    "test": "vitest run --passWithNoTests",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test"
+  },
+  "devDependencies": {
+    "oxfmt": "^0.74.0",
+    "oxlint": "1.94.0",
+    "typescript": "^5.7.0",
+    "vitest": "^4.1.12"
+  }
+}
