@@ -173,7 +173,7 @@ say what happens to MCP Events. Their column layout is in `src/metrics.ts`.
 | `delivered` | 204 | The subscriber answered 2xx. |
 | `dropped` | 204 | The subscriber answered 410 or 413. |
 | `subscriber_error` | 503 | The subscriber answered any other status, redirects included. |
-| `unreachable` | 503 | The fetch threw. `blob5` is `timeout`, `connection_refused` or `tls_error`. |
+| `unreachable` | 503 | The fetch threw. `blob5` is `timeout`, `connection_refused` or `tls_error`, or `other` when the throw isn't a network failure, such as a callback URL that no longer parses. |
 
 Delivery outcomes over the last day:
 

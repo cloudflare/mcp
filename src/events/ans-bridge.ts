@@ -354,18 +354,18 @@ export type CallbackVerification =
   | { readonly _tag: 'verified' }
   | { readonly _tag: 'failed'; readonly reason: CallbackFailureReason }
 
-export function transportFailureReason(error: unknown): TransportFailureReason {
+/** `undefined` for a throw that isn't fetch's: a bug, or a callback URL that no longer parses. */
+export function transportFailureReason(error: unknown): TransportFailureReason | undefined {
   if (
     error instanceof DOMException &&
     (error.name === 'TimeoutError' || error.name === 'AbortError')
   ) {
     return 'timeout'
   }
-  const message = error instanceof Error ? error.message.toLowerCase() : ''
-  if (/tls|ssl|certificate/.test(message)) {
-    return 'tls_error'
+  if (!(error instanceof TypeError)) {
+    return undefined
   }
-  return 'connection_refused'
+  return /tls|ssl|certificate/i.test(error.message) ? 'tls_error' : 'connection_refused'
 }
 
 /**
@@ -403,7 +403,7 @@ export async function verifyCallback(
       body
     })
   } catch (error) {
-    return { _tag: 'failed', reason: transportFailureReason(error) }
+    return { _tag: 'failed', reason: transportFailureReason(error) ?? 'connection_refused' }
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => {})
@@ -637,7 +637,7 @@ export async function forwardAnsWebhook(
   } catch (error) {
     return {
       outcome: 'unreachable',
-      detail: transportFailureReason(error),
+      detail: transportFailureReason(error) ?? 'other',
       latencyMs: dependencies.now() - startedAt
     }
   }

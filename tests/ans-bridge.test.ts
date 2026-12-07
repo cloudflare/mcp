@@ -438,7 +438,9 @@ describe('ANS synchronous delivery bridge', () => {
   it.each([
     [new DOMException('timed out', 'TimeoutError'), 'timeout'],
     [new TypeError('Network connection lost'), 'connection_refused'],
-    [new TypeError('TLS handshake failed'), 'tls_error']
+    [new TypeError('TLS handshake failed'), 'tls_error'],
+    [new Error('not a network failure'), 'other'],
+    [new RangeError('certificate'), 'other']
   ] as const)('names why the subscriber could not be reached: %s', async (thrown, detail) => {
     const deps = dependencies()
     deps.webhookFetch = vi.fn(async () => {
@@ -448,6 +450,18 @@ describe('ANS synchronous delivery bridge', () => {
     expect(result).toMatchObject({ outcome: 'unreachable', detail, latencyMs: expect.any(Number) })
     expect(callbackStatus(result)).toBe(503)
     expect(deps.webhookFetch).toHaveBeenCalledOnce()
+  })
+
+  it('does not call an invalid callback URL a refused connection', async () => {
+    const deps = dependencies()
+    deps.loadSubscription = vi.fn(async () => ({
+      ...subscription,
+      callbackUrl: 'http://receiver.example.com/events'
+    }))
+    const result = await forwardAnsWebhook(request(), subscription.id, deps)
+    expect(result).toMatchObject({ outcome: 'unreachable', detail: 'other' })
+    expect(callbackStatus(result)).toBe(503)
+    expect(deps.webhookFetch).not.toHaveBeenCalled()
   })
 
   it('makes one delivery attempt and leaves retries to ANS', async () => {

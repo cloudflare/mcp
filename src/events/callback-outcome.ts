@@ -36,7 +36,7 @@ export type CallbackResult =
     }
   | {
       readonly outcome: 'unreachable'
-      readonly detail: TransportFailureReason
+      readonly detail: TransportFailureReason | 'other'
       readonly subscriberStatus?: never
       readonly latencyMs: number
     }

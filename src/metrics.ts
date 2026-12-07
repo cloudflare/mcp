@@ -83,7 +83,8 @@
  *   blob5   = outcome detail: the field that differs for `mismatch`
  *             (`account_id` | `policy_id` | `alert_type`), the transport
  *             reason for `unreachable` (`timeout` | `connection_refused` |
- *             `tls_error`), else null
+ *             `tls_error`, or `other` for a throw that isn't a network
+ *             failure), else null
  *   blob6   = alert type from the subscription record, when known
  *   blob7   = subscription id (`sub_…`, a hash), when the path matched
  *   double1 = HTTP status this server answered ANS with
