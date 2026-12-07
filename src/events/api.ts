@@ -110,6 +110,19 @@ export class EventApi {
     throw new EventApiError(503)
   }
 
+  /** Every item of a paged list, unparsed, so a caller can skip the ones it does not recognise. */
+  async list(path: string): Promise<Array<unknown>> {
+    const items: Array<unknown> = []
+    for (let page = 1; page <= 100; page++) {
+      const envelope = await this.request(`${path}?page=${page}&per_page=100`)
+      items.push(...z.array(z.unknown()).parse(envelope.result))
+      if (!envelope.result_info?.total_pages || page >= envelope.result_info.total_pages) {
+        return items
+      }
+    }
+    throw new EventApiError(503)
+  }
+
   async create(path: string, body: unknown, collection?: string): Promise<string> {
     const result = await this.result(path, 'POST', body)
     return Resource.parse(

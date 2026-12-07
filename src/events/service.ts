@@ -1,3 +1,4 @@
+import { waitUntil } from 'cloudflare:workers'
 import { z } from 'zod'
 import { credentialSubject } from '../auth/types'
 import type { AuthProps } from '../auth/types'
@@ -45,6 +46,12 @@ export const ManagedPolicy = z.object({
   mechanisms: z.object({ webhooks: z.array(z.object({ id: z.string() })).default([]) })
 })
 export type ManagedPolicy = z.infer<typeof ManagedPolicy>
+
+/** An expired subscription is removed only this long after it expired. */
+export const SWEEP_GRACE_MS = 15 * 60_000
+/** The most expired subscriptions one call removes; the rest wait for the next call. */
+export const SWEEP_LIMIT = 10
+const MANAGED_SUBSCRIPTION_NAME = /^MCP Events (sub_[a-f0-9]{64})$/
 
 const mutations = new Map<string, Promise<unknown>>()
 
@@ -114,6 +121,14 @@ export async function readPolicyState(
     throw new Error('Policy subscription identity mismatch')
   }
   return state
+}
+
+/** What a sweep logs about a failure: a status or an error name, never a message. */
+function errorName(error: unknown) {
+  if (error instanceof EventApiError) {
+    return `EventApiError ${error.status}`
+  }
+  return error instanceof Error ? error.name : 'unknown'
 }
 
 export function managedName(id: string) {
@@ -199,7 +214,7 @@ export class EventService {
       throw new EventNotFound(params.name)
     }
     const id = await subscriptionId(`${this.env.MCP_RESOURCE}:${this.principal}`, params)
-    return serialized(id, async () => {
+    const result = await serialized(id, async () => {
       if (
         !(await this.available(params.arguments.account_id)).some(
           (event) => event.name === params.name
@@ -341,6 +356,8 @@ export class EventService {
         truncated: false
       }
     })
+    this.sweepInBackground(params.arguments.account_id, id)
+    return result
   }
 
   async unsubscribe(input: unknown) {
@@ -349,7 +366,7 @@ export class EventService {
       throw new EventNotFound(params.name)
     }
     const id = await subscriptionId(`${this.env.MCP_RESOURCE}:${this.principal}`, params)
-    return serialized(id, async () => {
+    const result = await serialized(id, async () => {
       const api = this.api(params.arguments.account_id)
       const policyId = await api.find(POLICIES, managedName(id))
       let policy: ManagedPolicy | undefined
@@ -365,6 +382,95 @@ export class EventService {
       await this.teardown(api, id, policy)
       return {}
     })
+    this.sweepInBackground(params.arguments.account_id, id)
+    return result
+  }
+
+  /** Run the sweep after the method has answered, so it adds no latency. */
+  private sweepInBackground(accountId: string, keepId: string) {
+    try {
+      waitUntil(this.sweepExpired(this.api(accountId), keepId))
+    } catch (error) {
+      console.warn(JSON.stringify({ event: 'mcp_events_sweep_failed', error: errorName(error) }))
+    }
+  }
+
+  /**
+   * Remove this principal's subscriptions in the account that expired at least
+   * `SWEEP_GRACE_MS` ago, oldest first, at most `SWEEP_LIMIT`. Nothing else
+   * deletes them: the server keeps no credential, so a subscription that
+   * nobody refreshes leaves an enabled policy, automation and destination
+   * behind. A policy whose description this deployment cannot read, or that
+   * belongs to another principal, is never touched. Never throws.
+   *
+   * @param keepId - The subscription the current call is about.
+   */
+  private async sweepExpired(api: EventApi, keepId: string) {
+    const counts = { candidates: 0, expired: 0, removed: 0, failed: 0, unreadable: 0, foreign: 0 }
+    try {
+      const found: Array<{ id: string; policyId: string; expiresAt: number }> = []
+      const cutoff = Date.now() - SWEEP_GRACE_MS
+      for (const item of await api.list(POLICIES)) {
+        const policy = ManagedPolicy.safeParse(item)
+        const id = policy.success
+          ? MANAGED_SUBSCRIPTION_NAME.exec(policy.data.name)?.[1]
+          : undefined
+        if (!policy.success || !id || id === keepId) {
+          continue
+        }
+        counts.candidates++
+        let state: PolicyState
+        try {
+          state = await readPolicyState(this.env, policy.data, id)
+        } catch {
+          counts.unreadable++
+          continue
+        }
+        if (state.principal !== this.principal) {
+          counts.foreign++
+        } else if (state.expiresAt <= cutoff) {
+          found.push({ id, policyId: policy.data.id, expiresAt: state.expiresAt })
+        }
+      }
+      counts.expired = found.length
+      found.sort((a, b) => a.expiresAt - b.expiresAt)
+      for (const { id, policyId } of found.slice(0, SWEEP_LIMIT)) {
+        try {
+          if (await serialized(id, () => this.removeIfStillExpired(api, id, policyId))) {
+            counts.removed++
+          }
+        } catch {
+          counts.failed++
+        }
+      }
+    } catch (error) {
+      console.warn(JSON.stringify({ event: 'mcp_events_sweep_failed', error: errorName(error) }))
+    }
+    if (counts.candidates > 0) {
+      console.log(JSON.stringify({ event: 'mcp_events_sweep', ...counts }))
+    }
+  }
+
+  /**
+   * Tear down a subscription, judged on a fresh read: another isolate may have
+   * refreshed it since the listing, or someone may have removed it.
+   */
+  private async removeIfStillExpired(api: EventApi, id: string, policyId: string) {
+    let policy: ManagedPolicy
+    try {
+      policy = ManagedPolicy.parse(await api.result(`${POLICIES}/${encodeURIComponent(policyId)}`))
+    } catch (error) {
+      if (error instanceof EventApiError && error.status === 404) {
+        return false
+      }
+      throw error
+    }
+    const state = await readPolicyState(this.env, policy, id)
+    if (state.principal !== this.principal || state.expiresAt > Date.now() - SWEEP_GRACE_MS) {
+      return false
+    }
+    await this.teardown(api, id, policy)
+    return true
   }
 
   /**
