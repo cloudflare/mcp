@@ -1,10 +1,5 @@
 import { z } from 'zod'
-import {
-  CLIENT_CAPABILITIES_META_KEY,
-  PROTOCOL_VERSION_META_KEY,
-  inputRequired,
-  inputResponse
-} from '@modelcontextprotocol/server'
+import { inputRequired, inputResponse } from '@modelcontextprotocol/server'
 import type { InputRequiredResult, ServerContext } from '@modelcontextprotocol/server'
 import { env } from 'cloudflare:workers'
 import { subscriptionFromBody } from './policy-guards'
@@ -20,8 +15,8 @@ import { describePrice, priceSubscription } from './subscription-price'
  * needs no session: the client shows it and retries the call with the answer.
  * The question states the price the catalog gives for the request, and the
  * answer is keyed by the account, rate plan and a digest of the request body,
- * so it only ever confirms the exact subscription and price the user was shown. Clients that can't be asked keep the
- * block.
+ * so it only ever confirms the exact subscription and price the user was shown. Clients that can't be asked
+ * (`canAskUser`) keep the block.
  */
 
 const KEY_PREFIX = 'subscription:'
@@ -34,10 +29,6 @@ const SubscriptionKeyShape = z.object({
   accountId: z.string().regex(/^[0-9a-f]{32}$/),
   ratePlan: z.string().regex(/^[\w.-]{1,64}$/),
   digest: z.string().regex(/^[0-9a-f]{64}$/)
-})
-
-const ElicitationCapability = z.object({
-  elicitation: z.object({ form: z.unknown().optional(), url: z.unknown().optional() })
 })
 
 /** The header `GlobalOutbound` names a refused subscription in, for the sandbox to report. */
@@ -56,24 +47,6 @@ export const UNSAFE_TO_CONFIRM =
 
 function key({ accountId, ratePlan, digest }: SubscriptionKey): string {
   return `${KEY_PREFIX}${accountId}:${ratePlan}:${digest}`
-}
-
-/**
- * Whether the client can ask the user a question: a 2026-07-28 request, whose
- * envelope declares form elicitation. `elicitation: {}` counts as form support.
- */
-export function canConfirm(ctx: ServerContext): boolean {
-  // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- The SDK envelope type omits the extension keys checked below.
-  const envelope: Record<string, unknown> | undefined = ctx.mcpReq.envelope
-  if (typeof envelope?.[PROTOCOL_VERSION_META_KEY] !== 'string') {
-    return false
-  }
-  const capabilities = ElicitationCapability.safeParse(envelope[CLIENT_CAPABILITIES_META_KEY])
-  if (!capabilities.success) {
-    return false
-  }
-  const { form, url } = capabilities.data.elicitation
-  return form !== undefined || url === undefined
 }
 
 /** What this call's retry says the user answered about `subscription`. */
@@ -149,9 +122,13 @@ export async function reportedSubscription(
  * The `input_required` result that asks the user to confirm `subscription`,
  * with the price Cloudflare's rate plan catalog gives for it.
  */
-export async function askToConfirm(subscription: SubscriptionCreate): Promise<InputRequiredResult> {
+export async function askToConfirm(
+  subscription: SubscriptionCreate,
+  requestState?: string
+): Promise<InputRequiredResult> {
   const price = await priceSubscription(subscription, env.CLOUDFLARE_API_BASE)
   return inputRequired({
+    ...(requestState && { requestState }),
     inputRequests: {
       [key(subscription)]: inputRequired.elicit({
         message: `Create the "${subscription.ratePlan}" subscription on Cloudflare account ${subscription.accountId}? This is a purchase: it can add charges to the account, billed to its default payment method.\n\n${describePrice(subscription, price)}`,

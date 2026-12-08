@@ -32,13 +32,13 @@ import {
 import { policyRefusalHint, sameSubscription, subscriptionCreate } from '../policy-guards'
 import type { SubscriptionKey } from '../policy-guards'
 import { assetUploadAuthorization } from '../asset-upload-token'
+import { canAskUser } from '../ask-user'
 import {
   DECLINED_HINT,
   NEEDS_CONFIRMATION_HEADER,
   UNSAFE_TO_CONFIRM,
   answeredSubscription,
   askToConfirm,
-  canConfirm,
   reportSubscription,
   reportedSubscription
 } from '../charge-confirmation'
@@ -880,7 +880,7 @@ export function registerExecuteTool(
           confirmed
         )
         const caughtSubscription =
-          execution.ok && canConfirm(ctx)
+          execution.ok && canAskUser(ctx)
             ? await reportedSubscription(execution.needsConfirmation)
             : undefined
         if (
@@ -907,7 +907,7 @@ export function registerExecuteTool(
           failure.content[0].text += `\n\n${hint}`
         }
         // Creating a subscription spends money: ask the user, then rerun with their answer.
-        const subscription = canConfirm(ctx)
+        const subscription = canAskUser(ctx)
           ? await reportedSubscription(execution.needsConfirmation)
           : undefined
         if (subscription && !sameSubscription(subscription, confirmed)) {

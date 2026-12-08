@@ -51,7 +51,8 @@ import type { ScopeChallenge } from '../scope-challenge'
 import type { CallPlan } from '../forge-tools/plan'
 import { FORGE_ACCOUNT_DISCOVERY_GUIDANCE, PERMISSIONS_EXTENSION } from '../forge-tools/policy'
 import { policyRefusalHint, subscriptionCreate } from '../policy-guards'
-import { DECLINED_HINT, askToConfirm, canConfirm, confirmationOf } from '../charge-confirmation'
+import { canAskUser } from '../ask-user'
+import { DECLINED_HINT, askToConfirm, confirmationOf } from '../charge-confirmation'
 
 /** The generated tools an App's view writes with, which are never resent after a network error. */
 const APP_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set(
@@ -334,7 +335,7 @@ async function callForgeTool(
 
   const request = new Request(plan.url, { method: plan.method, body: plan.body })
   // Creating a subscription spends money: the user confirms it, or it isn't sent.
-  const subscription = canConfirm(ctx) ? await subscriptionCreate(request) : undefined
+  const subscription = canAskUser(ctx) ? await subscriptionCreate(request) : undefined
   if (subscription) {
     const confirmation = confirmationOf(ctx, subscription)
     if (confirmation === 'unasked') {
