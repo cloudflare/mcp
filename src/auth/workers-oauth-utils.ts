@@ -929,6 +929,8 @@ ${ADVANCED_SCOPES_SCRIPT}
         if (PRESELECT) return applyTemplate(INITIAL_TEMPLATE);
         activeTemplate = null;
         scopesEdited = false;
+        // Nothing is chosen, so the Advanced box must not keep a previous template's scopes.
+        fillScopesBox([]);
         updateActiveTemplateUI();
         recompute();
       }

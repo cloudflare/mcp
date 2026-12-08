@@ -422,6 +422,31 @@ describe('GET /authorize', () => {
     const html = await response.text()
     expect(embeddedInitialScopes(html)).toContain('billing:write')
     expect(html).toContain('<li class="badge">Billing Write</li>')
+    // A write scope is offered, not chosen for the user.
+    expect(html).toContain('const PRESELECT = false;')
+  })
+
+  it('preselects a step-up request for an internal billing read scope', async () => {
+    // A Spend Policies read steps up to billing:read. It is outside every template but still a
+    // read, so it is preselected and the page doesn't claim it can change the account.
+    const clientId = await registerClient()
+    const response = await exports.default.fetch(
+      new Request(
+        authorizeUrl({
+          response_type: 'code',
+          client_id: clientId,
+          redirect_uri: REDIRECT_URI,
+          scope: 'user:read account:read billing:read'
+        })
+      )
+    )
+
+    expect(response.status).toBe(200)
+    const html = await response.text()
+    expect(embeddedInitialScopes(html)).toContain('billing:read')
+    expect(html).toContain('const INITIAL_TEMPLATE = "__requested__";')
+    expect(html).toContain('const PRESELECT = true;')
+    expect(html).not.toContain('id="chooseAccess"')
   })
 
   it('rejects a resource other than the canonical MCP endpoint', async () => {
