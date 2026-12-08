@@ -4,7 +4,13 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AUTOMATIONS, POLICIES, WEBHOOKS } from '../src/events/api'
 import { USER_AGENT } from '../src/constants'
-import { SWEEP_GRACE_MS, MOST_REMOVED_PER_SWEEP, managedName } from '../src/events/service'
+import {
+  SWEEP_COOLDOWN_MS,
+  SWEEP_GRACE_MS,
+  MOST_REMOVED_PER_SWEEP,
+  managedName
+} from '../src/events/service'
+import { isolate } from '../src/lib/isolate'
 import { decryptState, encryptState } from '../src/events/state'
 import { API_BASE, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
@@ -239,6 +245,7 @@ function ansRequest(destination = [...records(WEBHOOKS).values()][0], overrides 
 }
 
 beforeEach(async () => {
+  isolate.resetAll()
   resources.clear()
   for (const path of [WEBHOOKS, POLICIES, AUTOMATIONS]) resources.set(path, new Map())
   requests.length = 0
@@ -886,10 +893,51 @@ describe('sweeping expired subscriptions', () => {
       true,
       true
     ])
+    const listings = (path: string) =>
+      requests.filter((request) => request.method === 'GET' && request.path === path).length
+    // The subscribe itself reads automations twice and destinations once.
+    expect([listings(AUTOMATIONS), listings(WEBHOOKS)]).toEqual([3, 2])
     log.mockClear()
+    moveClockTo(Date.now() + SWEEP_COOLDOWN_MS)
     expect((await rpc('events/subscribe', params)).error).toBeUndefined()
     expect(await awaitSweepLog(log)).toMatchObject({ candidates: 2, removed: 2 })
     expect(records(POLICIES).size).toBe(1)
+  })
+
+  it('sweeps an account at most once per cooldown for the same principal', async () => {
+    const log = vi.spyOn(console, 'log')
+    const start = Date.now()
+    moveClockTo(start)
+    const first = await seedSubscription(1, { expiresAt: 1_000 })
+    expect((await rpc('events/subscribe', params)).error).toBeUndefined()
+    expect(await awaitSweepLog(log)).toMatchObject({ removed: 1 })
+    expect(isSeeded(first)).toEqual([false, false, false])
+    log.mockClear()
+    const second = await seedSubscription(2, { expiresAt: 1_000 })
+    moveClockTo(start + SWEEP_COOLDOWN_MS - 1)
+    expect((await rpc('events/subscribe', params)).error).toBeUndefined()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(log.mock.calls.some(([value]) => String(value).includes('mcp_events_sweep'))).toBe(false)
+    expect(isSeeded(second)).toEqual([true, true, true])
+    moveClockTo(start + SWEEP_COOLDOWN_MS)
+    expect((await rpc('events/subscribe', params)).error).toBeUndefined()
+    expect(await awaitSweepLog(log)).toMatchObject({ removed: 1 })
+    expect(isSeeded(second)).toEqual([false, false, false])
+  })
+
+  it('finishes a removal cut short on the next sweep, since the policy goes last', async () => {
+    const log = vi.spyOn(console, 'log')
+    const seeded = await seedSubscription(1, { expiresAt: 1_000 })
+    failNext = `DELETE ${WEBHOOKS}`
+    expect((await rpc('events/subscribe', params)).error).toBeUndefined()
+    expect(await awaitSweepLog(log)).toMatchObject({ removed: 0, failed: 1 })
+    expect(isSeeded(seeded)).toEqual([true, true, false])
+    expect(records(POLICIES).get(seeded.policyId)!.enabled).toBe(false)
+    log.mockClear()
+    moveClockTo(Date.now() + SWEEP_COOLDOWN_MS)
+    expect((await rpc('events/subscribe', params)).error).toBeUndefined()
+    expect(await awaitSweepLog(log)).toMatchObject({ expired: 1, removed: 1 })
+    expect(isSeeded(seeded)).toEqual([false, false, false])
   })
 
   it('leaves a subscription a refresh extended after the sweep listed it', async () => {

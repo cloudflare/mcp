@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { credentialSubject } from '../auth/types'
 import type { AuthProps } from '../auth/types'
 import { USER_AGENT } from '../constants'
+import { isolate } from '../lib/isolate'
 import { fetchWithRetry } from '../utils/fetch-retry'
 import {
   EventApi,
@@ -49,9 +50,25 @@ export type ManagedPolicy = z.infer<typeof ManagedPolicy>
 
 export const SWEEP_GRACE_MS = 15 * 60_000
 export const MOST_REMOVED_PER_SWEEP = 10
+export const SWEEP_COOLDOWN_MS = 30 * 60_000
+const MOST_SWEEP_COOLDOWNS = 10_000
 const MANAGED_SUBSCRIPTION_NAME = /^MCP Events (sub_[a-f0-9]{64})$/
 
 const mutations = new Map<string, Promise<unknown>>()
+const lastSweepAt = isolate.map<string, number>({ maxEntries: MOST_SWEEP_COOLDOWNS })
+
+/** The ids of an account's issue automations and webhook destinations, by name. */
+interface ManagedResources {
+  readonly automations: Map<string, Array<string>>
+  readonly webhooks: Map<string, Array<string>>
+}
+
+async function listManagedResources(api: EventApi): Promise<ManagedResources> {
+  return {
+    automations: await api.idsByName(AUTOMATIONS, AUTOMATIONS_LISTING),
+    webhooks: await api.idsByName(WEBHOOKS)
+  }
+}
 
 async function serialized<T>(id: string, operation: () => Promise<T>): Promise<T> {
   const pending = (mutations.get(id) ?? Promise.resolve()).catch(() => {}).then(operation)
@@ -376,7 +393,7 @@ export class EventService {
           throw new SubscriptionForbidden()
         }
       }
-      await this.teardown(api, id, policy)
+      await this.teardown(api, id, policy, await listManagedResources(api))
       return {}
     })
     this.sweepInBackground(params.arguments.account_id, id)
@@ -384,6 +401,12 @@ export class EventService {
   }
 
   private sweepInBackground(accountId: string, currentSubscriptionId: string) {
+    const key = `${this.principal} ${accountId}`
+    const now = Date.now()
+    if (now - (lastSweepAt.get(key) ?? -Infinity) < SWEEP_COOLDOWN_MS) {
+      return
+    }
+    lastSweepAt.set(key, now)
     try {
       waitUntil(this.sweepExpired(this.api(accountId), currentSubscriptionId))
     } catch (error) {
@@ -422,13 +445,16 @@ export class EventService {
       }
       counts.expired = found.length
       found.sort((a, b) => a.expiresAt - b.expiresAt)
-      for (const { id, policyId } of found.slice(0, MOST_REMOVED_PER_SWEEP)) {
-        try {
-          if (await serialized(id, () => this.removeIfStillExpired(api, id, policyId))) {
-            counts.removed++
+      if (found.length > 0) {
+        const managed = await listManagedResources(api)
+        for (const { id, policyId } of found.slice(0, MOST_REMOVED_PER_SWEEP)) {
+          try {
+            if (await serialized(id, () => this.removeIfStillExpired(api, id, policyId, managed))) {
+              counts.removed++
+            }
+          } catch {
+            counts.failed++
           }
-        } catch {
-          counts.failed++
         }
       }
     } catch (error) {
@@ -441,7 +467,12 @@ export class EventService {
     }
   }
 
-  private async removeIfStillExpired(api: EventApi, id: string, policyId: string) {
+  private async removeIfStillExpired(
+    api: EventApi,
+    id: string,
+    policyId: string,
+    managed: ManagedResources
+  ) {
     let policy: ManagedPolicy
     try {
       policy = ManagedPolicy.parse(await api.result(`${POLICIES}/${encodeURIComponent(policyId)}`))
@@ -455,11 +486,16 @@ export class EventService {
     if (state.principal !== this.principal || state.expiresAt > Date.now() - SWEEP_GRACE_MS) {
       return false
     }
-    await this.teardown(api, id, policy)
+    await this.teardown(api, id, policy, managed)
     return true
   }
 
-  private async teardown(api: EventApi, id: string, policy: ManagedPolicy | undefined) {
+  private async teardown(
+    api: EventApi,
+    id: string,
+    policy: ManagedPolicy | undefined,
+    managed: ManagedResources
+  ) {
     const name = managedName(id)
     if (policy) {
       const { id: policyId, ...body } = policy
@@ -474,15 +510,16 @@ export class EventService {
       // record, and it expires on its own.
       await deleteSubscriptionRecord(this.env, id)
     }
-    const automationId = await api.find(AUTOMATIONS, name, AUTOMATIONS_LISTING)
-    if (automationId) {
+    for (const automationId of managed.automations.get(name) ?? []) {
       await api.remove(`${AUTOMATIONS}/${encodeURIComponent(automationId)}`)
     }
+    for (const webhookId of managed.webhooks.get(name) ?? []) {
+      await api.remove(`${WEBHOOKS}/${encodeURIComponent(webhookId)}`)
+    }
+    // Last, because the sweep finds a subscription by its policy: a teardown
+    // cut short leaves the policy, and the next sweep finishes it.
     if (policy) {
       await api.remove(`${POLICIES}/${encodeURIComponent(policy.id)}`)
-    }
-    for (const webhookId of await api.findAll(WEBHOOKS, name)) {
-      await api.remove(`${WEBHOOKS}/${encodeURIComponent(webhookId)}`)
     }
   }
 }

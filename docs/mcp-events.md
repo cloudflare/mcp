@@ -85,9 +85,14 @@ automation stay in ANS until the owner next calls `events/subscribe` or
 `events/unsubscribe` for that account. Then the server removes, in the background and with
 the caller's own credentials, that principal's subscriptions in the account that
 expired at least 15 minutes ago: oldest first, at most 10 per call, the rest on the next
-call. It skips a policy it cannot decrypt or that belongs to another principal, and it
-re-reads each policy right before removal, so a refresh from another isolate wins. A
-failed removal is logged (`mcp_events_sweep`, counts only) and does not fail the call.
+call. Each isolate sweeps an account at most once every 30 minutes for the same
+principal, so frequent refreshes don't list the account's policies each time, and a
+sweep lists the automations and destinations once for all its removals. It skips a
+policy it cannot decrypt or that belongs to another principal, and it re-reads each
+policy right before removal, so a refresh from another isolate wins. The policy is
+deleted last, after its automation and destinations, so a removal cut short is
+finished by the next sweep. A failed removal is logged (`mcp_events_sweep`, counts
+only) and does not fail the call.
 Resources of an owner who never calls again remain. If permissions are revoked, refresh
 fails and delivery stops at expiry; an account administrator may need to remove the managed
 resources. `terminated` and `gap` control envelopes are not sent (ChatGPT does not support them).
