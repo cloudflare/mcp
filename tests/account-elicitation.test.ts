@@ -84,6 +84,21 @@ const READ_SUFFIX = {
 
 const SURFACES = [
   {
+    surface: 'execute',
+    url: MCP_URL,
+    tool: 'execute',
+    readSuffix: READ_SUFFIX.execute,
+    readArgs: {
+      code: 'async () => cloudflare.request({ method: "GET", path: `/accounts/${accountId}/workers/scripts` })'
+    },
+    subscription: {
+      tool: 'execute',
+      args: {
+        code: `async () => cloudflare.request({ method: "POST", path: \`/accounts/\${accountId}/subscriptions\`, body: ${JSON.stringify(SUBSCRIPTION)} })`
+      }
+    }
+  },
+  {
     surface: 'the generated tools',
     url: `${MCP_URL}?codemode=false`,
     tool: 'd1_list',
@@ -196,6 +211,55 @@ describe.each(SURFACES)('$surface asks which account', ({ url, tool, readSuffix,
 
     expect(result.result?.isError).toBe(true)
     expect(toolText(result)).toContain('No account selected. Pass')
+  })
+})
+
+describe('execute: the rerun to ask for an account', () => {
+  const call = (code: string, extra: Record<string, unknown> = {}) =>
+    exports.default
+      .fetch(
+        modernMcpRequest(
+          USER_TOKEN,
+          'tools/call',
+          { name: 'execute', arguments: { code }, ...extra },
+          { clientCapabilities: CAN_ASK }
+        )
+      )
+      .then(parseMcpResult)
+
+  it('asks after code that only read, then reruns it against the chosen account', async () => {
+    mockMultiAccountUser()
+    const api = mockApi('workers/scripts')
+    const code = `async () => {
+      await cloudflare.request({ method: "GET", path: "/accounts/${FIRST}/workers/scripts" })
+      return cloudflare.request({ method: "GET", path: \`/accounts/\${accountId}/workers/scripts\` })
+    }`
+
+    const { result } = await call(code)
+    expect(result?.resultType).toBe('input_required')
+    expect(api.reads).toEqual([FIRST])
+
+    const chosen = await call(code, { inputResponses: accept(SECOND) })
+    expect(chosen.result?.isError).not.toBe(true)
+    expect(api.reads).toEqual([FIRST, FIRST, SECOND])
+  })
+
+  it('does not rerun code that changed something before it read accountId', async () => {
+    mockMultiAccountUser()
+    const api = mockApi('workers/scripts')
+    const code = `async () => {
+      await cloudflare.request({ method: "POST", path: "/accounts/${FIRST}/storage/kv/namespaces", body: { title: "t" } })
+      return cloudflare.request({ method: "GET", path: \`/accounts/\${accountId}/workers/scripts\` })
+    }`
+
+    const result = await call(code)
+
+    expect(result.result?.isError).toBe(true)
+    expect(result.result?.resultType).not.toBe('input_required')
+    expect(toolText(result)).toContain('was not rerun')
+    expect(toolText(result)).toContain('Pass account_id')
+    expect(api.writes).toEqual([FIRST])
+    expect(api.reads).toEqual([])
   })
 })
 
