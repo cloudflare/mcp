@@ -23,6 +23,13 @@ const SKILLS_CACHE = { ttlMs: 60 * 60 * 1000, cacheScope: 'public' } as const
  */
 const APP_VIEW_CACHE = { ttlMs: 5 * 60 * 1000, cacheScope: 'public' } as const
 
+/**
+ * Whether `resources/list` names the `ui://` pages depends on the client, and
+ * which pages it names on the deploy, so it is private and kept as briefly as
+ * the pages themselves.
+ */
+const CLIENT_DEPENDENT_LIST_CACHE = { ...APP_VIEW_CACHE, cacheScope: 'private' } as const
+
 const utf8 = new TextDecoder()
 
 function toBase64(bytes: Uint8Array): string {
@@ -104,7 +111,7 @@ export function registerSkills(
         })),
         ...(listStatic ? staticResources.map((resource) => resource.descriptor) : [])
       ],
-      ...SKILLS_CACHE
+      ...CLIENT_DEPENDENT_LIST_CACHE
     }
   })
 

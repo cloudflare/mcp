@@ -2,6 +2,7 @@ import { ProtocolError } from '@modelcontextprotocol/server'
 import type { McpServer, ServerContext } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import type { AuthProps } from '../auth/types'
+import type { ClientBehavior } from '../clients'
 import { recordMcpEventsCall, toolCallClient } from '../metrics'
 import type { EventsCallError, EventsMethod, RequestClient } from '../metrics'
 import { EventApiError } from './api'
@@ -24,22 +25,30 @@ const ListParams = z
 const SubscribeRequestParams = SubscribeParams.extend({ _meta: Meta })
 const UnsubscribeRequestParams = UnsubscribeParams.extend({ _meta: Meta })
 
-/** Error codes from the MCP Events draft (implementation-defined server range). */
-const NOT_FOUND = -32_011
-const FORBIDDEN = -32_012
-const CALLBACK_ENDPOINT_ERROR = -32_015
+const EVENTS_EXTENSION_ID = 'io.modelcontextprotocol/events'
+
+const EVENT_ERROR_CODES = {
+  spec: { notFound: -32_023, forbidden: -32_024, callbackEndpointError: -32_027 },
+  draft: { notFound: -32_011, forbidden: -32_012, callbackEndpointError: -32_015 }
+} as const satisfies Record<
+  ClientBehavior['eventErrorCodes'],
+  Record<'notFound' | 'forbidden' | 'callbackEndpointError', number>
+>
 const INTERNAL_ERROR = -32_603
+
+type EventErrorCodes = (typeof EVENT_ERROR_CODES)[ClientBehavior['eventErrorCodes']]
 
 interface ClassifiedFailure {
   error: EventsCallError
   protocol: ProtocolError
 }
 
-function classify(error: unknown): ClassifiedFailure {
+/** Project a service failure onto the client's JSON-RPC error codes. */
+function classify(error: unknown, codes: EventErrorCodes): ClassifiedFailure {
   if (error instanceof CallbackError) {
     return {
       error: { kind: 'callback_endpoint', reason: error.reason },
-      protocol: new ProtocolError(CALLBACK_ENDPOINT_ERROR, 'CallbackEndpointError', {
+      protocol: new ProtocolError(codes.callbackEndpointError, 'CallbackEndpointError', {
         reason: error.reason
       })
     }
@@ -48,20 +57,20 @@ function classify(error: unknown): ClassifiedFailure {
   if (error instanceof EventNotFound) {
     return {
       error: { kind: 'not_found' },
-      protocol: new ProtocolError(NOT_FOUND, 'NotFound', { kind: 'event' })
+      protocol: new ProtocolError(codes.notFound, 'NotFound', { kind: 'event' })
     }
   }
   // oxlint-disable-next-line @nkzw/no-instanceof -- The event service reports these failures through its error classes.
   if (error instanceof SubscriptionForbidden) {
     return {
       error: { kind: 'forbidden' },
-      protocol: new ProtocolError(FORBIDDEN, 'Forbidden', { reason: error.message })
+      protocol: new ProtocolError(codes.forbidden, 'Forbidden', { reason: error.message })
     }
   }
   if (error instanceof EventApiError && (error.status === 401 || error.status === 403)) {
     return {
       error: { kind: 'forbidden', status: error.status },
-      protocol: new ProtocolError(FORBIDDEN, 'Forbidden', { reason: error.message })
+      protocol: new ProtocolError(codes.forbidden, 'Forbidden', { reason: error.message })
     }
   }
   if (error instanceof EventApiError) {
@@ -79,21 +88,25 @@ function classify(error: unknown): ClassifiedFailure {
   }
 }
 
+export interface EventContext {
+  readonly env: EventEnvironment
+  readonly bearer: string
+  readonly lookupErrorCodes: () => Promise<ClientBehavior['eventErrorCodes']>
+}
+
 /**
  * Register the MCP Events webhook methods (`events/list`, `events/subscribe`,
- * `events/unsubscribe`) and advertise the `events` capability.
+ * `events/unsubscribe`) and advertise the extension.
  *
  * @param server - The per-request MCP server.
- * @param env - Bindings used for subscription state and the Cloudflare API.
+ * @param events - The request's bindings, bearer token and client error codes.
  * @param props - The authenticated principal.
- * @param bearer - The MCP bearer token for this request.
  * @param request - What the HTTP request says about its client, for the metrics.
  */
 export function registerEventMethods(
   server: McpServer,
-  env: EventEnvironment,
+  { env, bearer, lookupErrorCodes }: EventContext,
   props: AuthProps,
-  bearer: string,
   request: RequestClient
 ) {
   const service = new EventService(env, props, bearer)
@@ -108,7 +121,10 @@ export function registerEventMethods(
     try {
       result = await run()
     } catch (error) {
-      const { error: failure, protocol } = classify(error)
+      const { error: failure, protocol } = classify(
+        error,
+        EVENT_ERROR_CODES[await lookupErrorCodes()]
+      )
       recordMcpEventsCall(props, {
         method,
         client,
@@ -121,9 +137,12 @@ export function registerEventMethods(
     return result
   }
   // The catalogue is fixed per deployment, so no notifications/events/list_changed.
-  // The SDK's capability type does not know the draft's `events` key yet. A
-  // named value skips the excess-property check; the SDK merges it as-is.
-  const capabilities = { ...server.server.getCapabilities(), events: { listChanged: false } }
+  // ChatGPT reads the earlier draft's top-level `events` key, so it is
+  // declared next to the extension. The SDK's capability type
+  // does not know `events`: a named value skips the excess-property check,
+  // and the SDK merges it as-is.
+  const settings = { listChanged: false }
+  const capabilities = { events: settings, extensions: { [EVENTS_EXTENSION_ID]: settings } }
   server.server.registerCapabilities(capabilities)
   server.server.setRequestHandler('events/list', { params: ListParams }, async (params, ctx) => {
     const result = await operation('events/list', ctx, undefined, () => service.list(params.cursor))

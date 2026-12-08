@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { identifyClient, SPEC_BEHAVIOR } from '../src/clients'
 
 const noRedirectUris = () => Promise.resolve([])
+const CHATGPT = { id: 'chatgpt', behavior: { scopeChallenge: 'tool', eventErrorCodes: 'draft' } }
 
 describe('identifyClient', () => {
   it('recognises Codex by its Client ID Metadata Document without reading redirect URIs', async () => {
@@ -11,7 +12,10 @@ describe('identifyClient', () => {
       redirectUris
     })
 
-    expect(client).toEqual({ id: 'codex', behavior: { scopeChallenge: 'tool' } })
+    expect(client).toEqual({
+      id: 'codex',
+      behavior: { scopeChallenge: 'tool', eventErrorCodes: 'spec' }
+    })
     expect(redirectUris).not.toHaveBeenCalled()
   })
 
@@ -22,7 +26,7 @@ describe('identifyClient', () => {
       redirectUris
     })
 
-    expect(client).toEqual({ id: 'chatgpt', behavior: { scopeChallenge: 'tool' } })
+    expect(client).toEqual(CHATGPT)
     expect(redirectUris).not.toHaveBeenCalled()
   })
 
@@ -33,7 +37,7 @@ describe('identifyClient', () => {
       redirectUris
     })
 
-    expect(client).toEqual({ id: 'chatgpt', behavior: { scopeChallenge: 'tool' } })
+    expect(client).toEqual(CHATGPT)
     expect(redirectUris).not.toHaveBeenCalled()
   })
 
@@ -65,7 +69,7 @@ describe('identifyClient', () => {
       redirectUris: () => Promise.resolve(['https://chatgpt.com/connector_platform_oauth_redirect'])
     })
 
-    expect(client).toEqual({ id: 'chatgpt', behavior: { scopeChallenge: 'tool' } })
+    expect(client).toEqual(CHATGPT)
   })
 
   it('gives other registered clients the spec behavior', async () => {

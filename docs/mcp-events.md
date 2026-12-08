@@ -1,9 +1,14 @@
 # MCP Events for real-time issues
 
-The authenticated `/mcp` endpoint advertises `events: { listChanged: false }` and
-implements webhook delivery from the
-[MCP Events draft](https://github.com/modelcontextprotocol/experimental-ext-triggers-events/blob/main/docs/design-sketch-proposal.md):
-`events/list`, `events/subscribe` and `events/unsubscribe`. Poll and push
+The authenticated `/mcp` endpoint implements webhook delivery from the
+[MCP Events extension](https://github.com/modelcontextprotocol/ext-events/blob/main/specification/beta/events/events.mdx)
+(`io.modelcontextprotocol/events`): `events/list`, `events/subscribe` and
+`events/unsubscribe`. It declares the extension under
+`capabilities.extensions["io.modelcontextprotocol/events"]` with
+`{ listChanged: false }`, and also as a top-level `events` capability, which is
+where ChatGPT, built on the earlier
+[draft](https://github.com/modelcontextprotocol/experimental-ext-triggers-events/blob/main/docs/design-sketch-proposal.md),
+looks for it. Poll and push
 (`events/poll`, `events/stream`) are not offered. The supported event is
 `cloudflare.alert.workers_observability_real_time_issue`.
 
@@ -122,13 +127,18 @@ resources. Refresh and unsubscribe use the original identity and arguments.
 
 ## Errors
 
-| Code | When |
-| --- | --- |
-| `-32602` InvalidParams | Arguments, callback URL or `whsec_` secret are invalid |
-| `-32011` NotFound (`data.kind: "event"`) | Unknown event, or not available on the account |
-| `-32012` Forbidden | Missing Cloudflare permissions, another account, or another principal's subscription |
-| `-32015` CallbackEndpointError | Verification failed; `data.reason` is `challenge_failed`, `timeout`, `connection_refused`, `tls_error`, `http_4xx` or `http_5xx` |
-| `-32603` | Cloudflare API failure; retry, partial resources are reused |
+| Code | ChatGPT | When |
+| --- | --- | --- |
+| `-32602` InvalidParams | `-32602` | Arguments, callback URL or `whsec_` secret are invalid |
+| `-32023` NotFound (`data.kind: "event"`) | `-32011` | Unknown event, or not available on the account |
+| `-32024` Forbidden | `-32012` | Missing Cloudflare permissions, another account, or another principal's subscription |
+| `-32027` CallbackEndpointError | `-32015` | Verification failed; `data.reason` is `challenge_failed`, `timeout`, `connection_refused`, `tls_error`, `http_4xx` or `http_5xx` |
+| `-32603` | `-32603` | Cloudflare API failure; retry, partial resources are reused |
+
+The codes are the extension's. ChatGPT implements the earlier draft, which used
+`-32011` to `-32015`, so a token issued to a ChatGPT connector gets those
+(`eventErrorCodes` in `src/clients.ts`). The client is identified only when a
+call fails.
 
 `events/unsubscribe` is idempotent and returns `{}` when nothing matches, as ChatGPT
 expects; `delivery.mode` is optional there.
@@ -136,7 +146,7 @@ expects; `delivery.mode` is optional there.
 ## Delivery behavior
 
 Each ANS request makes at most one outbound attempt. A `2xx` is acknowledged. As
-the draft requires, `410` and `413` are non-retryable for that delivery only: ANS
+the extension requires, `410` and `413` are non-retryable for that delivery only: ANS
 gets a `204` and the subscription stays active. Every other outcome (network
 failures, timeouts, redirects, other `4xx` and `5xx`) returns `503` so ANS retries
 with its own backoff. Expired, disabled, removed or unauthorized subscriptions are

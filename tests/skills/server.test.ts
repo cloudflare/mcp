@@ -104,6 +104,7 @@ describe('skills extension with a synced catalog', () => {
 
     expect(body.result?.capabilities?.resources).toEqual({})
     expect(body.result?.capabilities?.extensions).toEqual({
+      'io.modelcontextprotocol/events': { listChanged: false },
       'io.modelcontextprotocol/skills': {},
       'io.modelcontextprotocol/ui': {}
     })
@@ -201,7 +202,7 @@ describe('skills extension with a synced catalog', () => {
     expect(body.error?.code).toBe(-32603)
   })
 
-  it('lists SKILL.md files, and the MCP App resources to an MCP Apps host, in resources/list', async () => {
+  it('lists SKILL.md files, and the MCP App resources to an MCP Apps host, in a resources/list not shared between clients', async () => {
     const response = await exports.default.fetch(
       modernMcpRequest(API_TOKEN, 'resources/list', {}, { mcpApps: true })
     )
@@ -222,6 +223,7 @@ describe('skills extension with a synced catalog', () => {
       },
       ...MCP_APP_RESOURCES.map((resource) => resource.descriptor)
     ])
+    expect(body.result).toMatchObject({ ttlMs: 300_000, cacheScope: 'private' })
   })
 
   it.each([

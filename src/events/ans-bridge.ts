@@ -65,7 +65,7 @@ export const AlertArguments = z
 
 /**
  * Event names this server offers. Unknown names are not invalid parameters;
- * the methods answer them with `-32011 NotFound` (`data.kind: "event"`).
+ * the methods answer them with NotFound (`data.kind: "event"`).
  */
 const EventName = z.string().regex(/^cloudflare\.alert\.[a-z][a-z0-9_]*$/)
 

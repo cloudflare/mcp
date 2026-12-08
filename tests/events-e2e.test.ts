@@ -388,72 +388,75 @@ afterEach(async () => {
   await clearSpec()
 })
 
+async function issueOAuthToken(redirectUri: string) {
+  const registration = await exports.default.fetch(
+    new Request('https://mcp.cloudflare.com/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' })
+    })
+  )
+  expect(registration.status).toBe(201)
+  const client = (await registration.json()) as { client_id: string }
+  const verifier = 'x'.repeat(43)
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
+  const challenge = btoa(String.fromCharCode(...new Uint8Array(digest)))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replaceAll('=', '')
+  const helpers = getOAuthApi(
+    {
+      apiHandlers: { '/mcp': { fetch: () => new Response(null, { status: 404 }) } },
+      defaultHandler: { fetch: () => new Response(null, { status: 404 }) },
+      authorizeEndpoint: '/authorize',
+      tokenEndpoint: '/token',
+      resourceMetadata: { resource: env.MCP_RESOURCE }
+    },
+    env
+  )
+  const authorize = new URL('https://mcp.cloudflare.com/authorize')
+  authorize.search = new URLSearchParams({
+    client_id: client.client_id,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    scope: 'user:read account:read',
+    resource: env.MCP_RESOURCE,
+    code_challenge: challenge,
+    code_challenge_method: 'S256'
+  }).toString()
+  const request = await helpers.parseAuthRequest(new Request(authorize))
+  const approved = await helpers.completeAuthorization({
+    request,
+    userId: 'events-user',
+    scope: request.scope,
+    metadata: {},
+    props: {
+      type: 'account_token',
+      accessToken: token,
+      account: { id: accountId, name: 'Events test' }
+    }
+  })
+  const exchange = await exports.default.fetch(
+    new Request('https://mcp.cloudflare.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code: new URL(approved.redirectTo).searchParams.get('code')!,
+        client_id: client.client_id,
+        redirect_uri: redirectUri,
+        code_verifier: verifier,
+        resource: env.MCP_RESOURCE
+      }).toString()
+    })
+  )
+  expect(exchange.status).toBe(200)
+  return { issued: (await exchange.json()) as { access_token: string }, helpers }
+}
+
 describe('MCP Events through the real Worker', () => {
   it('uses provider-issued credentials and stops when their grant is revoked', async () => {
-    const redirectUri = 'https://app.example.com/cb'
-    const registration = await exports.default.fetch(
-      new Request('https://mcp.cloudflare.com/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' })
-      })
-    )
-    expect(registration.status).toBe(201)
-    const client = (await registration.json()) as { client_id: string }
-    const verifier = 'x'.repeat(43)
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
-    const challenge = btoa(String.fromCharCode(...new Uint8Array(digest)))
-      .replaceAll('+', '-')
-      .replaceAll('/', '_')
-      .replaceAll('=', '')
-    const helpers = getOAuthApi(
-      {
-        apiHandlers: { '/mcp': { fetch: () => new Response(null, { status: 404 }) } },
-        defaultHandler: { fetch: () => new Response(null, { status: 404 }) },
-        authorizeEndpoint: '/authorize',
-        tokenEndpoint: '/token',
-        resourceMetadata: { resource: env.MCP_RESOURCE }
-      },
-      env
-    )
-    const authorize = new URL('https://mcp.cloudflare.com/authorize')
-    authorize.search = new URLSearchParams({
-      client_id: client.client_id,
-      redirect_uri: redirectUri,
-      response_type: 'code',
-      scope: 'user:read account:read',
-      resource: env.MCP_RESOURCE,
-      code_challenge: challenge,
-      code_challenge_method: 'S256'
-    }).toString()
-    const request = await helpers.parseAuthRequest(new Request(authorize))
-    const approved = await helpers.completeAuthorization({
-      request,
-      userId: 'events-user',
-      scope: request.scope,
-      metadata: {},
-      props: {
-        type: 'account_token',
-        accessToken: token,
-        account: { id: accountId, name: 'Events test' }
-      }
-    })
-    const exchange = await exports.default.fetch(
-      new Request('https://mcp.cloudflare.com/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          grant_type: 'authorization_code',
-          code: new URL(approved.redirectTo).searchParams.get('code')!,
-          client_id: client.client_id,
-          redirect_uri: redirectUri,
-          code_verifier: verifier,
-          resource: env.MCP_RESOURCE
-        }).toString()
-      })
-    )
-    expect(exchange.status).toBe(200)
-    const issued = (await exchange.json()) as { access_token: string }
+    const { issued, helpers } = await issueOAuthToken('https://app.example.com/cb')
     const subscribed = await rpc('events/subscribe', params, issued.access_token)
     expect(subscribed.error).toBeUndefined()
     expect((await exports.default.fetch(ansRequest())).status).toBe(204)
@@ -479,8 +482,11 @@ describe('MCP Events through the real Worker', () => {
   })
   it('advertises a catalogue of event types without creating resources', async () => {
     const capabilities = (await rpc('server/discover')).result?.capabilities
+    expect(capabilities?.extensions).toMatchObject({
+      'io.modelcontextprotocol/events': { listChanged: false },
+      'io.modelcontextprotocol/skills': {}
+    })
     expect(capabilities?.events).toEqual({ listChanged: false })
-    expect(capabilities?.extensions).toHaveProperty(['io.modelcontextprotocol/skills'])
     const list = await rpc('events/list')
     expect(list.result?.events).toHaveLength(1)
     expect(requests.every((request) => request.method === 'GET')).toBe(true)
@@ -575,16 +581,16 @@ describe('MCP Events through the real Worker', () => {
         kind: 'callback_endpoint',
         reason: 'challenge_failed',
         eventName: params.name,
-        doubles: [-32_015, 0]
+        doubles: [-32_027, 0]
       },
       {
         kind: 'not_found',
         reason: null,
         eventName: 'cloudflare.alert.http_alert_origin_error',
-        doubles: [-32_011, 0]
+        doubles: [-32_023, 0]
       },
       { kind: 'api_error', reason: null, eventName: params.name, doubles: [-32_603, 503] },
-      { kind: 'forbidden', reason: null, eventName: params.name, doubles: [-32_012, 403] }
+      { kind: 'forbidden', reason: null, eventName: params.name, doubles: [-32_024, 403] }
     ])
   })
 
@@ -699,9 +705,24 @@ describe('MCP Events through the real Worker', () => {
   it('rejects failed verification before creating ANS resources', async () => {
     rejectVerification = true
     const failed = await rpc('events/subscribe', params)
-    expect(failed.error?.code).toBe(-32015)
+    expect(failed.error?.code).toBe(-32027)
     expect(failed.error?.data).toEqual({ reason: 'challenge_failed' })
     expect([...resources.values()].every((collection) => collection.size === 0)).toBe(true)
+  })
+
+  it("gives ChatGPT the earlier draft's error codes", async () => {
+    const { issued } = await issueOAuthToken(
+      'https://chatgpt.com/connector_platform_oauth_redirect'
+    )
+    const unknown = await rpc(
+      'events/subscribe',
+      { ...params, name: 'cloudflare.alert.http_alert_origin_error' },
+      issued.access_token
+    )
+    expect(unknown.error).toMatchObject({ code: -32011, data: { kind: 'event' } })
+    rejectVerification = true
+    const failed = await rpc('events/subscribe', params, issued.access_token)
+    expect(failed.error).toMatchObject({ code: -32015, data: { reason: 'challenge_failed' } })
   })
 
   it('recovers partial provisioning on the next subscribe', async () => {
@@ -749,9 +770,9 @@ describe('MCP Events through the real Worker', () => {
     const { secret: _secret, ...delivery } = params.delivery
     const unsubscribe = { ...params, delivery }
     // It may read the policy but not change it, then not even read it.
-    expect((await rpc('events/unsubscribe', unsubscribe, readOnlyToken)).error?.code).toBe(-32012)
+    expect((await rpc('events/unsubscribe', unsubscribe, readOnlyToken)).error?.code).toBe(-32024)
     policyReadStatus = 403
-    expect((await rpc('events/unsubscribe', unsubscribe, readOnlyToken)).error?.code).toBe(-32012)
+    expect((await rpc('events/unsubscribe', unsubscribe, readOnlyToken)).error?.code).toBe(-32024)
     expect([...records(POLICIES).values()][0].enabled).toBe(true)
     expect((await exports.default.fetch(ansRequest())).status).toBe(204)
     expect(deliveries).toHaveLength(1)
@@ -785,7 +806,7 @@ describe('MCP Events through the real Worker', () => {
   it('re-checks access on refresh and stops delivering at expiry once it fails', async () => {
     const subscribed = await rpc('events/subscribe', params)
     policyReadStatus = 403
-    expect((await rpc('events/subscribe', params)).error?.code).toBe(-32012)
+    expect((await rpc('events/subscribe', params)).error?.code).toBe(-32024)
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse(subscribed.result!.refreshBefore!) + 1)
     expect((await exports.default.fetch(ansRequest())).status).toBe(204)
     expect(deliveries).toHaveLength(0)
@@ -794,7 +815,7 @@ describe('MCP Events through the real Worker', () => {
   it('does not extend delivery when a token that may only read refreshes', async () => {
     const subscribed = await rpc('events/subscribe', params)
     const refresh = { ...params, ttlMs: 60 * 60_000 }
-    expect((await rpc('events/subscribe', refresh, readOnlyToken)).error?.code).toBe(-32012)
+    expect((await rpc('events/subscribe', refresh, readOnlyToken)).error?.code).toBe(-32024)
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse(subscribed.result!.refreshBefore!) + 1)
     expect((await exports.default.fetch(ansRequest())).status).toBe(204)
     expect(deliveries).toHaveLength(0)
@@ -853,7 +874,7 @@ describe('MCP Events through the real Worker', () => {
       ...params,
       name: 'cloudflare.alert.http_alert_origin_error'
     })
-    expect(result.error?.code).toBe(-32011)
+    expect(result.error?.code).toBe(-32023)
     expect(result.error?.data).toEqual({ kind: 'event' })
     expect([...resources.values()].every((collection) => collection.size === 0)).toBe(true)
   })

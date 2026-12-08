@@ -71,7 +71,8 @@
  *             `http_5xx`, `challenge_failed`)
  *   blob13  = event name (`cloudflare.alert.…`, up to 128 characters) for
  *             subscribe and unsubscribe, null for list
- *   double1 = JSON-RPC error code (`-32011`, `-32012`, `-32015`, `-32603`), 0 on success
+ *   double1 = JSON-RPC error code sent (the extension's `-32023`, `-32024`, `-32027`,
+ *             ChatGPT's `-32011`, `-32012`, `-32015`, or `-32603`), 0 on success
  *   double2 = HTTP status of the Cloudflare API answer that failed it, else 0
  * Params the SDK rejects before the handler runs are not recorded.
  *
