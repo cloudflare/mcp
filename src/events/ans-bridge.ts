@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { CallbackResult, MismatchField, TransportFailureReason } from './callback-outcome'
 
 export const MAX_EVENT_BYTES = 256 * 1024
 export const SUPPORTED_ALERT_TYPES: ReadonlySet<string> = new Set([
@@ -353,18 +354,18 @@ export type CallbackVerification =
   | { readonly _tag: 'verified' }
   | { readonly _tag: 'failed'; readonly reason: CallbackFailureReason }
 
-function transportFailureReason(error: unknown): CallbackFailureReason {
+/** `undefined` for a throw that isn't fetch's: a bug, or a callback URL that no longer parses. */
+export function transportFailureReason(error: unknown): TransportFailureReason | undefined {
   if (
     error instanceof DOMException &&
     (error.name === 'TimeoutError' || error.name === 'AbortError')
   ) {
     return 'timeout'
   }
-  const message = error instanceof Error ? error.message.toLowerCase() : ''
-  if (/tls|ssl|certificate/.test(message)) {
-    return 'tls_error'
+  if (!(error instanceof TypeError)) {
+    return undefined
   }
-  return 'connection_refused'
+  return /tls|ssl|certificate/i.test(error.message) ? 'tls_error' : 'connection_refused'
 }
 
 /**
@@ -402,7 +403,7 @@ export async function verifyCallback(
       body
     })
   } catch (error) {
-    return { _tag: 'failed', reason: transportFailureReason(error) }
+    return { _tag: 'failed', reason: transportFailureReason(error) ?? 'connection_refused' }
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => {})
@@ -476,13 +477,49 @@ function payloadShape(value: unknown, depth = 0): unknown {
   return value === null ? 'null' : typeof value
 }
 
+const DASHED_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const COMPACT_UUID = /^[0-9a-f]{32}$/i
+
+/**
+ * Alerting API responses return 32-char compact hex policy IDs while ANS
+ * webhook payloads deliver the same UUID in dashed 8-4-4-4-12 form.
+ */
+function normalizePolicyId(value: string): string {
+  if (DASHED_UUID.test(value)) {
+    return value.replaceAll('-', '').toLowerCase()
+  }
+  if (COMPACT_UUID.test(value)) {
+    return value.toLowerCase()
+  }
+  return value
+}
+
+function mismatchedField(
+  subscription: Subscription,
+  alert: { account_id?: string; policy_id: string; alert_type: string }
+): MismatchField | undefined {
+  if (alert.account_id !== undefined && alert.account_id !== subscription.accountId) {
+    return 'account_id'
+  }
+  if (normalizePolicyId(alert.policy_id) !== normalizePolicyId(subscription.policyId)) {
+    return 'policy_id'
+  }
+  if (
+    !SUPPORTED_ALERT_TYPES.has(subscription.alertType) ||
+    alert.alert_type !== subscription.alertType
+  ) {
+    return 'alert_type'
+  }
+  return undefined
+}
+
 export async function forwardAnsWebhook(
   request: Request,
   id: string,
   dependencies: BridgeDependencies
-): Promise<Response> {
+): Promise<CallbackResult> {
   if (request.method !== 'POST') {
-    return new Response(null, { status: 405 })
+    return { outcome: 'method_not_allowed' }
   }
   const subscription = await dependencies.loadSubscription(id)
   if (
@@ -493,18 +530,18 @@ export async function forwardAnsWebhook(
     )) ||
     !subscription.ingressSecret
   ) {
-    return new Response(null, { status: 401 })
+    return { outcome: 'unauthorized' }
   }
   const now = dependencies.now()
   // Access is checked on subscribe and every refresh, with the caller's live
   // credentials. No credential is stored for delivery, so a subscription whose
   // owner lost access lapses at expiry instead.
   if (subscription.expiresAt <= now) {
-    return new Response(null, { status: 204 })
+    return { outcome: 'expired' }
   }
   const reader = (request.body as ReadableStream<Uint8Array> | null)?.getReader()
   if (!reader) {
-    return new Response(null, { status: 400 })
+    return { outcome: 'invalid_payload' }
   }
   const chunks: Array<Uint8Array> = []
   let size = 0
@@ -513,7 +550,7 @@ export async function forwardAnsWebhook(
     size += part.value.length
     if (size > MAX_EVENT_BYTES) {
       await reader.cancel()
-      return new Response(null, { status: 413 })
+      return { outcome: 'too_large' }
     }
     chunks.push(part.value)
     part = await reader.read()
@@ -529,7 +566,7 @@ export async function forwardAnsWebhook(
   try {
     raw = JSON.parse(input)
   } catch {
-    return new Response(null, { status: 400 })
+    return { outcome: 'invalid_payload' }
   }
   const parsed = (EventPayloadSchemas[subscription.alertType] ?? AlertPayload).safeParse(raw)
   if (!parsed.success) {
@@ -545,24 +582,20 @@ export async function forwardAnsWebhook(
         shape: payloadShape(raw)
       })
     )
-    return new Response(null, { status: 400 })
+    return { outcome: 'invalid_payload' }
   }
   const alert = parsed.data
-  if (
-    !SUPPORTED_ALERT_TYPES.has(subscription.alertType) ||
-    (alert.account_id !== undefined && alert.account_id !== subscription.accountId) ||
-    alert.policy_id !== subscription.policyId ||
-    alert.alert_type !== subscription.alertType
-  ) {
-    return new Response(null, { status: 403 })
+  const mismatch = mismatchedField(subscription, alert)
+  if (mismatch) {
+    return { outcome: 'mismatch', detail: mismatch }
   }
   const occurrenceTime = new Date(alert.ts * 1000)
   if (!Number.isFinite(occurrenceTime.getTime())) {
-    return new Response(null, { status: 400 })
+    return { outcome: 'invalid_payload' }
   }
   const identity = await dependencies.eventIdentity(subscription, alert)
   if (!identity) {
-    return new Response(null, { status: 503 })
+    return { outcome: 'missing_event_id' }
   }
   const eventId = `evt_${await digest(JSON.stringify([subscription.id, identity]))}`
   const body = JSON.stringify({
@@ -573,8 +606,9 @@ export async function forwardAnsWebhook(
     cursor: null
   })
   if (new TextEncoder().encode(body).length > MAX_EVENT_BYTES) {
-    return new Response(null, { status: 413 })
+    return { outcome: 'too_large' }
   }
+  const startedAt = dependencies.now()
   try {
     CallbackUrl.parse(subscription.callbackUrl)
     const response = await dependencies.webhookFetch(subscription.callbackUrl, {
@@ -585,18 +619,26 @@ export async function forwardAnsWebhook(
       body
     })
     await response.body?.cancel().catch(() => {})
+    const attempt = {
+      subscriberStatus: response.status,
+      latencyMs: dependencies.now() - startedAt
+    }
     if (response.ok) {
-      return new Response(null, { status: 204 })
+      return { outcome: 'delivered', ...attempt }
     }
     // The draft makes 410 and 413 non-retryable for this delivery only; the
     // subscription itself stays active. Acknowledge so ANS does not retry.
     if (response.status === 410 || response.status === 413) {
-      return new Response(null, { status: 204 })
+      return { outcome: 'dropped', ...attempt }
     }
     // Every other non-2xx (including redirects, which are never followed) is
     // retried. ANS owns retries, with backoff and bounded attempts.
-    return new Response(null, { status: 503 })
-  } catch {
-    return new Response(null, { status: 503 })
+    return { outcome: 'subscriber_error', ...attempt }
+  } catch (error) {
+    return {
+      outcome: 'unreachable',
+      detail: transportFailureReason(error) ?? 'other',
+      latencyMs: dependencies.now() - startedAt
+    }
   }
 }

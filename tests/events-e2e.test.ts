@@ -111,18 +111,34 @@ async function storedByServer(): Promise<string> {
   return JSON.stringify([kv, policies])
 }
 
+function dataPoints(
+  write: { mock: { calls: Array<[AnalyticsEngineDataPoint?]> } },
+  index: string
+): Array<AnalyticsEngineDataPoint> {
+  return write.mock.calls.flatMap(([dataPoint]) =>
+    dataPoint?.indexes?.[0] === index ? [dataPoint] : []
+  )
+}
+
+function toDashedUuid(hex: string): string {
+  return /^[0-9a-f]{32}$/i.test(hex)
+    ? `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+    : hex
+}
+
 function ansRequest(destination = [...records(WEBHOOKS).values()][0], overrides = {}) {
   const policy = [...records(POLICIES).values()][0]
   return new Request(destination.url as string, {
     method: 'POST',
     headers: { 'cf-webhook-auth': destination.secret as string },
-    // The shape of a real Workers issue alert from ANS (2026-10-12). It has no
-    // account_id; the policy ID binds it to the account.
+    // The shape of a real Workers issue alert from ANS. It has no account_id
+    // (or includes account_id on newer payloads); ANS sends policy_id as a
+    // dashed UUID even though /alerting/v3/policies returns 32 compact hex digits.
     body: JSON.stringify({
       name: destination.name,
       text: 'Checkout issue',
       ts: 1_800_000_000,
-      policy_id: policy?.id ?? 'deleted',
+      policy_id: policy ? toDashedUuid(policy.id) : 'deleted',
       policy_name: destination.name,
       alert_type: 'workers_observability_real_time_issue',
       alert_event: 'ALERT_STATE_EVENT_START',
@@ -406,6 +422,124 @@ describe('MCP Events through the real Worker', () => {
     expect([...resources.values()].every((collection) => collection.size === 0)).toBe(true)
     expect((await exports.default.fetch(request.clone())).status).toBe(204)
     expect(deliveries).toHaveLength(1)
+  })
+
+  it('records a subscribe, a list and an unsubscribe as mcp_events_call events', async () => {
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    await rpc('events/list')
+    await rpc('events/subscribe', params)
+    await rpc('events/unsubscribe', { ...params, delivery: { url: params.delivery.url } })
+    const calls = dataPoints(write, 'mcp_events_call').map(({ blobs, doubles }) => ({
+      method: blobs?.[3],
+      client: blobs?.slice(4, 10),
+      error: blobs?.slice(10, 12),
+      eventName: blobs?.[12],
+      doubles
+    }))
+    const client = ['cloudflare-mcp-tests', '1.0.0', null, '2026-07-28', 'codemode', 'direct']
+    expect(calls).toEqual([
+      { method: 'events/list', client, error: [null, null], eventName: null, doubles: [0, 0] },
+      {
+        method: 'events/subscribe',
+        client,
+        error: [null, null],
+        eventName: params.name,
+        doubles: [0, 0]
+      },
+      {
+        method: 'events/unsubscribe',
+        client,
+        error: [null, null],
+        eventName: params.name,
+        doubles: [0, 0]
+      }
+    ])
+  })
+
+  it('records why an events method failed', async () => {
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    rejectVerification = true
+    await rpc('events/subscribe', params)
+    rejectVerification = false
+    await rpc('events/subscribe', { ...params, name: 'cloudflare.alert.http_alert_origin_error' })
+    failNext = `POST ${AUTOMATIONS}`
+    await rpc('events/subscribe', params)
+    await rpc('events/subscribe', params)
+    policyReadStatus = 403
+    await rpc('events/subscribe', params)
+    const failures = dataPoints(write, 'mcp_events_call')
+      .filter(({ blobs }) => blobs?.[10])
+      .map(({ blobs, doubles }) => ({
+        kind: blobs?.[10],
+        reason: blobs?.[11],
+        eventName: blobs?.[12],
+        doubles
+      }))
+    expect(failures).toEqual([
+      {
+        kind: 'callback_endpoint',
+        reason: 'challenge_failed',
+        eventName: params.name,
+        doubles: [-32_015, 0]
+      },
+      {
+        kind: 'not_found',
+        reason: null,
+        eventName: 'cloudflare.alert.http_alert_origin_error',
+        doubles: [-32_011, 0]
+      },
+      { kind: 'api_error', reason: null, eventName: params.name, doubles: [-32_603, 503] },
+      { kind: 'forbidden', reason: null, eventName: params.name, doubles: [-32_012, 403] }
+    ])
+  })
+
+  it('records a delivered alert as an mcp_events_callback event', async () => {
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    const subscribed = await rpc('events/subscribe', params)
+    write.mockClear()
+    expect((await exports.default.fetch(ansRequest())).status).toBe(204)
+    const [callback, ...others] = dataPoints(write, 'mcp_events_callback')
+    expect(others).toEqual([])
+    expect(callback.blobs).toEqual([
+      'cloudflare-api',
+      '0.1.0',
+      null,
+      'delivered',
+      null,
+      'workers_observability_real_time_issue',
+      subscribed.result?.id
+    ])
+    expect(callback.doubles?.slice(0, 2)).toEqual([204, 204])
+    expect(callback.doubles?.[2]).toBeGreaterThanOrEqual(0)
+  })
+
+  it('records why a callback was refused or not delivered', async () => {
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    await rpc('events/subscribe', params)
+    write.mockClear()
+    const destination = [...records(WEBHOOKS).values()][0]
+    const body = JSON.parse(await ansRequest(destination).text())
+    const send = (override: Record<string, unknown>) =>
+      exports.default.fetch(
+        new Request(destination.url as string, {
+          method: 'POST',
+          headers: { 'cf-webhook-auth': destination.secret as string },
+          body: JSON.stringify({ ...body, ...override })
+        })
+      )
+    expect((await send({ policy_id: 'f'.repeat(32) })).status).toBe(403)
+    callbackStatus = 500
+    expect((await send({})).status).toBe(503)
+    const outcomes = dataPoints(write, 'mcp_events_callback').map(({ blobs, doubles }) => ({
+      outcome: blobs?.[3],
+      detail: blobs?.[4],
+      status: doubles?.[0],
+      subscriberStatus: doubles?.[1]
+    }))
+    expect(outcomes).toEqual([
+      { outcome: 'mismatch', detail: 'policy_id', status: 403, subscriberStatus: 0 },
+      { outcome: 'subscriber_error', detail: null, status: 503, subscriberStatus: 500 }
+    ])
   })
 
   it('refreshes without duplicates and verifies a replacement signing key', async () => {
