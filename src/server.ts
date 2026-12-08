@@ -20,6 +20,16 @@ import type { Connection } from './api-permissions'
 import { ScopeChallenge } from './scope-challenge'
 import { replaceLoneSurrogatesInToolResults } from './lone-surrogates'
 
+/**
+ * Five minutes, like the Apps' HTML: each deploy can change these results, and
+ * hosts keep them as long as the TTL allows.
+ */
+const PER_CLIENT_DEPLOY_CACHE = { ttlMs: 5 * 60 * 1000, cacheScope: 'private' } as const
+const CACHE_HINTS = {
+  'tools/list': PER_CLIENT_DEPLOY_CACHE,
+  'server/discover': PER_CLIENT_DEPLOY_CACHE
+}
+
 /** Per-request options the client picks through the MCP URL query string. */
 export interface ServerOptions {
   /**
@@ -100,7 +110,8 @@ export function createServer(
     connection: connection.kind
   }
   const server = new McpServer(SERVER_INFO, {
-    instructions: codemode ? CODE_MODE_INSTRUCTIONS : DIRECT_TOOLS_INSTRUCTIONS
+    instructions: codemode ? CODE_MODE_INSTRUCTIONS : DIRECT_TOOLS_INSTRUCTIONS,
+    cacheHints: CACHE_HINTS
   })
   // Before any tool is registered, so every tools/call result is repaired.
   replaceLoneSurrogatesInToolResults(server)

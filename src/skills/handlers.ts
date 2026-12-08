@@ -14,6 +14,8 @@ import { SKILLS_EXTENSION_ID } from './types'
  */
 const SKILLS_CACHE = { ttlMs: 60 * 60 * 1000, cacheScope: 'public' } as const
 
+const CLIENT_DEPENDENT_LIST_CACHE = { ...SKILLS_CACHE, cacheScope: 'private' } as const
+
 /**
  * An MCP App's HTML changes with every deploy, under the same `ui://` URI, and
  * hosts honour the TTL: ChatGPT ran the previous view for the hour skills
@@ -104,7 +106,7 @@ export function registerSkills(
         })),
         ...(listStatic ? staticResources.map((resource) => resource.descriptor) : [])
       ],
-      ...SKILLS_CACHE
+      ...CLIENT_DEPENDENT_LIST_CACHE
     }
   })
 

@@ -202,7 +202,7 @@ describe('skills extension with a synced catalog', () => {
     expect(body.error?.code).toBe(-32603)
   })
 
-  it('lists SKILL.md files, and the MCP App resources to an MCP Apps host, in resources/list', async () => {
+  it('lists SKILL.md files, and the MCP App resources to an MCP Apps host, in a resources/list not shared between clients', async () => {
     const response = await exports.default.fetch(
       modernMcpRequest(API_TOKEN, 'resources/list', {}, { mcpApps: true })
     )
@@ -223,6 +223,7 @@ describe('skills extension with a synced catalog', () => {
       },
       ...MCP_APP_RESOURCES.map((resource) => resource.descriptor)
     ])
+    expect(body.result).toMatchObject({ ttlMs: 3_600_000, cacheScope: 'private' })
   })
 
   it.each([
