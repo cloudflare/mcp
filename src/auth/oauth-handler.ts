@@ -10,6 +10,7 @@ import {
 import {
   ALL_SCOPES,
   DEFAULT_TEMPLATE,
+  READ_SCOPES,
   REQUIRED_SCOPES,
   SCOPE_DEFINITIONS,
   SCOPE_TEMPLATES
@@ -55,6 +56,42 @@ function authErrorMessage(prefix: string, e: unknown): string {
     message = 'Unknown error'
   }
   return `${prefix}: ${message}`
+}
+
+/**
+ * workers-oauth-provider's descriptions of a sign-in transaction it can't use, and what to tell the
+ * person instead. The provider gives these no distinct error code, so they are matched by text;
+ * tests/auth/oauth-routes.test.ts drives each through the real provider, so a reworded provider
+ * message fails a test rather than silently falling back to the provider's text.
+ */
+const TRANSACTION_ERROR_PAGES: ReadonlyArray<{
+  readonly matches: ReadonlyArray<string>
+  readonly title: string
+  readonly message: string
+}> = [
+  {
+    matches: ['expired or was already used'],
+    title: 'This sign-in has already finished',
+    message:
+      'This sign-in was already completed, or it took longer than 10 minutes. If your app shows Cloudflare as connected, you can close this page. Otherwise, go back to the app and connect again.'
+  },
+  {
+    matches: ['not started in this browser', 'belongs to a different browser session'],
+    title: 'Finish signing in where you started',
+    message:
+      'This sign-in was started in a different browser or browser profile. Go back to the app, connect again, and complete every step in the same browser.'
+  }
+]
+
+/** The error page for an `AuthorizationError`, explaining unusable sign-in transactions in plain words. */
+function authorizationErrorResponse(error: AuthorizationError): Response {
+  const page = TRANSACTION_ERROR_PAGES.find(({ matches }) =>
+    matches.some((match) => error.description.includes(match))
+  )
+  if (!page) {
+    return new OAuthError(error.code, error.description).toHtmlResponse()
+  }
+  return renderErrorPage(page.title, page.message, `Error code: ${error.code}`, 400)
 }
 
 /**
@@ -239,7 +276,9 @@ export function createAuthHandlers() {
         scopeTemplates: SCOPE_TEMPLATES,
         scopeDefinitions: SCOPE_DEFINITIONS,
         requiredScopes: REQUIRED_SCOPES,
-        initialScopes: scopesToRequest
+        initialScopes: scopesToRequest,
+        // The client is unverified, so its request may preselect read access at most.
+        preselectableScopes: READ_SCOPES
       })
     } catch (error) {
       if (error instanceof CimdFetchError) {
@@ -304,7 +343,7 @@ export function createAuthHandlers() {
       )
       // Consent/upstream transaction expired, used, or opened in another browser: render locally.
       if (error instanceof AuthorizationError) {
-        return new OAuthError(error.code, error.description).toHtmlResponse()
+        return authorizationErrorResponse(error)
       }
       if (error instanceof OAuthError) {
         return error.toHtmlResponse()
@@ -396,7 +435,7 @@ export function createAuthHandlers() {
       metrics.logEvent(new AuthUser({ errorMessage: authErrorMessage('Callback Error', error) }))
       // Consent/upstream transaction expired, used, or opened in another browser: render locally.
       if (error instanceof AuthorizationError) {
-        return new OAuthError(error.code, error.description).toHtmlResponse()
+        return authorizationErrorResponse(error)
       }
       if (error instanceof OAuthError) {
         return error.toHtmlResponse()

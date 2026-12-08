@@ -28,6 +28,7 @@ export default defineConfig({
           // file; tests/response-validation-worker.test.ts turns them on.
           RESPONSE_VALIDATION_SAMPLE_RATE: '0'
         },
+        pipelines: { API_REQUESTS: { stream: 'api-requests-test' } },
         workers: [
           {
             name: 'cloudflare-api-mcp-forge-tools-dev',

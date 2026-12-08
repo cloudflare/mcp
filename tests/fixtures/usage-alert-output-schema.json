@@ -1,0 +1,413 @@
+{
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "usage_alert:workers_requests_last_7_days"
+        },
+        "nextStep": {
+          "type": "string"
+        },
+        "checkedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "accountName": {
+          "type": "string"
+        },
+        "userEmail": {
+          "type": "string"
+        },
+        "today": {
+          "type": "string",
+          "format": "date"
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "limitNamed": {
+          "type": "boolean"
+        },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "typicalWeek": {
+              "type": ["number", "null"]
+            },
+            "last7Days": {
+              "type": "number"
+            },
+            "busiestWeek": {
+              "type": "number"
+            },
+            "suggestedLimit": {
+              "type": ["number", "null"]
+            }
+          },
+          "required": ["typicalWeek", "last7Days", "busiestWeek", "suggestedLimit"],
+          "additionalProperties": false
+        },
+        "alertAvailable": {
+          "type": ["boolean", "null"]
+        },
+        "existingAlerts": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": ["monitor", "billing"]
+                  },
+                  "limit": {
+                    "type": "number"
+                  }
+                },
+                "required": ["id", "name", "enabled", "kind"],
+                "additionalProperties": false
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "otherPolicies": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "nextStep",
+        "checkedAt",
+        "accountId",
+        "today",
+        "days",
+        "summary",
+        "alertAvailable",
+        "existingAlerts",
+        "otherPolicies",
+        "limitations"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "usage_alert:workers_requests_billing_period"
+        },
+        "nextStep": {
+          "type": "string"
+        },
+        "checkedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "accountName": {
+          "type": "string"
+        },
+        "userEmail": {
+          "type": "string"
+        },
+        "today": {
+          "type": "string",
+          "format": "date"
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "limitNamed": {
+          "type": "boolean"
+        },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "typicalMonth": {
+              "type": ["number", "null"]
+            },
+            "thisMonth": {
+              "type": "number"
+            },
+            "busiestMonth": {
+              "type": "number"
+            },
+            "suggestedLimit": {
+              "type": ["number", "null"]
+            }
+          },
+          "required": ["typicalMonth", "thisMonth", "busiestMonth", "suggestedLimit"],
+          "additionalProperties": false
+        },
+        "alertAvailable": {
+          "type": ["boolean", "null"]
+        },
+        "existingAlerts": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": ["monitor", "billing"]
+                  },
+                  "limit": {
+                    "type": "number"
+                  }
+                },
+                "required": ["id", "name", "enabled", "kind"],
+                "additionalProperties": false
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "otherPolicies": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "nextStep",
+        "checkedAt",
+        "accountId",
+        "today",
+        "days",
+        "summary",
+        "alertAvailable",
+        "existingAlerts",
+        "otherPolicies",
+        "limitations"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "usage_alert:r2_storage_billing_period"
+        },
+        "nextStep": {
+          "type": "string"
+        },
+        "checkedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "accountName": {
+          "type": "string"
+        },
+        "userEmail": {
+          "type": "string"
+        },
+        "today": {
+          "type": "string",
+          "format": "date"
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "limitNamed": {
+          "type": "boolean"
+        },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "typicalMonth": {
+              "type": ["number", "null"]
+            },
+            "thisMonth": {
+              "type": "number"
+            },
+            "busiestMonth": {
+              "type": "number"
+            },
+            "storedNow": {
+              "type": "number"
+            },
+            "suggestedLimit": {
+              "type": ["number", "null"]
+            }
+          },
+          "required": ["typicalMonth", "thisMonth", "busiestMonth", "storedNow", "suggestedLimit"],
+          "additionalProperties": false
+        },
+        "alertAvailable": {
+          "type": ["boolean", "null"]
+        },
+        "existingAlerts": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": ["monitor", "billing"]
+                  },
+                  "limit": {
+                    "type": "number"
+                  }
+                },
+                "required": ["id", "name", "enabled", "kind"],
+                "additionalProperties": false
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "otherPolicies": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "nextStep",
+        "checkedAt",
+        "accountId",
+        "today",
+        "days",
+        "summary",
+        "alertAvailable",
+        "existingAlerts",
+        "otherPolicies",
+        "limitations"
+      ],
+      "additionalProperties": false
+    }
+  ],
+  "type": "object"
+}

@@ -4,11 +4,11 @@ import { InMemoryTransport, McpServer } from '@modelcontextprotocol/server'
 import { http, HttpResponse } from 'msw'
 import { z } from 'zod'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { credentialSubject } from '../src/auth/types'
 import type { AuthProps } from '../src/auth/types'
 import {
   MAX_MESSAGE_LENGTH,
   SUBMIT_FEEDBACK_TOOL,
-  feedbackCallerKey,
   feedbackSubmission,
   feedbackUserHash,
   registerSubmitFeedbackTool,
@@ -173,7 +173,7 @@ describe('submit_feedback report', () => {
     expect(received[0].headers['authorization']).toBe(`Bearer ${user.accessToken}`)
     expect(received[0].headers).not.toHaveProperty('cookie')
     expect(JSON.stringify(received[0].body)).not.toContain(user.accessToken)
-    expect(JSON.stringify(received[0].body)).not.toContain(feedbackCallerKey(user))
+    expect(JSON.stringify(received[0].body)).not.toContain(credentialSubject(user))
     expect(received[0].headers['user-agent']).toMatch(/^cloudflare-mcp/)
     expect(received[0].body).not.toHaveProperty('source')
   })
@@ -200,7 +200,7 @@ describe('submit_feedback report', () => {
     expect(headers['x-feedback-mcp-user']).toBe(
       await feedbackUserHash('feedback-key-for-tests', user)
     )
-    expect(JSON.stringify(received[0])).not.toContain(feedbackCallerKey(user))
+    expect(JSON.stringify(received[0])).not.toContain(credentialSubject(user))
   })
 
   it('hashes each caller differently, and the same caller the same way', async () => {
@@ -498,7 +498,7 @@ describe('submit_feedback report', () => {
 
   it('keys the limit on the user, or on the account for account tokens', () => {
     expect(
-      feedbackCallerKey({
+      credentialSubject({
         type: 'user_token',
         accessToken: TOKEN,
         user: { id: 'u1', email: 'e' },
@@ -506,7 +506,7 @@ describe('submit_feedback report', () => {
       })
     ).toBe('user:u1')
     expect(
-      feedbackCallerKey({
+      credentialSubject({
         type: 'account_token',
         accessToken: TOKEN,
         account: { id: ACCOUNT_ID, name: 'Acc' }
