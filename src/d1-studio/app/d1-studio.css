@@ -828,6 +828,12 @@ button.dq-glyph {
 .dq-grid td:last-child {
   border-right: 0;
 }
+/* The empty last column of a table with no column that gives way (TableGrid's spacer, C-05): it takes the rest of
+   the width, so the columns keep their own and a number stays under its name. */
+.dq-grid .dq-spacer {
+  width: 100%;
+  padding: 0;
+}
 .dq-grid tbody tr:last-child td {
   border-bottom: 0;
 }
@@ -1505,6 +1511,10 @@ button.dq-diff {
   font-size: 12.5px;
   line-height: 18px;
   color: var(--text-color-kumo-subtle);
+}
+/* Under the folded query (FoldedRunLine): the SQL's inset, as D1's state line (.dq-line2). */
+.dq-receipt > .dq-runline-folded {
+  padding: 0 var(--pad-r) 0 var(--text);
 }
 .s5-line[data-tone='danger'] .s5-text,
 .s5-line[data-tone='danger'] .s5-ico {
@@ -2703,6 +2713,15 @@ button.dq-diff {
   }
   .cx-main {
     flex: 1 1 auto;
+  }
+  /* An error or no rows needs a few lines, not the rest of the pane: the side takes what it needs, so a failed run's
+     entry doesn't push the tables under the cap (C-25), and scrolls in itself only when even that isn't enough. */
+  .cx-body:has(.cx-result.cx-err) .cx-side {
+    flex: 0 1 auto;
+    max-height: none;
+  }
+  .cx-body:has(.cx-result.cx-err) .cx-main {
+    flex: 1 0 auto;
   }
   .cx-result {
     min-height: 120px;
