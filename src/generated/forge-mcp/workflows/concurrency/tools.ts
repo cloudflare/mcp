@@ -16,8 +16,12 @@ export const tools: readonly Tool[] = [
       properties: {
         "body": {
           "properties": {
+            "grouped": {
+              "description": "Whether the limit applies to each group value separately. A step names a grouped key as `{ key, group }`. Set on creation and never changes.",
+              "type": "boolean"
+            },
             "limit": {
-              "description": "Maximum number of steps that may concurrently hold this key.",
+              "description": "Maximum number of steps that may concurrently hold this key. On a grouped key this applies to each group value separately.",
               "type": "integer"
             },
             "name": {
@@ -95,6 +99,9 @@ export const tools: readonly Tool[] = [
               "format": "date-time",
               "type": "string"
             },
+            "grouped": {
+              "type": "boolean"
+            },
             "id": {
               "format": "uuid",
               "type": "string"
@@ -108,6 +115,7 @@ export const tools: readonly Tool[] = [
           },
           "required": [
             "created_on",
+            "grouped",
             "id",
             "limit",
             "name"
@@ -238,6 +246,9 @@ export const tools: readonly Tool[] = [
                     "format": "date-time",
                     "type": "string"
                   },
+                  "grouped": {
+                    "type": "boolean"
+                  },
                   "id": {
                     "format": "uuid",
                     "type": "string"
@@ -251,6 +262,7 @@ export const tools: readonly Tool[] = [
                 },
                 "required": [
                   "created_on",
+                  "grouped",
                   "id",
                   "limit",
                   "name"
@@ -907,7 +919,7 @@ export const tools: readonly Tool[] = [
         "body": {
           "properties": {
             "limit": {
-              "description": "Maximum number of steps that may concurrently hold this key.",
+              "description": "Maximum number of steps that may concurrently hold this key. On a grouped key this applies to each group value separately.",
               "type": "integer"
             }
           },
@@ -986,6 +998,9 @@ export const tools: readonly Tool[] = [
               "format": "date-time",
               "type": "string"
             },
+            "grouped": {
+              "type": "boolean"
+            },
             "id": {
               "format": "uuid",
               "type": "string"
@@ -999,6 +1014,7 @@ export const tools: readonly Tool[] = [
           },
           "required": [
             "created_on",
+            "grouped",
             "id",
             "limit",
             "name"
@@ -1133,6 +1149,9 @@ export const tools: readonly Tool[] = [
                     "format": "date-time",
                     "type": "string"
                   },
+                  "grouped": {
+                    "type": "boolean"
+                  },
                   "id": {
                     "format": "uuid",
                     "type": "string"
@@ -1146,6 +1165,7 @@ export const tools: readonly Tool[] = [
                 },
                 "required": [
                   "created_on",
+                  "grouped",
                   "id",
                   "limit",
                   "name"
@@ -1407,6 +1427,9 @@ export const tools: readonly Tool[] = [
               "format": "date-time",
               "type": "string"
             },
+            "grouped": {
+              "type": "boolean"
+            },
             "id": {
               "format": "uuid",
               "type": "string"
@@ -1439,6 +1462,7 @@ export const tools: readonly Tool[] = [
           },
           "required": [
             "created_on",
+            "grouped",
             "id",
             "limit",
             "name",
@@ -1510,7 +1534,6 @@ export const tools: readonly Tool[] = [
           "Individual Workers Editor",
           "Individual Workers Content Read-Only",
           "Individual Workers Admin",
-          "Granular Workers Scripts Read",
           "Workers Tail Read",
           "Workers Scripts Write",
           "Workers Scripts Read"
@@ -1584,6 +1607,9 @@ export const tools: readonly Tool[] = [
                     "format": "date-time",
                     "type": "string"
                   },
+                  "grouped": {
+                    "type": "boolean"
+                  },
                   "id": {
                     "format": "uuid",
                     "type": "string"
@@ -1616,6 +1642,7 @@ export const tools: readonly Tool[] = [
                 },
                 "required": [
                   "created_on",
+                  "grouped",
                   "id",
                   "limit",
                   "name",
@@ -1887,6 +1914,9 @@ export const tools: readonly Tool[] = [
                 "format": "date-time",
                 "type": "string"
               },
+              "grouped": {
+                "type": "boolean"
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -1900,6 +1930,7 @@ export const tools: readonly Tool[] = [
             },
             "required": [
               "created_on",
+              "grouped",
               "id",
               "limit",
               "name"
@@ -1976,7 +2007,6 @@ export const tools: readonly Tool[] = [
           "Individual Workers Editor",
           "Individual Workers Content Read-Only",
           "Individual Workers Admin",
-          "Granular Workers Scripts Read",
           "Workers Tail Read",
           "Workers Scripts Write",
           "Workers Scripts Read"
@@ -2051,6 +2081,9 @@ export const tools: readonly Tool[] = [
                       "format": "date-time",
                       "type": "string"
                     },
+                    "grouped": {
+                      "type": "boolean"
+                    },
                     "id": {
                       "format": "uuid",
                       "type": "string"
@@ -2064,6 +2097,7 @@ export const tools: readonly Tool[] = [
                   },
                   "required": [
                     "created_on",
+                    "grouped",
                     "id",
                     "limit",
                     "name"

@@ -84,8 +84,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/${"account_or_zone"}/${"account_or_zone_id"}/access/apps/${"app_id"}/user_policy_checks`,
       extensions: {
         "x-api-token-group": [
-          "Individual Access App Read",
-          "Individual Access App Admin",
           "Access: Apps Write",
           "Access: Apps Read",
           "Zero Trust Read",

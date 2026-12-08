@@ -10,7 +10,7 @@ export const tools: readonly Tool[] = [
   {
     name: "radar_search_global",
     title: "Search for locations, ASes, reports, and more",
-    description: "Searches for locations, autonomous systems, reports, bots, bot operators, certificate logs, certificate authorities, industries and verticals. Location names can be localized by sending an `Accept-Language` HTTP header with a BCP 47 language tag (e.g., `Accept-Language: pt-PT`). The full quality-value chain is supported (e.g., `pt-PT,pt;q=0.9,en;q=0.8`). ASN, ADM1 and ADM2 results include an `entity` with details about the matched entity.\n\nGET /radar/search/global",
+    description: "Searches for locations, autonomous systems, reports, bots, bot operators, certificate logs, certificate authorities, industries, verticals, CVEs and Zero Wire briefings. Location names can be localized by sending an `Accept-Language` HTTP header with a BCP 47 language tag (e.g., `Accept-Language: pt-PT`). The full quality-value chain is supported (e.g., `pt-PT,pt;q=0.9,en;q=0.8`). ASN, ADM1 and ADM2 results include an `entity` with details about the matched entity.\n\nGET /radar/search/global",
     inputSchema: {
       type: "object",
       properties: {
@@ -27,13 +27,15 @@ export const tools: readonly Tool[] = [
                   "BOT_OPERATORS",
                   "CERTIFICATE_AUTHORITIES",
                   "CERTIFICATE_LOGS",
+                  "CVES",
                   "ORIGINS",
                   "ORIGIN_REGIONS",
                   "INDUSTRIES",
                   "LOCATIONS",
                   "NOTEBOOKS",
                   "TLDS",
-                  "VERTICALS"
+                  "VERTICALS",
+                  "ZERO_WIRE_BRIEFINGS"
                 ],
                 "type": "string"
               },
@@ -57,13 +59,15 @@ export const tools: readonly Tool[] = [
                   "BOT_OPERATORS",
                   "CERTIFICATE_AUTHORITIES",
                   "CERTIFICATE_LOGS",
+                  "CVES",
                   "ORIGINS",
                   "ORIGIN_REGIONS",
                   "INDUSTRIES",
                   "LOCATIONS",
                   "NOTEBOOKS",
                   "TLDS",
-                  "VERTICALS"
+                  "VERTICALS",
+                  "ZERO_WIRE_BRIEFINGS"
                 ],
                 "type": "string"
               },

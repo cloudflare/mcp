@@ -28,7 +28,7 @@ export const tools: readonly Tool[] = [
   {
     name: "payPerUse_proposals_decide",
     title: "Decide a pay-per-use price proposal",
-    description: "Accepts or rejects the pending pay-per-use price proposal identified by price_id in the request body. Acceptance requires an enabled operator with a verified name, an enabled publisher zone, and matching billing classifications; rejection remains available for cleanup.\n\nPOST /accounts/{account_id}/pay-per-use/proposals",
+    description: "Accepts or rejects the pending pay-per-use price proposal identified by price_id in the request body. Acceptance requires an enabled operator with a verified name, and an enabled publisher zone; rejection remains available for cleanup.\n\nPOST /accounts/{account_id}/pay-per-use/proposals",
     inputSchema: {
       type: "object",
       properties: {

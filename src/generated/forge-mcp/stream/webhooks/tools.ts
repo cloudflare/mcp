@@ -167,7 +167,7 @@ export const tools: readonly Tool[] = [
     },
   },
   {
-    name: "stream_webhooks_update",
+    name: "stream_webhooks_replace",
     title: "Create VOD webhooks",
     description: "Create a webhook for notifications about on-demand video uploads.\n\nConfirm with the user before calling this tool. Create a webhook for on-demand operations? Will replace previously configured webhook. Live input webhooks are handled via Notifications Service.\n\nPUT /accounts/{account_id}/stream/webhook",
     inputSchema: {

@@ -116,7 +116,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/browser-rendering/recording/${"session_id"}`,
       extensions: {
         "x-api-token-group": [
-          "Browser Run Metadata Read",
           "AI Search Index Engine",
           "Auto Rag Write Run Engine",
           "Browser Run Write",

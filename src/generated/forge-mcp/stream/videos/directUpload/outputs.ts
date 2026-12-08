@@ -16,8 +16,15 @@ export const stream_direct_upload_response: JSONObject = {
         "result": {
           "properties": {
             "scheduledDeletion": {
-              "format": "date-time",
-              "type": "string"
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "uid": {
               "type": "string"

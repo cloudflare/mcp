@@ -507,12 +507,16 @@ export const one_SelectedGitLabResource: JSONObject = {
     },
     "path": {
       "type": "string"
+    },
+    "uri": {
+      "type": "string"
     }
   },
   "required": [
     "display_name",
     "id",
-    "path"
+    "path",
+    "uri"
   ],
   "type": "object"
 };

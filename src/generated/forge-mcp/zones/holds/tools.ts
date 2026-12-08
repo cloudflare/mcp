@@ -528,7 +528,6 @@ export const tools: readonly Tool[] = [
           "Access: Apps and Policies Revoke",
           "Access: Apps and Policies Write",
           "Access: Apps and Policies Read",
-          "Access: Apps and Policies Revoke",
           "Access: Mutual TLS Certificates Write",
           "Access: Organizations, Identity Providers, and Groups Write",
           "Zone Settings Write",
@@ -555,9 +554,7 @@ export const tools: readonly Tool[] = [
           "Firewall Services Read",
           "DNS Write",
           "Apps Write",
-          "Analytics Read",
-          "Access: Apps and Policies Write",
-          "Access: Apps and Policies Read"
+          "Analytics Read"
         ],
         "x-forge-oauth-scopes": [
           "precursor.read",
