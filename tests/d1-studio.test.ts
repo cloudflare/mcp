@@ -1,4 +1,6 @@
 import { env, exports } from 'cloudflare:workers'
+import { Validator } from '@cfworker/json-schema'
+import type { Schema } from '@cfworker/json-schema'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Tool } from '@modelcontextprotocol/server'
@@ -10,6 +12,7 @@ import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloud
 import { clearKv } from './helpers/kv'
 import { MCP_URL, modernMcpRequest, parseMcpResult } from './helpers/mcp'
 import { clearSpec, seedSpec } from './helpers/spec'
+import released from './fixtures/d1-studio-output-schema.json'
 import { server } from './setup/msw'
 
 const ACCOUNT = '023e105f4ecef8ad9ca31a8372d0c353'
@@ -105,6 +108,9 @@ describe('shownNote', () => {
       steps: [query(rows)]
     })
     expect(note).toContain("only this query's error, no rows")
+    expect(note).toContain(
+      'Say in a sentence what failed and what you will try next; do not repeat the SQL.'
+    )
     expect(note).toContain('only in its full-screen view')
   })
 
@@ -116,7 +122,10 @@ describe('shownNote', () => {
       answer: query(rows),
       steps: []
     })
-    expect(note).toContain('interactive table above your reply')
+    expect(note).toContain('already sees every row of the answer in the card above your reply')
+    expect(note).toContain(
+      'Do not repeat the rows as a table, a list or figures, and do not repeat the SQL'
+    )
     expect(note).not.toContain('full-screen')
   })
 })
@@ -287,17 +296,26 @@ describe('d1_studio', () => {
       answer: { rows: unknown[]; note: string }
     }
     // The user sees the rows in the view, so the model is told not to repeat them.
-    expect(text.shown).toContain('do not repeat the rows')
+    expect(text.shown).toContain('Do not repeat the rows')
     expect(text.answer.rows).toHaveLength(20)
-    expect(text.answer.note).toContain('First 20 of 150 rows')
+    // The card shows all 150 (C-17: Codex's model said "the card shows the first 20").
+    expect(text.answer.note).toBe(
+      "A sample: the first 20 of 150 rows. The card shows the user all 150, so don't say it shows 20."
+    )
+    expect(text.shown).toContain(
+      'sees every row of the answer in the card above your reply (this text holds at most 20, a sample)'
+    )
     const outcome = withView.structuredContent!.answer.outcome
     expect(outcome.status === 'rows' && outcome.rows.length).toBe(150)
+    // ChatGPT shows the model structuredContent too (C-12): the note is the answer's there, beside its rows.
+    expect(withView.structuredContent!.answer.note).toBe(text.shown)
 
     // A client without Apps gets the same bounded text (textResult), with no word of a view; structuredContent stays whole.
     const textOnly = await call(args)
     const bounded = JSON.parse(textOnly.content![0]!.text) as { answer: { rows: unknown[] } }
     expect(bounded.answer.rows).toHaveLength(20)
-    expect(textOnly.content![0]!.text).not.toContain('do not repeat the rows')
+    expect(textOnly.content![0]!.text).not.toContain('Do not repeat the rows')
+    expect(textOnly.structuredContent!.answer.note).toBeUndefined()
     const whole = textOnly.structuredContent!.answer.outcome
     expect(whole.status === 'rows' && whole.rows.length).toBe(150)
   })
@@ -579,5 +597,51 @@ describe('re-runs from the view (Code Mode)', () => {
     // D1 Studio's own reason, so the model knows to run writes with d1_query.
     expect(result.content[0]!.text).toMatch(/^D1 Studio runs (only )?one read from the view/)
     expect(sent).toEqual([])
+  })
+})
+
+describe('structuredContent and the released outputSchema (Claude validates against the one it listed)', () => {
+  /** Every error of `schema` for `value`, as Claude Desktop reports them (additionalProperties: false included). */
+  const errorsOf = (schema: unknown, value: unknown) =>
+    new Validator(schema as Schema, '2020-12', false)
+      .validate(value)
+      .errors.map((e) => `${e.instanceLocation} ${e.error}`)
+
+  it.each([
+    ['with', true],
+    ['without', false]
+  ])('validates %s a view against the released schema and the listed one', async (_, mcpApps) => {
+    // Arrange: the tool as tools/list sends it now, and a call of 30 rows (past the model's 20).
+    const listed = await exports.default.fetch(
+      modernMcpRequest(TOKEN, 'tools/list', {}, { mcpApps })
+    )
+    const tools = ((await parseMcpResult(listed)) as { result: { tools: Tool[] } }).result.tools
+    const schema = tools.find((t) => t.name === 'd1_studio')!.outputSchema
+    mockD1(() =>
+      HttpResponse.json(
+        raw(
+          ['partner', 'n'],
+          [...Array(30)].map((_, i) => [`p${i}`, i])
+        )
+      )
+    )
+
+    // Act
+    const result = await call(
+      { database_id: DB, sql: 'SELECT partner, n FROM partners' },
+      { mcpApps }
+    )
+
+    // Assert: a client that listed before this deploy still accepts the result.
+    expect(errorsOf(released, result.structuredContent)).toEqual([])
+    expect(errorsOf(schema, result.structuredContent)).toEqual([])
+  })
+
+  it('lists the released schema: a change must update the fixture, minding clients that cached the old one', async () => {
+    const listed = await exports.default.fetch(
+      modernMcpRequest(TOKEN, 'tools/list', {}, { mcpApps: true })
+    )
+    const tools = ((await parseMcpResult(listed)) as { result: { tools: Tool[] } }).result.tools
+    expect(tools.find((t) => t.name === 'd1_studio')!.outputSchema).toEqual(released)
   })
 })

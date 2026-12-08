@@ -79,8 +79,8 @@ export function shownNote(result: D1StudioResult): string {
     ? ' The steps are not on the card, only in its full-screen view: tell the user what they found in words rather than pointing to them.'
     : ''
   return result.answer.outcome.status === 'failed'
-    ? `The card above your reply shows only this query's error, no rows.${steps} Say what failed and what you will try next.`
-    : `The user sees the answer's rows in an interactive table above your reply. Answer in a sentence or two from them; do not repeat the rows as a table or list.${steps}`
+    ? `The card above your reply shows only this query's error, no rows.${steps} Say in a sentence what failed and what you will try next; do not repeat the SQL.`
+    : `The user already sees every row of the answer in the card above your reply (this text holds at most ${MODEL_ROWS}, a sample). Reply with the takeaway in one or two sentences. Do not repeat the rows as a table, a list or figures, and do not repeat the SQL; mention a query only to say why it changed.${steps}`
 }
 
 /** The most of one string cell the model reads: a row count bounds the rows, not their size. */
@@ -109,7 +109,7 @@ function brief(q: D1Query, view = true) {
     rowCount: o.rowCount,
     ...(o.rowCount > MODEL_ROWS && {
       note: view
-        ? `First ${MODEL_ROWS} of ${o.rowCount} rows; the user sees up to ${o.rows.length} in the view.`
+        ? `A sample: the first ${MODEL_ROWS} of ${o.rowCount} rows. The card shows the user all ${o.rowCount}, so don't say it shows ${MODEL_ROWS}.`
         : `First ${MODEL_ROWS} of ${o.rowCount} rows.`
     }),
     meta: o.meta
@@ -217,16 +217,20 @@ export const d1StudioApp = defineMcpApp({
                 tableNames(listing)
               )
             }
+      const value: D1StudioResult = {
+        kind: 'd1_studio' as const,
+        database: { accountId, id: input.database_id, name },
+        tables: tableNames(listing),
+        answer,
+        steps: ran,
+        readAt: Date.now()
+      }
+      // ChatGPT shows the model structuredContent as well as the text (C-12), so with a view the note goes there too,
+      // as the answer's note, which the view doesn't show. Not a new key: Claude checks structuredContent against the
+      // outputSchema it listed before a deploy, and that allows none (additionalProperties: false).
       return {
         ok: true,
-        value: {
-          kind: 'd1_studio' as const,
-          database: { accountId, id: input.database_id, name },
-          tables: tableNames(listing),
-          answer,
-          steps: ran,
-          readAt: Date.now()
-        }
+        value: context.view ? { ...value, answer: { ...answer, note: shownNote(value) } } : value
       }
     } catch (error) {
       if (signal.aborted) {

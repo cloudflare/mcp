@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -37,6 +38,8 @@ import {
   count,
   duration,
   fitColumns,
+  flexColumn,
+  foldsToPeek,
   nextPeek,
   noRowsLine
 } from './format'
@@ -58,7 +61,8 @@ import {
   keptOutcome,
   moved,
   shownOutcome,
-  shownSql
+  shownSql,
+  foldedRunLine
 } from './machines'
 import type { CardEvent, CardKind, CardState, Sort } from './machines'
 import {
@@ -202,6 +206,32 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
       setPeek(undefined)
     }
   }, [peek, peekRows])
+  // In ChatGPT, whose frame is never under 200 px (--mcp-app-min-height), a card folded under 200 px had a blank
+  // band under its SQL (C-01): it folds to the first rows that clear 200 px instead, as a long result arrives.
+  // Its caret, or "Show … more rows", opens the whole first page again. One or two rows fold as before.
+  const cardDispatch = useCallback<Dispatch<CardEvent>>(
+    (event) => {
+      const state = answer[0]
+      if (event.type === 'rows.toggle' && state.rows === 'open' && display !== 'fullscreen') {
+        if (peekRows !== undefined) {
+          setPeek(undefined)
+          return
+        }
+        const section = sectionRef.current
+        const rowsEl = section?.querySelector('.dq-rows')
+        const folded = cardHeight(section) - (rowsEl?.getBoundingClientRect().height ?? 0)
+        const leastFrame = Number.parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue('--mcp-app-min-height')
+        )
+        if (section && foldsToPeek(folded, leastFrame, peekable(state))) {
+          setPeek({ shown: state.shown, rows: 1, settled: false })
+          return
+        }
+      }
+      dispatchAnswer(event)
+    },
+    [answer, display, peekRows, dispatchAnswer]
+  )
   // Back from fullscreen: the card as it was inline, its SQL folded (its draft kept), focus on the ⛶.
   const was = useRef(display)
   useEffect(() => {
@@ -235,7 +265,7 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
         >
           <Card
             state={answer[0]}
-            dispatch={answer[1]}
+            dispatch={cardDispatch}
             env={env}
             peek={peekRows}
             onMore={() => setPeek(undefined)}
@@ -673,7 +703,7 @@ function Card({
           ) : (
             <StateLine outcome={outcome} kind={kind} env={env} />
           ))}
-        {!editorOpen && <RunLine state={state} />}
+        {!editorOpen && <FoldedRunLine state={state} />}
         {rowsBlock && (
           <div className="dq-rows" id={rowsId} inert={!rowsOpen || undefined}>
             <div className="dq-rows-in">
@@ -1618,6 +1648,35 @@ function Editor({
   )
 }
 
+/**
+ * The run's state under the folded query, once the editor is closed (Cancel after a failed Run, a write sent to the
+ * chat): the reason line's form, its icon and the SQL's inset, as D1's own state line beside it.
+ */
+function FoldedRunLine({ state }: { state: CardState }) {
+  const { run } = state
+  const shown = foldedRunLine(run)
+  if (!shown) {
+    return null
+  }
+  return (
+    <p
+      className="s5-line dq-runline-folded"
+      role={run.status === 'failed' ? 'alert' : 'status'}
+      data-tone={shown.tone}
+      data-status={run.status}
+    >
+      <span className="s5-ico">
+        {shown.tone === 'danger' ? (
+          <WarningCircleIcon size={13} weight="fill" aria-hidden="true" />
+        ) : (
+          <InfoIcon size={13} weight="bold" aria-hidden="true" />
+        )}
+      </span>
+      <span className="s5-text">{shown.text}</span>
+    </p>
+  )
+}
+
 /** The run's state in words, where the user is looking: under the editor. */
 function RunLine({ state }: { state: CardState }) {
   const { run } = state
@@ -2341,12 +2400,14 @@ export function Grid({
     [columns, widthRows]
   )
   const digits = count(total ?? offset + rows.length).length
-  // The inline table's column that gives way: the first text column (a name, a title), never a number.
   const fitting = !!fit
   const flex = useMemo(
-    () => (fitting ? columns.findIndex((_, i) => columnType(widthRows, i) === 'TEXT') : -1),
+    () => (fitting ? flexColumn(columns.length, widthRows) : -1),
     [columns, widthRows, fitting]
   )
+  // With no column to give way (the console, or only numbers inline) an empty last column takes the rest of the
+  // width, so the columns keep their own widths and a number stays under its name (C-05).
+  const spacer = flex === -1
   const [fitted, setFitted] = useState(() =>
     fit ? Math.min(fit.max, columns.length) : columns.length
   )
@@ -2498,6 +2559,7 @@ export function Grid({
                   </th>
                 )
               })}
+              {spacer && <th className="dq-spacer" aria-hidden="true" />}
             </tr>
           </thead>
           <tbody>
@@ -2526,6 +2588,7 @@ export function Grid({
                       </td>
                     )
                   )}
+                  {spacer && <td className="dq-spacer" aria-hidden="true" />}
                 </tr>
               )
             })}
@@ -2537,6 +2600,7 @@ export function Grid({
                   // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- See above.
                   <td key={c} />
                 ))}
+                {spacer && <td className="dq-spacer" />}
               </tr>
             )}
           </tbody>
