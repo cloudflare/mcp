@@ -14,7 +14,7 @@ import { CODE_MODE_INSTRUCTIONS, DIRECT_TOOLS_INSTRUCTIONS, SERVER_INFO } from '
 import { formatterFor, stringifyResponse, truncateResponse } from './truncate'
 import type { AuthProps } from './auth/types'
 import { registerEventMethods } from './events/methods'
-import type { EventEnvironment } from './events/state'
+import type { EventContext } from './events/methods'
 import { DIRECT_CONNECTION } from './api-permissions'
 import type { Connection } from './api-permissions'
 import { ScopeChallenge } from './scope-challenge'
@@ -54,7 +54,7 @@ export interface RequestContext {
   /** Where tools record a scope the request needs, for a step-up challenge. */
   readonly scopeChallenge: ScopeChallenge
   /** MCP Events, served when the Worker environment is available. */
-  readonly events?: { readonly env: EventEnvironment; readonly bearer: string }
+  readonly events?: EventContext
   /** What the HTTP request says about its client, for `tool_call` metrics. */
   readonly client?: { readonly userAgent?: string; readonly protocolVersion?: string }
   /**
@@ -119,7 +119,7 @@ export function createServer(
   // static and the same for everyone.
   registerSkills(server, MCP_APP_RESOURCES, { listStatic: mcpApps })
   if (events) {
-    registerEventMethods(server, events.env, props, events.bearer, requestClient)
+    registerEventMethods(server, events, props, requestClient)
   }
   if (!codemode) {
     const formatResult = truncateToolResult ? truncateResponse : stringifyResponse

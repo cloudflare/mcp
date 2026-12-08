@@ -104,6 +104,7 @@ describe('skills extension with a synced catalog', () => {
 
     expect(body.result?.capabilities?.resources).toEqual({})
     expect(body.result?.capabilities?.extensions).toEqual({
+      'io.modelcontextprotocol/events': { listChanged: false },
       'io.modelcontextprotocol/skills': {},
       'io.modelcontextprotocol/ui': {}
     })

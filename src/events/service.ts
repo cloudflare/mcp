@@ -60,7 +60,7 @@ async function serialized<T>(id: string, operation: () => Promise<T>): Promise<T
   }
 }
 
-/** The callback endpoint failed the verification handshake (`-32015`). */
+/** The callback endpoint failed the verification handshake. */
 export class CallbackError extends Error {
   readonly _tag = 'CallbackError' as const
 
@@ -69,7 +69,7 @@ export class CallbackError extends Error {
   }
 }
 
-/** The event is not offered to this principal, or not offered at all (`-32011`). */
+/** The event is not offered to this principal, or not offered at all. */
 export class EventNotFound extends Error {
   readonly _tag = 'EventNotFound' as const
 
@@ -78,7 +78,7 @@ export class EventNotFound extends Error {
   }
 }
 
-/** The subscription key belongs to a different principal (`-32012`). */
+/** The subscription key belongs to a different principal. */
 export class SubscriptionForbidden extends Error {
   readonly _tag = 'SubscriptionForbidden' as const
 
