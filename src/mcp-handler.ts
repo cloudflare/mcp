@@ -23,6 +23,8 @@ import type { ClientBehavior } from './clients'
 import { AuthProps as AuthPropsSchema } from './auth/types'
 import type { AuthProps } from './auth/types'
 import { cachedToolListResponse } from './tools/tool-list-response'
+import { TOOLSET_IDS, parseToolsetParam } from './tools/toolsets'
+import type { ToolsetId } from './tools/toolsets'
 import { getForgeToolList } from './isolate-cache'
 import { protocolVersionHeader, userAgentProduct } from './metrics'
 import { declaresMcpApps, mcpAppsLogLine } from './mcp-apps/capability'
@@ -52,14 +54,22 @@ const ALLOWED_MCP_ORIGIN_HOSTNAMES = [
  * - Without `truncateToolResult`, `createServer` picks the default for the tool
  *   mode. With it, truncation is on unless the value is exactly `false`.
  */
-function serverOptionsFromUrl(url: string): ServerOptions {
+function serverOptionsFromUrl(url: string, toolsets?: ReadonlyArray<ToolsetId>): ServerOptions {
   const params = new URL(url).searchParams
   const truncate = params.get('truncateToolResult')
-  const options = {
-    codemode: params.get('codemode') !== 'false',
-    experimentalOutputSchema: params.get('experimentalOutputSchema') === 'true'
+  const options: ServerOptions = {
+    codemode: toolsets ? false : params.get('codemode') !== 'false',
+    experimentalOutputSchema: params.get('experimentalOutputSchema') === 'true',
+    ...(toolsets && { toolsets })
   }
   return truncate === null ? options : { ...options, truncateToolResult: truncate !== 'false' }
+}
+
+function badRequestJson(message: string): Response {
+  return new Response(JSON.stringify({ error: message }), {
+    status: 400,
+    headers: { 'Content-Type': 'application/json' }
+  })
 }
 
 /** `/mcp?scopeChallenge=http|tool` overrides the client's challenge delivery, for testing a client. */
@@ -88,13 +98,17 @@ async function parsedBodyOf(request: Request): Promise<unknown> {
   }
 }
 
-function createAuthenticatedHandler(props: AuthProps, context: RequestContext) {
+function createAuthenticatedHandler(
+  props: AuthProps,
+  options: ServerOptions,
+  context: RequestContext
+) {
   return createMcpHandler(({ requestInfo }) => {
     if (!requestInfo) {
       throw new Error('The Cloudflare MCP server requires an HTTP request')
     }
 
-    return createServer(props, serverOptionsFromUrl(requestInfo.url), context)
+    return createServer(props, options, context)
   })
 }
 
@@ -244,11 +258,26 @@ export async function handleAuthenticatedMcpRequest(
     return rejected
   }
 
+  const parsedToolsets = parseToolsetParam(request.url)
+  if (!parsedToolsets.ok) {
+    const listed = parsedToolsets.invalid.map((v) => JSON.stringify(v)).join(', ')
+    return withCors(
+      badRequestJson(`Unknown toolset ${listed}. Valid toolsets: ${TOOLSET_IDS.join(', ')}.`),
+      request
+    )
+  }
+  if (parsedToolsets.toolsets && new URL(request.url).searchParams.get('codemode') === 'true') {
+    return withCors(
+      badRequestJson('Query parameter "toolset" cannot be combined with "codemode=true".'),
+      request
+    )
+  }
+
   const props = AuthPropsSchema.parse(rawProps)
-  const options = serverOptionsFromUrl(request.url)
+  const options = serverOptionsFromUrl(request.url, parsedToolsets.toolsets)
   if (!options.codemode) {
     // 2025-era listings never carry output schemas.
-    const listed = await cachedToolListResponse(request, () => getForgeToolList())
+    const listed = await cachedToolListResponse(request, () => getForgeToolList(), options.toolsets)
     if (listed) {
       return withCors(listed, request)
     }
@@ -287,7 +316,7 @@ export async function handleAuthenticatedMcpRequest(
   const response =
     request.method === 'POST' && (await isLegacyRequest(request, body))
       ? await serveLegacyAsJson(request, createServer(props, options, context))
-      : await createAuthenticatedHandler(props, context).fetch(request)
+      : await createAuthenticatedHandler(props, options, context).fetch(request)
 
   const challenge = scopeChallenge.response
   if (

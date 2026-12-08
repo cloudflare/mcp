@@ -1,0 +1,227 @@
+import { env, exports } from 'cloudflare:workers'
+import { http, HttpResponse } from 'msw'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { server } from './setup/msw'
+import { mockIdentityProbe } from './helpers/cloudflare-api'
+import { clearKv } from './helpers/kv'
+import { clearSpec, seedSpec } from './helpers/spec'
+import { MCP_HOST, MCP_URL, parseMcpResult } from './helpers/mcp'
+import { MCP_APPS } from '../src/mcp-apps/registry'
+import {
+  TOOLSET_IDS,
+  TOOLSETS,
+  filterToolsForToolsets,
+  parseToolsetParam,
+  toolsetIncludesTool
+} from '../src/tools/toolsets'
+import type { Tool } from '@modelcontextprotocol/server'
+
+const ACCOUNT_ID = '00000000000000000000000000000001'
+const TOKEN = 'acct-token-toolsets'
+
+function mcpRequest(
+  query: string,
+  body: Record<string, unknown>,
+  headers: Record<string, string> = {}
+): Request {
+  return new Request(`${MCP_URL}${query}`, {
+    method: 'POST',
+    headers: {
+      Host: MCP_HOST,
+      Authorization: `Bearer ${TOKEN}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      ...headers
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', ...body })
+  })
+}
+
+async function listTools(query: string, params?: Record<string, unknown>) {
+  const response = await exports.default.fetch(
+    mcpRequest(query, { id: 1, method: 'tools/list', ...(params && { params }) })
+  )
+  const message = (await parseMcpResult(response)) as {
+    result?: { tools: Array<{ name: string }> }
+    error?: unknown
+  }
+  return { response, message }
+}
+
+async function callTool(query: string, name: string, args: Record<string, unknown> = {}) {
+  const response = await exports.default.fetch(
+    mcpRequest(query, {
+      id: 2,
+      method: 'tools/call',
+      params: { name, arguments: args }
+    })
+  )
+  const message = (await parseMcpResult(response)) as {
+    result?: {
+      isError?: boolean
+      content?: Array<{ type: string; text?: string }>
+      _meta?: Record<string, unknown>
+    }
+  }
+  return { response, message }
+}
+
+beforeEach(async () => {
+  await seedSpec({})
+  mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+})
+
+afterEach(async () => {
+  await clearSpec()
+  await clearKv(env.OAUTH_KV)
+})
+
+describe('parseToolsetParam', () => {
+  it('returns undefined when no toolset query parameter is present', () => {
+    expect(parseToolsetParam('https://mcp.cloudflare.com/mcp')).toEqual({
+      ok: true,
+      toolsets: undefined
+    })
+  })
+
+  it('normalizes, deduplicates, and sorts comma-separated and repeated toolsets', () => {
+    expect(parseToolsetParam('https://mcp.cloudflare.com/mcp?toolset=Workers, storage')).toEqual({
+      ok: true,
+      toolsets: ['storage', 'workers']
+    })
+    expect(
+      parseToolsetParam('https://mcp.cloudflare.com/mcp?toolset=dns&toolset=pages,dns')
+    ).toEqual({
+      ok: true,
+      toolsets: ['dns', 'pages']
+    })
+  })
+
+  it('rejects empty values and unknown toolset names', () => {
+    expect(parseToolsetParam('https://mcp.cloudflare.com/mcp?toolset=')).toEqual({
+      ok: false,
+      invalid: ['']
+    })
+    expect(parseToolsetParam('https://mcp.cloudflare.com/mcp?toolset=workers,bogus')).toEqual({
+      ok: false,
+      invalid: ['bogus']
+    })
+  })
+})
+
+describe('toolset catalog contract', () => {
+  it('resolves every configured toolset cleanly against the live generated forge catalog', async () => {
+    const allTools = JSON.parse(
+      await env.FORGE_TOOLS.listJson({ outputSchema: false })
+    ) as Array<Tool>
+    const byName = new Set(allTools.map((tool) => tool.name))
+    const appsByName = new Map(MCP_APPS.map((app) => [app.tool.name, app]))
+
+    for (const id of TOOLSET_IDS) {
+      const def = TOOLSETS[id]
+      for (const exact of def.exact ?? []) {
+        expect(byName.has(exact), `${id}: missing exact tool ${exact}`).toBe(true)
+      }
+      for (const prefix of def.prefixes ?? []) {
+        expect(
+          allTools.some((tool) => tool.name.startsWith(prefix)),
+          `${id}: prefix ${prefix} matched no tools`
+        ).toBe(true)
+      }
+      for (const appName of def.apps ?? []) {
+        const app = appsByName.get(appName)
+        expect(app, `${id}: unknown MCP App ${appName}`).toBeDefined()
+        for (const appTool of app?.appTools ?? []) {
+          expect(
+            toolsetIncludesTool([id], appTool.name),
+            `${id}: includes app ${appName} without its appTool ${appTool.name}`
+          ).toBe(true)
+        }
+      }
+
+      const selected = filterToolsForToolsets(allTools, [id])
+      expect(selected.length, `${id}: must not be empty`).toBeGreaterThan(0)
+      expect(
+        selected.length,
+        `${id}: exceeds 100-tool budget (${selected.length})`
+      ).toBeLessThanOrEqual(100)
+    }
+  })
+})
+
+describe('toolsets over HTTP', () => {
+  it('implies direct mode and filters tools/list to the requested toolset', async () => {
+    const { response, message } = await listTools('?toolset=storage')
+
+    expect(response.status).toBe(200)
+    const names = new Set((message.result?.tools ?? []).map((tool) => tool.name))
+    expect(names.has('docs')).toBe(true)
+    expect(names.has('whoami')).toBe(true)
+    expect(names.has('d1_studio')).toBe(true)
+    expect(names.has('d1_query')).toBe(true)
+    expect(names.has('kv_keys_get')).toBe(true)
+    expect(names.has('r2_buckets_list')).toBe(true)
+    expect(names.has('accounts_list')).toBe(true)
+    expect(names.has('usage_alert')).toBe(false)
+    expect(names.has('dns_records_list')).toBe(false)
+    expect(names.has('search')).toBe(false)
+    expect(names.has('execute')).toBe(false)
+  })
+
+  it('matches the SDK response identically on the cached tools/list fast path', async () => {
+    const fast = await listTools('?toolset=pages,storage')
+    const sdk = await listTools('?toolset=storage&toolset=pages', { cursor: 'all' })
+
+    expect(fast.response.status).toBe(200)
+    expect(fast.message).toEqual(sdk.message)
+    const names = new Set((fast.message.result?.tools ?? []).map((tool) => tool.name))
+    expect(names.has('pages_list')).toBe(true)
+    expect(names.has('d1_query')).toBe(true)
+    expect(names.has('dns_records_list')).toBe(false)
+  })
+
+  it('executes tools inside the active toolset and refuses tools outside it', async () => {
+    server.use(
+      http.get(`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/d1/database`, () =>
+        HttpResponse.json({ success: true, errors: [], messages: [], result: [] })
+      )
+    )
+
+    const allowed = await callTool('?toolset=storage', 'd1_list')
+    expect(allowed.response.status).toBe(200)
+    expect(allowed.message.result?.isError).not.toBe(true)
+
+    const refusedTool = await callTool('?toolset=storage', 'dns_records_list', {
+      path: { zone_id: 'zone-1' }
+    })
+    expect(refusedTool.response.status).toBe(200)
+    expect(refusedTool.message.result?.isError).toBe(true)
+    expect(refusedTool.message.result?.content?.[0]?.text).toContain(
+      'not available in toolset "storage"'
+    )
+
+    const refusedApp = await callTool('?toolset=storage', 'usage_alert', {})
+    expect(refusedApp.response.status).toBe(200)
+    expect(refusedApp.message.result?.isError).toBe(true)
+    expect(refusedApp.message.result?.content?.[0]?.text).toContain(
+      'not available in toolset "storage"'
+    )
+  })
+
+  it('returns 400 for unknown toolsets and invalid codemode combinations', async () => {
+    const unknown = await exports.default.fetch(
+      mcpRequest('?toolset=not-a-toolset', { id: 1, method: 'tools/list' })
+    )
+    expect(unknown.status).toBe(400)
+    const unknownBody = (await unknown.json()) as { error: string }
+    expect(unknownBody.error).toContain('not-a-toolset')
+    expect(unknownBody.error).toContain('core')
+
+    const conflict = await exports.default.fetch(
+      mcpRequest('?toolset=storage&codemode=true', { id: 1, method: 'tools/list' })
+    )
+    expect(conflict.status).toBe(400)
+    const conflictBody = (await conflict.json()) as { error: string }
+    expect(conflictBody.error).toContain('codemode=true')
+  })
+})

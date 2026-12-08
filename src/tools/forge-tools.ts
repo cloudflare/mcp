@@ -52,6 +52,13 @@ import type { CallPlan } from '../forge-tools/plan'
 import { FORGE_ACCOUNT_DISCOVERY_GUIDANCE, PERMISSIONS_EXTENSION } from '../forge-tools/policy'
 import { policyRefusalHint, subscriptionCreate } from '../policy-guards'
 import { DECLINED_HINT, askToConfirm, canConfirm, confirmationOf } from '../charge-confirmation'
+import {
+  filterToolsForToolsets,
+  toolsetCacheKey,
+  toolsetIncludesApp,
+  toolsetIncludesTool
+} from './toolsets'
+import type { ToolsetId } from './toolsets'
 
 /** The generated tools an App's view writes with, which are never resent after a network error. */
 const APP_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set(
@@ -65,13 +72,15 @@ const APP_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set(
  * Apps. Both `tools/list` paths (the SDK's and `cachedToolListResponse`) send
  * this list.
  */
-export function localDirectTools({ mcpApps = false }: { mcpApps?: boolean } = {}): Array<Tool> {
-  return [
-    DOCS_TOOL,
-    WHOAMI_TOOL,
-    ...feedbackTools(),
-    ...(mcpApps ? MCP_APP_TOOLS : MCP_APP_TEXT_TOOLS)
-  ]
+export function localDirectTools({
+  mcpApps = false,
+  toolsets
+}: { mcpApps?: boolean; toolsets?: ReadonlyArray<ToolsetId> } = {}): Array<Tool> {
+  const appTools = mcpApps ? MCP_APP_TOOLS : MCP_APP_TEXT_TOOLS
+  const selectedApps = toolsets
+    ? appTools.filter((tool) => toolsetIncludesApp(toolsets, tool.name))
+    : appTools
+  return [DOCS_TOOL, WHOAMI_TOOL, ...feedbackTools(), ...selectedApps]
 }
 
 /** The forge tools service, which holds the generated tools (`src/forge-tools/worker.ts`). */
@@ -107,15 +116,22 @@ export function registerForgeTools(
   {
     outputSchema = false,
     client,
-    mcpApps = false
-  }: { outputSchema?: boolean; client?: RequestClient; mcpApps?: boolean } = {}
+    mcpApps = false,
+    toolsets
+  }: {
+    outputSchema?: boolean
+    client?: RequestClient
+    mcpApps?: boolean
+    toolsets?: ReadonlyArray<ToolsetId>
+  } = {}
 ): void {
-  server.server.setRequestHandler('tools/list', async (_request, ctx) => ({
-    tools: [
-      ...localDirectTools({ mcpApps }),
-      ...(await getForgeToolList({ outputSchema: outputSchema && isModern(ctx) }))
-    ]
-  }))
+  server.server.setRequestHandler('tools/list', async (_request, ctx) => {
+    const forge = await getForgeToolList({ outputSchema: outputSchema && isModern(ctx) })
+    const selected = toolsets ? filterToolsForToolsets(forge, toolsets) : forge
+    return {
+      tools: [...localDirectTools({ mcpApps, toolsets }), ...selected]
+    }
+  })
 
   server.server.setRequestHandler('tools/call', async (request, ctx) => {
     const name = request.params.name
@@ -144,10 +160,21 @@ export function registerForgeTools(
       } else if (name === SUBMIT_FEEDBACK_TOOL.name && feedbackTools().length > 0) {
         result = await runSubmitFeedbackTool(args, 'direct', props)
       } else if (app) {
-        result = await app.call(
-          args,
-          { props, connection, scopeChallenge, view: mcpApps, formatResult },
-          ctx
+        result =
+          toolsets && !toolsetIncludesApp(toolsets, app.tool.name)
+            ? notSentError(
+                `Tool "${name}" is not available in toolset "${toolsetCacheKey(toolsets)}".`,
+                'invalid_arguments'
+              )
+            : await app.call(
+                args,
+                { props, connection, scopeChallenge, view: mcpApps, formatResult },
+                ctx
+              )
+      } else if (toolsets && !toolsetIncludesTool(toolsets, name)) {
+        result = notSentError(
+          `Tool "${name}" is not available in toolset "${toolsetCacheKey(toolsets)}".`,
+          'invalid_arguments'
         )
       } else {
         result = await callGeneratedTool(name, args, props, formatResult, ctx, {

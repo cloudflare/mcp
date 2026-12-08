@@ -18,6 +18,7 @@ import type { EventEnvironment } from './events/state'
 import { DIRECT_CONNECTION } from './api-permissions'
 import type { Connection } from './api-permissions'
 import { ScopeChallenge } from './scope-challenge'
+import type { ToolsetId } from './tools/toolsets'
 import { replaceLoneSurrogatesInToolResults } from './lone-surrogates'
 
 /** Per-request options the client picks through the MCP URL query string. */
@@ -45,6 +46,7 @@ export interface ServerOptions {
    * override it with its `truncate` argument.
    */
   readonly truncateToolResult?: boolean
+  readonly toolsets?: ReadonlyArray<ToolsetId>
 }
 
 /** What one authenticated request brings besides its credentials. */
@@ -84,7 +86,8 @@ export function createServer(
   {
     codemode = true,
     experimentalOutputSchema = false,
-    truncateToolResult = codemode
+    truncateToolResult = codemode,
+    toolsets
   }: ServerOptions = {},
   {
     connection,
@@ -126,7 +129,8 @@ export function createServer(
     registerForgeTools(server, props, formatResult, connection, scopeChallenge, {
       outputSchema: experimentalOutputSchema,
       client: requestClient,
-      mcpApps
+      mcpApps,
+      toolsets
     })
     return server
   }
