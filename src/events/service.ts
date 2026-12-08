@@ -1,7 +1,9 @@
+import { waitUntil } from 'cloudflare:workers'
 import { z } from 'zod'
 import { credentialSubject } from '../auth/types'
 import type { AuthProps } from '../auth/types'
 import { USER_AGENT } from '../constants'
+import { isolate } from '../lib/isolate'
 import { fetchWithRetry } from '../utils/fetch-retry'
 import {
   EventApi,
@@ -46,7 +48,27 @@ export const ManagedPolicy = z.object({
 })
 export type ManagedPolicy = z.infer<typeof ManagedPolicy>
 
+export const SWEEP_GRACE_MS = 15 * 60_000
+export const MOST_REMOVED_PER_SWEEP = 10
+export const SWEEP_COOLDOWN_MS = 30 * 60_000
+const MOST_SWEEP_COOLDOWNS = 10_000
+const MANAGED_SUBSCRIPTION_NAME = /^MCP Events (sub_[a-f0-9]{64})$/
+
 const mutations = new Map<string, Promise<unknown>>()
+const lastSweepAt = isolate.map<string, number>({ maxEntries: MOST_SWEEP_COOLDOWNS })
+
+/** The ids of an account's issue automations and webhook destinations, by name. */
+interface ManagedResources {
+  readonly automations: Map<string, Array<string>>
+  readonly webhooks: Map<string, Array<string>>
+}
+
+async function listManagedResources(api: EventApi): Promise<ManagedResources> {
+  return {
+    automations: await api.idsByName(AUTOMATIONS, AUTOMATIONS_LISTING),
+    webhooks: await api.idsByName(WEBHOOKS)
+  }
+}
 
 async function serialized<T>(id: string, operation: () => Promise<T>): Promise<T> {
   const pending = (mutations.get(id) ?? Promise.resolve()).catch(() => {}).then(operation)
@@ -60,7 +82,7 @@ async function serialized<T>(id: string, operation: () => Promise<T>): Promise<T
   }
 }
 
-/** The callback endpoint failed the verification handshake (`-32015`). */
+/** The callback endpoint failed the verification handshake. */
 export class CallbackError extends Error {
   readonly _tag = 'CallbackError' as const
 
@@ -69,7 +91,7 @@ export class CallbackError extends Error {
   }
 }
 
-/** The event is not offered to this principal, or not offered at all (`-32011`). */
+/** The event is not offered to this principal, or not offered at all. */
 export class EventNotFound extends Error {
   readonly _tag = 'EventNotFound' as const
 
@@ -78,7 +100,7 @@ export class EventNotFound extends Error {
   }
 }
 
-/** The subscription key belongs to a different principal (`-32012`). */
+/** The subscription key belongs to a different principal. */
 export class SubscriptionForbidden extends Error {
   readonly _tag = 'SubscriptionForbidden' as const
 
@@ -114,6 +136,13 @@ export async function readPolicyState(
     throw new Error('Policy subscription identity mismatch')
   }
   return state
+}
+
+function errorWithoutMessage(error: unknown) {
+  if (error instanceof EventApiError) {
+    return `EventApiError ${error.status}`
+  }
+  return error instanceof Error ? error.name : 'unknown'
 }
 
 export function managedName(id: string) {
@@ -199,7 +228,7 @@ export class EventService {
       throw new EventNotFound(params.name)
     }
     const id = await subscriptionId(`${this.env.MCP_RESOURCE}:${this.principal}`, params)
-    return serialized(id, async () => {
+    const result = await serialized(id, async () => {
       if (
         !(await this.available(params.arguments.account_id)).some(
           (event) => event.name === params.name
@@ -341,6 +370,8 @@ export class EventService {
         truncated: false
       }
     })
+    this.sweepInBackground(params.arguments.account_id, id)
+    return result
   }
 
   async unsubscribe(input: unknown) {
@@ -349,41 +380,146 @@ export class EventService {
       throw new EventNotFound(params.name)
     }
     const id = await subscriptionId(`${this.env.MCP_RESOURCE}:${this.principal}`, params)
-    return serialized(id, async () => {
+    const result = await serialized(id, async () => {
       const api = this.api(params.arguments.account_id)
-      const name = managedName(id)
-      const policyId = await api.find(POLICIES, name)
+      const policyId = await api.find(POLICIES, managedName(id))
+      let policy: ManagedPolicy | undefined
       if (policyId) {
-        const policy = ManagedPolicy.parse(
+        policy = ManagedPolicy.parse(
           await api.result(`${POLICIES}/${encodeURIComponent(policyId)}`)
         )
         const state = await readPolicyState(this.env, policy, id)
         if (state.principal !== this.principal) {
           throw new SubscriptionForbidden()
         }
-        const { id: _policyId, ...body } = policy
-        await api.result(`${POLICIES}/${encodeURIComponent(policyId)}`, 'PUT', {
-          ...body,
-          enabled: false
-        })
-        // Stop forwarding before the rest of the cleanup, so delivery ends even
-        // if it fails. Not earlier: every token for an account shares its
-        // principal, so only Cloudflare accepting this change shows the caller
-        // may manage the subscription. With no policy, nothing delivers to the
-        // record, and it expires on its own.
-        await deleteSubscriptionRecord(this.env, id)
       }
-      const automationId = await api.find(AUTOMATIONS, name, AUTOMATIONS_LISTING)
-      if (automationId) {
-        await api.remove(`${AUTOMATIONS}/${encodeURIComponent(automationId)}`)
-      }
-      if (policyId) {
-        await api.remove(`${POLICIES}/${encodeURIComponent(policyId)}`)
-      }
-      for (const webhookId of await api.findAll(WEBHOOKS, name)) {
-        await api.remove(`${WEBHOOKS}/${encodeURIComponent(webhookId)}`)
-      }
+      await this.teardown(api, id, policy, await listManagedResources(api))
       return {}
     })
+    this.sweepInBackground(params.arguments.account_id, id)
+    return result
+  }
+
+  private sweepInBackground(accountId: string, currentSubscriptionId: string) {
+    const key = `${this.principal} ${accountId}`
+    const now = Date.now()
+    if (now - (lastSweepAt.get(key) ?? -Infinity) < SWEEP_COOLDOWN_MS) {
+      return
+    }
+    lastSweepAt.set(key, now)
+    try {
+      waitUntil(this.sweepExpired(this.api(accountId), currentSubscriptionId))
+    } catch (error) {
+      console.warn(
+        JSON.stringify({ event: 'mcp_events_sweep_failed', error: errorWithoutMessage(error) })
+      )
+    }
+  }
+
+  private async sweepExpired(api: EventApi, currentSubscriptionId: string) {
+    const counts = { candidates: 0, expired: 0, removed: 0, failed: 0, unreadable: 0, foreign: 0 }
+    try {
+      const found: Array<{ id: string; policyId: string; expiresAt: number }> = []
+      const cutoff = Date.now() - SWEEP_GRACE_MS
+      for (const item of await api.list(POLICIES)) {
+        const policy = ManagedPolicy.safeParse(item)
+        const id = policy.success
+          ? MANAGED_SUBSCRIPTION_NAME.exec(policy.data.name)?.[1]
+          : undefined
+        if (!policy.success || !id || id === currentSubscriptionId) {
+          continue
+        }
+        counts.candidates++
+        let state: PolicyState
+        try {
+          state = await readPolicyState(this.env, policy.data, id)
+        } catch {
+          counts.unreadable++
+          continue
+        }
+        if (state.principal !== this.principal) {
+          counts.foreign++
+        } else if (state.expiresAt <= cutoff) {
+          found.push({ id, policyId: policy.data.id, expiresAt: state.expiresAt })
+        }
+      }
+      counts.expired = found.length
+      found.sort((a, b) => a.expiresAt - b.expiresAt)
+      if (found.length > 0) {
+        const managed = await listManagedResources(api)
+        for (const { id, policyId } of found.slice(0, MOST_REMOVED_PER_SWEEP)) {
+          try {
+            if (await serialized(id, () => this.removeIfStillExpired(api, id, policyId, managed))) {
+              counts.removed++
+            }
+          } catch {
+            counts.failed++
+          }
+        }
+      }
+    } catch (error) {
+      console.warn(
+        JSON.stringify({ event: 'mcp_events_sweep_failed', error: errorWithoutMessage(error) })
+      )
+    }
+    if (counts.candidates > 0) {
+      console.log(JSON.stringify({ event: 'mcp_events_sweep', ...counts }))
+    }
+  }
+
+  private async removeIfStillExpired(
+    api: EventApi,
+    id: string,
+    policyId: string,
+    managed: ManagedResources
+  ) {
+    let policy: ManagedPolicy
+    try {
+      policy = ManagedPolicy.parse(await api.result(`${POLICIES}/${encodeURIComponent(policyId)}`))
+    } catch (error) {
+      if (error instanceof EventApiError && error.status === 404) {
+        return false
+      }
+      throw error
+    }
+    const state = await readPolicyState(this.env, policy, id)
+    if (state.principal !== this.principal || state.expiresAt > Date.now() - SWEEP_GRACE_MS) {
+      return false
+    }
+    await this.teardown(api, id, policy, managed)
+    return true
+  }
+
+  private async teardown(
+    api: EventApi,
+    id: string,
+    policy: ManagedPolicy | undefined,
+    managed: ManagedResources
+  ) {
+    const name = managedName(id)
+    if (policy) {
+      const { id: policyId, ...body } = policy
+      await api.result(`${POLICIES}/${encodeURIComponent(policyId)}`, 'PUT', {
+        ...body,
+        enabled: false
+      })
+      // Stop forwarding before the rest of the cleanup, so delivery ends even
+      // if it fails. Not earlier: every token for an account shares its
+      // principal, so only Cloudflare accepting this change shows the caller
+      // may manage the subscription. With no policy, nothing delivers to the
+      // record, and it expires on its own.
+      await deleteSubscriptionRecord(this.env, id)
+    }
+    for (const automationId of managed.automations.get(name) ?? []) {
+      await api.remove(`${AUTOMATIONS}/${encodeURIComponent(automationId)}`)
+    }
+    for (const webhookId of managed.webhooks.get(name) ?? []) {
+      await api.remove(`${WEBHOOKS}/${encodeURIComponent(webhookId)}`)
+    }
+    // Last, because the sweep finds a subscription by its policy: a teardown
+    // cut short leaves the policy, and the next sweep finishes it.
+    if (policy) {
+      await api.remove(`${POLICIES}/${encodeURIComponent(policy.id)}`)
+    }
   }
 }

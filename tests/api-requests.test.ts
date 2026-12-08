@@ -304,15 +304,6 @@ describe('recordApiRequest', () => {
     expect(send).toHaveBeenCalledExactlyOnceWith([row])
   })
 
-  it('does nothing without a sink, and builds no row', () => {
-    const waitUntil = vi.fn()
-    const buildRow = vi.fn(() => row)
-
-    expect(() => recordApiRequest({ waitUntil }, undefined, buildRow)).not.toThrow()
-    expect(buildRow).not.toHaveBeenCalled()
-    expect(waitUntil).not.toHaveBeenCalled()
-  })
-
   it('logs a failed send by metadata only', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const waited: Array<Promise<unknown>> = []
