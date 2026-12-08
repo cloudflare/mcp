@@ -486,16 +486,16 @@ describe('MCP Events through the real Worker', () => {
         kind: 'callback_endpoint',
         reason: 'challenge_failed',
         eventName: params.name,
-        doubles: [-32_015, 0]
+        doubles: [-32_027, 0]
       },
       {
         kind: 'not_found',
         reason: null,
         eventName: 'cloudflare.alert.http_alert_origin_error',
-        doubles: [-32_011, 0]
+        doubles: [-32_023, 0]
       },
       { kind: 'api_error', reason: null, eventName: params.name, doubles: [-32_603, 503] },
-      { kind: 'forbidden', reason: null, eventName: params.name, doubles: [-32_012, 403] }
+      { kind: 'forbidden', reason: null, eventName: params.name, doubles: [-32_024, 403] }
     ])
   })
 
