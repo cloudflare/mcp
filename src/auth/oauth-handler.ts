@@ -10,6 +10,7 @@ import {
 import {
   ALL_SCOPES,
   DEFAULT_TEMPLATE,
+  READ_SCOPES,
   REQUIRED_SCOPES,
   SCOPE_DEFINITIONS,
   SCOPE_TEMPLATES
@@ -275,7 +276,9 @@ export function createAuthHandlers() {
         scopeTemplates: SCOPE_TEMPLATES,
         scopeDefinitions: SCOPE_DEFINITIONS,
         requiredScopes: REQUIRED_SCOPES,
-        initialScopes: scopesToRequest
+        initialScopes: scopesToRequest,
+        // The client is unverified, so its request may preselect read access at most.
+        preselectableScopes: READ_SCOPES
       })
     } catch (error) {
       if (error instanceof CimdFetchError) {
