@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { env } from 'cloudflare:workers'
+import { env, waitUntil } from 'cloudflare:workers'
 import { PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/server'
 import type {
   McpServer,
@@ -20,19 +20,22 @@ import {
 } from '../auth/account-access'
 import { recordToolCall, toolCallClient } from '../metrics'
 import type { RequestClient } from '../metrics'
+import { apiRequestRow, outcomeOf, recordApiRequest, startApiRun } from '../api-requests'
+import type { ApiRequestOutcome, ApiRun } from '../api-requests'
 import { checkResponse } from '../response-validation'
 import { DOCS_TOOL, runDocsTool } from './docs-search'
 import { WHOAMI_TOOL, WhoamiInputSchema, runWhoamiTool } from './whoami'
 import { SUBMIT_FEEDBACK_TOOL, feedbackTools, runSubmitFeedbackTool } from './submit-feedback'
 import {
   MCP_APP_GENERATED_TOOLS,
+  appToolAnswers,
   appToolCallRefusal,
   MCP_APP_TEXT_TOOLS,
   MCP_APP_TOOLS,
   mcpAppNamed
 } from '../mcp-apps/registry'
 import { APP_TOOL_CALL_REFUSED, toolSignal } from '../mcp-apps/define'
-import type { AppContext, AppToolCallCheck } from '../mcp-apps/define'
+import type { AppContext, AppToolCallCheck, ReadPost } from '../mcp-apps/define'
 import { ApiReadError, MAX_READ_BYTES, apiReader } from '../mcp-apps/api-read'
 import { stringifyResponse } from '../truncate'
 import type { AuthProps } from '../auth/types'
@@ -117,6 +120,7 @@ export function registerForgeTools(
   server.server.setRequestHandler('tools/call', async (request, ctx) => {
     const name = request.params.name
     const args = request.params.arguments ?? {}
+    const callClient = client && toolCallClient(client, ctx)
     let result: CallToolResult | InputRequiredResult
     const app = mcpAppNamed(name)
 
@@ -149,14 +153,15 @@ export function registerForgeTools(
         result = await callGeneratedTool(name, args, props, formatResult, ctx, {
           connection,
           scopeChallenge,
-          structured: outputSchema && isModern(ctx)
+          structured: outputSchema && isModern(ctx),
+          run: callClient && (await startApiRun('direct', callClient, props))
         })
       }
     } catch (error) {
       result = toolError(error instanceof Error ? error.message : String(error), 'internal')
     }
 
-    recordToolCall(props, name, result, client && toolCallClient(client, ctx))
+    recordToolCall(props, name, result, callClient)
     return result
   })
 }
@@ -181,7 +186,10 @@ export async function callGeneratedTool(
     connection: Connection
     scopeChallenge: ScopeChallenge
     structured: boolean
+    run: ApiRun | undefined
     maxBytes?: number
+    bodyAsStructuredContent?: boolean
+    answers?: ReadonlyArray<ReadPost>
   }
 ): Promise<CallToolResult | InputRequiredResult> {
   const sessionAccountId = autoResolvedAccountId(props)
@@ -210,7 +218,8 @@ export function registerAppGeneratedTools(
     name: string,
     args: ToolArguments,
     check: AppToolCallCheck
-  ) => Promise<string | undefined> = appToolCallRefusal
+  ) => Promise<string | undefined> = appToolCallRefusal,
+  answers: (name: string) => ReadonlyArray<ReadPost> = appToolAnswers
 ): void {
   for (const tool of tools) {
     server.registerTool(
@@ -247,8 +256,14 @@ export function registerAppGeneratedTools(
               connection: context.connection,
               scopeChallenge: context.scopeChallenge,
               structured: false,
+              run: undefined,
               // The App's view reads through these too (D1 Studio's Run): capped like the App's own reads.
-              maxBytes: MAX_READ_BYTES
+              maxBytes: MAX_READ_BYTES,
+              // A view gets the body as structuredContent too: ChatGPT hands a view's tools/call its
+              // structuredContent, not the text the model reads.
+              bodyAsStructuredContent: true,
+              // D1's SQL error (a 400) is the view's answer, not a tool error (C-21): see answeredBody.
+              answers: answers(tool.name)
             })
           : notSentError(refused, 'policy_refused')
       }
@@ -283,13 +298,24 @@ async function callForgeTool(
     connection,
     scopeChallenge,
     structured,
-    maxBytes
+    run,
+    maxBytes,
+    bodyAsStructuredContent,
+    answers
   }: {
     connection: Connection
     scopeChallenge: ScopeChallenge
     structured: boolean
+    run: ApiRun | undefined
     /** The most of the response read; past it the call is an error. An App's own tools cap it (MAX_READ_BYTES). */
     maxBytes?: number
+    /**
+     * For an App's view: a JSON object body also as `structuredContent`, on success as the body and on an
+     * error as `{ status, body }`, so the view never depends on the text, which a host may not pass on.
+     */
+    bodyAsStructuredContent?: boolean
+    /** For an App's view: the POSTs whose listed error statuses are the product's answer ({@link answeredBody}). */
+    answers?: ReadonlyArray<ReadPost>
   }
 ): Promise<CallToolResult | InputRequiredResult> {
   switch (plan.kind) {
@@ -320,9 +346,18 @@ async function callForgeTool(
   }
   const refusal = await policyRefusalHint(request, subscription)
   if (refusal) {
+    const now = Date.now()
+    recordRequest(run, plan, {
+      status: 0,
+      notSent: true,
+      errorKind: 'policy_refused',
+      arrivedAt: now,
+      answeredAt: now
+    })
     return notSentError(refusal, 'policy_refused')
   }
 
+  const arrivedAt = Date.now()
   const response = await fetchWithRetry(
     plan.url,
     {
@@ -336,6 +371,7 @@ async function callForgeTool(
       retryNetworkErrors: resendsAfterNetworkError(plan.method, name, APP_WRITE_TOOL_NAMES)
     }
   )
+  recordRequest(run, plan, outcomeOf(response, arrivedAt, Date.now()))
   // A 429's headers say how long to wait; the agent only sees the body.
   const rateLimit = rateLimitHint(response.status, response.headers)
   const read = maxBytes === undefined ? response : await bufferedWithin(response, maxBytes)
@@ -363,6 +399,11 @@ async function callForgeTool(
     })
   }
 
+  // The product's answer, for a view: a result like a success's, so a host that strips error results passes it on.
+  if (bodyAsStructuredContent && answeredBody(answers, plan.template, response.status, result)) {
+    return { content: [{ type: 'text', text: formatResult(result) }], structuredContent: result }
+  }
+
   const path = new URL(plan.url).pathname.slice(new URL(env.CLOUDFLARE_API_BASE).pathname.length)
   const toolResult = apiCallResult(
     {
@@ -382,8 +423,15 @@ async function callForgeTool(
     ),
     { connection, scopeChallenge, formatResult }
   )
+  const isObject =
+    body.kind === 'json' && typeof result === 'object' && result !== null && !Array.isArray(result)
   if (toolResult.isError) {
-    return toolResult
+    return bodyAsStructuredContent && body.kind === 'json'
+      ? { ...toolResult, structuredContent: { status: response.status, body: result } }
+      : toolResult
+  }
+  if (bodyAsStructuredContent && isObject) {
+    return { ...toolResult, structuredContent: result }
   }
   // Binary is returned as MCP's own content for it, whole: cutting it would corrupt it.
   if (body.kind === 'binary') {
@@ -394,6 +442,46 @@ async function callForgeTool(
   }
   // The output schema describes the whole body, as the API sends it.
   return { ...toolResult, structuredContent: result }
+}
+
+function recordRequest(
+  run: ApiRun | undefined,
+  { method, template }: { method: string; template: string },
+  outcome: ApiRequestOutcome
+): void {
+  if (!run) {
+    return
+  }
+  recordApiRequest({ waitUntil }, env.API_REQUESTS, () =>
+    apiRequestRow(run, { method, template }, outcome)
+  )
+}
+
+/**
+ * Whether an App's view gets this error answer as a result, not a tool error:
+ * one of the statuses the App declared as its POST's answer (D1 Studio's 400
+ * on `/raw`), with the API's envelope saying the request failed. ChatGPT hands
+ * a view an error result with neither its text nor its structuredContent
+ * (C-21), so D1's SQL error reaches the view only as a result. The body says
+ * `success: false`, which the view reads as a failed query, as every view
+ * since #444 does from the text.
+ */
+function answeredBody(
+  answers: ReadonlyArray<ReadPost> | undefined,
+  template: string,
+  status: number,
+  body: unknown
+): body is { success: false } {
+  return (
+    status >= 400 &&
+    answers?.some((post) => post.template === template && post.answers?.includes(status)) ===
+      true &&
+    typeof body === 'object' &&
+    body !== null &&
+    !Array.isArray(body) &&
+    'success' in body &&
+    body.success === false
+  )
 }
 
 /**

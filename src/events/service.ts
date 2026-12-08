@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { credentialSubject } from '../auth/types'
 import type { AuthProps } from '../auth/types'
 import { USER_AGENT } from '../constants'
 import { fetchWithRetry } from '../utils/fetch-retry'
@@ -127,8 +128,7 @@ export class EventService {
     private readonly props: AuthProps,
     private readonly bearer: string
   ) {
-    this.principal =
-      props.type === 'account_token' ? `account:${props.account.id}` : `user:${props.user.id}`
+    this.principal = credentialSubject(props)
   }
 
   private api(accountId: string) {

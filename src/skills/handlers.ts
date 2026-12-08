@@ -14,6 +14,15 @@ import { SKILLS_EXTENSION_ID } from './types'
  */
 const SKILLS_CACHE = { ttlMs: 60 * 60 * 1000, cacheScope: 'public' } as const
 
+/**
+ * An MCP App's HTML changes with every deploy, under the same `ui://` URI, and
+ * hosts honour the TTL: ChatGPT ran the previous view for the hour skills
+ * allow, and Refresh in its connector settings didn't clear it. Five minutes
+ * puts a deploy's view in front of users soon after the server ships, for a
+ * re-read of static HTML now and then.
+ */
+const APP_VIEW_CACHE = { ttlMs: 5 * 60 * 1000, cacheScope: 'public' } as const
+
 const utf8 = new TextDecoder()
 
 function toBase64(bytes: Uint8Array): string {
@@ -108,7 +117,7 @@ export function registerSkills(
     const { uri } = request.params
     const shipped = staticResources.find((resource) => resource.descriptor.uri === uri)
     if (shipped) {
-      return { contents: [shipped.content], ...SKILLS_CACHE }
+      return { contents: [shipped.content], ...APP_VIEW_CACHE }
     }
     const file = (await getSkills()).filesByUri.get(uri)
     if (!file) {

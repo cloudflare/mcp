@@ -1,9 +1,10 @@
-import { env } from 'cloudflare:workers'
+import { env, exports } from 'cloudflare:workers'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it } from 'vitest'
 import { API_BASE, cfAccountsSuccess, cfSuccess } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
-import { callTool, toolText } from './helpers/mcp'
+import { replaceLoneSurrogates } from '../src/lone-surrogates'
+import { type McpToolResult, callTool, mcpToolCallRequest, toolText } from './helpers/mcp'
 import { server } from './setup/msw'
 
 /**
@@ -69,5 +70,22 @@ describe('worker: execute tool call', () => {
     expect(accountProbeCalls).toBe(1)
     // The forwarded API call really went through GlobalOutbound -> MSW.
     expect(verifyCalled).toBe(true)
+  })
+
+  it('cuts a long result between whole characters, so strict JSON parsers accept it', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts`, () =>
+        HttpResponse.json(cfAccountsSuccess([{ id: ACCOUNT_ID, name: 'E2E Test Account' }]))
+      )
+    )
+    // The ~6,000-token cap falls between the two halves of an emoji.
+    const code = `async () => 'x'.repeat(23999) + '😀'.repeat(1000)`
+
+    const res = await exports.default.fetch(mcpToolCallRequest(API_TOKEN, 'execute', { code }))
+    const message: unknown = JSON.parse(await res.text())
+
+    // Codex's serde_json closes the connection on an escaped lone surrogate.
+    expect(replaceLoneSurrogates(message)).toBe(message)
+    expect(toolText(message as McpToolResult)).toContain('--- TRUNCATED ---')
   })
 })
