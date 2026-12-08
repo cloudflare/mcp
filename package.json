@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "description": "MCP server for the entire Cloudflare API using codemode",
   "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "dev": "wrangler dev -c wrangler.jsonc -c wrangler.forge-tools.jsonc",
     "deploy": "wrangler deploy --env staging",
@@ -19,7 +22,7 @@
     "test:events": "vitest run tests/events-e2e.test.ts tests/ans-bridge.test.ts",
     "events:receiver": "node scripts/mcp-events-receiver.mjs",
     "test:watch": "vitest",
-    "check": "npm run app:check && npm run format:check && npm run lint && npm run typecheck && npm run test",
+    "check": "npm run app:check && npm run format:check && npm run lint && npm run typecheck && npm run test && npm run check --workspaces --if-present",
     "seed:staging": "tsx scripts/seed-r2.ts staging",
     "seed:prod": "tsx scripts/seed-r2.ts production",
     "report:schema-mismatches": "tsx scripts/schema-mismatch-report.ts",

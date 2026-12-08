@@ -33,3 +33,6 @@ jobs:
 
       - name: Test
         run: npm run test
+
+      - name: Check workspace packages
+        run: npm run check --workspaces --if-present
