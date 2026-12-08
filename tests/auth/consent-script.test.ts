@@ -109,8 +109,12 @@ async function openConsentPage(
     preselectableScopes: READ_SCOPES
   })
   const html = await response.text()
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1]
-  expect(script).toBeTruthy()
+  // The page has one inline script, which the server writes itself.
+  const start = html.indexOf('<script>')
+  const end = html.indexOf('</script>', start)
+  expect(start).toBeGreaterThan(-1)
+  expect(end).toBeGreaterThan(start)
+  const script = html.slice(start + '<script>'.length, end)
 
   const ids = [
     'templates',
@@ -133,7 +137,7 @@ async function openConsentPage(
   }
 
   // The page's own script, run as the browser would. Its input is the server-rendered page above.
-  new Function('document', 'localStorage', script!)(document, localStorage)
+  new Function('document', 'localStorage', script)(document, localStorage)
 
   const templates = elements.get('templates')!
   return {
