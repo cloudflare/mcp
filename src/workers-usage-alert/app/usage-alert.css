@@ -37,6 +37,16 @@ body {
   --c-skel: light-dark(#dddddd, #5c5c5c);
   /* Estimate hatching leans with the reading direction. */
   --hatch: 135deg;
+  /* The card's surfaces, as D1 Studio's (C-10): Kumo's own in light; in dark lifted toward the tint, so the card
+     sits on a host's dark chat (ChatGPT #191815, Claude) rather than as a near-black block. */
+  --bg: light-dark(
+    var(--color-kumo-base),
+    color-mix(in oklch, var(--color-kumo-base) 55%, var(--color-kumo-tint))
+  );
+  --tray: light-dark(
+    var(--color-kumo-elevated),
+    color-mix(in oklch, var(--color-kumo-base) 85%, var(--color-kumo-tint))
+  );
 }
 :root:dir(rtl) {
   --hatch: 45deg;
@@ -49,7 +59,7 @@ body {
   flex-direction: column;
   overflow: hidden;
   border-radius: 8px;
-  background: var(--color-kumo-elevated);
+  background: var(--tray);
   box-shadow: 0 0 0 1px var(--color-kumo-hairline);
 }
 .lc-primary {
@@ -57,7 +67,7 @@ body {
   flex-direction: column;
   gap: 16px;
   border-radius: 8px;
-  background: var(--color-kumo-base);
+  background: var(--bg);
   padding: 16px;
   box-shadow: 0 0 0 1px var(--color-kumo-fill);
 }
@@ -283,9 +293,9 @@ body {
   inset-inline-start: 8px;
   top: 4px;
   text-shadow:
-    0 0 2px var(--color-kumo-base),
-    0 0 2px var(--color-kumo-base),
-    0 0 4px var(--color-kumo-base);
+    0 0 2px var(--bg),
+    0 0 2px var(--bg),
+    0 0 4px var(--bg);
   font-size: var(--text-xs);
   line-height: 16px;
   color: var(--text-color-kumo-subtle);
@@ -586,7 +596,7 @@ body {
 /* Focus wins over hover and drag halos: the keyboard ring is the one ring. */
 .hc .hc-knob:focus-visible {
   box-shadow:
-    0 0 0 2px var(--color-kumo-base),
+    0 0 0 2px var(--bg),
     0 0 0 4px var(--color-kumo-focus);
 }
 [data-locked] .hc-knob {

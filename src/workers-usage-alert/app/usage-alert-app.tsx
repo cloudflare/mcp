@@ -30,6 +30,9 @@ import { createSetting, deleteSetting, updateSetting } from '../../threshold-ale
 import type { CallTool, WriteResult } from '../../threshold-alert/create'
 import {
   EDITING,
+  limitForm,
+  limitToSend,
+  afterAddressEnter,
   afterCreate,
   afterSave,
   afterUndo,
@@ -59,6 +62,14 @@ const EDGE = 10
 const RAMP = 110
 const GROW = 1.8
 const TAU = 0.055
+/** Half an axis label's height, about its gridline (`.hc-grid span`: top -9px, 16 px line), in px. */
+const LABEL_HALF = 9
+/** How far the pill reaches above the line (`.hc-knob`: top -11px, 20 px tall), in px; 9 px below it. */
+const PILL_HALF = 11
+/** How far the ▲▼ grip reaches past the pill (`.hc-tri`: 3 px gap, 5 px tall), in px. */
+const GRIP = 8
+/** How long typing in the limit field pauses before the line follows, in ms (C-07). */
+const TYPED_MOVE_MS = 250
 
 /** Two short facts under the chart, verdict first (BLUF), each short enough for one line at 320px, wrapping if not. */
 function outcome(
@@ -288,6 +299,7 @@ function UsageAlertCard({
   const tipEl = useRef<HTMLDivElement>(null)
   const barsEl = useRef<HTMLDivElement>(null)
   const emailEl = useRef<HTMLInputElement>(null)
+  const limitEl = useRef<HTMLInputElement>(null)
   const doneEl = useRef<HTMLDivElement>(null)
   const createEl = useRef<HTMLButtonElement>(null)
   // The live axis: `top` is drawn, `target` is where it settles; `line` is the drawn line, `limit` the snapped value.
@@ -308,7 +320,11 @@ function UsageAlertCard({
     setLimitState(v)
   }
 
-  const locked = !ready || (phase.kind !== 'editing' && phase.kind !== 'failed')
+  const busy = phase.kind !== 'editing' && phase.kind !== 'failed'
+  const locked = !ready || busy
+  // The form works with no history too (C-23); only the chart's own controls need `ready`.
+  const { usable: formReady, needsNumber } = limitForm(view, userSet)
+  const formLocked = !formReady || busy
   const address = email.trim()
   const invalid = touched && !EMAIL.test(address)
   const done = phase.kind === 'created' || phase.kind === 'sent' || phase.kind === 'review'
@@ -411,8 +427,12 @@ function UsageAlertCard({
       }
       const tp = px(v)
       el.style.transform = `translateY(${-tp}px)`
-      // Clear of the pill and its ▲▼ grip, so a label is never under them.
-      el.firstElementChild?.toggleAttribute('data-hidden', Math.abs(tp - p0) < (locked ? 14 : 22))
+      // Clear of the pill and its ▲▼ grip, so a label is never under them (C-11): a label reaches 9 px either side of
+      // its gridline, the pill 11 px above the line (9 below), and the grip 8 px past the pill (3 px gap, 5 px ▲).
+      el.firstElementChild?.toggleAttribute(
+        'data-hidden',
+        Math.abs(tp - p0) < (locked ? LABEL_HALF + PILL_HALF : LABEL_HALF + PILL_HALF + GRIP)
+      )
     }
     if (m.typical && typEl.current && typLabelEl.current) {
       const tp = px(m.typical)
@@ -594,25 +614,57 @@ function UsageAlertCard({
     kick()
   }
 
-  // The limit field: typed text lands on the line as a drag would (snapped, at least the line's lowest), and a number
-  // past the chart waits above it, as a named one does (R1-03). It changes the value only, never the write's phase.
+  // The limit field, two-way with the line (★ Kevin, C-07): every keystroke that reads as a number the line can
+  // hold moves the line there, exactly as typed (never snapped, as a drag is), and a number past the chart waits
+  // above it, as a named one does (R1-03). Enter or leaving the field only settles the text, or says why it can't be
+  // placed. Escape puts the line back where it was. It changes the value only, never the write's phase.
   /** The line's value as the pill and the field both show it, live while the line moves. */
   const shownLimit = named ? fmt(limit) : approx(limit)
+  /** Where the line was, and whose number it was, when typing began: for Escape, and the unit of a bare number. */
+  const typedFrom = useRef<{ limit: number; userSet: boolean } | null>(null)
+  const placeTyped = (text: string) =>
+    placeTypedLimit(
+      parseLimitText(text, preset.unit.format, shownByteUnit(typedFrom.current?.limit ?? limit)),
+      m
+    )
+  const moveTo = (value: number) => {
+    setCeiling((c) => Math.max(c, value))
+    setUserSet(true)
+    setLimit(value)
+    A.current.target = axisFor(value)
+    kick()
+  }
+  /** A live move waiting for typing to pause, so "523" doesn't zoom the axis to 5, then 52, on the way. */
+  const typedMove = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(typedMove.current), [])
+  const typeLimit = (text: string) => {
+    typedFrom.current ??= { limit, userSet }
+    setLimitText(text)
+    setLimitError(null)
+    clearTimeout(typedMove.current)
+    const placed = placeTyped(text)
+    // A number not yet whole (or not one) leaves the line where it last was; Enter says why.
+    if (placed.ok) {
+      typedMove.current = setTimeout(() => moveTo(placed.value), TYPED_MOVE_MS)
+    }
+  }
   const commitLimit = () => {
+    clearTimeout(typedMove.current)
     if (limitText === null) {
       return
     }
-    const text = limitText
-    if (text.trim() === shownLimit) {
+    // An emptied field waits for a number, as an untouched empty one does: Create asks for it (C-23b).
+    if (limitText.trim() === '') {
+      return
+    }
+    if (limitText.trim() === shownLimit) {
+      typedFrom.current = null
       setLimitText(null)
       return
     }
-    const placed = placeTypedLimit(
-      parseLimitText(text, preset.unit.format, shownByteUnit(limit)),
-      m
-    )
+    const placed = placeTyped(limitText)
     if (!placed.ok) {
-      const example = preset.unit.format === 'bytes' ? '2 TB' : '50M'
+      const example = LIMIT_EXAMPLE[preset.unit.format]
       setLimitError({
         say:
           placed.reason === 'low' && placed.bound !== undefined
@@ -623,13 +675,25 @@ function UsageAlertCard({
       })
       return
     }
+    typedFrom.current = null
     setLimitText(null)
     setLimitError(null)
-    setCeiling((c) => Math.max(c, placed.value))
-    setUserSet(true)
-    setLimit(placed.value)
-    A.current.target = axisFor(placed.value)
-    kick()
+    if (placed.value !== limit) {
+      moveTo(placed.value)
+    }
+  }
+  const revertLimit = () => {
+    clearTimeout(typedMove.current)
+    const from = typedFrom.current
+    typedFrom.current = null
+    setLimitText(null)
+    setLimitError(null)
+    if (from && from.limit !== limit) {
+      setUserSet(from.userSet)
+      setLimit(from.limit)
+      A.current.target = axisFor(from.limit)
+      kick()
+    }
   }
   const limitField = (
     <label className="to lim">
@@ -642,13 +706,12 @@ function UsageAlertCard({
         aria-label={copy.sliderLabel}
         aria-describedby={`${ids.limHint} ${ids.limPer}`}
         aria-invalid={limitError !== null}
-        disabled={!ready}
-        readOnly={locked}
-        value={limitText ?? shownLimit}
-        onChange={(e) => {
-          setLimitText(e.target.value)
-          setLimitError(null)
-        }}
+        ref={limitEl}
+        placeholder={LIMIT_EXAMPLE[preset.unit.format]}
+        disabled={!formReady}
+        readOnly={formLocked}
+        value={limitText ?? (needsNumber ? '' : shownLimit)}
+        onChange={(e) => typeLimit(e.target.value)}
         onBlur={commitLimit}
         onKeyDown={(e) => {
           // Enter places the number; it doesn't send the form. Escape puts the line's value back.
@@ -656,8 +719,7 @@ function UsageAlertCard({
             e.preventDefault()
             commitLimit()
           } else if (e.key === 'Escape') {
-            setLimitText(null)
-            setLimitError(null)
+            revertLimit()
           }
         }}
       />
@@ -666,10 +728,13 @@ function UsageAlertCard({
 
   // ── Writes: editing → sending → created | failed, or hand-off → sent | review ──
   // The policy's name is stored in Cloudflare and read by everyone on the account: one fixed format.
-  const name = preset.name(fmtPolicy(limit))
-  const policy = preset.policy(p.accountId, limit, address)
   const target = preset.target
-  const request = target.request(p.accountId, policy)
+  /** The write at a limit: the line's, or the number Create reads from the field. */
+  const writeAt = (v: number) => {
+    const policy = preset.policy(p.accountId, v, address)
+    return { name: preset.name(fmtPolicy(v)), policy, request: target.request(p.accountId, policy) }
+  }
+  const { name, request } = writeAt(limit)
   /** A Create got no answer: it may have made a setting the card doesn't hold, for as long as the card is open. */
   const [unansweredCreate, setUnansweredCreate] = useState(false)
   const written: WriteContext = {
@@ -718,32 +783,65 @@ function UsageAlertCard({
     settle(next.phase)
   }
   const hinted = hintFor({ phase, noun, invalid, address })
-  // After Undo, "Deleted" is the footer's status line, not a hint inside the email field (R-13): it is about the
-  // alert, not the address.
-  const deleted =
-    phase.kind === 'editing' && phase.deleted && !phase.gone && !invalid ? hinted : null
-  const hint = deleted ? null : hinted
-  // A write with no answer, or a refused one, says so where everyone sees it: touch can't open the hint's title (H4-02b).
-  const missedNote =
-    unconfirmedNote(phase, noun) ?? (phase.kind === 'failed' ? (hint?.say ?? null) : null)
+  // What a write did ("May have saved", "Didn't save", "Already deleted", "Deleted") is the footer's status line,
+  // in a whole sentence, not a hint inside the email field (R-13, C-09): it is about the alert, not the address.
+  // Only the address's own problems stay in the field.
+  const writeStatus =
+    !invalid &&
+    (phase.kind === 'failed' || (phase.kind === 'editing' && (phase.deleted || phase.gone)))
+      ? hinted
+      : null
+  const hint = writeStatus ? null : hinted
+  // An earlier write with no answer, once the card is editing again, says so where everyone sees it (H4-02b); a
+  // failed write's own sentence is the status line.
+  const missedNote = phase.kind === 'failed' ? null : unconfirmedNote(phase, noun)
   const submit = async () => {
-    if (locked || !app) {
+    if (formLocked || !app) {
       return
+    }
+    const sent = limitToSend(limitText, needsNumber, placeTyped)
+    if (sent.send === 'none') {
+      if (sent.why === 'empty') {
+        setLimitError({
+          say: `Enter the number to email at, like ${LIMIT_EXAMPLE[preset.unit.format]}.`
+        })
+      } else {
+        commitLimit()
+      }
+      return limitEl.current?.focus()
+    }
+    const value = sent.send === 'typed' ? sent.value : limit
+    if (sent.send === 'typed') {
+      // The field's number is the line's from now on, as Enter would have placed it.
+      clearTimeout(typedMove.current)
+      typedFrom.current = null
+      setLimitText(null)
+      setLimitError(null)
+      if (value !== limit) {
+        moveTo(value)
+      }
     }
     setTouched(true)
     if (!EMAIL.test(address)) {
       return emailEl.current?.focus()
+    }
+    const at = writeAt(value)
+    const policy = at.policy
+    const sentContext: WriteContext = {
+      ...written,
+      name: at.name,
+      what: preset.passes(value)
     }
     const caps = app.getHostCapabilities()
     setPhase({ kind: 'sending' })
     const call: CallTool = (c) => app.callServerTool(c)
     if (saving && made) {
       const saved = await updateSetting(call, target, p.accountId, made, policy).catch(refused)
-      return step(afterSave(saved, made, written))
+      return step(afterSave(saved, made, sentContext))
     }
     if (caps?.serverTools) {
       const created = await createSetting(call, target, p.accountId, policy).catch(refused)
-      const next = afterCreate(created, written)
+      const next = afterCreate(created, sentContext)
       if (next !== 'handoff') {
         return step(next)
       }
@@ -757,7 +855,7 @@ function UsageAlertCard({
           content: [
             {
               type: 'text',
-              text: `Not created yet: the user confirmed this ${noun} in the ${preset.toolName} App. Create it only with a write the user approves, exactly as written:\n${request}`
+              text: `Not created yet: the user confirmed this ${noun} in the ${preset.toolName} App. Create it only with a write the user approves, exactly as written:\n${at.request}`
             }
           ]
         })
@@ -767,7 +865,7 @@ function UsageAlertCard({
         content: [
           {
             type: 'text',
-            text: `Create the ${noun} on account ${account} (${p.accountId}): it ${written.does} when ${written.what}.`
+            text: `Create the ${noun} on account ${account} (${p.accountId}): it ${sentContext.does} when ${sentContext.what}.`
           }
         ]
       })
@@ -1063,10 +1161,10 @@ function UsageAlertCard({
                 {limitError.say}
               </p>
             )}
-            {deleted && (
+            {writeStatus && (
               // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An explicit live region is announced in every screen reader, as `.done`.
-              <p className="f-status" role="status">
-                {deleted.say}
+              <p className="f-status" data-tone={writeStatus.tone || undefined} role="status">
+                {writeStatus.say}
               </p>
             )}
             {/* The limit in the footer's row, before To (★ Kevin Kipp), two-way with the line. */}
@@ -1088,7 +1186,7 @@ function UsageAlertCard({
                 aria-describedby={ids.hint}
                 aria-invalid={invalid}
                 readOnly={phase.kind === 'sending'}
-                disabled={!ready}
+                disabled={!formReady}
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value)
@@ -1107,19 +1205,18 @@ function UsageAlertCard({
                   }
                 }}
                 onBlur={() => address && setTouched(true)}
-                // Not after a write that got no answer: sending it again takes the button's own click.
+                // Enter goes to the button, never writes: every write takes the button itself (C-23j).
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !unconfirmed) {
-                    void submit()
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    setTouched(true)
+                    if (afterAddressEnter(address) === 'create') {
+                      createEl.current?.focus()
+                    }
                   }
                 }}
               />
-              <span
-                className="to-hint"
-                id={ids.hint}
-                data-tone={hint?.tone}
-                title={phase.kind === 'failed' ? hint?.say : undefined}
-              >
+              <span className="to-hint" id={ids.hint} data-tone={hint?.tone}>
                 {hint?.text}
               </span>
             </label>
@@ -1128,7 +1225,7 @@ function UsageAlertCard({
               variant="primary"
               className="create"
               loading={phase.kind === 'sending'}
-              disabled={!ready}
+              disabled={!formReady}
               onClick={() => void submit()}
             >
               {buttonLabel({ phase, action, saving, handoff })}
@@ -1250,6 +1347,9 @@ const refused = (error: unknown): WriteResult => ({ status: 'refused', error: St
 
 const plain = (parts: ReadonlyArray<FactPart>) =>
   parts.map((part) => (typeof part === 'string' ? part : part.b)).join('')
+
+/** A number the limit field reads, as an example in its placeholder and its messages. */
+const LIMIT_EXAMPLE = { count: '50M', bytes: '2 TB' } as const
 
 /** The loading bars, in % of the plot: a plausible week shape, not data. */
 const SKELETON = [40, 52, 66, 50, 44, 40, 36]
