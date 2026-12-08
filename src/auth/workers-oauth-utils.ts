@@ -82,6 +82,12 @@ export interface ApprovalDialogOptions {
   scopeDefinitions: Readonly<Record<string, ScopeDefinition>>
   requiredScopes: ReadonlyArray<string>
   initialScopes: ReadonlyArray<string>
+  /**
+   * The scopes a client's request may select for the user. A request for anything beyond them is
+   * still offered, but nothing is preselected: the user picks it, so one click on Continue can't
+   * grant write access an unverified client chose. Defaults to every scope.
+   */
+  preselectableScopes?: ReadonlyArray<string>
 }
 
 /**
@@ -119,6 +125,43 @@ function renderDisplayUrl(
   } catch {
     return undefined
   }
+}
+
+const MAX_CLIENT_NAME_LENGTH = 80
+const UNNAMED_CLIENT = 'Unnamed client'
+const INVISIBLE_OR_CONTROL_CHARACTERS =
+  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}\u115F\u1160\u2800]|\u034F|\u17B4|\u17B5/gu
+
+export function displayClientName(claimedName: string): string {
+  const visible = claimedName
+    .normalize('NFKC')
+    .replaceAll(INVISIBLE_OR_CONTROL_CHARACTERS, ' ')
+    .replaceAll(/\s+/gu, ' ')
+    .trim()
+  if (!visible) {
+    return UNNAMED_CLIENT
+  }
+  const characters = Array.from(visible)
+  if (characters.length <= MAX_CLIENT_NAME_LENGTH) {
+    return visible
+  }
+  return `${characters.slice(0, MAX_CLIENT_NAME_LENGTH).join('').trimEnd()}…`
+}
+
+const UNVERIFIED_CLIENT_LABEL = 'Unverified client'
+const UNVERIFIED_NAME_NOTICE =
+  'Unverified client: the name above is supplied by the client and is not verified by Cloudflare. Any name, brand or domain it mentions is a claim, not proof of who operates it.'
+const UNVERIFIED_CLIENT_ID_NOTICE =
+  'The Client ID below is the address this client gave for its details; Cloudflare has not verified who controls that address.'
+const CHECK_REDIRECT_NOTICE = 'Check the redirect destination below before continuing.'
+const CHOOSE_ACCESS_NOTICE =
+  'This client asked for access that can change your account, so nothing is selected for you. Choose the access to grant.'
+
+function unverifiedClientNotice(showsClientId: boolean): string {
+  const sentences = showsClientId
+    ? [UNVERIFIED_NAME_NOTICE, UNVERIFIED_CLIENT_ID_NOTICE, CHECK_REDIRECT_NOTICE]
+    : [UNVERIFIED_NAME_NOTICE, CHECK_REDIRECT_NOTICE]
+  return sentences.join(' ')
 }
 
 /**
@@ -404,19 +447,22 @@ export function renderApprovalDialog(request: Request, options: ApprovalDialogOp
     scopeTemplates,
     scopeDefinitions,
     requiredScopes,
-    initialScopes
+    initialScopes,
+    preselectableScopes
   } = options
 
-  const clientName = sanitizeHtml(consent.clientName)
+  const clientName = sanitizeHtml(displayClientName(consent.clientName))
   const redirectUrl = renderDisplayUrl(consent.redirectUri)
   if (!redirectUrl) {
     throw new OAuthError('invalid_request', 'Redirect URI must include a hostname')
   }
+  const redirectHost = new URL(consent.redirectUri).host
   // Only a Client ID Metadata Document client's ID names a domain it controls; a registered
   // client's ID is opaque and its name is self-asserted.
   const clientIdUrl = consent.clientDomain
     ? renderDisplayUrl(consent.clientId, { requireHttps: true })
     : undefined
+  const clientNotice = unverifiedClientNotice(clientIdUrl !== undefined)
   const isLocalRedirect = consent.redirectIsLoopback
   const requiredSet = new Set(requiredScopes)
 
@@ -430,6 +476,13 @@ export function renderApprovalDialog(request: Request, options: ApprovalDialogOp
 
   const initialTemplate =
     matchingTemplate(scopeTemplates, initialScopes, requiredScopes) ?? REQUESTED_TEMPLATE
+  const preselectable = preselectableScopes ? new Set(preselectableScopes) : undefined
+  const preselect =
+    !preselectable ||
+    initialScopes.every((scope) => requiredSet.has(scope) || preselectable.has(scope))
+  const chooseAccessHtml = preselect
+    ? ''
+    : `<p class="choose-access" id="chooseAccess">${CHOOSE_ACCESS_NOTICE}</p>`
   // List what the client asked for beyond the identity scopes every template
   // includes. A client that asked only for those sees them listed instead.
   const extraScopes = initialScopes.filter((scope) => !requiredSet.has(scope))
@@ -457,7 +510,7 @@ export function renderApprovalDialog(request: Request, options: ApprovalDialogOp
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Authorize ${clientName} | Cloudflare</title>
+  <title>Authorize application | Cloudflare</title>
   ${PAGE_FONT_LINKS}
   <style>${PAGE_CHROME_CSS}
     .card-header { padding: 1.5rem 2rem; border-bottom: 1px solid var(--kumo-line); text-align: center; }
@@ -477,9 +530,12 @@ export function renderApprovalDialog(request: Request, options: ApprovalDialogOp
       background: var(--kumo-elevated);
       box-shadow: 0 0 0 1px var(--kumo-hairline);
       font-weight: 500;
+      max-width: 100%;
+      overflow: hidden;
     }
     .client-badge-icon {
       display: flex;
+      flex-shrink: 0;
       align-items: center;
       justify-content: center;
       width: 20px;
@@ -488,6 +544,17 @@ export function renderApprovalDialog(request: Request, options: ApprovalDialogOp
       background: var(--brand);
     }
     .client-badge-icon svg { width: 12px; height: 12px; }
+    .client-name { min-width: 0; overflow-wrap: anywhere; }
+    .client-verification {
+      padding: 0.15rem 0.55rem;
+      border-radius: 9999px;
+      background: var(--kumo-warning-tint);
+      color: oklch(42% 0.11 57.5);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .client-notice { align-self: stretch; color: var(--kumo-text-subtle); font-size: 13px; }
+    .client-detail-host { min-width: 0; overflow-wrap: anywhere; text-align: right; font-weight: 600; }
     .client-details {
       align-self: stretch;
       overflow: hidden;
@@ -589,6 +656,7 @@ export function renderApprovalDialog(request: Request, options: ApprovalDialogOp
     .radio-input:checked::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--kumo-base); }
     .radio-input:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
     .requested-scopes { display: flex; flex-direction: column; gap: 0.5rem; }
+    .choose-access { margin: 0; color: var(--kumo-text-warning); font-size: 13px; font-weight: 500; }
     .requested-scopes[hidden] { display: none; }
     .requested-scopes-label { color: var(--kumo-text-subtle); font-size: 13px; }
     .scope-badges { display: flex; flex-wrap: wrap; gap: 0.375rem; list-style: none; }
@@ -636,15 +704,17 @@ ${ADVANCED_SCOPES_CSS}
       </div>
 
       <div class="card-body">
-        <div class="client-identity">
+        <div class="client-identity" role="group" aria-labelledby="clientVerification clientName" aria-describedby="clientNotice">
+          <span class="client-verification" id="clientVerification">${UNVERIFIED_CLIENT_LABEL}</span>
           <div class="client-badge">
             <span class="client-badge-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5">
                 <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
               </svg>
             </span>
-            ${clientName}
+            <span class="client-name" id="clientName">${clientName}</span>
           </div>
+          <p class="client-notice" id="clientNotice">${clientNotice}</p>
           <div class="client-details" aria-label="OAuth client identity and redirect destination">
             ${
               clientIdUrl
@@ -654,6 +724,10 @@ ${ADVANCED_SCOPES_CSS}
             </div>`
                 : ''
             }
+            <div class="client-detail">
+              <span class="client-detail-label">Redirect destination</span>
+              <span class="client-detail-host">${sanitizeHtml(redirectHost)}</span>
+            </div>
             <div class="client-detail">
               <span class="client-detail-label">Redirect URI</span>
               ${redirectUrl}
@@ -671,6 +745,7 @@ ${ADVANCED_SCOPES_CSS}
 
         <div class="radio-group" role="radiogroup" aria-labelledby="templateLegend" aria-describedby="templateHelp">
           <div class="radio-legend" id="templateLegend">Base scopes</div>
+          ${chooseAccessHtml}
           <div class="radio-cards" id="templates"></div>
           ${requestedScopesHtml}
           ${ADVANCED_SCOPES_HTML}
@@ -707,6 +782,9 @@ ${ADVANCED_SCOPES_CSS}
       // The server preselects the matching template, or REQUESTED when the
       // client's scopes match none. Only then is "Requested scopes" offered.
       const INITIAL_TEMPLATE = ${JSON.stringify(initialTemplate)};
+      // False when the client asked for more than it may select for the user: the page then
+      // opens with nothing chosen, and Continue waits for the user to pick.
+      const PRESELECT = ${JSON.stringify(preselect)};
       const SCOPE_NAMES = ${JSON.stringify(Object.fromEntries(Object.entries(scopeDefinitions).map(([k, v]) => [k, v.name]))).replaceAll('<', String.raw`\u003c`)};
 
       const selected = new Set();
@@ -779,13 +857,14 @@ ${ADVANCED_SCOPES_CSS}
             const key = SAVED_PREFIX + button.dataset.name;
             removeSavedTemplate(button.dataset.name);
             renderTemplates();
-            if (activeTemplate === key) applyTemplate(INITIAL_TEMPLATE);
+            if (activeTemplate === key) resetSelection();
             else updateActiveTemplateUI();
           });
         });
       }
 
       function templateScopes(key) {
+        if (!key) return null;
         if (key === REQUESTED) return INITIAL_SCOPES;
         if (key.startsWith(SAVED_PREFIX)) {
           const saved = loadSavedTemplates().find(t => SAVED_PREFIX + t.name === key);
@@ -822,7 +901,9 @@ ${ADVANCED_SCOPES_SCRIPT}
         templatesEl.classList.toggle('overridden', scopesEdited);
         scopesBoxEl.classList.toggle('edited', scopesEdited);
         document.getElementById('advancedScopes').classList.toggle('edited', scopesEdited);
-        if (requestedScopesEl) requestedScopesEl.hidden = scopesEdited || activeTemplate !== REQUESTED;
+        // With nothing chosen yet, the list shows what the client asked for while the user decides.
+        if (requestedScopesEl)
+          requestedScopesEl.hidden = scopesEdited || (activeTemplate !== null && activeTemplate !== REQUESTED);
       }
 
       function renderHiddenInputs() {
@@ -838,11 +919,24 @@ ${ADVANCED_SCOPES_SCRIPT}
         // would reject a scope outside the catalog.
         const edited = withoutRequired([...selected]);
         continueBtn.disabled =
-          selected.size === 0 || (scopesEdited && (edited.length === 0 || edited.some(s => !KNOWN.has(s))));
+          selected.size === 0 ||
+          (!scopesEdited && activeTemplate === null) ||
+          (scopesEdited && (edited.length === 0 || edited.some(s => !KNOWN.has(s))));
+      }
+
+      // The opening state: the client's request, or nothing chosen when it may not be preselected.
+      function resetSelection() {
+        if (PRESELECT) return applyTemplate(INITIAL_TEMPLATE);
+        activeTemplate = null;
+        scopesEdited = false;
+        // Nothing is chosen, so the Advanced box must not keep a previous template's scopes.
+        fillScopesBox([]);
+        updateActiveTemplateUI();
+        recompute();
       }
 
       renderTemplates();
-      applyTemplate(INITIAL_TEMPLATE);
+      resetSelection();
     })();
   </script>
 </body>
