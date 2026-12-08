@@ -110,6 +110,10 @@ export const D1QuerySchema = z.object({
   purpose: z.enum(['query', 'tables']),
   title: z.string(),
   sql: z.string(),
+  /**
+   * A step's note from the agent. On the answer, with a view, what the card shows (shownNote), for ChatGPT's model,
+   * which reads structuredContent too (C-12); the view shows neither.
+   */
   note: z.string().optional(),
   outcome: D1OutcomeSchema
 })
@@ -141,7 +145,7 @@ export const D1_STUDIO_DESCRIPTION_WITHOUT_VIEW = `Run read-only SQL against a D
 
 export const D1_STUDIO_TOOL_CONFIG = {
   title: 'D1 Studio',
-  description: `Run read-only SQL against a D1 database and show the result as a compact, sortable table the user can copy, edit and re-run. Use it instead of d1_query to show the user rows that answer their question. Every call shows the user a new table, so call it once per question, with the query that answers it: look up tables and columns first with d1_query (in Code Mode, execute on the D1 query endpoint), then pass those earlier queries as steps, so the user sees how you got there. Show the answer with this tool even when a lookup already returned the rows. Omit sql to list the tables when the user asks what is in the database. To count the rows of several tables, count each table in its own step (SELECT count(*) FROM t), the last as the answer, not one UNION ALL query: D1 refuses a long compound SELECT (too many terms in compound SELECT). Only reads run: a write (INSERT, UPDATE, DELETE, DDL, transactions, most PRAGMAs) or more than one statement is refused without being sent; use d1_query for those, after the user agrees. The text result holds the first ${MODEL_ROWS} rows; the view shows up to ${MAX_ROWS}.`,
+  description: `Run read-only SQL against a D1 database and show the result as a compact, sortable table the user can copy, edit and re-run. Use it instead of d1_query to show the user rows that answer their question. Every call shows the user a new table, so call it once per question, with the query that answers it: look up tables and columns first with d1_query (in Code Mode, execute on the D1 query endpoint), then pass those earlier queries as steps, so the user sees how you got there. Show the answer with this tool even when a lookup already returned the rows. Omit sql to list the tables when the user asks what is in the database. To count the rows of several tables, count each table in its own step (SELECT count(*) FROM t), the last as the answer, not one UNION ALL query: D1 refuses a long compound SELECT (too many terms in compound SELECT). Only reads run: a write (INSERT, UPDATE, DELETE, DDL, transactions, most PRAGMAs) or more than one statement is refused without being sent; use d1_query for those, after the user agrees. The text result holds the first ${MODEL_ROWS} rows; the view shows up to ${MAX_ROWS}. When the table shows, your reply gives the takeaway, not the rows.`,
   annotations: {
     readOnlyHint: true,
     destructiveHint: false,
