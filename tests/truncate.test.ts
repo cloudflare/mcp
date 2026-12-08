@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { replaceLoneSurrogatesInText } from '../src/lone-surrogates'
 import { stringifyResponse, truncateResponse } from '../src/truncate'
 
 describe('truncateResponse', () => {
@@ -199,6 +200,21 @@ describe('truncateResponse with oversized JSON', () => {
       if (result.includes('--- TRUNCATED ---')) truncated++
     }
     expect(truncated).toBeGreaterThan(30)
+  })
+})
+
+describe('truncateResponse at a surrogate pair', () => {
+  const EMOJI = '\uD83D\uDE00' // 😀, two UTF-16 code units
+  const hasLoneSurrogate = (text: string) => replaceLoneSurrogatesInText(text) !== text
+
+  it('cuts plain text before an emoji rather than through it', () => {
+    // The cap falls between the emoji's two code units.
+    const text = 'x'.repeat(23999) + EMOJI.repeat(1000)
+
+    const result = truncateResponse(text)
+
+    expect(result).toContain('--- TRUNCATED ---')
+    expect(hasLoneSurrogate(result)).toBe(false)
   })
 })
 
