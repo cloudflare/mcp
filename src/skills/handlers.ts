@@ -14,8 +14,6 @@ import { SKILLS_EXTENSION_ID } from './types'
  */
 const SKILLS_CACHE = { ttlMs: 60 * 60 * 1000, cacheScope: 'public' } as const
 
-const CLIENT_DEPENDENT_LIST_CACHE = { ...SKILLS_CACHE, cacheScope: 'private' } as const
-
 /**
  * An MCP App's HTML changes with every deploy, under the same `ui://` URI, and
  * hosts honour the TTL: ChatGPT ran the previous view for the hour skills
@@ -24,6 +22,13 @@ const CLIENT_DEPENDENT_LIST_CACHE = { ...SKILLS_CACHE, cacheScope: 'private' } a
  * re-read of static HTML now and then.
  */
 const APP_VIEW_CACHE = { ttlMs: 5 * 60 * 1000, cacheScope: 'public' } as const
+
+/**
+ * Whether `resources/list` names the `ui://` pages depends on the client, and
+ * which pages it names on the deploy, so it is private and kept as briefly as
+ * the pages themselves.
+ */
+const CLIENT_DEPENDENT_LIST_CACHE = { ...APP_VIEW_CACHE, cacheScope: 'private' } as const
 
 const utf8 = new TextDecoder()
 

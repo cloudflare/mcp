@@ -223,7 +223,7 @@ describe('skills extension with a synced catalog', () => {
       },
       ...MCP_APP_RESOURCES.map((resource) => resource.descriptor)
     ])
-    expect(body.result).toMatchObject({ ttlMs: 3_600_000, cacheScope: 'private' })
+    expect(body.result).toMatchObject({ ttlMs: 300_000, cacheScope: 'private' })
   })
 
   it.each([
