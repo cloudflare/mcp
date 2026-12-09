@@ -182,6 +182,27 @@ export type Run =
   | { readonly status: 'sent'; readonly sql: string }
   | { readonly status: 'failed'; readonly error: string }
 
+/**
+ * What the folded card says under its query about the last Run once the editor is closed (Cancel after a failed
+ * Run, a write sent to the chat), in the reason line's form with its icon (C-03); `undefined` for nothing to say.
+ */
+export function foldedRunLine(
+  run: Run
+): { readonly tone: 'danger' | 'note' | 'quiet'; readonly text: string } | undefined {
+  switch (run.status) {
+    case 'failed':
+      return { tone: 'danger', text: run.error }
+    case 'sent':
+      return { tone: 'note', text: 'Sent to the chat. The agent runs it once you approve.' }
+    case 'running':
+      return { tone: 'quiet', text: 'Running…' }
+    case 'sending':
+      return { tone: 'quiet', text: 'Sending to the chat…' }
+    default:
+      return undefined
+  }
+}
+
 export interface CardState {
   /** The agent's query; immutable. */
   readonly query: D1Query

@@ -72,10 +72,7 @@ export class EventApi {
       const envelope = await this.request(
         listing.pagination === 'paged' ? `${path}?page=${page}&per_page=100` : path
       )
-      const value = listing.collection
-        ? z.record(z.string(), z.unknown()).parse(envelope.result)[listing.collection]
-        : envelope.result
-      const resources = z.array(Resource).parse(value)
+      const resources = z.array(Resource).parse(listed(envelope.result, listing))
       const found = resources.find((resource) => resource.name === name)
       if (resources.filter((resource) => resource.name === name).length > 1) {
         throw new EventApiError(409)
@@ -98,13 +95,30 @@ export class EventApi {
    * briefly share a name while a signing secret rotates.
    */
   async findAll(path: string, name: string): Promise<Array<string>> {
-    const ids: Array<string> = []
+    return (await this.idsByName(path)).get(name) ?? []
+  }
+
+  /** Every resource's id, grouped by name, from one listing. */
+  async idsByName(path: string, listing: Listing = PAGED): Promise<Map<string, Array<string>>> {
+    const ids = new Map<string, Array<string>>()
+    for (const { id, name } of z.array(Resource).parse(await this.list(path, listing))) {
+      if (name !== undefined) {
+        ids.set(name, [...(ids.get(name) ?? []), id])
+      }
+    }
+    return ids
+  }
+
+  async list(path: string, listing: Listing = PAGED): Promise<Array<unknown>> {
+    if (listing.pagination === 'unpaged') {
+      return listed((await this.request(path)).result, listing)
+    }
+    const items: Array<unknown> = []
     for (let page = 1; page <= 100; page++) {
       const envelope = await this.request(`${path}?page=${page}&per_page=100`)
-      const resources = z.array(Resource).parse(envelope.result)
-      ids.push(...resources.filter((resource) => resource.name === name).map(({ id }) => id))
+      items.push(...listed(envelope.result, listing))
       if (!envelope.result_info?.total_pages || page >= envelope.result_info.total_pages) {
-        return ids
+        return items
       }
     }
     throw new EventApiError(503)
@@ -135,6 +149,16 @@ export interface Listing {
 }
 
 const PAGED: Listing = { pagination: 'paged' }
+
+function listed(result: unknown, listing: Listing): Array<unknown> {
+  return z
+    .array(z.unknown())
+    .parse(
+      listing.collection
+        ? z.record(z.string(), z.unknown()).parse(result)[listing.collection]
+        : result
+    )
+}
 
 /** The issue automations list: one unpaginated page under `result.automations`. */
 export const AUTOMATIONS_LISTING: Listing = { pagination: 'unpaged', collection: 'automations' }

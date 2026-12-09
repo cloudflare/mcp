@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { env } from 'cloudflare:workers'
 import type { CallToolResult, McpServer, Tool } from '@modelcontextprotocol/server'
+import { credentialSubject } from '../auth/types'
 import type { AuthProps } from '../auth/types'
 import { USER_AGENT } from '../constants'
 import { withCachedJsonSchema } from '../lib/isolate-json-schema'
@@ -145,13 +146,9 @@ export function feedbackSubmission(
 const PER_CALLER_LIMIT_TEXT =
   'Too much feedback from this user in the last minute. Try again in a minute.'
 
-export function feedbackCallerKey(props: AuthProps): string {
-  return props.type === 'user_token' ? `user:${props.user.id}` : `account:${props.account.id}`
-}
-
 async function withinCallerLimit(props: AuthProps): Promise<boolean> {
   const { success } = await env.FEEDBACK_LIMITER.limit({
-    key: feedbackCallerKey(props)
+    key: credentialSubject(props)
   })
   return success
 }
@@ -173,7 +170,7 @@ export async function feedbackUserHash(key: string, props: AuthProps): Promise<s
   const signature = await crypto.subtle.sign(
     'HMAC',
     hmacKey,
-    encoder.encode(feedbackCallerKey(props))
+    encoder.encode(credentialSubject(props))
   )
   return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, '0')).join(
     ''

@@ -1,4 +1,6 @@
 import { env, exports } from 'cloudflare:workers'
+import { Validator } from '@cfworker/json-schema'
+import type { Schema } from '@cfworker/json-schema'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { fillDays, historyWindows } from '../src/workers-usage-alert/history'
@@ -13,6 +15,7 @@ import {
 import type { Tool } from '@modelcontextprotocol/server'
 import { deriveModel, fitTop, replayEmails, rolling7, type Day } from '../src/threshold-alert/model'
 import { monitorPolicy, WORKERS_REQUESTS_MONITOR } from '../src/threshold-alert/presets'
+import { writeFailureReason } from '../src/threshold-alert/form'
 import { WITH_VIEW_ENDING, WITHOUT_VIEW_ENDING } from '../src/threshold-alert/define'
 import { USAGE_ALERT_TOOL_CONFIG } from '../src/usage-alert/contract'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
@@ -22,6 +25,7 @@ import { connectWithOAuth } from './helpers/oauth'
 import { clearSpec, seedSpec } from './helpers/spec'
 import { server } from './setup/msw'
 import { appHtml } from '../src/workers-usage-alert/app-html.generated'
+import released from './fixtures/usage-alert-output-schema.json'
 
 const ACCOUNT = '023e105f4ecef8ad9ca31a8372d0c353'
 const TOKEN = 'usage-alert-token'
@@ -601,6 +605,46 @@ describe('usage_alert reads', () => {
   })
 })
 
+describe('structuredContent and the released outputSchema (Claude validates against the one it listed)', () => {
+  /** Every error of `schema` for `value`, as Claude Desktop reports them (additionalProperties: false included). */
+  const errorsOf = (schema: unknown, value: unknown) =>
+    new Validator(schema as Schema, '2020-12', false)
+      .validate(value)
+      .errors.map((e) => `${e.instanceLocation} ${e.error}`)
+  const listedSchema = async (mcpApps: boolean) => {
+    const listed = await exports.default.fetch(
+      modernMcpRequest(TOKEN, 'tools/list', {}, { mcpApps })
+    )
+    const tools = ((await parseMcpResult(listed)) as { result: { tools: Tool[] } }).result.tools
+    return tools.find((t) => t.name === 'usage_alert')!.outputSchema
+  }
+
+  it.each([
+    ['with', true],
+    ['without', false]
+  ])(
+    'validates the result %s a view against the released schema and the listed one',
+    async (_, mcpApps) => {
+      // Arrange: the tool as tools/list sends it now.
+      const schema = await listedSchema(mcpApps)
+      mockApi()
+
+      // Act
+      const result = await call({ as_of: AS_OF }, MCP_URL, { mcpApps })
+
+      // Assert: a client that listed the schema before this deploy still accepts the result.
+      expect(result?.isError).toBeUndefined()
+      expect(errorsOf(released, result?.structuredContent)).toEqual([])
+      expect(errorsOf(schema, result?.structuredContent)).toEqual([])
+    }
+  )
+
+  it('lists the released schema: a change must update the fixture, minding clients that cached the old one', async () => {
+    expect(await listedSchema(true)).toEqual(released)
+    expect(await listedSchema(false)).toEqual(released)
+  })
+})
+
 describe.each([
   ['Code Mode', MCP_URL],
   ['direct tools', `${MCP_URL}?codemode=false`]
@@ -921,6 +965,53 @@ describe.each([
     expect(result.status).toBe('unknown')
   })
 
+  it('reads a server’s text-only answers, as main sends them before #470, for the id and a refusal (C-18)', async () => {
+    // A host can keep this view after a deploy, or get it before the server that sends structuredContent.
+    let refuse = false
+    server.use(
+      http.post(`${ALERTING}/policies`, () =>
+        refuse
+          ? HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+              status: 403
+            })
+          : HttpResponse.json(cfSuccess({ id: 'b'.repeat(32) }))
+      )
+    )
+    // The server before #470: the same answer with no structuredContent, whatever this build's server sends.
+    const textOnly: CallTool = async (c) => {
+      const { structuredContent: _dropped, ...text } = await callTool(c)
+      return text
+    }
+
+    expect(await createPolicy(textOnly, ACCOUNT, policy)).toEqual({
+      status: 'done',
+      ref: { id: 'b'.repeat(32) }
+    })
+    refuse = true
+    expect(await createPolicy(textOnly, ACCOUNT, policy)).toMatchObject({
+      status: 'refused',
+      httpStatus: 403
+    })
+  })
+
+  it('creates at a limit typed exactly, never snapped, and the write guard serves it (C-07, C-18)', async () => {
+    // The new view sends what the user typed (523, not 500) to a server that may predate it: the guard takes any
+    // whole limit whose name is the card's own.
+    let sent: unknown
+    server.use(
+      http.post(`${ALERTING}/policies`, async ({ request }) => {
+        sent = await request.json()
+        return HttpResponse.json(cfSuccess({ id: 'c'.repeat(32) }))
+      })
+    )
+    const typed = WORKERS_REQUESTS_MONITOR.policy(ACCOUNT, 523, 'me@example.com')
+
+    const result = await createPolicy(callTool, ACCOUNT, typed)
+
+    expect(result).toEqual({ status: 'done', ref: { id: 'c'.repeat(32) } })
+    expect(sent).toEqual(typed)
+  })
+
   it('creates exactly the policy the App shows, in one call', async () => {
     let sent: unknown
     let posts = 0
@@ -974,6 +1065,134 @@ describe('createPolicy', () => {
     )
 
     expect(result).toEqual({ status: 'unavailable' })
+  })
+
+  // ChatGPT hands a view's tools/call its structuredContent, not the text: the server sends Cloudflare's body
+  // there for an App's own tools (the body, or { status, body } on an error). Each of these failed when the
+  // card read only the text.
+  const chatgpt = (r: Awaited<ReturnType<CallTool>>) => async () => r
+  const ID = 'a'.repeat(32)
+
+  it('reads the new alert’s id from a ChatGPT result with no text, so Save and Undo can name it', async () => {
+    const result = await createPolicy(
+      chatgpt({ structuredContent: cfSuccess({ id: ID, name: 'n' }) }),
+      ACCOUNT,
+      policy
+    )
+    expect(result).toEqual({ status: 'done', ref: { id: ID } })
+  })
+
+  it('reads the id from text with words around the JSON too', async () => {
+    const text = `Created.\n${JSON.stringify(cfSuccess({ id: ID }))}\nDone.`
+    const result = await createPolicy(
+      chatgpt({ content: [{ type: 'text', text }] }),
+      ACCOUNT,
+      policy
+    )
+    expect(result).toEqual({ status: 'done', ref: { id: ID } })
+  })
+
+  it('reads a ChatGPT refusal as refused, with its status and the card’s plain sentence, not as maybe saved', async () => {
+    const result = await createPolicy(
+      chatgpt({
+        isError: true,
+        structuredContent: {
+          status: 403,
+          body: cfError([{ code: 10000, message: 'Authentication error' }])
+        }
+      }),
+      ACCOUNT,
+      policy
+    )
+    expect(result).toMatchObject({ status: 'refused', httpStatus: 403 })
+    expect(writeFailureReason(result.status === 'refused' ? result.error : '')).toBe(
+      'this sign-in can’t change notifications'
+    )
+    const locked = await createPolicy(
+      chatgpt({
+        isError: true,
+        structuredContent: {
+          status: 400,
+          body: { success: false, errors: [{ code: 1, message: 'Policy is locked' }] }
+        }
+      }),
+      ACCOUNT,
+      policy
+    )
+    expect(locked).toMatchObject({ status: 'refused', httpStatus: 400 })
+    expect(writeFailureReason(locked.status === 'refused' ? locked.error : '')).toBe(
+      'Policy is locked'
+    )
+  })
+
+  it('reads a ChatGPT 404 on Undo as already deleted, and a 5xx as no answer', async () => {
+    const gone = await deletePolicy(
+      chatgpt({
+        isError: true,
+        structuredContent: { status: 404, body: { success: false, errors: [] } }
+      }),
+      ACCOUNT,
+      ID
+    )
+    expect(gone).toMatchObject({ status: 'refused', httpStatus: 404 })
+    const outage = await deletePolicy(
+      chatgpt({
+        isError: true,
+        structuredContent: { status: 502, body: { success: false, errors: [] } }
+      }),
+      ACCOUNT,
+      ID
+    )
+    expect(outage.status).toBe('unknown')
+  })
+})
+
+describe('a host that rejects a write for an error result (ChatGPT, C-08)', () => {
+  // A read-only connection's Create: Cloudflare refuses the scope, the server answers an error result with the
+  // step-up challenge, and ChatGPT rejects the view's call with it rather than resolving it with isError.
+  const policy = monitorPolicy(ACCOUNT, 1000, 'me@example.com', 'n')
+  const body = cfError([{ code: 10000, message: 'Authentication error' }])
+  const text = `Cloudflare API error: POST /accounts/${ACCOUNT}/alerting/v3/policies returned HTTP 403.\n\n${JSON.stringify(body)}\n\nThis connection was not granted the Notifications Write scope.`
+  const challenge = { 'mcp/www_authenticate': ['Bearer error="insufficient_scope"'] }
+  /** The SDK's McpError: message and the JSON-RPC error's data. */
+  const mcpError = (message: string, data?: unknown) =>
+    Object.assign(new Error(`MCP error -32603: ${message}`), { code: -32603, data })
+  const rejecting = (error: unknown) => () => Promise.reject(error)
+
+  it.each([
+    [
+      'the result as data',
+      mcpError('Tool call failed', {
+        isError: true,
+        content: [{ type: 'text', text }],
+        _meta: challenge
+      })
+    ],
+    ['the server’s { status, body } as data', mcpError('Tool call failed', { status: 403, body })],
+    [
+      'the result nested in data',
+      mcpError('Tool call failed', { result: { isError: true, content: [{ type: 'text', text }] } })
+    ],
+    ['the result’s text as the message', mcpError(text)],
+    [
+      'only the step-up challenge',
+      mcpError('Tool call failed', { isError: true, content: [], _meta: challenge })
+    ],
+    ['insufficient_scope named in the message', mcpError('insufficient_scope: Notifications Write')]
+  ])(
+    'reads a scope refusal from %s as refused, with the plain sentence, not as maybe saved',
+    async (_, error) => {
+      const result = await createPolicy(rejecting(error), ACCOUNT, policy)
+      expect(result).toMatchObject({ status: 'refused', httpStatus: 403 })
+      expect(writeFailureReason(result.status === 'refused' ? result.error : '')).toBe(
+        'this sign-in can’t change notifications'
+      )
+    }
+  )
+
+  it('still reads a rejection with no answer as no answer: the alert may have been made', async () => {
+    const result = await createPolicy(rejecting(mcpError('Internal error')), ACCOUNT, policy)
+    expect(result.status).toBe('unknown')
   })
 })
 

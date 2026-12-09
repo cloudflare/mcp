@@ -1,4 +1,5 @@
 import type { App } from '@modelcontextprotocol/ext-apps'
+import { z } from 'zod'
 import { readBlocks } from './blocks'
 import { MAX_ROWS } from '../contract'
 import type { D1Cell, D1Outcome, D1StudioResult } from '../contract'
@@ -59,11 +60,11 @@ const textOf = (r: { content: Array<{ type: string; text?: string }> }) =>
   r.content.flatMap((c) => (c.type === 'text' && c.text ? [c.text] : [])).join('\n')
 
 /**
- * Run one read through the host with `d1_raw`. A SQL error is an outcome;
- * anything the host or server refused rejects, so the card shows it as a
- * failed run, not as D1's answer.
+ * Run one read through the host with `d1_raw`. Any error result is a failed
+ * outcome, D1's reason when the result carries it; only what never reached
+ * the server rejects.
  *
- * @throws {Error} when the statement isn't a read (never sent), the host fails, or the server refuses.
+ * @throws {Error} when the statement isn't a read (never sent), the host fails or times out, or a success carries no body.
  */
 export async function runRead(
   app: App,
@@ -86,6 +87,12 @@ export async function runRead(
       { signal, timeout: READ_TIMEOUT_MS }
     )
     .catch((error: unknown) => {
+      // ChatGPT rejects a view's tools/call whose result is an error, rather than resolving it with isError
+      // (C-02): the result, or its text, rides on the rejection, so a SQL error still reads as D1's.
+      const carried = signal?.aborted ? undefined : rejectedResult(error)
+      if (carried) {
+        return carried
+      }
       // The SDK's "Request timed out", in the view's words; an abort (Revert, a newer read) stays as it is.
       if (
         !signal?.aborted &&
@@ -97,30 +104,104 @@ export async function runRead(
       throw signal?.aborted ? error : new Error(HOST_FAILED, { cause: error })
     })
   const text = textOf(r)
+  // D1's body from structuredContent, where the server puts it for a view (ChatGPT hands a view only that),
+  // else from the text (Claude, Codex): the whole text, or the JSON block in it.
+  const structured = r.structuredContent
   if (!r.isError) {
-    const body = parseJson(text)
+    const body = structured ?? jsonIn(text)
     if (body === undefined) {
-      throw new Error('D1 returned an unexpected response.')
+      throw new Error(UNEXPECTED)
     }
     return rawOutcome(200, body)
   }
-  // A SQL error is a tool error: `Cloudflare API error: POST … returned HTTP 400.`, a blank line, then D1's
-  // body. A refusal's paragraphs explain it instead, so it stays the host's error.
-  const status = Number(text.match(/returned HTTP (\d{3})/)?.[1])
-  const body = parseJson(text.split('\n\n')[1])
-  if (status === 400 && body !== undefined) {
-    const outcome = rawOutcome(status, body)
-    if (outcome.status === 'failed') {
+  return failedRead(r, text)
+}
+
+/**
+ * A failed read, always as an outcome, so the card records a failed run and drops the rows it held, even when
+ * all that is left of the reason is "The query failed." (C-21). A SQL error is a tool error:
+ * `Cloudflare API error: POST … returned HTTP 400.`, a blank line, then D1's body, and for a view
+ * `{ status, body }` as structuredContent. ChatGPT hands a view an error result without its structuredContent
+ * and with other text, so D1's body is looked for wherever the result carries it: structuredContent at any
+ * depth, or JSON anywhere in the text.
+ */
+function failedRead(r: { structuredContent?: unknown }, text: string): D1Outcome {
+  const found = d1ErrorIn(r.structuredContent) ?? d1ErrorInText(text)
+  const said = Number(text.match(/returned HTTP (\d{3})/)?.[1])
+  // Another status's body is Cloudflare refusing the request (a 403's Authentication error), which the
+  // explanation below says better than D1's envelope does.
+  const status = found?.status ?? (Number.isNaN(said) ? 400 : said)
+  if (found && status === 400) {
+    const outcome = rawOutcome(status, found.body)
+    if (outcome.status === 'failed' && outcome.error !== UNEXPECTED) {
       return outcome
     }
   }
   // The server's cap on what an App reads (MAX_READ_BYTES), in D1's terms: what to change in the query.
   if (/^The response was larger than \d+ MB, the most an App reads\./.test(text)) {
-    throw new Error('D1 answered more than 1 MB. Add a LIMIT or select fewer columns.')
+    return {
+      status: 'failed',
+      error: 'D1 answered more than 1 MB. Add a LIMIT or select fewer columns.'
+    }
   }
-  // The server's error is written for the model (the request, Cloudflare's JSON): the view says it plainly.
-  throw new Error(errorSentence(text).text)
+  // The server's error is written for the model (the request, Cloudflare's JSON): the view says it plainly,
+  // from its first paragraph that is neither JSON nor the `returned HTTP nnn` line when the whole text gives
+  // no more than "The query failed."
+  const whole = errorSentence(text)
+  const reason = text
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .find((p) => p && !/^[{[]/.test(p) && !/returned HTTP \d{3}/.test(p))
+  return {
+    status: 'failed',
+    error: whole.text === QUERY_FAILED && reason ? errorSentence(reason).text : whole.text
+  }
 }
+
+const UNEXPECTED = 'D1 returned an unexpected response.'
+const QUERY_FAILED = 'The query failed.'
+
+/** D1's failed answer at most six levels into `value`: the server's `{ status, body }`, or D1's envelope. */
+function d1ErrorIn(value: unknown, depth = 0): { status?: number; body: unknown } | undefined {
+  // A result serialised whole carries the server's text as a string inside it.
+  if (typeof value === 'string' && depth > 0 && depth <= 6) {
+    return d1ErrorInText(value, depth)
+  }
+  if (value === null || typeof value !== 'object' || depth > 6) {
+    return undefined
+  }
+  const answered = ErrorAnswer.safeParse(value)
+  if (answered.success) {
+    return answered.data
+  }
+  if (D1Failure.safeParse(value).success) {
+    return { body: value }
+  }
+  for (const inner of Object.values(value)) {
+    const found = d1ErrorIn(inner, depth + 1)
+    if (found) {
+      return found
+    }
+  }
+  return undefined
+}
+
+/** D1's failed answer in JSON anywhere in `text`: all of it, a paragraph, or the `{…}` block in either. */
+function d1ErrorInText(text: string, depth = 0): ReturnType<typeof d1ErrorIn> {
+  for (const part of [text, ...text.split(/\n\s*\n/)]) {
+    const found = d1ErrorIn(jsonIn(part), depth + 1)
+    if (found) {
+      return found
+    }
+  }
+  return undefined
+}
+
+/** D1's envelope for a failed query: `success: false` and at least one error with a message. */
+const D1Failure = z.object({
+  success: z.literal(false),
+  errors: z.array(z.object({ message: z.string() })).nonempty()
+})
 
 /**
  * The SQL that reads `limit` rows of `sql`'s result from `offset`, sorted by
@@ -259,6 +340,89 @@ export async function readSlice(
     throw new Error(outcome.error)
   }
   return outcome.rows
+}
+
+/** Where a host may nest the result on a rejection's `data`. */
+const NestedResult = z
+  .object({
+    result: z.unknown(),
+    toolResult: z.unknown(),
+    call_tool_result: z.unknown(),
+    mcp_tool_result: z.unknown()
+  })
+  .partial()
+
+/** What a rejected call can carry: a tool result, or the server's `{ status, body }`. */
+const CarriedResult = z.object({
+  content: z.array(z.object({ type: z.string(), text: z.string().optional() })).optional(),
+  structuredContent: z.unknown().optional()
+})
+
+/**
+ * The error result a host put on a rejected tools/call (the SDK's McpError: `message`, and `data` from the
+ * JSON-RPC error): the result itself or nested under a key, the server's `{ status, body }`, or the result's
+ * text as the message. `undefined` when it carries none of D1's answer: a timeout, the host's own failure.
+ */
+function rejectedResult(
+  error: unknown
+):
+  | { isError: true; content: Array<{ type: 'text'; text: string }>; structuredContent?: unknown }
+  | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined
+  }
+  const data: unknown = 'data' in error ? error.data : undefined
+  const keys = NestedResult.safeParse(data)
+  const nested = keys.success
+    ? [
+        data,
+        keys.data.result,
+        keys.data.toolResult,
+        keys.data.call_tool_result,
+        keys.data.mcp_tool_result
+      ]
+    : []
+  for (const candidate of nested) {
+    if (ErrorAnswer.safeParse(candidate).success) {
+      return { isError: true, content: [], structuredContent: candidate }
+    }
+    const result = CarriedResult.safeParse(candidate)
+    if (
+      result.success &&
+      (result.data.content?.length || result.data.structuredContent !== undefined)
+    ) {
+      const text = textOf({ content: result.data.content ?? [] })
+      return {
+        isError: true,
+        content: text ? [{ type: 'text', text }] : [],
+        ...(result.data.structuredContent !== undefined && {
+          structuredContent: result.data.structuredContent
+        })
+      }
+    }
+  }
+  const message = error instanceof Error ? error.message.replace(/^MCP error -?\d+:\s*/, '') : ''
+  return /returned HTTP \d{3}/.test(message)
+    ? { isError: true, content: [{ type: 'text', text: message }] }
+    : undefined
+}
+
+/** The server's `{ status, body }` for a view's failed call; rawOutcome parses the body. */
+const ErrorAnswer = z.object({ status: z.number().int(), body: z.unknown() })
+
+/**
+ * The JSON in a result's text: all of it, or the one `{…}` block in it when a host or the server put words
+ * around it.
+ */
+// oxlint-disable-next-line quality/no-unknown-returns -- Every caller hands the body to rawOutcome, which parses it.
+function jsonIn(text: string | undefined): unknown {
+  const whole = parseJson(text)
+  if (whole !== undefined || !text) {
+    return whole
+  }
+  const from = text.indexOf('{')
+  const to = text.lastIndexOf('}')
+  return from >= 0 && to > from ? parseJson(text.slice(from, to + 1)) : undefined
 }
 
 // oxlint-disable-next-line quality/no-unknown-returns -- Every caller hands the body to rawOutcome, which parses it.

@@ -273,8 +273,9 @@ export function Console({
       aria-label={`D1 Studio: ${result.answer.title}`}
     >
       <header className="cx-head">
+        {/* The open query's title, as the history and the editor below it say which query it is (C-04). */}
         <h1 className="cx-title">
-          <span title={result.answer.title}>{result.answer.title}</span>
+          <span title={entry.query.title}>{entry.query.title}</span>
         </h1>
         <span className="dq-grow" />
         <span className="cx-db">

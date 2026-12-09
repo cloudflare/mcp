@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
+  afterAddressEnter,
   afterCreate,
   afterSave,
   afterUndo,
   buttonLabel,
   handoffOf,
   hintFor,
+  limitForm,
+  limitToSend,
   undoFailureLine,
   readFailure,
   unconfirmedNote,
@@ -13,7 +16,7 @@ import {
 } from '../src/threshold-alert/form'
 import type { Phase, WriteContext } from '../src/threshold-alert/form'
 import { isPresetWrite } from '../src/threshold-alert/write-guard'
-import { LIMIT_TEXT_MAX, parseLimitText } from '../src/threshold-alert/limit-text'
+import { LIMIT_TEXT_MAX, parseLimitText, placeTypedLimit } from '../src/threshold-alert/limit-text'
 import { policyNumber } from '../src/threshold-alert/units'
 import {
   PRESETS,
@@ -22,7 +25,7 @@ import {
   WORKERS_REQUESTS_MONITOR,
   monitorPolicy
 } from '../src/threshold-alert/presets'
-import { deriveModel, typicalPeriod } from '../src/threshold-alert/model'
+import { ROLLING_7_DAYS, deriveModel, typicalPeriod } from '../src/threshold-alert/model'
 import type { Day } from '../src/threshold-alert/model'
 
 const ACCOUNT = '023e105f4ecef8ad9ca31a8372d0c353'
@@ -534,5 +537,77 @@ describe('the typical period', () => {
     const m = deriveModel(days, '2026-11-19', { kind: 'month' })
     expect(m.typical).not.toBeNull()
     expect(m.typical!).toBeLessThanOrEqual(m.peak)
+  })
+})
+
+describe('limitForm (C-23: "tell me a number in chat" must lead somewhere)', () => {
+  it('lets a card with no history create at a number the user gave, named in chat or typed', () => {
+    expect(limitForm('empty', true)).toEqual({ usable: true, needsNumber: false })
+  })
+
+  it('keeps the form usable with no history and no number, so Create asks for one rather than doing nothing', () => {
+    expect(limitForm('empty', false)).toEqual({ usable: true, needsNumber: true })
+  })
+
+  it("always has a number on the chart: the suggested line or the user's", () => {
+    expect(limitForm('chart', false)).toEqual({ usable: true, needsNumber: false })
+    expect(limitForm('chart', true)).toEqual({ usable: true, needsNumber: false })
+  })
+
+  it.each(['loading', 'error', 'unavailable'])('has no form to use while %s', (view) => {
+    expect(limitForm(view, true)).toEqual({ usable: false, needsNumber: false })
+  })
+})
+
+describe('limitToSend (C-23b: Create sends what the limit field says)', () => {
+  const place = (text: string) => {
+    const n = Number(text)
+    return Number.isInteger(n) && n > 0
+      ? ({ ok: true, value: n } as const)
+      : ({ ok: false, reason: 'unreadable' } as const)
+  }
+
+  it('asks for a number when a pre-filled field is cleared, as an untouched empty one does', () => {
+    expect(limitToSend('', false, place)).toEqual({ send: 'none', why: 'empty' })
+    expect(limitToSend('   ', false, place)).toEqual({ send: 'none', why: 'empty' })
+    expect(limitToSend(null, true, place)).toEqual({ send: 'none', why: 'empty' })
+  })
+
+  it('never sends the line’s old number for text the field can’t place', () => {
+    expect(limitToSend('abc', false, place)).toEqual({ send: 'none', why: 'unplaceable' })
+  })
+
+  it('sends nothing for a number followed by other words, though the line may have moved to the number first', () => {
+    const days = Array.from({ length: 28 }, (_, i): [string, number] => [
+      new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(0, 10),
+      100
+    ])
+    const week = deriveModel(days, '2026-11-29', ROLLING_7_DAYS)
+    const real = (text: string) => placeTypedLimit(parseLimitText(text, 'count'), week)
+    expect(limitToSend('523 list my alerts', false, real)).toEqual({
+      send: 'none',
+      why: 'unplaceable'
+    })
+    expect(limitToSend('523', false, real)).toEqual({ send: 'typed', value: 523 })
+  })
+
+  it('sends a number typed and not yet placed, as typed', () => {
+    expect(limitToSend('523', false, place)).toEqual({ send: 'typed', value: 523 })
+  })
+
+  it('sends the line’s number while the field shows it', () => {
+    expect(limitToSend(null, false, place)).toEqual({ send: 'line' })
+  })
+})
+
+describe('afterAddressEnter (C-23j: a stray Return never writes)', () => {
+  it('moves to the Create button once the address reads as one', () => {
+    expect(afterAddressEnter('me@example.com')).toBe('create')
+    expect(afterAddressEnter('  me@example.com ')).toBe('create')
+  })
+
+  it('stays in the field, which then says why, for an address that isn’t one', () => {
+    expect(afterAddressEnter('')).toBe('address')
+    expect(afterAddressEnter('me@example')).toBe('address')
   })
 })

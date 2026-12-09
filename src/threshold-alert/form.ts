@@ -8,6 +8,7 @@
  * made, so the card and the model never say it wasn't.
  */
 import type { WriteResult } from './create'
+import type { TypedLimit } from './limit-text'
 import type { PresetAction, SettingRef, ThresholdAlertPreset } from './presets'
 
 /** Which write a failed or unanswered click was. */
@@ -58,6 +59,61 @@ export interface UndoFailure {
 export const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 
 export const EDITING: Phase = { kind: 'editing' }
+
+/**
+ * Where Enter in the address field goes: to the Create button once the address reads as one, else it stays and
+ * says why. It never writes: a stray Return made a real write on staging (C-23j), so every write takes a click,
+ * or Space or Enter on the button itself.
+ */
+export function afterAddressEnter(address: string): 'create' | 'address' {
+  return EMAIL.test(address.trim()) ? 'create' : 'address'
+}
+
+/** What Create sends as the limit: the line's, the number in the field, or nothing yet and why. */
+export type LimitToSend =
+  | { readonly send: 'line' }
+  | { readonly send: 'typed'; readonly value: number }
+  | { readonly send: 'none'; readonly why: 'empty' | 'unplaceable' }
+
+/**
+ * What Create sends as the limit, from the limit field's text (`null` while it shows the line's value). Create
+ * sends what the field says, never a number it no longer shows (C-23b): a field left empty or blank asks for a
+ * number, as a card with no history does before one is given, whatever the line held before. A number the field
+ * reads is sent as typed, even before typing pauses long enough to move the line. Text it can't place is kept,
+ * and says why.
+ */
+export function limitToSend(
+  text: string | null,
+  needsNumber: boolean,
+  place: (text: string) => TypedLimit
+): LimitToSend {
+  if (text === null) {
+    return needsNumber ? { send: 'none', why: 'empty' } : { send: 'line' }
+  }
+  if (text.trim() === '') {
+    return { send: 'none', why: 'empty' }
+  }
+  const placed = place(text)
+  return placed.ok ? { send: 'typed', value: placed.value } : { send: 'none', why: 'unplaceable' }
+}
+
+/**
+ * Whether the card's form (the limit, the address and its button) can be used, and whether it still waits for a
+ * number, from what the card shows and whether the user gave the limit (C-23). With a chart the line always holds
+ * one. With no history there's no suggestion, and the card says "tell me a number in chat": a number named there, or
+ * typed, is created as given, and until there is one the button asks for it instead of doing nothing. A card that
+ * is loading, failed or can't create has no form to use.
+ */
+export function limitForm(
+  view: string,
+  userSet: boolean
+): { usable: boolean; needsNumber: boolean } {
+  return view === 'chart'
+    ? { usable: true, needsNumber: false }
+    : view === 'empty'
+      ? { usable: true, needsNumber: !userSet }
+      : { usable: false, needsNumber: false }
+}
 
 /**
  * How Create reaches Cloudflare in this host: the App writes it (`server`),

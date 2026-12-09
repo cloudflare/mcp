@@ -272,6 +272,27 @@ describe('MCP 2026-07-28 stateless handler', () => {
     ])
   })
 
+  it.each([
+    { method: 'tools/list', url: MCP_URL },
+    { method: 'tools/list', url: `${MCP_URL}?codemode=false` },
+    { method: 'server/discover', url: MCP_URL },
+    { method: 'server/discover', url: `${MCP_URL}?codemode=false` }
+  ])('lets one client reuse $method for five minutes ($url)', async ({ method, url }) => {
+    const response = await exports.default.fetch(modernMcpRequest(API_TOKEN, method, {}, { url }))
+    const body = (await response.json()) as { result?: Record<string, unknown> }
+
+    expect(body.result).toMatchObject({ ttlMs: 300_000, cacheScope: 'private' })
+  })
+
+  it('sends no cache fields to a 2025-era tools/list', async () => {
+    const response = await exports.default.fetch(mcpToolListRequest(API_TOKEN))
+    const body = (await response.json()) as { result?: Record<string, unknown> }
+
+    expect(body.result).toHaveProperty('tools')
+    expect(body.result).not.toHaveProperty('ttlMs')
+    expect(body.result).not.toHaveProperty('cacheScope')
+  })
+
   it('serves a modern Code Mode tools/call', async () => {
     server.use(
       http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/tokens/verify`, () =>

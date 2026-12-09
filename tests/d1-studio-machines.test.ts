@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { HOST_FAILED } from '../src/d1-studio/app/error-text'
 import type { D1Outcome, D1Query } from '../src/d1-studio/contract'
 import {
   arrivalRows,
   fitColumns,
+  flexColumn,
+  foldsToPeek,
   nextPeek,
   noRowsLine,
   serializeRows
@@ -16,6 +19,7 @@ import {
   cardReducer,
   compareOutcomes,
   copyReducer,
+  foldedRunLine,
   foundWords,
   heldRows,
   initialCard,
@@ -183,6 +187,51 @@ describe('noRowsLine', () => {
     expect(noRowsLine(1204)).toBe('No rows matched (1,204 read).')
     expect(noRowsLine(0)).toBe('No rows matched.')
     expect(noRowsLine(null)).toBe('No rows matched.')
+  })
+})
+
+describe('foldsToPeek (C-01: folding in ChatGPT leaves no blank band)', () => {
+  it('shows the first rows when the folded card would be under ChatGPT’s 200 px frame', () => {
+    expect(foldsToPeek(130, 200, 4)).toBe(true)
+  })
+
+  it('folds to the SQL where the host has no least frame (Claude, fullscreen)', () => {
+    expect(foldsToPeek(130, 0, 4)).toBe(false)
+  })
+
+  it('folds to the SQL when the folded card already clears 200 px', () => {
+    expect(foldsToPeek(212, 200, 4)).toBe(false)
+  })
+
+  it('folds as before for one or two rows, which leave nothing behind "Show … more rows"', () => {
+    expect(foldsToPeek(130, 200, 2)).toBe(false)
+  })
+})
+
+describe('foldedRunLine (C-03: the line under a folded query)', () => {
+  it('keeps a failed Run’s error after Cancel, in the danger tone', () => {
+    expect(foldedRunLine({ status: 'failed', error: 'no such column: nope' })).toEqual({
+      tone: 'danger',
+      text: 'no such column: nope'
+    })
+  })
+
+  it('says a write went to the chat', () => {
+    expect(foldedRunLine({ status: 'sent', sql: 'DELETE FROM t' })?.tone).toBe('note')
+  })
+
+  it('says nothing when there was no Run', () => {
+    expect(foldedRunLine({ status: 'idle' })).toBeUndefined()
+  })
+})
+
+describe('flexColumn (C-05: a numbers-only table keeps its widths)', () => {
+  it('gives way on the first text column', () => {
+    expect(flexColumn(3, [[1, 'runs', 'x']])).toBe(1)
+  })
+
+  it('has none for a one-column count, so the spacer takes the rest and the number stays under its name', () => {
+    expect(flexColumn(1, [[8]])).toBe(-1)
   })
 })
 
@@ -833,6 +882,133 @@ describe('the console’s schema read', () => {
 })
 
 describe('runRead', () => {
+  const database = { accountId: 'a', id: 'd', name: 'bench' }
+  const answer = (r: object) =>
+    ({ callServerTool: () => Promise.resolve(r) }) as unknown as Parameters<typeof runRead>[0]
+  const d1Rows = {
+    success: true,
+    errors: [],
+    result: [
+      { results: { columns: ['id'], rows: [[1], [2]] }, meta: { duration: 1 }, success: true }
+    ]
+  }
+
+  it('reads D1’s body from structuredContent when the host passes no text (ChatGPT)', async () => {
+    const o = await runRead(
+      answer({ content: [], structuredContent: d1Rows }),
+      database,
+      'SELECT id FROM runs'
+    )
+    expect(o.status === 'rows' && o.rows).toEqual([[1], [2]])
+  })
+
+  describe('a server from before #470, which sends the body only as text (a view newer than its server, C-18)', () => {
+    it('reads the rows from the text', async () => {
+      const o = await runRead(
+        answer({ content: [{ type: 'text', text: JSON.stringify(d1Rows) }] }),
+        database,
+        'SELECT id FROM runs'
+      )
+      expect(o.status === 'rows' && o.rows).toEqual([[1], [2]])
+    })
+
+    it('reads a SQL error from the text', async () => {
+      const body = {
+        success: false,
+        errors: [{ code: 7500, message: 'no such column: nope: SQLITE_ERROR' }],
+        result: []
+      }
+      const text = `Cloudflare API error: POST /accounts/a/d1/database/d/raw returned HTTP 400.\n\n${JSON.stringify(body)}`
+      const o = await runRead(
+        answer({ isError: true, content: [{ type: 'text', text }] }),
+        database,
+        'SELECT nope FROM runs'
+      )
+      expect(o.status === 'failed' && o.error).toBe('no such column: nope')
+    })
+  })
+
+  it('reads the JSON block when the text has words around it', async () => {
+    const text = `Here is the result:\n${JSON.stringify(d1Rows)}\n\nRate limit: 1199 left.`
+    const o = await runRead(
+      answer({ content: [{ type: 'text', text }] }),
+      database,
+      'SELECT id FROM runs'
+    )
+    expect(o.status === 'rows' && o.rows).toEqual([[1], [2]])
+  })
+
+  it('reads a SQL error from structuredContent when the host passes no text (ChatGPT)', async () => {
+    const o = await runRead(
+      answer({
+        isError: true,
+        content: [],
+        structuredContent: {
+          status: 400,
+          body: {
+            success: false,
+            errors: [{ code: 7500, message: 'no such table: nope: SQLITE_ERROR' }],
+            result: []
+          }
+        }
+      }),
+      database,
+      'SELECT * FROM nope'
+    )
+    expect(o.status === 'failed' && o.error).toBe('no such table: nope')
+  })
+
+  describe('a host that rejects the call for an error result (ChatGPT, C-02)', () => {
+    const d1Error = {
+      success: false,
+      errors: [{ code: 7500, message: 'no such column: nope: SQLITE_ERROR' }],
+      result: []
+    }
+    const toolText = `Cloudflare API error: POST /accounts/a/d1/database/d/raw returned HTTP 400.\n\n${JSON.stringify(d1Error)}`
+    const rejecting = (error: unknown) =>
+      ({ callServerTool: () => Promise.reject(error) }) as unknown as Parameters<typeof runRead>[0]
+    /** The SDK's McpError: message and the JSON-RPC error's data. */
+    const mcpError = (message: string, data?: unknown) =>
+      Object.assign(new Error(`MCP error -32603: ${message}`), { code: -32603, data })
+
+    it.each([
+      [
+        'the server’s { status, body } as data',
+        mcpError('Tool call failed', { status: 400, body: d1Error })
+      ],
+      [
+        'the result as data',
+        mcpError('Tool call failed', {
+          isError: true,
+          content: [],
+          structuredContent: { status: 400, body: d1Error }
+        })
+      ],
+      [
+        'the result nested in data',
+        mcpError('Tool call failed', {
+          result: { isError: true, content: [{ type: 'text', text: toolText }] }
+        })
+      ],
+      ['the result’s text as the message', mcpError(toolText)]
+    ])('reads D1’s error from %s', async (_, error) => {
+      const o = await runRead(rejecting(error), database, 'SELECT nope FROM runs')
+      expect(o.status === 'failed' && o.error).toBe('no such column: nope')
+    })
+
+    it('still says the host failed when the rejection carries no answer', async () => {
+      await expect(
+        runRead(rejecting(mcpError('Internal error')), database, 'SELECT 1')
+      ).rejects.toThrow(HOST_FAILED)
+    })
+  })
+
+  it('says plainly when neither carries D1’s body', async () => {
+    await expect(
+      runRead(answer({ content: [{ type: 'text', text: 'done' }] }), database, 'SELECT 1')
+    ).rejects.toThrow('D1 returned an unexpected response.')
+  })
+
   it('says the server’s 1 MB App cap in D1’s terms: what to change in the query', async () => {
     // Arrange
     const app = {
@@ -850,9 +1026,119 @@ describe('runRead', () => {
     const read = runRead(app, database, 'SELECT * FROM events')
 
     // Assert
-    await expect(read).rejects.toThrow(
-      'D1 answered more than 1 MB. Add a LIMIT or select fewer columns.'
-    )
+    await expect(read).resolves.toEqual({
+      status: 'failed',
+      error: 'D1 answered more than 1 MB. Add a LIMIT or select fewer columns.'
+    })
+  })
+
+  describe('an error result without the server’s structuredContent and its text (ChatGPT, C-21)', () => {
+    const d1Error = {
+      success: false,
+      errors: [{ code: 7500, message: 'no such column: nope: SQLITE_ERROR' }],
+      result: []
+    }
+    const serverText = `Cloudflare API error: POST /accounts/a/d1/database/d/raw returned HTTP 400.\n\n${JSON.stringify(d1Error)}`
+    const failed = (r: object) =>
+      runRead(answer({ isError: true, ...r }), database, 'SELECT nope FROM runs')
+
+    it.each([
+      ['the server’s text, structuredContent dropped', [{ type: 'text', text: serverText }]],
+      [
+        'the dropped structuredContent as JSON text',
+        [{ type: 'text', text: JSON.stringify({ status: 400, body: d1Error }) }]
+      ],
+      ['D1’s envelope as the text', [{ type: 'text', text: JSON.stringify(d1Error) }]],
+      [
+        'the whole result as JSON text',
+        [
+          {
+            type: 'text',
+            text: JSON.stringify({ isError: true, content: [{ type: 'text', text: serverText }] })
+          }
+        ]
+      ],
+      [
+        'a host’s words around the body',
+        [{ type: 'text', text: `Error calling tool d1_raw: ${JSON.stringify(d1Error)}` }]
+      ]
+    ])('reads D1’s reason from %s', async (_, content) => {
+      // Act
+      const o = await failed({ content })
+
+      // Assert
+      expect(o).toMatchObject({ status: 'failed', error: 'no such column: nope' })
+    })
+
+    it('reads D1’s reason from structuredContent nested a level down', async () => {
+      // Act
+      const o = await failed({
+        content: [],
+        structuredContent: { result: { status: 400, body: d1Error } }
+      })
+
+      // Assert
+      expect(o).toMatchObject({ status: 'failed', error: 'no such column: nope' })
+    })
+
+    it.each([
+      ['no text', [], 'The query failed.'],
+      ['empty text', [{ type: 'text', text: '' }], 'The query failed.'],
+      [
+        'JSON that isn’t D1’s',
+        [{ type: 'text', text: '{"error":"tool_error"}' }],
+        'The query failed.'
+      ],
+      [
+        'JSON, then a sentence',
+        [{ type: 'text', text: '{"x":1}\n\nThe database is busy.' }],
+        'The database is busy.'
+      ]
+    ])('is still a failed run, not a throw, with %s', async (_, content, error) => {
+      // Act
+      const o = await failed({ content })
+
+      // Assert
+      expect(o).toEqual({ status: 'failed', error })
+    })
+
+    it('makes the console’s Run a failed run, through the EXPLAIN fallback too', async () => {
+      // Arrange
+      const app = answer({ isError: true, content: [{ type: 'text', text: '' }] })
+
+      // Act
+      const o = await runViewRead(app, database, 'SELECT nope FROM runs')
+
+      // Assert
+      expect(o).toEqual({ status: 'failed', error: 'The query failed.' })
+    })
+
+    it('reads the server’s answer to a SQL error, a result with D1’s envelope, as a failed run (C-21b)', async () => {
+      // Arrange: the server answers D1's 400 for a view as a result, which ChatGPT passes on, structuredContent only.
+      const app = answer({ content: [], structuredContent: { ...d1Error, result: null } })
+
+      // Act
+      const read = await runRead(app, database, 'SELECT nope FROM runs')
+      const viewRead = await runViewRead(app, database, 'SELECT nope FROM runs')
+
+      // Assert
+      expect(read).toMatchObject({ status: 'failed', error: 'no such column: nope' })
+      expect(viewRead).toMatchObject({ status: 'failed', error: 'no such column: nope' })
+    })
+
+    it('keeps a refusal as Cloudflare’s refusal, not D1’s envelope', async () => {
+      // Arrange
+      const text = `Cloudflare API error: POST /accounts/a/d1/database/d/raw returned HTTP 403.\n\n${JSON.stringify({ success: false, errors: [{ code: 10000, message: 'Authentication error' }] })}`
+
+      // Act
+      const o = await failed({ content: [{ type: 'text', text }] })
+
+      // Assert
+      expect(o).toEqual({
+        status: 'failed',
+        error: 'Authentication error. This sign-in isn’t allowed to do that.'
+      })
+    })
   })
 })
 

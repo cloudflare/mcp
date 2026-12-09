@@ -5,6 +5,8 @@ import {
   AuthUser,
   MetricsEventIndexId,
   MetricsError,
+  McpEventsCall,
+  McpEventsCallback,
   MetricsTracker,
   ResponseSchemaMismatch,
   ToolCall,
@@ -331,6 +333,172 @@ describe('ResponseSchemaMismatch', () => {
     expect(dp.blobs?.[8]).toBe('default')
     expect(dp.blobs?.[12]).toBeNull()
     expect(dp.doubles).toEqual([0, 500, 1, 1, 0])
+  })
+})
+
+function slots(dp: AnalyticsEngineDataPoint) {
+  return Object.fromEntries([
+    ...(dp.blobs ?? []).map((value, i) => [`blob${i + 1}`, value]),
+    ...(dp.doubles ?? []).map((value, i) => [`double${i + 1}`, value])
+  ])
+}
+
+describe('McpEventsCall', () => {
+  const client = {
+    name: 'codex',
+    version: '1.2.0',
+    userAgent: 'codex/1.2.0',
+    protocol: '2026-07-28',
+    mode: 'direct',
+    connection: 'oauth'
+  } as const
+
+  function dataPoint(call: ConstructorParameters<typeof McpEventsCall>[0]) {
+    const event = new McpEventsCall(call)
+    event.serverInfo = SERVER_INFO
+    return event.toDataPoint()
+  }
+
+  it('puts a successful subscribe in the tool_call slots, with the event name last', () => {
+    const dp = dataPoint({
+      userId: 'user-1',
+      method: 'events/subscribe',
+      client,
+      eventName: 'cloudflare.alert.workers_observability_real_time_issue'
+    })
+
+    expect(dp.indexes).toEqual(['mcp_events_call'])
+    expect(slots(dp)).toEqual({
+      blob1: 'cloudflare-api',
+      blob2: '0.1.0',
+      blob3: 'user-1',
+      blob4: 'events/subscribe',
+      blob5: 'codex',
+      blob6: '1.2.0',
+      blob7: 'codex/1.2.0',
+      blob8: '2026-07-28',
+      blob9: 'direct',
+      blob10: 'oauth',
+      blob11: null,
+      blob12: null,
+      blob13: 'cloudflare.alert.workers_observability_real_time_issue',
+      double1: 0,
+      double2: 0
+    })
+  })
+
+  it('fills the client slots with nulls when there is no client, and names no event for a list', () => {
+    const dp = dataPoint({ method: 'events/list' })
+
+    expect(dp.blobs).toEqual([
+      'cloudflare-api',
+      '0.1.0',
+      null,
+      'events/list',
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ])
+    expect(dp.doubles).toEqual([0, 0])
+  })
+
+  it.each([
+    [{ kind: 'not_found' }, -32_011, ['not_found', null], 0],
+    [{ kind: 'forbidden' }, -32_012, ['forbidden', null], 0],
+    [{ kind: 'forbidden', status: 403 }, -32_012, ['forbidden', null], 403],
+    [
+      { kind: 'callback_endpoint', reason: 'tls_error' },
+      -32_015,
+      ['callback_endpoint', 'tls_error'],
+      0
+    ],
+    [{ kind: 'api_error', status: 503 }, -32_603, ['api_error', null], 503],
+    [{ kind: 'internal' }, -32_603, ['internal', null], 0]
+  ] as const)('records the failure %j', (error, code, [kind, detail], status) => {
+    const dp = dataPoint({
+      method: 'events/subscribe',
+      client,
+      eventName: 'cloudflare.alert.x',
+      failure: { error, code }
+    })
+
+    expect(dp.blobs?.slice(10)).toEqual([kind, detail, 'cloudflare.alert.x'])
+    expect(dp.doubles).toEqual([code, status])
+  })
+
+  it('clips an event name to 128 characters', () => {
+    const dp = dataPoint({
+      method: 'events/unsubscribe',
+      eventName: `cloudflare.alert.${'a'.repeat(300)}`
+    })
+
+    expect(dp.blobs?.[12]).toHaveLength(128)
+  })
+})
+
+describe('McpEventsCallback', () => {
+  const subscriptionId = `sub_${'a'.repeat(64)}`
+
+  it('puts a delivery in the callback slots with no user', () => {
+    const event = new McpEventsCallback({
+      outcome: 'delivered',
+      alertType: 'workers_observability_real_time_issue',
+      subscriptionId,
+      ansStatus: 204,
+      subscriberStatus: 202,
+      latencyMs: 87
+    })
+    event.serverInfo = SERVER_INFO
+    const dp = event.toDataPoint()
+
+    expect(dp.indexes).toEqual(['mcp_events_callback'])
+    expect(slots(dp)).toEqual({
+      blob1: 'cloudflare-api',
+      blob2: '0.1.0',
+      blob3: null,
+      blob4: 'delivered',
+      blob5: null,
+      blob6: 'workers_observability_real_time_issue',
+      blob7: subscriptionId,
+      double1: 204,
+      double2: 202,
+      double3: 87
+    })
+  })
+
+  it('names the mismatched field and keeps the subscriber doubles at 0', () => {
+    const event = new McpEventsCallback({
+      outcome: 'mismatch',
+      detail: 'policy_id',
+      alertType: 'workers_observability_real_time_issue',
+      subscriptionId,
+      ansStatus: 403
+    })
+    event.serverInfo = SERVER_INFO
+    const dp = event.toDataPoint()
+
+    expect(dp.blobs?.slice(3)).toEqual([
+      'mismatch',
+      'policy_id',
+      'workers_observability_real_time_issue',
+      subscriptionId
+    ])
+    expect(dp.doubles).toEqual([403, 0, 0])
+  })
+
+  it('leaves the subscription slots null when the path matched none', () => {
+    const event = new McpEventsCallback({ outcome: 'unknown_path', ansStatus: 404 })
+    event.serverInfo = SERVER_INFO
+    const dp = event.toDataPoint()
+
+    expect(dp.blobs).toEqual(['cloudflare-api', '0.1.0', null, 'unknown_path', null, null, null])
+    expect(dp.doubles).toEqual([404, 0, 0])
   })
 })
 

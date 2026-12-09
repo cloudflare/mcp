@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cfAccountsSuccess, cfSuccess } from '../helpers/cloudflare-api'
 import { clearKv } from '../helpers/kv'
 import { modernMcpRequest, parseMcpResult } from '../helpers/mcp'
-import { ALL_SCOPES } from '../../src/auth/scopes'
+import { ALL_SCOPES, SCOPE_TEMPLATES } from '../../src/auth/scopes'
 import { server } from '../setup/msw'
 import { MCP_APP_TOOLS } from '../../src/mcp-apps/registry'
 
@@ -328,6 +328,53 @@ describe('GET /authorize', () => {
       'user:read'
     ])
     expect(body).toContain('const INITIAL_TEMPLATE = "minimal";')
+    expect(body).toContain('const PRESELECT = true;')
+  })
+
+  it('does not preselect Full access when a client asks for every scope', async () => {
+    const clientId = await registerClient()
+    const response = await exports.default.fetch(
+      new Request(
+        authorizeUrl({
+          response_type: 'code',
+          client_id: clientId,
+          redirect_uri: REDIRECT_URI,
+          scope: SCOPE_TEMPLATES['full-access'].scopes.join(' ')
+        })
+      )
+    )
+
+    expect(response.status).toBe(200)
+    const body = await response.text()
+    expect(body).toContain('const INITIAL_TEMPLATE = "full-access";')
+    expect(body).toContain('const PRESELECT = false;')
+    expect(body).toContain('id="chooseAccess"')
+  })
+
+  it('defaults to Minimal and labels the client unverified when no scope is requested', async () => {
+    const clientId = await registerClient()
+    const response = await exports.default.fetch(
+      new Request(
+        authorizeUrl({
+          response_type: 'code',
+          client_id: clientId,
+          redirect_uri: REDIRECT_URI
+        })
+      )
+    )
+
+    expect(response.status).toBe(200)
+    const body = await response.text()
+    expect([...embeddedInitialScopes(body)].sort()).toEqual([
+      'account:read',
+      'offline_access',
+      'user:read'
+    ])
+    expect(body).toContain('const INITIAL_TEMPLATE = "minimal";')
+    expect(body).toContain(
+      '<span class="client-verification" id="clientVerification">Unverified client</span>'
+    )
+    expect(body).toContain('<span class="client-detail-host">app.example.com</span>')
   })
 
   it('preserves valid requested scopes and preselects them with required scopes', async () => {
@@ -354,6 +401,8 @@ describe('GET /authorize', () => {
     // The page lists what the client asked for, by name.
     expect(html).toContain('This client asked for:')
     expect(html).toContain('<li class="badge">Access: Apps and Policies Write</li>')
+    // A write scope is offered, not chosen for the user.
+    expect(html).toContain('const PRESELECT = false;')
   })
 
   it('accepts a step-up request for an internal billing scope', async () => {
@@ -373,6 +422,31 @@ describe('GET /authorize', () => {
     const html = await response.text()
     expect(embeddedInitialScopes(html)).toContain('billing:write')
     expect(html).toContain('<li class="badge">Billing Write</li>')
+    // A write scope is offered, not chosen for the user.
+    expect(html).toContain('const PRESELECT = false;')
+  })
+
+  it('preselects a step-up request for an internal billing read scope', async () => {
+    // A Spend Policies read steps up to billing:read. It is outside every template but still a
+    // read, so it is preselected and the page doesn't claim it can change the account.
+    const clientId = await registerClient()
+    const response = await exports.default.fetch(
+      new Request(
+        authorizeUrl({
+          response_type: 'code',
+          client_id: clientId,
+          redirect_uri: REDIRECT_URI,
+          scope: 'user:read account:read billing:read'
+        })
+      )
+    )
+
+    expect(response.status).toBe(200)
+    const html = await response.text()
+    expect(embeddedInitialScopes(html)).toContain('billing:read')
+    expect(html).toContain('const INITIAL_TEMPLATE = "__requested__";')
+    expect(html).toContain('const PRESELECT = true;')
+    expect(html).not.toContain('id="chooseAccess"')
   })
 
   it('rejects a resource other than the canonical MCP endpoint', async () => {
@@ -1033,7 +1107,9 @@ describe('GET /oauth/callback', () => {
     )
 
     expect(res.status).toBe(400)
-    expect(await res.text()).toContain('not started in this browser')
+    const html = await res.text()
+    expect(html).toContain('started in a different browser or browser profile')
+    expect(html).toContain('Error code: invalid_request')
   })
 
   it('rejects a valid state token bound to a different browser session', async () => {
@@ -1048,7 +1124,7 @@ describe('GET /oauth/callback', () => {
     )
 
     expect(res.status).toBe(400)
-    expect(await res.text()).toContain('not started in this browser')
+    expect(await res.text()).toContain('started in a different browser or browser profile')
   })
 
   it('rejects replay after a state token has completed authorization', async () => {
@@ -1065,7 +1141,41 @@ describe('GET /oauth/callback', () => {
       new Request(callbackUrl, { headers: { Cookie: sessionCookie }, redirect: 'manual' })
     )
     expect(replay.status).toBe(400)
-    expect(await replay.text()).toContain('expired or was already used')
+    const html = await replay.text()
+    expect(html).toContain('This sign-in has already finished')
+    expect(html).toContain('If your app shows Cloudflare as connected, you can close this page.')
+    expect(html).not.toContain('start again')
+  })
+
+  it('explains a consent form submitted twice as a finished sign-in', async () => {
+    const clientId = await registerClient()
+    const authRes = await exports.default.fetch(
+      new Request(
+        authorizeUrl({
+          response_type: 'code',
+          client_id: clientId,
+          redirect_uri: REDIRECT_URI,
+          scope: 'user:read'
+        })
+      )
+    )
+    const consentCookie = cookiesFrom(authRes)
+    const handle = consentHandle(await authRes.text())
+    const submit = () =>
+      exports.default.fetch(
+        new Request(`${MCP_ORIGIN}/authorize`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: consentCookie },
+          body: new URLSearchParams({ handle, scopes: 'user:read' }).toString(),
+          redirect: 'manual'
+        })
+      )
+
+    expect((await submit()).status).toBe(302)
+    const again = await submit()
+
+    expect(again.status).toBe(400)
+    expect(await again.text()).toContain('This sign-in has already finished')
   })
 
   it('returns 400 invalid_request when the code is missing', async () => {
@@ -1099,5 +1209,45 @@ describe('GET /oauth/callback', () => {
     expect(res.status).toBe(400)
     expect(await res.text()).toContain('invalid_request')
     expect(writtenEvents(metricsSpy)).toContain('auth_user')
+  })
+
+  it('rejects whitespace-prefixed or handle-derived upstream cookies without consuming the transaction', async () => {
+    const { state, sessionCookie } = await beginAuthorization({ state: 'client-state' })
+    const upstreamCookie = sessionCookie
+      .split('; ')
+      .find((cookie) => cookie.startsWith('__Host-oauth-upstream-'))!
+    const callbackUrl = `${MCP_ORIGIN}/oauth/callback?code=authcode&state=${encodeURIComponent(state)}`
+
+    for (const prefix of ['\x0b', '\x0c', '\xa0', '\u2000']) {
+      const res = await exports.default.fetch(
+        new Request(callbackUrl, {
+          headers: { Cookie: `other=1; ${prefix}${upstreamCookie}` },
+          redirect: 'manual'
+        })
+      )
+      expect(res.status).toBe(400)
+      expect(await res.text()).toContain('Error code: invalid_request')
+    }
+
+    const eq = upstreamCookie.indexOf('=')
+    const cookieName = upstreamCookie.slice(0, eq)
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(state))
+    const stateHash = [...new Uint8Array(digest)]
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('')
+    const forgedHashRes = await exports.default.fetch(
+      new Request(callbackUrl, {
+        headers: { Cookie: `${cookieName}=${stateHash}` },
+        redirect: 'manual'
+      })
+    )
+    expect(forgedHashRes.status).toBe(400)
+    expect(await forgedHashRes.text()).toContain('Error code: invalid_request')
+
+    useCloudflareAuthSuccess()
+    const validRes = await exports.default.fetch(
+      new Request(callbackUrl, { headers: { Cookie: upstreamCookie }, redirect: 'manual' })
+    )
+    expect(validRes.status).toBe(302)
   })
 })
