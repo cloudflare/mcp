@@ -1031,6 +1031,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -1693,6 +1697,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -1705,6 +1712,1640 @@ export const tools: readonly Tool[] = [
             },
             "required": [
               "uuid"
+            ],
+            "type": "object"
+          },
+          "400": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "result": {
+                "type": "object"
+              },
+              "success": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "result",
+              "success"
+            ],
+            "type": "object"
+          },
+          "404": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "result": {
+                "type": "object"
+              },
+              "success": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "result",
+              "success"
+            ],
+            "type": "object"
+          }
+        },
+      },
+    },
+  },
+  {
+    name: "cloudforceOne_threatIntel_tags_edit",
+    title: "Update a tag",
+    description: "Updates the given fields of a tag and returns the complete tag.\n\nPATCH /accounts/{account_id}/cloudforce-one/events/tags/{tag_uuid}",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "body": {
+          "properties": {
+            "activeDuration": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "properties": {
+                    "confidence": {
+                      "type": "integer"
+                    },
+                    "tlp": {
+                      "enum": [
+                        "red",
+                        "amber",
+                        "amber-strict",
+                        "green",
+                        "clear",
+                        "purple",
+                        "amber+strict"
+                      ],
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "actorCategory": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "properties": {
+                    "confidence": {
+                      "type": "integer"
+                    },
+                    "tlp": {
+                      "enum": [
+                        "red",
+                        "amber",
+                        "amber-strict",
+                        "green",
+                        "clear",
+                        "purple",
+                        "amber+strict"
+                      ],
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "aliasGroupNames": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "aliasGroupNamesInternal": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "aliases": {
+              "description": "Structured aliases ({ value, confidence 1-10, tlp }). Public: returned to all accounts with per-entry TLP filtering (entries with tlp: purple are removed for non-CFONE accounts).",
+              "items": {
+                "properties": {
+                  "confidence": {
+                    "oneOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "tlp": {
+                    "oneOf": [
+                      {
+                        "enum": [
+                          "red",
+                          "amber",
+                          "amber-strict",
+                          "green",
+                          "clear",
+                          "purple",
+                          "amber+strict"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "value"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "attributionOrganization": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "properties": {
+                    "confidence": {
+                      "type": "integer"
+                    },
+                    "tlp": {
+                      "enum": [
+                        "red",
+                        "amber",
+                        "amber-strict",
+                        "green",
+                        "clear",
+                        "purple",
+                        "amber+strict"
+                      ],
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "categoryUuid": {
+              "description": "Tag type (category) UUID. When changed, existing `properties` are re-validated against the new category's schema (400 on mismatch). Set to null to unlink (typeless; properties stop being validated).",
+              "type": "string"
+            },
+            "confidence": {
+              "description": "Overall tag confidence (1-10). Omit to preserve existing.",
+              "type": "integer"
+            },
+            "dateOfDiscovery": {
+              "description": "Date of discovery (ISO YYYY-MM-DD). Omit to preserve existing.",
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "externalReferenceLinks": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "externalReferences": {
+              "description": "Structured external references ({ url, description }). Public: returned to all accounts.",
+              "items": {
+                "properties": {
+                  "description": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "internalAliases": {
+              "description": "Owner-private structured aliases ({ value, confidence 1-10, tlp }). Returned to the owning account and omitted from shared-catalog non-owner responses.",
+              "items": {
+                "properties": {
+                  "confidence": {
+                    "oneOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "tlp": {
+                    "oneOf": [
+                      {
+                        "enum": [
+                          "red",
+                          "amber",
+                          "amber-strict",
+                          "green",
+                          "clear",
+                          "purple",
+                          "amber+strict"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "value"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "internalDescription": {
+              "type": "string"
+            },
+            "lastSeen": {
+              "type": "string"
+            },
+            "motive": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "properties": {
+                    "confidence": {
+                      "type": "integer"
+                    },
+                    "tlp": {
+                      "enum": [
+                        "red",
+                        "amber",
+                        "amber-strict",
+                        "green",
+                        "clear",
+                        "purple",
+                        "amber+strict"
+                      ],
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "opsecLevel": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "properties": {
+                    "confidence": {
+                      "type": "integer"
+                    },
+                    "tlp": {
+                      "enum": [
+                        "red",
+                        "amber",
+                        "amber-strict",
+                        "green",
+                        "clear",
+                        "purple",
+                        "amber+strict"
+                      ],
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "originCountryISO": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "properties": {
+                    "confidence": {
+                      "type": "integer"
+                    },
+                    "tlp": {
+                      "enum": [
+                        "red",
+                        "amber",
+                        "amber-strict",
+                        "green",
+                        "clear",
+                        "purple",
+                        "amber+strict"
+                      ],
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "priority": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "properties": {
+                    "confidence": {
+                      "type": "integer"
+                    },
+                    "tlp": {
+                      "enum": [
+                        "red",
+                        "amber",
+                        "amber-strict",
+                        "green",
+                        "clear",
+                        "purple",
+                        "amber+strict"
+                      ],
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "properties": {
+              "description": "Custom field values blob. When omitted, the existing value is preserved. When provided, performs a shallow per-key merge over the stored value (unmentioned keys are retained). Setting an individual key to null deletes that key. Validation runs against the merged result, so a partial update may omit a schema-required key if the stored value supplies it.",
+              "type": "object"
+            },
+            "sophisticationLevel": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "properties": {
+                    "confidence": {
+                      "type": "integer"
+                    },
+                    "tlp": {
+                      "enum": [
+                        "red",
+                        "amber",
+                        "amber-strict",
+                        "green",
+                        "clear",
+                        "purple",
+                        "amber+strict"
+                      ],
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "tlp": {
+              "description": "Tag-level TLP marking. Omit to preserve existing. Cannot be cleared to null.",
+              "enum": [
+                "red",
+                "amber",
+                "amber-strict",
+                "green",
+                "clear",
+                "purple",
+                "amber+strict"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Account ID.",
+              "type": "string"
+            },
+            "tag_uuid": {
+              "description": "Tag UUID.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "tag_uuid"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path"
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      "properties": {
+        "activeDuration": {
+          "type": "string"
+        },
+        "activeDuration_annotated": {
+          "oneOf": [
+            {
+              "properties": {
+                "tlp": {
+                  "enum": [
+                    "red",
+                    "amber",
+                    "amber-strict",
+                    "green",
+                    "clear",
+                    "purple",
+                    "amber+strict"
+                  ],
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "actorCategory": {
+          "type": "string"
+        },
+        "actorCategory_annotated": {
+          "oneOf": [
+            {
+              "properties": {
+                "confidence": {
+                  "type": "number"
+                },
+                "tlp": {
+                  "enum": [
+                    "red",
+                    "amber",
+                    "amber-strict",
+                    "green",
+                    "clear",
+                    "purple",
+                    "amber+strict"
+                  ],
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "aliasGroupNames": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "aliasGroupNamesInternal": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "aliases": {
+          "items": {
+            "properties": {
+              "confidence": {
+                "oneOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tlp": {
+                "oneOf": [
+                  {
+                    "enum": [
+                      "red",
+                      "amber",
+                      "amber-strict",
+                      "green",
+                      "clear",
+                      "purple",
+                      "amber+strict"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "attributionOrganization": {
+          "type": "string"
+        },
+        "attributionOrganization_annotated": {
+          "oneOf": [
+            {
+              "properties": {
+                "confidence": {
+                  "type": "number"
+                },
+                "tlp": {
+                  "enum": [
+                    "red",
+                    "amber",
+                    "amber-strict",
+                    "green",
+                    "clear",
+                    "purple",
+                    "amber+strict"
+                  ],
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "categoryName": {
+          "type": "string"
+        },
+        "categoryUuid": {
+          "type": "string"
+        },
+        "confidence": {
+          "oneOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "dateOfDiscovery": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "externalReferenceLinks": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "externalReferences": {
+          "items": {
+            "properties": {
+              "description": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "externalReferences_annotated": {
+          "oneOf": [
+            {
+              "items": {
+                "properties": {
+                  "tlp": {
+                    "enum": [
+                      "red",
+                      "amber",
+                      "amber-strict",
+                      "green",
+                      "clear",
+                      "purple",
+                      "amber+strict"
+                    ],
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "value"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "internalAliases": {
+          "items": {
+            "properties": {
+              "confidence": {
+                "oneOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tlp": {
+                "oneOf": [
+                  {
+                    "enum": [
+                      "red",
+                      "amber",
+                      "amber-strict",
+                      "green",
+                      "clear",
+                      "purple",
+                      "amber+strict"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "internalDescription": {
+          "type": "string"
+        },
+        "lastSeen": {
+          "type": "string"
+        },
+        "motive": {
+          "type": "string"
+        },
+        "motive_annotated": {
+          "oneOf": [
+            {
+              "properties": {
+                "confidence": {
+                  "type": "number"
+                },
+                "tlp": {
+                  "enum": [
+                    "red",
+                    "amber",
+                    "amber-strict",
+                    "green",
+                    "clear",
+                    "purple",
+                    "amber+strict"
+                  ],
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "opsecLevel": {
+          "type": "string"
+        },
+        "opsecLevel_annotated": {
+          "oneOf": [
+            {
+              "properties": {
+                "confidence": {
+                  "type": "number"
+                },
+                "tlp": {
+                  "enum": [
+                    "red",
+                    "amber",
+                    "amber-strict",
+                    "green",
+                    "clear",
+                    "purple",
+                    "amber+strict"
+                  ],
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "originCountryISO": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "originCountryISO_annotated": {
+          "oneOf": [
+            {
+              "properties": {
+                "confidence": {
+                  "type": "number"
+                },
+                "tlp": {
+                  "enum": [
+                    "red",
+                    "amber",
+                    "amber-strict",
+                    "green",
+                    "clear",
+                    "purple",
+                    "amber+strict"
+                  ],
+                  "type": "string"
+                },
+                "value": {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "priority": {
+          "type": "number"
+        },
+        "priority_annotated": {
+          "oneOf": [
+            {
+              "properties": {
+                "tlp": {
+                  "enum": [
+                    "red",
+                    "amber",
+                    "amber-strict",
+                    "green",
+                    "clear",
+                    "purple",
+                    "amber+strict"
+                  ],
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "properties": {
+          "oneOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sophisticationLevel": {
+          "type": "string"
+        },
+        "sophisticationLevel_annotated": {
+          "oneOf": [
+            {
+              "properties": {
+                "confidence": {
+                  "type": "number"
+                },
+                "tlp": {
+                  "enum": [
+                    "red",
+                    "amber",
+                    "amber-strict",
+                    "green",
+                    "clear",
+                    "purple",
+                    "amber+strict"
+                  ],
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tlp": {
+          "oneOf": [
+            {
+              "enum": [
+                "red",
+                "amber",
+                "amber-strict",
+                "green",
+                "clear",
+                "purple",
+                "amber+strict"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "updatedAt": {
+          "type": "string"
+        },
+        "uuid": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "version": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "uuid",
+        "value"
+      ],
+      "type": "object",
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Update a tag"
+    },
+    [OPERATION]: {
+      method: "PATCH",
+      path: "/accounts/{account_id}/cloudforce-one/events/tags/{tag_uuid}",
+      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/events/tags/${"tag_uuid"}`,
+      body: { mediaTypes: ["application/json"] },
+      extensions: {
+        "x-api-token-group": [
+          "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "properties": {
+              "activeDuration": {
+                "type": "string"
+              },
+              "activeDuration_annotated": {
+                "oneOf": [
+                  {
+                    "properties": {
+                      "tlp": {
+                        "enum": [
+                          "red",
+                          "amber",
+                          "amber-strict",
+                          "green",
+                          "clear",
+                          "purple",
+                          "amber+strict"
+                        ],
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "actorCategory": {
+                "type": "string"
+              },
+              "actorCategory_annotated": {
+                "oneOf": [
+                  {
+                    "properties": {
+                      "confidence": {
+                        "type": "number"
+                      },
+                      "tlp": {
+                        "enum": [
+                          "red",
+                          "amber",
+                          "amber-strict",
+                          "green",
+                          "clear",
+                          "purple",
+                          "amber+strict"
+                        ],
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "aliasGroupNames": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "aliasGroupNamesInternal": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "aliases": {
+                "items": {
+                  "properties": {
+                    "confidence": {
+                      "oneOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tlp": {
+                      "oneOf": [
+                        {
+                          "enum": [
+                            "red",
+                            "amber",
+                            "amber-strict",
+                            "green",
+                            "clear",
+                            "purple",
+                            "amber+strict"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "attributionOrganization": {
+                "type": "string"
+              },
+              "attributionOrganization_annotated": {
+                "oneOf": [
+                  {
+                    "properties": {
+                      "confidence": {
+                        "type": "number"
+                      },
+                      "tlp": {
+                        "enum": [
+                          "red",
+                          "amber",
+                          "amber-strict",
+                          "green",
+                          "clear",
+                          "purple",
+                          "amber+strict"
+                        ],
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "categoryName": {
+                "type": "string"
+              },
+              "categoryUuid": {
+                "type": "string"
+              },
+              "confidence": {
+                "oneOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "dateOfDiscovery": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "externalReferenceLinks": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "externalReferences": {
+                "items": {
+                  "properties": {
+                    "description": {
+                      "oneOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "url"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "externalReferences_annotated": {
+                "oneOf": [
+                  {
+                    "items": {
+                      "properties": {
+                        "tlp": {
+                          "enum": [
+                            "red",
+                            "amber",
+                            "amber-strict",
+                            "green",
+                            "clear",
+                            "purple",
+                            "amber+strict"
+                          ],
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "internalAliases": {
+                "items": {
+                  "properties": {
+                    "confidence": {
+                      "oneOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tlp": {
+                      "oneOf": [
+                        {
+                          "enum": [
+                            "red",
+                            "amber",
+                            "amber-strict",
+                            "green",
+                            "clear",
+                            "purple",
+                            "amber+strict"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "internalDescription": {
+                "type": "string"
+              },
+              "lastSeen": {
+                "type": "string"
+              },
+              "motive": {
+                "type": "string"
+              },
+              "motive_annotated": {
+                "oneOf": [
+                  {
+                    "properties": {
+                      "confidence": {
+                        "type": "number"
+                      },
+                      "tlp": {
+                        "enum": [
+                          "red",
+                          "amber",
+                          "amber-strict",
+                          "green",
+                          "clear",
+                          "purple",
+                          "amber+strict"
+                        ],
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "opsecLevel": {
+                "type": "string"
+              },
+              "opsecLevel_annotated": {
+                "oneOf": [
+                  {
+                    "properties": {
+                      "confidence": {
+                        "type": "number"
+                      },
+                      "tlp": {
+                        "enum": [
+                          "red",
+                          "amber",
+                          "amber-strict",
+                          "green",
+                          "clear",
+                          "purple",
+                          "amber+strict"
+                        ],
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "originCountryISO": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "originCountryISO_annotated": {
+                "oneOf": [
+                  {
+                    "properties": {
+                      "confidence": {
+                        "type": "number"
+                      },
+                      "tlp": {
+                        "enum": [
+                          "red",
+                          "amber",
+                          "amber-strict",
+                          "green",
+                          "clear",
+                          "purple",
+                          "amber+strict"
+                        ],
+                        "type": "string"
+                      },
+                      "value": {
+                        "oneOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "priority": {
+                "type": "number"
+              },
+              "priority_annotated": {
+                "oneOf": [
+                  {
+                    "properties": {
+                      "tlp": {
+                        "enum": [
+                          "red",
+                          "amber",
+                          "amber-strict",
+                          "green",
+                          "clear",
+                          "purple",
+                          "amber+strict"
+                        ],
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "properties": {
+                "oneOf": [
+                  {
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "sophisticationLevel": {
+                "type": "string"
+              },
+              "sophisticationLevel_annotated": {
+                "oneOf": [
+                  {
+                    "properties": {
+                      "confidence": {
+                        "type": "number"
+                      },
+                      "tlp": {
+                        "enum": [
+                          "red",
+                          "amber",
+                          "amber-strict",
+                          "green",
+                          "clear",
+                          "purple",
+                          "amber+strict"
+                        ],
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tlp": {
+                "oneOf": [
+                  {
+                    "enum": [
+                      "red",
+                      "amber",
+                      "amber-strict",
+                      "green",
+                      "clear",
+                      "purple",
+                      "amber+strict"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "updatedAt": {
+                "type": "string"
+              },
+              "uuid": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "version": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "uuid",
+              "value"
             ],
             "type": "object"
           },
@@ -2356,6 +3997,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -3639,6 +5284,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -4217,1637 +5866,6 @@ export const tools: readonly Tool[] = [
             "type": "object"
           },
           "400": {
-            "properties": {
-              "errors": {
-                "items": {
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "message"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "result": {
-                "type": "object"
-              },
-              "success": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "errors",
-              "result",
-              "success"
-            ],
-            "type": "object"
-          }
-        },
-      },
-    },
-  },
-  {
-    name: "cloudforceOne_threatIntel_tags_update",
-    title: "Update a tag",
-    description: "Updates the given fields of a tag and returns the complete tag.\n\nPATCH /accounts/{account_id}/cloudforce-one/events/tags/{tag_uuid}",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "body": {
-          "properties": {
-            "activeDuration": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "properties": {
-                    "confidence": {
-                      "type": "integer"
-                    },
-                    "tlp": {
-                      "enum": [
-                        "red",
-                        "amber",
-                        "amber-strict",
-                        "green",
-                        "clear",
-                        "purple",
-                        "amber+strict"
-                      ],
-                      "type": "string"
-                    },
-                    "value": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "value"
-                  ],
-                  "type": "object"
-                }
-              ]
-            },
-            "actorCategory": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "properties": {
-                    "confidence": {
-                      "type": "integer"
-                    },
-                    "tlp": {
-                      "enum": [
-                        "red",
-                        "amber",
-                        "amber-strict",
-                        "green",
-                        "clear",
-                        "purple",
-                        "amber+strict"
-                      ],
-                      "type": "string"
-                    },
-                    "value": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "value"
-                  ],
-                  "type": "object"
-                }
-              ]
-            },
-            "aliasGroupNames": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "aliasGroupNamesInternal": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "aliases": {
-              "description": "Structured aliases ({ value, confidence 1-10, tlp }). Public: returned to all accounts with per-entry TLP filtering (entries with tlp: purple are removed for non-CFONE accounts).",
-              "items": {
-                "properties": {
-                  "confidence": {
-                    "oneOf": [
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "tlp": {
-                    "oneOf": [
-                      {
-                        "enum": [
-                          "red",
-                          "amber",
-                          "amber-strict",
-                          "green",
-                          "clear",
-                          "purple",
-                          "amber+strict"
-                        ],
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "value"
-                ],
-                "type": "object"
-              },
-              "type": "array"
-            },
-            "attributionOrganization": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "properties": {
-                    "confidence": {
-                      "type": "integer"
-                    },
-                    "tlp": {
-                      "enum": [
-                        "red",
-                        "amber",
-                        "amber-strict",
-                        "green",
-                        "clear",
-                        "purple",
-                        "amber+strict"
-                      ],
-                      "type": "string"
-                    },
-                    "value": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "value"
-                  ],
-                  "type": "object"
-                }
-              ]
-            },
-            "categoryUuid": {
-              "description": "Tag type (category) UUID. When changed, existing `properties` are re-validated against the new category's schema (400 on mismatch). Set to null to unlink (typeless; properties stop being validated).",
-              "type": "string"
-            },
-            "confidence": {
-              "description": "Overall tag confidence (1-10). Omit to preserve existing.",
-              "type": "integer"
-            },
-            "dateOfDiscovery": {
-              "description": "Date of discovery (ISO YYYY-MM-DD). Omit to preserve existing.",
-              "type": "string"
-            },
-            "description": {
-              "type": "string"
-            },
-            "externalReferenceLinks": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "externalReferences": {
-              "description": "Structured external references ({ url, description }). Public: returned to all accounts.",
-              "items": {
-                "properties": {
-                  "description": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "url": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "url"
-                ],
-                "type": "object"
-              },
-              "type": "array"
-            },
-            "internalAliases": {
-              "description": "Owner-private structured aliases ({ value, confidence 1-10, tlp }). Returned to the owning account and omitted from shared-catalog non-owner responses.",
-              "items": {
-                "properties": {
-                  "confidence": {
-                    "oneOf": [
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "tlp": {
-                    "oneOf": [
-                      {
-                        "enum": [
-                          "red",
-                          "amber",
-                          "amber-strict",
-                          "green",
-                          "clear",
-                          "purple",
-                          "amber+strict"
-                        ],
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "value"
-                ],
-                "type": "object"
-              },
-              "type": "array"
-            },
-            "internalDescription": {
-              "type": "string"
-            },
-            "lastSeen": {
-              "type": "string"
-            },
-            "motive": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "properties": {
-                    "confidence": {
-                      "type": "integer"
-                    },
-                    "tlp": {
-                      "enum": [
-                        "red",
-                        "amber",
-                        "amber-strict",
-                        "green",
-                        "clear",
-                        "purple",
-                        "amber+strict"
-                      ],
-                      "type": "string"
-                    },
-                    "value": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "value"
-                  ],
-                  "type": "object"
-                }
-              ]
-            },
-            "opsecLevel": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "properties": {
-                    "confidence": {
-                      "type": "integer"
-                    },
-                    "tlp": {
-                      "enum": [
-                        "red",
-                        "amber",
-                        "amber-strict",
-                        "green",
-                        "clear",
-                        "purple",
-                        "amber+strict"
-                      ],
-                      "type": "string"
-                    },
-                    "value": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "value"
-                  ],
-                  "type": "object"
-                }
-              ]
-            },
-            "originCountryISO": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "properties": {
-                    "confidence": {
-                      "type": "integer"
-                    },
-                    "tlp": {
-                      "enum": [
-                        "red",
-                        "amber",
-                        "amber-strict",
-                        "green",
-                        "clear",
-                        "purple",
-                        "amber+strict"
-                      ],
-                      "type": "string"
-                    },
-                    "value": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "value"
-                  ],
-                  "type": "object"
-                }
-              ]
-            },
-            "priority": {
-              "anyOf": [
-                {
-                  "type": "number"
-                },
-                {
-                  "properties": {
-                    "confidence": {
-                      "type": "integer"
-                    },
-                    "tlp": {
-                      "enum": [
-                        "red",
-                        "amber",
-                        "amber-strict",
-                        "green",
-                        "clear",
-                        "purple",
-                        "amber+strict"
-                      ],
-                      "type": "string"
-                    },
-                    "value": {
-                      "type": "number"
-                    }
-                  },
-                  "required": [
-                    "value"
-                  ],
-                  "type": "object"
-                }
-              ]
-            },
-            "properties": {
-              "description": "Custom field values blob. When omitted, the existing value is preserved. When provided, performs a shallow per-key merge over the stored value (unmentioned keys are retained). Setting an individual key to null deletes that key. Validation runs against the merged result, so a partial update may omit a schema-required key if the stored value supplies it.",
-              "type": "object"
-            },
-            "sophisticationLevel": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "properties": {
-                    "confidence": {
-                      "type": "integer"
-                    },
-                    "tlp": {
-                      "enum": [
-                        "red",
-                        "amber",
-                        "amber-strict",
-                        "green",
-                        "clear",
-                        "purple",
-                        "amber+strict"
-                      ],
-                      "type": "string"
-                    },
-                    "value": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "value"
-                  ],
-                  "type": "object"
-                }
-              ]
-            },
-            "tlp": {
-              "description": "Tag-level TLP marking. Omit to preserve existing. Cannot be cleared to null.",
-              "enum": [
-                "red",
-                "amber",
-                "amber-strict",
-                "green",
-                "clear",
-                "purple",
-                "amber+strict"
-              ],
-              "type": "string"
-            },
-            "value": {
-              "type": "string"
-            }
-          },
-          "type": "object"
-        },
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "description": "Account ID.",
-              "type": "string"
-            },
-            "tag_uuid": {
-              "description": "Tag UUID.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id",
-            "tag_uuid"
-          ],
-          "type": "object"
-        }
-      },
-      required: [
-        "path"
-      ],
-      additionalProperties: false,
-    },
-    outputSchema: {
-      "properties": {
-        "activeDuration": {
-          "type": "string"
-        },
-        "activeDuration_annotated": {
-          "oneOf": [
-            {
-              "properties": {
-                "tlp": {
-                  "enum": [
-                    "red",
-                    "amber",
-                    "amber-strict",
-                    "green",
-                    "clear",
-                    "purple",
-                    "amber+strict"
-                  ],
-                  "type": "string"
-                },
-                "value": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "value"
-              ],
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "actorCategory": {
-          "type": "string"
-        },
-        "actorCategory_annotated": {
-          "oneOf": [
-            {
-              "properties": {
-                "confidence": {
-                  "type": "number"
-                },
-                "tlp": {
-                  "enum": [
-                    "red",
-                    "amber",
-                    "amber-strict",
-                    "green",
-                    "clear",
-                    "purple",
-                    "amber+strict"
-                  ],
-                  "type": "string"
-                },
-                "value": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "value"
-              ],
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "aliasGroupNames": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "aliasGroupNamesInternal": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "aliases": {
-          "items": {
-            "properties": {
-              "confidence": {
-                "oneOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "tlp": {
-                "oneOf": [
-                  {
-                    "enum": [
-                      "red",
-                      "amber",
-                      "amber-strict",
-                      "green",
-                      "clear",
-                      "purple",
-                      "amber+strict"
-                    ],
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "value": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "value"
-            ],
-            "type": "object"
-          },
-          "type": "array"
-        },
-        "attributionOrganization": {
-          "type": "string"
-        },
-        "attributionOrganization_annotated": {
-          "oneOf": [
-            {
-              "properties": {
-                "confidence": {
-                  "type": "number"
-                },
-                "tlp": {
-                  "enum": [
-                    "red",
-                    "amber",
-                    "amber-strict",
-                    "green",
-                    "clear",
-                    "purple",
-                    "amber+strict"
-                  ],
-                  "type": "string"
-                },
-                "value": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "value"
-              ],
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "categoryName": {
-          "type": "string"
-        },
-        "categoryUuid": {
-          "type": "string"
-        },
-        "confidence": {
-          "oneOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "createdAt": {
-          "type": "string"
-        },
-        "dateOfDiscovery": {
-          "type": "string"
-        },
-        "description": {
-          "type": "string"
-        },
-        "externalReferenceLinks": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "externalReferences": {
-          "items": {
-            "properties": {
-              "description": {
-                "oneOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "url": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "url"
-            ],
-            "type": "object"
-          },
-          "type": "array"
-        },
-        "externalReferences_annotated": {
-          "oneOf": [
-            {
-              "items": {
-                "properties": {
-                  "tlp": {
-                    "enum": [
-                      "red",
-                      "amber",
-                      "amber-strict",
-                      "green",
-                      "clear",
-                      "purple",
-                      "amber+strict"
-                    ],
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "value"
-                ],
-                "type": "object"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "internalAliases": {
-          "items": {
-            "properties": {
-              "confidence": {
-                "oneOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "tlp": {
-                "oneOf": [
-                  {
-                    "enum": [
-                      "red",
-                      "amber",
-                      "amber-strict",
-                      "green",
-                      "clear",
-                      "purple",
-                      "amber+strict"
-                    ],
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "value": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "value"
-            ],
-            "type": "object"
-          },
-          "type": "array"
-        },
-        "internalDescription": {
-          "type": "string"
-        },
-        "lastSeen": {
-          "type": "string"
-        },
-        "motive": {
-          "type": "string"
-        },
-        "motive_annotated": {
-          "oneOf": [
-            {
-              "properties": {
-                "confidence": {
-                  "type": "number"
-                },
-                "tlp": {
-                  "enum": [
-                    "red",
-                    "amber",
-                    "amber-strict",
-                    "green",
-                    "clear",
-                    "purple",
-                    "amber+strict"
-                  ],
-                  "type": "string"
-                },
-                "value": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "value"
-              ],
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "opsecLevel": {
-          "type": "string"
-        },
-        "opsecLevel_annotated": {
-          "oneOf": [
-            {
-              "properties": {
-                "confidence": {
-                  "type": "number"
-                },
-                "tlp": {
-                  "enum": [
-                    "red",
-                    "amber",
-                    "amber-strict",
-                    "green",
-                    "clear",
-                    "purple",
-                    "amber+strict"
-                  ],
-                  "type": "string"
-                },
-                "value": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "value"
-              ],
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "originCountryISO": {
-          "oneOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "originCountryISO_annotated": {
-          "oneOf": [
-            {
-              "properties": {
-                "confidence": {
-                  "type": "number"
-                },
-                "tlp": {
-                  "enum": [
-                    "red",
-                    "amber",
-                    "amber-strict",
-                    "green",
-                    "clear",
-                    "purple",
-                    "amber+strict"
-                  ],
-                  "type": "string"
-                },
-                "value": {
-                  "oneOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              },
-              "required": [
-                "value"
-              ],
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "priority": {
-          "type": "number"
-        },
-        "priority_annotated": {
-          "oneOf": [
-            {
-              "properties": {
-                "tlp": {
-                  "enum": [
-                    "red",
-                    "amber",
-                    "amber-strict",
-                    "green",
-                    "clear",
-                    "purple",
-                    "amber+strict"
-                  ],
-                  "type": "string"
-                },
-                "value": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "value"
-              ],
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "properties": {
-          "oneOf": [
-            {
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "sophisticationLevel": {
-          "type": "string"
-        },
-        "sophisticationLevel_annotated": {
-          "oneOf": [
-            {
-              "properties": {
-                "confidence": {
-                  "type": "number"
-                },
-                "tlp": {
-                  "enum": [
-                    "red",
-                    "amber",
-                    "amber-strict",
-                    "green",
-                    "clear",
-                    "purple",
-                    "amber+strict"
-                  ],
-                  "type": "string"
-                },
-                "value": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "value"
-              ],
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "tlp": {
-          "oneOf": [
-            {
-              "enum": [
-                "red",
-                "amber",
-                "amber-strict",
-                "green",
-                "clear",
-                "purple",
-                "amber+strict"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "updatedAt": {
-          "type": "string"
-        },
-        "uuid": {
-          "type": "string"
-        },
-        "value": {
-          "type": "string"
-        },
-        "version": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "uuid",
-        "value"
-      ],
-      "type": "object",
-    },
-    annotations: {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Update a tag"
-    },
-    [OPERATION]: {
-      method: "PATCH",
-      path: "/accounts/{account_id}/cloudforce-one/events/tags/{tag_uuid}",
-      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/events/tags/${"tag_uuid"}`,
-      body: { mediaTypes: ["application/json"] },
-      extensions: {
-        "x-api-token-group": [
-          "Cloudforce One Write"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "properties": {
-              "activeDuration": {
-                "type": "string"
-              },
-              "activeDuration_annotated": {
-                "oneOf": [
-                  {
-                    "properties": {
-                      "tlp": {
-                        "enum": [
-                          "red",
-                          "amber",
-                          "amber-strict",
-                          "green",
-                          "clear",
-                          "purple",
-                          "amber+strict"
-                        ],
-                        "type": "string"
-                      },
-                      "value": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "value"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "actorCategory": {
-                "type": "string"
-              },
-              "actorCategory_annotated": {
-                "oneOf": [
-                  {
-                    "properties": {
-                      "confidence": {
-                        "type": "number"
-                      },
-                      "tlp": {
-                        "enum": [
-                          "red",
-                          "amber",
-                          "amber-strict",
-                          "green",
-                          "clear",
-                          "purple",
-                          "amber+strict"
-                        ],
-                        "type": "string"
-                      },
-                      "value": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "value"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "aliasGroupNames": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "aliasGroupNamesInternal": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "aliases": {
-                "items": {
-                  "properties": {
-                    "confidence": {
-                      "oneOf": [
-                        {
-                          "type": "integer"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "tlp": {
-                      "oneOf": [
-                        {
-                          "enum": [
-                            "red",
-                            "amber",
-                            "amber-strict",
-                            "green",
-                            "clear",
-                            "purple",
-                            "amber+strict"
-                          ],
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "value": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "value"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "attributionOrganization": {
-                "type": "string"
-              },
-              "attributionOrganization_annotated": {
-                "oneOf": [
-                  {
-                    "properties": {
-                      "confidence": {
-                        "type": "number"
-                      },
-                      "tlp": {
-                        "enum": [
-                          "red",
-                          "amber",
-                          "amber-strict",
-                          "green",
-                          "clear",
-                          "purple",
-                          "amber+strict"
-                        ],
-                        "type": "string"
-                      },
-                      "value": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "value"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "categoryName": {
-                "type": "string"
-              },
-              "categoryUuid": {
-                "type": "string"
-              },
-              "confidence": {
-                "oneOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "createdAt": {
-                "type": "string"
-              },
-              "dateOfDiscovery": {
-                "type": "string"
-              },
-              "description": {
-                "type": "string"
-              },
-              "externalReferenceLinks": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "externalReferences": {
-                "items": {
-                  "properties": {
-                    "description": {
-                      "oneOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "url": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "url"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "externalReferences_annotated": {
-                "oneOf": [
-                  {
-                    "items": {
-                      "properties": {
-                        "tlp": {
-                          "enum": [
-                            "red",
-                            "amber",
-                            "amber-strict",
-                            "green",
-                            "clear",
-                            "purple",
-                            "amber+strict"
-                          ],
-                          "type": "string"
-                        },
-                        "value": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "value"
-                      ],
-                      "type": "object"
-                    },
-                    "type": "array"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "internalAliases": {
-                "items": {
-                  "properties": {
-                    "confidence": {
-                      "oneOf": [
-                        {
-                          "type": "integer"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "tlp": {
-                      "oneOf": [
-                        {
-                          "enum": [
-                            "red",
-                            "amber",
-                            "amber-strict",
-                            "green",
-                            "clear",
-                            "purple",
-                            "amber+strict"
-                          ],
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "value": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "value"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "internalDescription": {
-                "type": "string"
-              },
-              "lastSeen": {
-                "type": "string"
-              },
-              "motive": {
-                "type": "string"
-              },
-              "motive_annotated": {
-                "oneOf": [
-                  {
-                    "properties": {
-                      "confidence": {
-                        "type": "number"
-                      },
-                      "tlp": {
-                        "enum": [
-                          "red",
-                          "amber",
-                          "amber-strict",
-                          "green",
-                          "clear",
-                          "purple",
-                          "amber+strict"
-                        ],
-                        "type": "string"
-                      },
-                      "value": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "value"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "opsecLevel": {
-                "type": "string"
-              },
-              "opsecLevel_annotated": {
-                "oneOf": [
-                  {
-                    "properties": {
-                      "confidence": {
-                        "type": "number"
-                      },
-                      "tlp": {
-                        "enum": [
-                          "red",
-                          "amber",
-                          "amber-strict",
-                          "green",
-                          "clear",
-                          "purple",
-                          "amber+strict"
-                        ],
-                        "type": "string"
-                      },
-                      "value": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "value"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "originCountryISO": {
-                "oneOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "originCountryISO_annotated": {
-                "oneOf": [
-                  {
-                    "properties": {
-                      "confidence": {
-                        "type": "number"
-                      },
-                      "tlp": {
-                        "enum": [
-                          "red",
-                          "amber",
-                          "amber-strict",
-                          "green",
-                          "clear",
-                          "purple",
-                          "amber+strict"
-                        ],
-                        "type": "string"
-                      },
-                      "value": {
-                        "oneOf": [
-                          {
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      }
-                    },
-                    "required": [
-                      "value"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "priority": {
-                "type": "number"
-              },
-              "priority_annotated": {
-                "oneOf": [
-                  {
-                    "properties": {
-                      "tlp": {
-                        "enum": [
-                          "red",
-                          "amber",
-                          "amber-strict",
-                          "green",
-                          "clear",
-                          "purple",
-                          "amber+strict"
-                        ],
-                        "type": "string"
-                      },
-                      "value": {
-                        "type": "number"
-                      }
-                    },
-                    "required": [
-                      "value"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "properties": {
-                "oneOf": [
-                  {
-                    "type": "object"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "sophisticationLevel": {
-                "type": "string"
-              },
-              "sophisticationLevel_annotated": {
-                "oneOf": [
-                  {
-                    "properties": {
-                      "confidence": {
-                        "type": "number"
-                      },
-                      "tlp": {
-                        "enum": [
-                          "red",
-                          "amber",
-                          "amber-strict",
-                          "green",
-                          "clear",
-                          "purple",
-                          "amber+strict"
-                        ],
-                        "type": "string"
-                      },
-                      "value": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "value"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "tlp": {
-                "oneOf": [
-                  {
-                    "enum": [
-                      "red",
-                      "amber",
-                      "amber-strict",
-                      "green",
-                      "clear",
-                      "purple",
-                      "amber+strict"
-                    ],
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "updatedAt": {
-                "type": "string"
-              },
-              "uuid": {
-                "type": "string"
-              },
-              "value": {
-                "type": "string"
-              },
-              "version": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "uuid",
-              "value"
-            ],
-            "type": "object"
-          },
-          "400": {
-            "properties": {
-              "errors": {
-                "items": {
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "message"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "result": {
-                "type": "object"
-              },
-              "success": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "errors",
-              "result",
-              "success"
-            ],
-            "type": "object"
-          },
-          "404": {
             "properties": {
               "errors": {
                 "items": {

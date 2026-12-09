@@ -8,6 +8,7 @@ export const MODERN_MCP_VERSION = '2026-07-28'
 export interface McpToolResult {
   result?: {
     resultType?: string
+    inputRequests?: Record<string, { method: string; params: { message: string } }>
     supportedVersions?: string[]
     _meta?: Record<string, unknown>
     content?: Array<{ type: string; text: string }>
@@ -66,6 +67,11 @@ export function mcpToolCallRequest(
   })
 }
 
+/** The client capabilities an MCP Apps host declares. */
+export const MCP_APPS_CAPABILITIES = {
+  extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } }
+}
+
 /** Build an MCP 2026-07-28 request with its required per-request envelope. */
 export function modernMcpRequest(
   token: string,
@@ -77,6 +83,9 @@ export function modernMcpRequest(
     origin?: string
     host?: string
     headers?: Record<string, string>
+    /** Declare MCP Apps (`io.modelcontextprotocol/ui`) in the client's capabilities. */
+    mcpApps?: boolean
+    clientCapabilities?: Record<string, unknown>
   } = {}
 ): Request {
   // Mcp-Name mirrors params.name (tools, prompts) or params.uri (resources/read).
@@ -111,7 +120,10 @@ export function modernMcpRequest(
             name: 'cloudflare-mcp-tests',
             version: '1.0.0'
           },
-          'io.modelcontextprotocol/clientCapabilities': {}
+          'io.modelcontextprotocol/clientCapabilities': {
+            ...(options.mcpApps && MCP_APPS_CAPABILITIES),
+            ...options.clientCapabilities
+          }
         }
       }
     })

@@ -8,6 +8,7 @@ import {
   realtimekit_GenericSuccessResponse,
   realtimekit_LivestreamingConfig,
   realtimekit_Meeting,
+  realtimekit_MeetingSip,
   realtimekit_PagingInfo,
   realtimekit_PagingResponse,
   realtimekit_RecordingConfig,
@@ -52,6 +53,11 @@ export const tools: readonly Tool[] = [
             "ai_config": {
               "$ref": "#/$defs/realtimekit_AIConfig",
               "description": "The AI Config allows you to customize the behavior of meeting transcriptions and summaries"
+            },
+            "enable_sip": {
+              "default": false,
+              "description": "Lets phones and SIP systems dial in to the meeting. The response includes the SIP URI and credentials in `sip`. Ignored when replacing a meeting with `PUT`.",
+              "type": "boolean"
             },
             "live_stream_on_start": {
               "default": false,
@@ -197,6 +203,7 @@ export const tools: readonly Tool[] = [
         "realtimekit_GenericSuccessResponse": realtimekit_GenericSuccessResponse,
         "realtimekit_LivestreamingConfig": realtimekit_LivestreamingConfig,
         "realtimekit_Meeting": realtimekit_Meeting,
+        "realtimekit_MeetingSip": realtimekit_MeetingSip,
         "realtimekit_RecordingConfig": realtimekit_RecordingConfig,
         "realtimekit_StorageConfig": realtimekit_StorageConfig,
         "realtimekit_SummarizationConfig": realtimekit_SummarizationConfig,
@@ -221,6 +228,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Realtime Admin",
           "Realtime"
+        ],
+        "x-forge-oauth-scopes": [
+          "realtime.write",
+          "realtime.admin"
         ]
       },
       responses: {
@@ -277,6 +288,7 @@ export const tools: readonly Tool[] = [
           "realtimekit_GenericSuccessResponse": realtimekit_GenericSuccessResponse,
           "realtimekit_LivestreamingConfig": realtimekit_LivestreamingConfig,
           "realtimekit_Meeting": realtimekit_Meeting,
+          "realtimekit_MeetingSip": realtimekit_MeetingSip,
           "realtimekit_RecordingConfig": realtimekit_RecordingConfig,
           "realtimekit_StorageConfig": realtimekit_StorageConfig,
           "realtimekit_SummarizationConfig": realtimekit_SummarizationConfig,
@@ -289,611 +301,7 @@ export const tools: readonly Tool[] = [
     },
   },
   {
-    name: "realtime_kit_meetings_get",
-    title: "Fetch a meeting for an App",
-    description: "Returns a meeting details in an App for the given meeting ID.\n\nThis method is beta.\n\nGET /accounts/{account_id}/realtime/kit/{app_id}/meetings/{meeting_id}",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "description": "The account identifier tag.",
-              "type": "string"
-            },
-            "app_id": {
-              "description": "The app identifier tag.",
-              "type": "string"
-            },
-            "meeting_id": {
-              "description": "ID of the meeting. Fetch the meeting ID using the create a meeting API.",
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id",
-            "app_id",
-            "meeting_id"
-          ],
-          "type": "object"
-        },
-        "query": {
-          "additionalProperties": false,
-          "properties": {
-            "name": {
-              "type": "string"
-            }
-          },
-          "type": "object"
-        }
-      },
-      required: [
-        "path"
-      ],
-      additionalProperties: false,
-    },
-    outputSchema: {
-      "allOf": [
-        {
-          "$ref": "#/$defs/realtimekit_GenericSuccessResponse"
-        },
-        {
-          "properties": {
-            "data": {
-              "$ref": "#/$defs/realtimekit_Meeting"
-            }
-          },
-          "type": "object"
-        },
-        {
-          "properties": {
-            "data": {
-              "properties": {
-                "recording_config": {
-                  "$ref": "#/$defs/realtimekit_RecordingConfig"
-                }
-              },
-              "type": "object"
-            }
-          },
-          "type": "object"
-        },
-        {
-          "properties": {
-            "data": {
-              "properties": {
-                "ai_config": {
-                  "$ref": "#/$defs/realtimekit_AIConfig"
-                }
-              },
-              "type": "object"
-            }
-          },
-          "type": "object"
-        }
-      ],
-      $defs: {
-        "realtimekit_AIConfig": realtimekit_AIConfig,
-        "realtimekit_AudioConfig": realtimekit_AudioConfig,
-        "realtimekit_GenericSuccessResponse": realtimekit_GenericSuccessResponse,
-        "realtimekit_LivestreamingConfig": realtimekit_LivestreamingConfig,
-        "realtimekit_Meeting": realtimekit_Meeting,
-        "realtimekit_RecordingConfig": realtimekit_RecordingConfig,
-        "realtimekit_StorageConfig": realtimekit_StorageConfig,
-        "realtimekit_SummarizationConfig": realtimekit_SummarizationConfig,
-        "realtimekit_TranscriptionConfig": realtimekit_TranscriptionConfig,
-        "realtimekit_VideoConfig": realtimekit_VideoConfig,
-        "realtimekit_realtimekitBucketConfig": realtimekit_realtimekitBucketConfig,
-      },
-    },
-    annotations: {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": true,
-      "title": "Fetch a meeting for an App"
-    },
-    [OPERATION]: {
-      method: "GET",
-      path: "/accounts/{account_id}/realtime/kit/{app_id}/meetings/{meeting_id}",
-      pathOf: encodePath`/accounts/${"account_id"}/realtime/kit/${"app_id"}/meetings/${"meeting_id"}`,
-      query: [
-        { name: "name", explode: true },
-      ],
-      extensions: {
-        "x-api-token-group": [
-          "Realtime Admin",
-          "Realtime"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/realtimekit_GenericSuccessResponse"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "$ref": "#/$defs/realtimekit_Meeting"
-                  }
-                },
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "properties": {
-                      "recording_config": {
-                        "$ref": "#/$defs/realtimekit_RecordingConfig"
-                      }
-                    },
-                    "type": "object"
-                  }
-                },
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "properties": {
-                      "ai_config": {
-                        "$ref": "#/$defs/realtimekit_AIConfig"
-                      }
-                    },
-                    "type": "object"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          },
-          "4XX": {
-            "$ref": "#/$defs/realtimekit_GenericErrorResponse"
-          },
-          "500": {
-            "$ref": "#/$defs/realtimekit_GenericErrorResponse"
-          }
-        },
-        $defs: {
-          "realtimekit_AIConfig": realtimekit_AIConfig,
-          "realtimekit_AudioConfig": realtimekit_AudioConfig,
-          "realtimekit_GenericErrorResponse": realtimekit_GenericErrorResponse,
-          "realtimekit_GenericSuccessResponse": realtimekit_GenericSuccessResponse,
-          "realtimekit_LivestreamingConfig": realtimekit_LivestreamingConfig,
-          "realtimekit_Meeting": realtimekit_Meeting,
-          "realtimekit_RecordingConfig": realtimekit_RecordingConfig,
-          "realtimekit_StorageConfig": realtimekit_StorageConfig,
-          "realtimekit_SummarizationConfig": realtimekit_SummarizationConfig,
-          "realtimekit_TranscriptionConfig": realtimekit_TranscriptionConfig,
-          "realtimekit_ValidationIssue": realtimekit_ValidationIssue,
-          "realtimekit_VideoConfig": realtimekit_VideoConfig,
-          "realtimekit_realtimekitBucketConfig": realtimekit_realtimekitBucketConfig,
-        },
-      },
-    },
-  },
-  {
-    name: "realtime_kit_meetings_list",
-    title: "Fetch all meetings for an App",
-    description: "Returns all meetings for the given App ID.\n\nThis method is beta.\n\nGET /accounts/{account_id}/realtime/kit/{app_id}/meetings",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "description": "The account identifier tag.",
-              "type": "string"
-            },
-            "app_id": {
-              "description": "The app identifier tag.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id",
-            "app_id"
-          ],
-          "type": "object"
-        },
-        "query": {
-          "additionalProperties": false,
-          "properties": {
-            "end_time": {
-              "description": "The end time range for which you want to retrieve the meetings. The time must be specified in ISO format.",
-              "format": "date-time",
-              "type": "string"
-            },
-            "page_no": {
-              "description": "The page number from which you want your page search results to be displayed.",
-              "type": "number"
-            },
-            "per_page": {
-              "description": "Number of results per page",
-              "type": "number"
-            },
-            "search": {
-              "description": "The search query string. You can search using the meeting ID or title.",
-              "type": "string"
-            },
-            "start_time": {
-              "description": "The start time range for which you want to retrieve the meetings. The time must be specified in ISO format.",
-              "format": "date-time",
-              "type": "string"
-            },
-            "status": {
-              "description": "Filter meetings by status.",
-              "enum": [
-                "ACTIVE",
-                "INACTIVE"
-              ],
-              "type": "string"
-            }
-          },
-          "type": "object"
-        }
-      },
-      required: [
-        "path"
-      ],
-      additionalProperties: false,
-    },
-    outputSchema: {
-      "allOf": [
-        {
-          "$ref": "#/$defs/realtimekit_PagingResponse"
-        },
-        {
-          "properties": {
-            "data": {
-              "items": {
-                "$ref": "#/$defs/realtimekit_Meeting"
-              },
-              "type": "array"
-            }
-          },
-          "type": "object"
-        }
-      ],
-      $defs: {
-        "realtimekit_AudioConfig": realtimekit_AudioConfig,
-        "realtimekit_LivestreamingConfig": realtimekit_LivestreamingConfig,
-        "realtimekit_Meeting": realtimekit_Meeting,
-        "realtimekit_PagingInfo": realtimekit_PagingInfo,
-        "realtimekit_PagingResponse": realtimekit_PagingResponse,
-        "realtimekit_RecordingConfig": realtimekit_RecordingConfig,
-        "realtimekit_StorageConfig": realtimekit_StorageConfig,
-        "realtimekit_VideoConfig": realtimekit_VideoConfig,
-        "realtimekit_realtimekitBucketConfig": realtimekit_realtimekitBucketConfig,
-      },
-    },
-    annotations: {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": true,
-      "title": "Fetch all meetings for an App"
-    },
-    [OPERATION]: {
-      method: "GET",
-      path: "/accounts/{account_id}/realtime/kit/{app_id}/meetings",
-      pathOf: encodePath`/accounts/${"account_id"}/realtime/kit/${"app_id"}/meetings`,
-      query: [
-        { name: "page_no", explode: true },
-        { name: "per_page", explode: true },
-        { name: "start_time", explode: true },
-        { name: "end_time", explode: true },
-        { name: "search", explode: true },
-        { name: "status", explode: true },
-      ],
-      extensions: {
-        "x-api-token-group": [
-          "Realtime Admin",
-          "Realtime"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/realtimekit_PagingResponse"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "items": {
-                      "$ref": "#/$defs/realtimekit_Meeting"
-                    },
-                    "type": "array"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          },
-          "4XX": {
-            "$ref": "#/$defs/realtimekit_GenericErrorResponse"
-          }
-        },
-        $defs: {
-          "realtimekit_AudioConfig": realtimekit_AudioConfig,
-          "realtimekit_GenericErrorResponse": realtimekit_GenericErrorResponse,
-          "realtimekit_LivestreamingConfig": realtimekit_LivestreamingConfig,
-          "realtimekit_Meeting": realtimekit_Meeting,
-          "realtimekit_PagingInfo": realtimekit_PagingInfo,
-          "realtimekit_PagingResponse": realtimekit_PagingResponse,
-          "realtimekit_RecordingConfig": realtimekit_RecordingConfig,
-          "realtimekit_StorageConfig": realtimekit_StorageConfig,
-          "realtimekit_ValidationIssue": realtimekit_ValidationIssue,
-          "realtimekit_VideoConfig": realtimekit_VideoConfig,
-          "realtimekit_realtimekitBucketConfig": realtimekit_realtimekitBucketConfig,
-        },
-      },
-    },
-  },
-  {
-    name: "realtime_kit_meetings_replace",
-    title: "Replace a meeting",
-    description: "Replaces all the details for the given meeting ID.\n\nThis method is beta.\n\nPUT /accounts/{account_id}/realtime/kit/{app_id}/meetings/{meeting_id}",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "body": {
-          "description": "Create meeting body",
-          "properties": {
-            "ai_config": {
-              "$ref": "#/$defs/realtimekit_AIConfig",
-              "description": "The AI Config allows you to customize the behavior of meeting transcriptions and summaries"
-            },
-            "live_stream_on_start": {
-              "default": false,
-              "description": "Specifies if the meeting should start getting livestreamed on start.",
-              "oneOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "persist_chat": {
-              "default": false,
-              "description": "If a meeting is set to persist_chat, meeting chat would remain for a week within the meeting space.",
-              "type": "boolean"
-            },
-            "record_on_start": {
-              "default": false,
-              "description": "Specifies if the meeting should start getting recorded as soon as someone joins the meeting.",
-              "oneOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "recording_config": {
-              "$ref": "#/$defs/realtimekit_RecordingConfig",
-              "description": "Recording Configurations to be used for this meeting. This level of configs takes higher preference over App level configs on the RealtimeKit developer portal."
-            },
-            "session_keep_alive_time_in_secs": {
-              "default": 60,
-              "description": "Time in seconds, for which a session remains active, after the last participant has left the meeting.",
-              "type": "number"
-            },
-            "summarize_on_end": {
-              "default": false,
-              "description": "Automatically generate summary of meetings using transcripts. Requires Transcriptions to be enabled, and can be retrieved via Webhooks or summary API.",
-              "type": "boolean"
-            },
-            "title": {
-              "description": "Title of the meeting",
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "transcribe_on_end": {
-              "default": false,
-              "description": "Automatically generate transcripts when the meeting ends.",
-              "type": "boolean"
-            }
-          },
-          "type": "object"
-        },
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "description": "The account identifier tag.",
-              "type": "string"
-            },
-            "app_id": {
-              "description": "The app identifier tag.",
-              "type": "string"
-            },
-            "meeting_id": {
-              "description": "ID of the meeting. Fetch the meeting ID using the create a meeting API.",
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id",
-            "app_id",
-            "meeting_id"
-          ],
-          "type": "object"
-        }
-      },
-      required: [
-        "path",
-        "body"
-      ],
-      additionalProperties: false,
-      $defs: {
-        "realtimekit_AIConfig": realtimekit_AIConfig$,
-        "realtimekit_AudioConfig": realtimekit_AudioConfig$,
-        "realtimekit_LivestreamingConfig": realtimekit_LivestreamingConfig$,
-        "realtimekit_RecordingConfig": realtimekit_RecordingConfig$,
-        "realtimekit_StorageConfig": realtimekit_StorageConfig$,
-        "realtimekit_SummarizationConfig": realtimekit_SummarizationConfig$,
-        "realtimekit_TranscriptionConfig": realtimekit_TranscriptionConfig$,
-        "realtimekit_VideoConfig": realtimekit_VideoConfig$,
-        "realtimekit_realtimekitBucketConfig": realtimekit_realtimekitBucketConfig$,
-      },
-    },
-    outputSchema: {
-      "allOf": [
-        {
-          "$ref": "#/$defs/realtimekit_GenericSuccessResponse"
-        },
-        {
-          "properties": {
-            "data": {
-              "$ref": "#/$defs/realtimekit_Meeting"
-            }
-          },
-          "type": "object"
-        },
-        {
-          "properties": {
-            "data": {
-              "properties": {
-                "recording_config": {
-                  "$ref": "#/$defs/realtimekit_RecordingConfig"
-                }
-              },
-              "type": "object"
-            }
-          },
-          "type": "object"
-        },
-        {
-          "properties": {
-            "data": {
-              "properties": {
-                "ai_config": {
-                  "$ref": "#/$defs/realtimekit_AIConfig"
-                }
-              },
-              "type": "object"
-            }
-          },
-          "type": "object"
-        }
-      ],
-      $defs: {
-        "realtimekit_AIConfig": realtimekit_AIConfig,
-        "realtimekit_AudioConfig": realtimekit_AudioConfig,
-        "realtimekit_GenericSuccessResponse": realtimekit_GenericSuccessResponse,
-        "realtimekit_LivestreamingConfig": realtimekit_LivestreamingConfig,
-        "realtimekit_Meeting": realtimekit_Meeting,
-        "realtimekit_RecordingConfig": realtimekit_RecordingConfig,
-        "realtimekit_StorageConfig": realtimekit_StorageConfig,
-        "realtimekit_SummarizationConfig": realtimekit_SummarizationConfig,
-        "realtimekit_TranscriptionConfig": realtimekit_TranscriptionConfig,
-        "realtimekit_VideoConfig": realtimekit_VideoConfig,
-        "realtimekit_realtimekitBucketConfig": realtimekit_realtimekitBucketConfig,
-      },
-    },
-    annotations: {
-      "destructiveHint": true,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Replace a meeting"
-    },
-    [OPERATION]: {
-      method: "PUT",
-      path: "/accounts/{account_id}/realtime/kit/{app_id}/meetings/{meeting_id}",
-      pathOf: encodePath`/accounts/${"account_id"}/realtime/kit/${"app_id"}/meetings/${"meeting_id"}`,
-      body: { mediaTypes: ["application/json"] },
-      extensions: {
-        "x-api-token-group": [
-          "Realtime Admin",
-          "Realtime"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/realtimekit_GenericSuccessResponse"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "$ref": "#/$defs/realtimekit_Meeting"
-                  }
-                },
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "properties": {
-                      "recording_config": {
-                        "$ref": "#/$defs/realtimekit_RecordingConfig"
-                      }
-                    },
-                    "type": "object"
-                  }
-                },
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "properties": {
-                      "ai_config": {
-                        "$ref": "#/$defs/realtimekit_AIConfig"
-                      }
-                    },
-                    "type": "object"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          },
-          "4XX": {
-            "$ref": "#/$defs/realtimekit_GenericErrorResponse"
-          }
-        },
-        $defs: {
-          "realtimekit_AIConfig": realtimekit_AIConfig,
-          "realtimekit_AudioConfig": realtimekit_AudioConfig,
-          "realtimekit_GenericErrorResponse": realtimekit_GenericErrorResponse,
-          "realtimekit_GenericSuccessResponse": realtimekit_GenericSuccessResponse,
-          "realtimekit_LivestreamingConfig": realtimekit_LivestreamingConfig,
-          "realtimekit_Meeting": realtimekit_Meeting,
-          "realtimekit_RecordingConfig": realtimekit_RecordingConfig,
-          "realtimekit_StorageConfig": realtimekit_StorageConfig,
-          "realtimekit_SummarizationConfig": realtimekit_SummarizationConfig,
-          "realtimekit_TranscriptionConfig": realtimekit_TranscriptionConfig,
-          "realtimekit_ValidationIssue": realtimekit_ValidationIssue,
-          "realtimekit_VideoConfig": realtimekit_VideoConfig,
-          "realtimekit_realtimekitBucketConfig": realtimekit_realtimekitBucketConfig,
-        },
-      },
-    },
-  },
-  {
-    name: "realtime_kit_meetings_update",
+    name: "realtime_kit_meetings_edit",
     title: "Update a meeting",
     description: "Updates a meeting in an App for the given meeting ID.\n\nThis method is beta.\n\nPATCH /accounts/{account_id}/realtime/kit/{app_id}/meetings/{meeting_id}",
     inputSchema: {
@@ -905,6 +313,10 @@ export const tools: readonly Tool[] = [
             "ai_config": {
               "$ref": "#/$defs/realtimekit_AIConfig",
               "description": "The AI Config allows you to customize the behavior of meeting transcriptions and summaries"
+            },
+            "enable_sip": {
+              "description": "Turns SIP dial-in on or off. Turning it off deletes the SIP URI and credentials; calls already in progress continue. Turning it on again creates a new SIP URI and credentials.",
+              "type": "boolean"
             },
             "live_stream_on_start": {
               "description": "Specifies if the meeting should start getting livestreamed on start.",
@@ -1037,6 +449,7 @@ export const tools: readonly Tool[] = [
         "realtimekit_GenericSuccessResponse": realtimekit_GenericSuccessResponse,
         "realtimekit_LivestreamingConfig": realtimekit_LivestreamingConfig,
         "realtimekit_Meeting": realtimekit_Meeting,
+        "realtimekit_MeetingSip": realtimekit_MeetingSip,
         "realtimekit_RecordingConfig": realtimekit_RecordingConfig,
         "realtimekit_StorageConfig": realtimekit_StorageConfig,
         "realtimekit_SummarizationConfig": realtimekit_SummarizationConfig,
@@ -1061,6 +474,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Realtime Admin",
           "Realtime"
+        ],
+        "x-forge-oauth-scopes": [
+          "realtime.write",
+          "realtime.admin"
         ]
       },
       responses: {
@@ -1120,6 +537,638 @@ export const tools: readonly Tool[] = [
           "realtimekit_GenericSuccessResponse": realtimekit_GenericSuccessResponse,
           "realtimekit_LivestreamingConfig": realtimekit_LivestreamingConfig,
           "realtimekit_Meeting": realtimekit_Meeting,
+          "realtimekit_MeetingSip": realtimekit_MeetingSip,
+          "realtimekit_RecordingConfig": realtimekit_RecordingConfig,
+          "realtimekit_StorageConfig": realtimekit_StorageConfig,
+          "realtimekit_SummarizationConfig": realtimekit_SummarizationConfig,
+          "realtimekit_TranscriptionConfig": realtimekit_TranscriptionConfig,
+          "realtimekit_ValidationIssue": realtimekit_ValidationIssue,
+          "realtimekit_VideoConfig": realtimekit_VideoConfig,
+          "realtimekit_realtimekitBucketConfig": realtimekit_realtimekitBucketConfig,
+        },
+      },
+    },
+  },
+  {
+    name: "realtime_kit_meetings_get",
+    title: "Fetch a meeting for an App",
+    description: "Returns a meeting details in an App for the given meeting ID.\n\nThis method is beta.\n\nGET /accounts/{account_id}/realtime/kit/{app_id}/meetings/{meeting_id}",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "The account identifier tag.",
+              "type": "string"
+            },
+            "app_id": {
+              "description": "The app identifier tag.",
+              "type": "string"
+            },
+            "meeting_id": {
+              "description": "ID of the meeting. Fetch the meeting ID using the create a meeting API.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "app_id",
+            "meeting_id"
+          ],
+          "type": "object"
+        },
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      required: [
+        "path"
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      "allOf": [
+        {
+          "$ref": "#/$defs/realtimekit_GenericSuccessResponse"
+        },
+        {
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/realtimekit_Meeting"
+            }
+          },
+          "type": "object"
+        },
+        {
+          "properties": {
+            "data": {
+              "properties": {
+                "recording_config": {
+                  "$ref": "#/$defs/realtimekit_RecordingConfig"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        {
+          "properties": {
+            "data": {
+              "properties": {
+                "ai_config": {
+                  "$ref": "#/$defs/realtimekit_AIConfig"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      ],
+      $defs: {
+        "realtimekit_AIConfig": realtimekit_AIConfig,
+        "realtimekit_AudioConfig": realtimekit_AudioConfig,
+        "realtimekit_GenericSuccessResponse": realtimekit_GenericSuccessResponse,
+        "realtimekit_LivestreamingConfig": realtimekit_LivestreamingConfig,
+        "realtimekit_Meeting": realtimekit_Meeting,
+        "realtimekit_MeetingSip": realtimekit_MeetingSip,
+        "realtimekit_RecordingConfig": realtimekit_RecordingConfig,
+        "realtimekit_StorageConfig": realtimekit_StorageConfig,
+        "realtimekit_SummarizationConfig": realtimekit_SummarizationConfig,
+        "realtimekit_TranscriptionConfig": realtimekit_TranscriptionConfig,
+        "realtimekit_VideoConfig": realtimekit_VideoConfig,
+        "realtimekit_realtimekitBucketConfig": realtimekit_realtimekitBucketConfig,
+      },
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true,
+      "title": "Fetch a meeting for an App"
+    },
+    [OPERATION]: {
+      method: "GET",
+      path: "/accounts/{account_id}/realtime/kit/{app_id}/meetings/{meeting_id}",
+      pathOf: encodePath`/accounts/${"account_id"}/realtime/kit/${"app_id"}/meetings/${"meeting_id"}`,
+      query: [
+        { name: "name", explode: true },
+      ],
+      extensions: {
+        "x-api-token-group": [
+          "Realtime Read",
+          "Realtime Admin",
+          "Realtime"
+        ],
+        "x-forge-oauth-scopes": [
+          "realtime.read",
+          "realtime.write",
+          "realtime.admin"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/realtimekit_GenericSuccessResponse"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "$ref": "#/$defs/realtimekit_Meeting"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "properties": {
+                      "recording_config": {
+                        "$ref": "#/$defs/realtimekit_RecordingConfig"
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "properties": {
+                      "ai_config": {
+                        "$ref": "#/$defs/realtimekit_AIConfig"
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "4XX": {
+            "$ref": "#/$defs/realtimekit_GenericErrorResponse"
+          },
+          "500": {
+            "$ref": "#/$defs/realtimekit_GenericErrorResponse"
+          }
+        },
+        $defs: {
+          "realtimekit_AIConfig": realtimekit_AIConfig,
+          "realtimekit_AudioConfig": realtimekit_AudioConfig,
+          "realtimekit_GenericErrorResponse": realtimekit_GenericErrorResponse,
+          "realtimekit_GenericSuccessResponse": realtimekit_GenericSuccessResponse,
+          "realtimekit_LivestreamingConfig": realtimekit_LivestreamingConfig,
+          "realtimekit_Meeting": realtimekit_Meeting,
+          "realtimekit_MeetingSip": realtimekit_MeetingSip,
+          "realtimekit_RecordingConfig": realtimekit_RecordingConfig,
+          "realtimekit_StorageConfig": realtimekit_StorageConfig,
+          "realtimekit_SummarizationConfig": realtimekit_SummarizationConfig,
+          "realtimekit_TranscriptionConfig": realtimekit_TranscriptionConfig,
+          "realtimekit_ValidationIssue": realtimekit_ValidationIssue,
+          "realtimekit_VideoConfig": realtimekit_VideoConfig,
+          "realtimekit_realtimekitBucketConfig": realtimekit_realtimekitBucketConfig,
+        },
+      },
+    },
+  },
+  {
+    name: "realtime_kit_meetings_list",
+    title: "Fetch all meetings for an App",
+    description: "Returns all meetings for the given App ID.\n\nThis method is beta.\n\nGET /accounts/{account_id}/realtime/kit/{app_id}/meetings",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "The account identifier tag.",
+              "type": "string"
+            },
+            "app_id": {
+              "description": "The app identifier tag.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "app_id"
+          ],
+          "type": "object"
+        },
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "end_time": {
+              "description": "The end time range for which you want to retrieve the meetings. The time must be specified in ISO format.",
+              "format": "date-time",
+              "type": "string"
+            },
+            "page_no": {
+              "description": "The page number from which you want your page search results to be displayed.",
+              "type": "number"
+            },
+            "per_page": {
+              "description": "Number of results per page",
+              "type": "number"
+            },
+            "search": {
+              "description": "The search query string. You can search using the meeting ID or title.",
+              "type": "string"
+            },
+            "start_time": {
+              "description": "The start time range for which you want to retrieve the meetings. The time must be specified in ISO format.",
+              "format": "date-time",
+              "type": "string"
+            },
+            "status": {
+              "description": "Filter meetings by status.",
+              "enum": [
+                "ACTIVE",
+                "INACTIVE"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      required: [
+        "path"
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      "allOf": [
+        {
+          "$ref": "#/$defs/realtimekit_PagingResponse"
+        },
+        {
+          "properties": {
+            "data": {
+              "items": {
+                "$ref": "#/$defs/realtimekit_Meeting"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      ],
+      $defs: {
+        "realtimekit_AudioConfig": realtimekit_AudioConfig,
+        "realtimekit_LivestreamingConfig": realtimekit_LivestreamingConfig,
+        "realtimekit_Meeting": realtimekit_Meeting,
+        "realtimekit_MeetingSip": realtimekit_MeetingSip,
+        "realtimekit_PagingInfo": realtimekit_PagingInfo,
+        "realtimekit_PagingResponse": realtimekit_PagingResponse,
+        "realtimekit_RecordingConfig": realtimekit_RecordingConfig,
+        "realtimekit_StorageConfig": realtimekit_StorageConfig,
+        "realtimekit_VideoConfig": realtimekit_VideoConfig,
+        "realtimekit_realtimekitBucketConfig": realtimekit_realtimekitBucketConfig,
+      },
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true,
+      "title": "Fetch all meetings for an App"
+    },
+    [OPERATION]: {
+      method: "GET",
+      path: "/accounts/{account_id}/realtime/kit/{app_id}/meetings",
+      pathOf: encodePath`/accounts/${"account_id"}/realtime/kit/${"app_id"}/meetings`,
+      query: [
+        { name: "page_no", explode: true },
+        { name: "per_page", explode: true },
+        { name: "start_time", explode: true },
+        { name: "end_time", explode: true },
+        { name: "search", explode: true },
+        { name: "status", explode: true },
+      ],
+      extensions: {
+        "x-api-token-group": [
+          "Realtime Read",
+          "Realtime Admin",
+          "Realtime"
+        ],
+        "x-forge-oauth-scopes": [
+          "realtime.read",
+          "realtime.write",
+          "realtime.admin"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/realtimekit_PagingResponse"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "items": {
+                      "$ref": "#/$defs/realtimekit_Meeting"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "4XX": {
+            "$ref": "#/$defs/realtimekit_GenericErrorResponse"
+          }
+        },
+        $defs: {
+          "realtimekit_AudioConfig": realtimekit_AudioConfig,
+          "realtimekit_GenericErrorResponse": realtimekit_GenericErrorResponse,
+          "realtimekit_LivestreamingConfig": realtimekit_LivestreamingConfig,
+          "realtimekit_Meeting": realtimekit_Meeting,
+          "realtimekit_MeetingSip": realtimekit_MeetingSip,
+          "realtimekit_PagingInfo": realtimekit_PagingInfo,
+          "realtimekit_PagingResponse": realtimekit_PagingResponse,
+          "realtimekit_RecordingConfig": realtimekit_RecordingConfig,
+          "realtimekit_StorageConfig": realtimekit_StorageConfig,
+          "realtimekit_ValidationIssue": realtimekit_ValidationIssue,
+          "realtimekit_VideoConfig": realtimekit_VideoConfig,
+          "realtimekit_realtimekitBucketConfig": realtimekit_realtimekitBucketConfig,
+        },
+      },
+    },
+  },
+  {
+    name: "realtime_kit_meetings_replace",
+    title: "Replace a meeting",
+    description: "Replaces all the details for the given meeting ID.\n\nThis method is beta.\n\nPUT /accounts/{account_id}/realtime/kit/{app_id}/meetings/{meeting_id}",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "body": {
+          "description": "Create meeting body",
+          "properties": {
+            "ai_config": {
+              "$ref": "#/$defs/realtimekit_AIConfig",
+              "description": "The AI Config allows you to customize the behavior of meeting transcriptions and summaries"
+            },
+            "enable_sip": {
+              "default": false,
+              "description": "Lets phones and SIP systems dial in to the meeting. The response includes the SIP URI and credentials in `sip`. Ignored when replacing a meeting with `PUT`.",
+              "type": "boolean"
+            },
+            "live_stream_on_start": {
+              "default": false,
+              "description": "Specifies if the meeting should start getting livestreamed on start.",
+              "oneOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "persist_chat": {
+              "default": false,
+              "description": "If a meeting is set to persist_chat, meeting chat would remain for a week within the meeting space.",
+              "type": "boolean"
+            },
+            "record_on_start": {
+              "default": false,
+              "description": "Specifies if the meeting should start getting recorded as soon as someone joins the meeting.",
+              "oneOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "recording_config": {
+              "$ref": "#/$defs/realtimekit_RecordingConfig",
+              "description": "Recording Configurations to be used for this meeting. This level of configs takes higher preference over App level configs on the RealtimeKit developer portal."
+            },
+            "session_keep_alive_time_in_secs": {
+              "default": 60,
+              "description": "Time in seconds, for which a session remains active, after the last participant has left the meeting.",
+              "type": "number"
+            },
+            "summarize_on_end": {
+              "default": false,
+              "description": "Automatically generate summary of meetings using transcripts. Requires Transcriptions to be enabled, and can be retrieved via Webhooks or summary API.",
+              "type": "boolean"
+            },
+            "title": {
+              "description": "Title of the meeting",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "transcribe_on_end": {
+              "default": false,
+              "description": "Automatically generate transcripts when the meeting ends.",
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "The account identifier tag.",
+              "type": "string"
+            },
+            "app_id": {
+              "description": "The app identifier tag.",
+              "type": "string"
+            },
+            "meeting_id": {
+              "description": "ID of the meeting. Fetch the meeting ID using the create a meeting API.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "app_id",
+            "meeting_id"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path",
+        "body"
+      ],
+      additionalProperties: false,
+      $defs: {
+        "realtimekit_AIConfig": realtimekit_AIConfig$,
+        "realtimekit_AudioConfig": realtimekit_AudioConfig$,
+        "realtimekit_LivestreamingConfig": realtimekit_LivestreamingConfig$,
+        "realtimekit_RecordingConfig": realtimekit_RecordingConfig$,
+        "realtimekit_StorageConfig": realtimekit_StorageConfig$,
+        "realtimekit_SummarizationConfig": realtimekit_SummarizationConfig$,
+        "realtimekit_TranscriptionConfig": realtimekit_TranscriptionConfig$,
+        "realtimekit_VideoConfig": realtimekit_VideoConfig$,
+        "realtimekit_realtimekitBucketConfig": realtimekit_realtimekitBucketConfig$,
+      },
+    },
+    outputSchema: {
+      "allOf": [
+        {
+          "$ref": "#/$defs/realtimekit_GenericSuccessResponse"
+        },
+        {
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/realtimekit_Meeting"
+            }
+          },
+          "type": "object"
+        },
+        {
+          "properties": {
+            "data": {
+              "properties": {
+                "recording_config": {
+                  "$ref": "#/$defs/realtimekit_RecordingConfig"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        {
+          "properties": {
+            "data": {
+              "properties": {
+                "ai_config": {
+                  "$ref": "#/$defs/realtimekit_AIConfig"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      ],
+      $defs: {
+        "realtimekit_AIConfig": realtimekit_AIConfig,
+        "realtimekit_AudioConfig": realtimekit_AudioConfig,
+        "realtimekit_GenericSuccessResponse": realtimekit_GenericSuccessResponse,
+        "realtimekit_LivestreamingConfig": realtimekit_LivestreamingConfig,
+        "realtimekit_Meeting": realtimekit_Meeting,
+        "realtimekit_MeetingSip": realtimekit_MeetingSip,
+        "realtimekit_RecordingConfig": realtimekit_RecordingConfig,
+        "realtimekit_StorageConfig": realtimekit_StorageConfig,
+        "realtimekit_SummarizationConfig": realtimekit_SummarizationConfig,
+        "realtimekit_TranscriptionConfig": realtimekit_TranscriptionConfig,
+        "realtimekit_VideoConfig": realtimekit_VideoConfig,
+        "realtimekit_realtimekitBucketConfig": realtimekit_realtimekitBucketConfig,
+      },
+    },
+    annotations: {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Replace a meeting"
+    },
+    [OPERATION]: {
+      method: "PUT",
+      path: "/accounts/{account_id}/realtime/kit/{app_id}/meetings/{meeting_id}",
+      pathOf: encodePath`/accounts/${"account_id"}/realtime/kit/${"app_id"}/meetings/${"meeting_id"}`,
+      body: { mediaTypes: ["application/json"] },
+      extensions: {
+        "x-api-token-group": [
+          "Realtime Admin",
+          "Realtime"
+        ],
+        "x-forge-oauth-scopes": [
+          "realtime.write",
+          "realtime.admin"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/realtimekit_GenericSuccessResponse"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "$ref": "#/$defs/realtimekit_Meeting"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "properties": {
+                      "recording_config": {
+                        "$ref": "#/$defs/realtimekit_RecordingConfig"
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "properties": {
+                      "ai_config": {
+                        "$ref": "#/$defs/realtimekit_AIConfig"
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "4XX": {
+            "$ref": "#/$defs/realtimekit_GenericErrorResponse"
+          }
+        },
+        $defs: {
+          "realtimekit_AIConfig": realtimekit_AIConfig,
+          "realtimekit_AudioConfig": realtimekit_AudioConfig,
+          "realtimekit_GenericErrorResponse": realtimekit_GenericErrorResponse,
+          "realtimekit_GenericSuccessResponse": realtimekit_GenericSuccessResponse,
+          "realtimekit_LivestreamingConfig": realtimekit_LivestreamingConfig,
+          "realtimekit_Meeting": realtimekit_Meeting,
+          "realtimekit_MeetingSip": realtimekit_MeetingSip,
           "realtimekit_RecordingConfig": realtimekit_RecordingConfig,
           "realtimekit_StorageConfig": realtimekit_StorageConfig,
           "realtimekit_SummarizationConfig": realtimekit_SummarizationConfig,

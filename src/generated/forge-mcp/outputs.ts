@@ -440,7 +440,7 @@ export const analytics$$sql_ApiErrorResponse: JSONObject = {
     },
     "error_chain": {
       "items": {
-        "type": "object"
+        "$ref": "#/$defs/analytics-sql_ApiErrorResponse"
       },
       "type": "array"
     },
@@ -1312,12 +1312,31 @@ export const api$$shield_standard_operation: JSONObject = {
 };
 
 /**
- * The schema of `bill-subs-api_api-response-collection` in responses.
+ * The schema of `bill-subs_account_subscription_response_single` in responses.
  */
-export const bill$$subs$$api_api$$response$$collection: JSONObject = {
+export const bill$$subs_account_subscription_response_single: JSONObject = {
   "allOf": [
     {
-      "$ref": "#/$defs/bill-subs-api_api-response-common"
+      "$ref": "#/$defs/bill-subs_api-response-single"
+    },
+    {
+      "properties": {
+        "result": {
+          "$ref": "#/$defs/bill-subs_subscription"
+        }
+      },
+      "type": "object"
+    }
+  ]
+};
+
+/**
+ * The schema of `bill-subs_api-response-collection` in responses.
+ */
+export const bill$$subs_api$$response$$collection: JSONObject = {
+  "allOf": [
+    {
+      "$ref": "#/$defs/bill-subs_api-response-common"
     },
     {
       "properties": {
@@ -1335,7 +1354,7 @@ export const bill$$subs$$api_api$$response$$collection: JSONObject = {
           ]
         },
         "result_info": {
-          "$ref": "#/$defs/bill-subs-api_result_info"
+          "$ref": "#/$defs/bill-subs_result_info"
         }
       },
       "type": "object"
@@ -1344,15 +1363,15 @@ export const bill$$subs$$api_api$$response$$collection: JSONObject = {
 };
 
 /**
- * The schema of `bill-subs-api_api-response-common` in responses.
+ * The schema of `bill-subs_api-response-common` in responses.
  */
-export const bill$$subs$$api_api$$response$$common: JSONObject = {
+export const bill$$subs_api$$response$$common: JSONObject = {
   "properties": {
     "errors": {
-      "$ref": "#/$defs/bill-subs-api_messages"
+      "$ref": "#/$defs/bill-subs_messages"
     },
     "messages": {
-      "$ref": "#/$defs/bill-subs-api_messages"
+      "$ref": "#/$defs/bill-subs_messages"
     },
     "result": {
       "anyOf": [
@@ -1387,15 +1406,15 @@ export const bill$$subs$$api_api$$response$$common: JSONObject = {
 };
 
 /**
- * The schema of `bill-subs-api_api-response-common-failure` in responses.
+ * The schema of `bill-subs_api-response-common-failure` in responses.
  */
-export const bill$$subs$$api_api$$response$$common$$failure: JSONObject = {
+export const bill$$subs_api$$response$$common$$failure: JSONObject = {
   "properties": {
     "errors": {
-      "$ref": "#/$defs/bill-subs-api_messages"
+      "$ref": "#/$defs/bill-subs_messages"
     },
     "messages": {
-      "$ref": "#/$defs/bill-subs-api_messages"
+      "$ref": "#/$defs/bill-subs_messages"
     },
     "result": {
       "type": "null"
@@ -1417,12 +1436,12 @@ export const bill$$subs$$api_api$$response$$common$$failure: JSONObject = {
 };
 
 /**
- * The schema of `bill-subs-api_api-response-single` in responses.
+ * The schema of `bill-subs_api-response-single` in responses.
  */
-export const bill$$subs$$api_api$$response$$single: JSONObject = {
+export const bill$$subs_api$$response$$single: JSONObject = {
   "allOf": [
     {
-      "$ref": "#/$defs/bill-subs-api_api-response-common"
+      "$ref": "#/$defs/bill-subs_api-response-common"
     },
     {
       "properties": {
@@ -1446,12 +1465,12 @@ export const bill$$subs$$api_api$$response$$single: JSONObject = {
 };
 
 /**
- * The schema of `bill-subs-api_billing_response_single` in responses.
+ * The schema of `bill-subs_billing_response_single` in responses.
  */
-export const bill$$subs$$api_billing_response_single: JSONObject = {
+export const bill$$subs_billing_response_single: JSONObject = {
   "allOf": [
     {
-      "$ref": "#/$defs/bill-subs-api_api-response-single"
+      "$ref": "#/$defs/bill-subs_api-response-single"
     },
     {
       "properties": {
@@ -1584,9 +1603,9 @@ export const bill$$subs$$api_billing_response_single: JSONObject = {
 };
 
 /**
- * The schema of `bill-subs-api_component_value` in responses.
+ * The schema of `bill-subs_component_value` in responses.
  */
-export const bill$$subs$$api_component_value: JSONObject = {
+export const bill$$subs_component_value: JSONObject = {
   "properties": {
     "default": {
       "type": "number"
@@ -1616,19 +1635,19 @@ export const bill$$subs$$api_component_value: JSONObject = {
 };
 
 /**
- * The schema of `bill-subs-api_component_values` in responses.
+ * The schema of `bill-subs_component_values` in responses.
  */
-export const bill$$subs$$api_component_values: JSONObject = {
+export const bill$$subs_component_values: JSONObject = {
   "items": {
-    "$ref": "#/$defs/bill-subs-api_component_value"
+    "$ref": "#/$defs/bill-subs_component_value"
   },
   "type": "array"
 };
 
 /**
- * The schema of `bill-subs-api_messages` in responses.
+ * The schema of `bill-subs_messages` in responses.
  */
-export const bill$$subs$$api_messages: JSONObject = {
+export const bill$$subs_messages: JSONObject = {
   "items": {
     "properties": {
       "code": {
@@ -1648,9 +1667,9 @@ export const bill$$subs$$api_messages: JSONObject = {
 };
 
 /**
- * The schema of `bill-subs-api_rate_plan` in responses.
+ * The schema of `bill-subs_rate_plan` in responses.
  */
-export const bill$$subs$$api_rate_plan: JSONObject = {
+export const bill$$subs_rate_plan: JSONObject = {
   "properties": {
     "currency": {
       "type": "string"
@@ -1681,9 +1700,9 @@ export const bill$$subs$$api_rate_plan: JSONObject = {
 };
 
 /**
- * The schema of `bill-subs-api_result_info` in responses.
+ * The schema of `bill-subs_result_info` in responses.
  */
-export const bill$$subs$$api_result_info: JSONObject = {
+export const bill$$subs_result_info: JSONObject = {
   "properties": {
     "count": {
       "type": "number"
@@ -1702,9 +1721,16 @@ export const bill$$subs$$api_result_info: JSONObject = {
 };
 
 /**
- * The schema of `bill-subs-api_subscription` in responses.
+ * The schema of `bill-subs_subscription` in responses.
  */
-export const bill$$subs$$api_subscription: JSONObject = {
+export const bill$$subs_subscription: JSONObject = {
+  "$ref": "#/$defs/bill-subs_subscription-v2"
+};
+
+/**
+ * The schema of `bill-subs_subscription-v2` in responses.
+ */
+export const bill$$subs_subscription$$v2: JSONObject = {
   "properties": {
     "app": {
       "properties": {
@@ -1715,7 +1741,7 @@ export const bill$$subs$$api_subscription: JSONObject = {
       "type": "object"
     },
     "component_values": {
-      "$ref": "#/$defs/bill-subs-api_component_values"
+      "$ref": "#/$defs/bill-subs_component_values"
     },
     "currency": {
       "type": "string"
@@ -1744,7 +1770,7 @@ export const bill$$subs$$api_subscription: JSONObject = {
       "type": "number"
     },
     "rate_plan": {
-      "$ref": "#/$defs/bill-subs-api_rate_plan"
+      "$ref": "#/$defs/bill-subs_rate_plan"
     },
     "state": {
       "enum": [
@@ -1759,80 +1785,16 @@ export const bill$$subs$$api_subscription: JSONObject = {
       "type": "string"
     },
     "zone": {
-      "$ref": "#/$defs/bill-subs-api_zone"
+      "$ref": "#/$defs/bill-subs_zone"
     }
   },
   "type": "object"
 };
 
 /**
- * The schema of `bill-subs-api_subscription-v2` in responses.
+ * The schema of `bill-subs_zone` in responses.
  */
-export const bill$$subs$$api_subscription$$v2: JSONObject = {
-  "properties": {
-    "app": {
-      "properties": {
-        "install_id": {
-          "type": "string"
-        }
-      },
-      "type": "object"
-    },
-    "component_values": {
-      "$ref": "#/$defs/bill-subs-api_component_values"
-    },
-    "currency": {
-      "type": "string"
-    },
-    "current_period_end": {
-      "format": "date-time",
-      "type": "string"
-    },
-    "current_period_start": {
-      "format": "date-time",
-      "type": "string"
-    },
-    "frequency": {
-      "enum": [
-        "weekly",
-        "monthly",
-        "quarterly",
-        "yearly"
-      ],
-      "type": "string"
-    },
-    "id": {
-      "type": "string"
-    },
-    "price": {
-      "type": "number"
-    },
-    "rate_plan": {
-      "$ref": "#/$defs/bill-subs-api_rate_plan"
-    },
-    "state": {
-      "enum": [
-        "Trial",
-        "Provisioned",
-        "Paid",
-        "AwaitingPayment",
-        "Cancelled",
-        "Failed",
-        "Expired"
-      ],
-      "type": "string"
-    },
-    "zone": {
-      "$ref": "#/$defs/bill-subs-api_zone"
-    }
-  },
-  "type": "object"
-};
-
-/**
- * The schema of `bill-subs-api_zone` in responses.
- */
-export const bill$$subs$$api_zone: JSONObject = {
+export const bill$$subs_zone: JSONObject = {
   "properties": {
     "id": {
       "type": "string"
@@ -2234,657 +2196,6 @@ export const billable$$usage$$api_v2_usage_response: JSONObject = {
 };
 
 /**
- * The schema of `brand-protection-api_Error` in responses.
- */
-export const brand$$protection$$api_Error: JSONObject = {
-  "properties": {
-    "code": {
-      "type": "integer"
-    },
-    "errors": {
-      "additionalProperties": {
-        "type": "object"
-      },
-      "type": "object"
-    },
-    "message": {
-      "type": "string"
-    },
-    "status": {
-      "type": "string"
-    }
-  },
-  "type": "object"
-};
-
-/**
- * The schema of `builds_APIResponse` in responses.
- */
-export const builds_APIResponse: JSONObject = {
-  "properties": {
-    "errors": {
-      "items": {
-        "$ref": "#/$defs/builds_ApiError"
-      },
-      "type": "array"
-    },
-    "messages": {
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
-    },
-    "result": {
-      "oneOf": [
-        {
-          "type": "object"
-        },
-        {
-          "items": {
-            "type": "object"
-          },
-          "type": "array"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "result_info": {
-      "$ref": "#/$defs/builds_PaginationInfo"
-    },
-    "success": {
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "errors",
-    "messages",
-    "result",
-    "success"
-  ],
-  "type": "object"
-};
-
-/**
- * The schema of `builds_ApiError` in responses.
- */
-export const builds_ApiError: JSONObject = {
-  "properties": {
-    "code": {
-      "type": "integer"
-    },
-    "message": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "message"
-  ],
-  "type": "object"
-};
-
-/**
- * The schema of `builds_BuildResponse` in responses.
- */
-export const builds_BuildResponse: JSONObject = {
-  "properties": {
-    "build_outcome": {
-      "oneOf": [
-        {
-          "enum": [
-            "success",
-            "fail",
-            "skipped",
-            "cancelled",
-            "terminated"
-          ],
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "build_trigger_metadata": {
-      "$ref": "#/$defs/builds_BuildTriggerMetadataResponse"
-    },
-    "build_uuid": {
-      "format": "uuid",
-      "type": "string"
-    },
-    "created_on": {
-      "format": "date-time",
-      "type": "string"
-    },
-    "deploy_hook": {
-      "oneOf": [
-        {
-          "properties": {
-            "deploy_hook_name": {
-              "type": "string"
-            }
-          },
-          "type": "object"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "initializing_on": {
-      "oneOf": [
-        {
-          "format": "date-time",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "modified_on": {
-      "format": "date-time",
-      "type": "string"
-    },
-    "preview_url": {
-      "type": "string"
-    },
-    "pull_request": {
-      "oneOf": [
-        {
-          "properties": {
-            "closed_on": {
-              "oneOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "created_on": {
-              "format": "date-time",
-              "type": "string"
-            },
-            "pull_request_url": {
-              "type": "string"
-            }
-          },
-          "type": "object"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "running_on": {
-      "oneOf": [
-        {
-          "format": "date-time",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "status": {
-      "enum": [
-        "queued",
-        "initializing",
-        "running",
-        "stopped"
-      ],
-      "type": "string"
-    },
-    "stopped_on": {
-      "oneOf": [
-        {
-          "format": "date-time",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "trigger": {
-      "properties": {
-        "branch_excludes": {
-          "$ref": "#/$defs/builds_branch_excludes"
-        },
-        "branch_includes": {
-          "$ref": "#/$defs/builds_branch_includes"
-        },
-        "build_caching_enabled": {
-          "type": "boolean"
-        },
-        "build_command": {
-          "type": "string"
-        },
-        "created_on": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "deleted_on": {
-          "oneOf": [
-            {
-              "format": "date-time",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "deploy_command": {
-          "type": "string"
-        },
-        "external_script_id": {
-          "type": "string"
-        },
-        "modified_on": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "path_excludes": {
-          "$ref": "#/$defs/builds_path_excludes"
-        },
-        "path_includes": {
-          "$ref": "#/$defs/builds_path_includes"
-        },
-        "repo_connection": {
-          "$ref": "#/$defs/builds_UpsertRepoConnectionResponse"
-        },
-        "root_directory": {
-          "type": "string"
-        },
-        "trigger_name": {
-          "type": "string"
-        },
-        "trigger_uuid": {
-          "format": "uuid",
-          "type": "string"
-        }
-      },
-      "type": "object"
-    }
-  },
-  "type": "object"
-};
-
-/**
- * The schema of `builds_BuildTriggerMetadataResponse` in responses.
- */
-export const builds_BuildTriggerMetadataResponse: JSONObject = {
-  "properties": {
-    "author": {
-      "type": "string"
-    },
-    "branch": {
-      "type": "string"
-    },
-    "build_command": {
-      "type": "string"
-    },
-    "build_token_name": {
-      "type": "string"
-    },
-    "build_token_uuid": {
-      "format": "uuid",
-      "type": "string"
-    },
-    "build_trigger_source": {
-      "enum": [
-        "push",
-        "pull_request",
-        "manual",
-        "api"
-      ],
-      "type": "string"
-    },
-    "commit_hash": {
-      "type": "string"
-    },
-    "commit_message": {
-      "type": "string"
-    },
-    "deploy_command": {
-      "type": "string"
-    },
-    "environment_variables": {
-      "additionalProperties": {
-        "type": "string"
-      },
-      "type": "object"
-    },
-    "provider_account_name": {
-      "type": "string"
-    },
-    "provider_type": {
-      "enum": [
-        "github",
-        "gitlab",
-        "gitlab_internal",
-        "origin"
-      ],
-      "type": "string"
-    },
-    "repo_name": {
-      "type": "string"
-    },
-    "root_directory": {
-      "type": "string"
-    }
-  },
-  "type": "object"
-};
-
-/**
- * The schema of `builds_EnvironmentVariablesResponse` in responses.
- */
-export const builds_EnvironmentVariablesResponse: JSONObject = {
-  "additionalProperties": {
-    "properties": {
-      "created_on": {
-        "format": "date-time",
-        "type": "string"
-      },
-      "is_secret": {
-        "type": "boolean"
-      },
-      "value": {
-        "oneOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
-        ]
-      }
-    },
-    "required": [
-      "created_on",
-      "is_secret"
-    ],
-    "type": "object"
-  },
-  "type": "object"
-};
-
-/**
- * The schema of `builds_ErrorResponse` in responses.
- */
-export const builds_ErrorResponse: JSONObject = {
-  "properties": {
-    "errors": {
-      "items": {
-        "$ref": "#/$defs/builds_ApiError"
-      },
-      "type": "array"
-    },
-    "messages": {
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
-    },
-    "result": {
-      "oneOf": [
-        {
-          "type": "object"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "success": {
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "errors",
-    "messages",
-    "result",
-    "success"
-  ],
-  "type": "object"
-};
-
-/**
- * The schema of `builds_PaginationInfo` in responses.
- */
-export const builds_PaginationInfo: JSONObject = {
-  "properties": {
-    "count": {
-      "type": "integer"
-    },
-    "page": {
-      "type": "integer"
-    },
-    "per_page": {
-      "type": "integer"
-    },
-    "total_count": {
-      "type": "integer"
-    },
-    "total_pages": {
-      "type": "integer"
-    }
-  },
-  "type": "object"
-};
-
-/**
- * The schema of `builds_UpsertRepoConnectionResponse` in responses.
- */
-export const builds_UpsertRepoConnectionResponse: JSONObject = {
-  "properties": {
-    "created_on": {
-      "format": "date-time",
-      "type": "string"
-    },
-    "deleted_on": {
-      "oneOf": [
-        {
-          "format": "date-time",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "modified_on": {
-      "format": "date-time",
-      "type": "string"
-    },
-    "provider_account_id": {
-      "type": "string"
-    },
-    "provider_account_name": {
-      "type": "string"
-    },
-    "provider_type": {
-      "enum": [
-        "github",
-        "gitlab",
-        "gitlab_internal",
-        "origin"
-      ],
-      "type": "string"
-    },
-    "repo_connection_uuid": {
-      "format": "uuid",
-      "type": "string"
-    },
-    "repo_id": {
-      "type": "string"
-    },
-    "repo_name": {
-      "type": "string"
-    }
-  },
-  "type": "object"
-};
-
-/**
- * The schema of `builds_WorkerBuildSettings` in responses.
- */
-export const builds_WorkerBuildSettings: JSONObject = {
-  "properties": {
-    "build_caching_enabled": {
-      "type": "boolean"
-    },
-    "build_command": {
-      "type": "string"
-    },
-    "build_token_uuid": {
-      "format": "uuid",
-      "type": "string"
-    },
-    "deploy_command": {
-      "type": "string"
-    },
-    "environment_variables": {
-      "$ref": "#/$defs/builds_EnvironmentVariablesResponse"
-    },
-    "path_excludes": {
-      "$ref": "#/$defs/builds_path_excludes"
-    },
-    "path_includes": {
-      "$ref": "#/$defs/builds_path_includes"
-    },
-    "proposed_deploy_command": {
-      "oneOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "root_directory": {
-      "type": "string"
-    }
-  },
-  "type": "object"
-};
-
-/**
- * The schema of `builds_WorkerGitRepository` in responses.
- */
-export const builds_WorkerGitRepository: JSONObject = {
-  "properties": {
-    "branch": {
-      "type": "string"
-    },
-    "grant_id": {
-      "oneOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "provider_account_id": {
-      "type": "string"
-    },
-    "provider_account_name": {
-      "type": "string"
-    },
-    "provider_type": {
-      "enum": [
-        "github",
-        "gitlab",
-        "gitlab_internal",
-        "origin"
-      ],
-      "type": "string"
-    },
-    "repo_id": {
-      "type": "string"
-    },
-    "repo_name": {
-      "type": "string"
-    }
-  },
-  "type": "object"
-};
-
-/**
- * The schema of `builds_WorkerResponse` in responses.
- */
-export const builds_WorkerResponse: JSONObject = {
-  "properties": {
-    "git_repository": {
-      "$ref": "#/$defs/builds_WorkerGitRepository"
-    },
-    "previews_base_config": {
-      "$ref": "#/$defs/builds_WorkerBuildSettings"
-    },
-    "previews_enabled": {
-      "type": "boolean"
-    },
-    "production_settings": {
-      "$ref": "#/$defs/builds_WorkerBuildSettings"
-    },
-    "script_tag": {
-      "type": "string"
-    }
-  },
-  "type": "object"
-};
-
-/**
- * The schema of `builds_branch_excludes` in responses.
- */
-export const builds_branch_excludes: JSONObject = {
-  "items": {
-    "type": "string"
-  },
-  "type": "array"
-};
-
-/**
- * The schema of `builds_branch_includes` in responses.
- */
-export const builds_branch_includes: JSONObject = {
-  "items": {
-    "type": "string"
-  },
-  "type": "array"
-};
-
-/**
- * The schema of `builds_path_excludes` in responses.
- */
-export const builds_path_excludes: JSONObject = {
-  "items": {
-    "type": "string"
-  },
-  "type": "array"
-};
-
-/**
- * The schema of `builds_path_includes` in responses.
- */
-export const builds_path_includes: JSONObject = {
-  "items": {
-    "type": "string"
-  },
-  "type": "array"
-};
-
-/**
  * The schema of `cache-settings_api-response-common` in responses.
  */
 export const cache$$settings_api$$response$$common: JSONObject = {
@@ -3003,9 +2314,7 @@ export const cache$$settings_result$$object: JSONObject = {
       "format": "date-time",
       "type": "string"
     },
-    "value": {
-      "type": "string"
-    }
+    "value": {}
   },
   "required": [
     "editable",
@@ -3175,26 +2484,7 @@ export const dns$$custom$$nameservers_api$$response$$common$$failure: JSONObject
  * The schema of `dns-custom-nameservers_api-response-single` in responses.
  */
 export const dns$$custom$$nameservers_api$$response$$single: JSONObject = {
-  "properties": {
-    "errors": {
-      "$ref": "#/$defs/dns-custom-nameservers_messages"
-    },
-    "messages": {
-      "$ref": "#/$defs/dns-custom-nameservers_messages"
-    },
-    "success": {
-      "enum": [
-        true
-      ],
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "errors",
-    "messages",
-    "success"
-  ],
-  "type": "object"
+  "$ref": "#/$defs/dns-custom-nameservers_api-response-common"
 };
 
 /**
@@ -3296,26 +2586,7 @@ export const email_api$$response$$common: JSONObject = {
  * The schema of `email_api-response-single` in responses.
  */
 export const email_api$$response$$single: JSONObject = {
-  "properties": {
-    "errors": {
-      "$ref": "#/$defs/email_messages"
-    },
-    "messages": {
-      "$ref": "#/$defs/email_messages"
-    },
-    "success": {
-      "enum": [
-        true
-      ],
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "errors",
-    "messages",
-    "success"
-  ],
-  "type": "object"
+  "$ref": "#/$defs/email_api-response-common"
 };
 
 /**
@@ -3773,6 +3044,84 @@ export const firewall_rule: JSONObject = {
 };
 
 /**
+ * The schema of `iam_account` in responses.
+ */
+export const iam_account: JSONObject = {
+  "properties": {
+    "created_on": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "legacy_flags": {
+      "properties": {
+        "enterprise_zone_quota": {
+          "properties": {
+            "available": {
+              "type": "integer"
+            },
+            "current": {
+              "type": "integer"
+            },
+            "maximum": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "managed_by": {
+      "properties": {
+        "parent_org_id": {
+          "type": "string"
+        },
+        "parent_org_name": {
+          "type": "string"
+        },
+        "root_org_id": {
+          "type": "string"
+        },
+        "should_display_parent_orgs": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "name": {
+      "type": "string"
+    },
+    "settings": {
+      "properties": {
+        "abuse_contact_email": {
+          "type": "string"
+        },
+        "enforce_twofactor": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "type": {
+      "enum": [
+        "standard",
+        "enterprise"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "type"
+  ],
+  "type": "object"
+};
+
+/**
  * The schema of `iam_api-response-collection` in responses.
  */
 export const iam_api$$response$$collection: JSONObject = {
@@ -3851,26 +3200,7 @@ export const iam_api$$response$$common$$failure: JSONObject = {
  * The schema of `iam_api-response-single` in responses.
  */
 export const iam_api$$response$$single: JSONObject = {
-  "properties": {
-    "errors": {
-      "$ref": "#/$defs/iam_messages"
-    },
-    "messages": {
-      "$ref": "#/$defs/iam_messages"
-    },
-    "success": {
-      "enum": [
-        true
-      ],
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "errors",
-    "messages",
-    "success"
-  ],
-  "type": "object"
+  "$ref": "#/$defs/iam_api-response-common"
 };
 
 /**
@@ -4667,26 +3997,7 @@ export const infra_api$$response$$common$$failure: JSONObject = {
  * The schema of `infra_api-response-single` in responses.
  */
 export const infra_api$$response$$single: JSONObject = {
-  "properties": {
-    "errors": {
-      "$ref": "#/$defs/infra_messages"
-    },
-    "messages": {
-      "$ref": "#/$defs/infra_messages"
-    },
-    "success": {
-      "enum": [
-        true
-      ],
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "errors",
-    "messages",
-    "success"
-  ],
-  "type": "object"
+  "$ref": "#/$defs/infra_api-response-common"
 };
 
 /**
@@ -5849,23 +5160,153 @@ export const mconn_response: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_AccountListResultInfo` in responses.
+ * The schema of `nel-config_api_message` in responses.
  */
-export const organizations$$api_AccountListResultInfo: JSONObject = {
-  "anyOf": [
-    {
-      "$ref": "#/$defs/organizations-api_PageTokenResultInfo"
+export const nel$$config_api_message: JSONObject = {
+  "properties": {
+    "code": {
+      "type": "integer"
     },
-    {
-      "$ref": "#/$defs/organizations-api_LegacyPaginationResultInfo"
+    "message": {
+      "type": "string"
     }
-  ]
+  },
+  "required": [
+    "code",
+    "message"
+  ],
+  "type": "object"
 };
 
 /**
- * The schema of `organizations-api_LegacyAccount` in responses.
+ * The schema of `nel-config_api_response_failure` in responses.
  */
-export const organizations$$api_LegacyAccount: JSONObject = {
+export const nel$$config_api_response_failure: JSONObject = {
+  "properties": {
+    "errors": {
+      "items": {
+        "$ref": "#/$defs/nel-config_api_message"
+      },
+      "type": "array"
+    },
+    "messages": {
+      "items": {
+        "$ref": "#/$defs/nel-config_api_message"
+      },
+      "type": "array"
+    },
+    "result": {
+      "oneOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "success": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "errors",
+    "messages",
+    "success"
+  ],
+  "type": "object"
+};
+
+/**
+ * The schema of `nel-config_nel_setting` in responses.
+ */
+export const nel$$config_nel_setting: JSONObject = {
+  "properties": {
+    "editable": {
+      "type": "boolean"
+    },
+    "id": {
+      "enum": [
+        "nel"
+      ],
+      "type": "string"
+    },
+    "modified_on": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "value": {
+      "$ref": "#/$defs/nel-config_nel_value"
+    }
+  },
+  "required": [
+    "editable",
+    "id",
+    "modified_on",
+    "value"
+  ],
+  "type": "object"
+};
+
+/**
+ * The schema of `nel-config_nel_setting_response` in responses.
+ */
+export const nel$$config_nel_setting_response: JSONObject = {
+  "properties": {
+    "errors": {
+      "items": {
+        "$ref": "#/$defs/nel-config_api_message"
+      },
+      "type": "array"
+    },
+    "messages": {
+      "items": {
+        "$ref": "#/$defs/nel-config_api_message"
+      },
+      "type": "array"
+    },
+    "result": {
+      "$ref": "#/$defs/nel-config_nel_setting"
+    },
+    "success": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "errors",
+    "messages",
+    "result",
+    "success"
+  ],
+  "type": "object"
+};
+
+/**
+ * The schema of `nel-config_nel_value` in responses.
+ */
+export const nel$$config_nel_value: JSONObject = {
+  "properties": {
+    "enabled": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "enabled"
+  ],
+  "type": "object"
+};
+
+/**
+ * The schema of `organizations_AccountListResultInfo` in responses.
+ */
+export const organizations_AccountListResultInfo: JSONObject = {
+  "$ref": "#/$defs/organizations_PageTokenResultInfo"
+};
+
+/**
+ * The schema of `organizations_LegacyAccount` in responses.
+ */
+export const organizations_LegacyAccount: JSONObject = {
   "properties": {
     "account_pubname": {
       "oneOf": [
@@ -5934,36 +5375,9 @@ export const organizations$$api_LegacyAccount: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_LegacyPaginationResultInfo` in responses.
+ * The schema of `organizations_Organization` in responses.
  */
-export const organizations$$api_LegacyPaginationResultInfo: JSONObject = {
-  "properties": {
-    "count": {
-      "type": "integer"
-    },
-    "page": {
-      "type": "integer"
-    },
-    "per_page": {
-      "type": "integer"
-    },
-    "total_count": {
-      "type": "integer"
-    }
-  },
-  "required": [
-    "count",
-    "page",
-    "per_page",
-    "total_count"
-  ],
-  "type": "object"
-};
-
-/**
- * The schema of `organizations-api_Organization` in responses.
- */
-export const organizations$$api_Organization: JSONObject = {
+export const organizations_Organization: JSONObject = {
   "properties": {
     "create_time": {
       "format": "date-time",
@@ -5990,7 +5404,7 @@ export const organizations$$api_Organization: JSONObject = {
           "type": "string"
         },
         "tenant_flags": {
-          "$ref": "#/$defs/organizations-api_OrganizationFlags"
+          "$ref": "#/$defs/organizations_OrganizationFlags"
         },
         "tenant_type": {
           "type": "string"
@@ -6017,7 +5431,7 @@ export const organizations$$api_Organization: JSONObject = {
       "type": "object"
     },
     "profile": {
-      "$ref": "#/$defs/organizations-api_Profile"
+      "$ref": "#/$defs/organizations_Profile"
     }
   },
   "required": [
@@ -6030,9 +5444,9 @@ export const organizations$$api_Organization: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_OrganizationFlags` in responses.
+ * The schema of `organizations_OrganizationFlags` in responses.
  */
-export const organizations$$api_OrganizationFlags: JSONObject = {
+export const organizations_OrganizationFlags: JSONObject = {
   "properties": {
     "account_creation": {
       "type": "string"
@@ -6073,9 +5487,9 @@ export const organizations$$api_OrganizationFlags: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_PageTokenResultInfo` in responses.
+ * The schema of `organizations_PageTokenResultInfo` in responses.
  */
-export const organizations$$api_PageTokenResultInfo: JSONObject = {
+export const organizations_PageTokenResultInfo: JSONObject = {
   "properties": {
     "next_page_token": {
       "type": "string"
@@ -6088,9 +5502,9 @@ export const organizations$$api_PageTokenResultInfo: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_Profile` in responses.
+ * The schema of `organizations_Profile` in responses.
  */
-export const organizations$$api_Profile: JSONObject = {
+export const organizations_Profile: JSONObject = {
   "properties": {
     "business_address": {
       "type": "string"
@@ -6119,19 +5533,19 @@ export const organizations$$api_Profile: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_V4ErrorResponse` in responses.
+ * The schema of `organizations_V4ErrorResponse` in responses.
  */
-export const organizations$$api_V4ErrorResponse: JSONObject = {
+export const organizations_V4ErrorResponse: JSONObject = {
   "properties": {
     "errors": {
       "items": {
-        "$ref": "#/$defs/organizations-api_V4Message"
+        "$ref": "#/$defs/organizations_V4Message"
       },
       "type": "array"
     },
     "messages": {
       "items": {
-        "$ref": "#/$defs/organizations-api_V4Message"
+        "$ref": "#/$defs/organizations_V4Message"
       },
       "type": "array"
     },
@@ -6161,9 +5575,9 @@ export const organizations$$api_V4ErrorResponse: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_V4Message` in responses.
+ * The schema of `organizations_V4Message` in responses.
  */
-export const organizations$$api_V4Message: JSONObject = {
+export const organizations_V4Message: JSONObject = {
   "properties": {
     "code": {
       "type": "integer"
@@ -6204,7 +5618,7 @@ export const pay$$per$$crawl_Msg: JSONObject = {
     },
     "error_chain": {
       "items": {
-        "type": "object"
+        "$ref": "#/$defs/pay-per-crawl_Msg"
       },
       "type": "array"
     },
@@ -6460,6 +5874,9 @@ export const r2$$data$$catalog_catalog: JSONObject = {
     "bucket": {
       "type": "string"
     },
+    "catalog_uri": {
+      "type": "string"
+    },
     "credential_status": {
       "oneOf": [
         {
@@ -6516,6 +5933,9 @@ export const r2$$data$$catalog_catalog: JSONObject = {
  */
 export const r2$$data$$catalog_catalog$$activation$$response: JSONObject = {
   "properties": {
+    "catalog_uri": {
+      "type": "string"
+    },
     "id": {
       "format": "uuid",
       "type": "string"
@@ -7029,6 +6449,16 @@ export const r2$$data$$catalog_table$$compaction$$config: JSONObject = {
         }
       ]
     },
+    "next_eligible_reason": {
+      "enum": [
+        "disabled",
+        "held_after_user_error",
+        "running",
+        "no_credential",
+        "scheduled"
+      ],
+      "type": "string"
+    },
     "state": {
       "enum": [
         "enabled",
@@ -7252,6 +6682,16 @@ export const r2$$data$$catalog_table$$snapshot$$expiration$$config: JSONObject =
           "type": "null"
         }
       ]
+    },
+    "next_eligible_reason": {
+      "enum": [
+        "disabled",
+        "held_after_user_error",
+        "running",
+        "no_credential",
+        "scheduled"
+      ],
+      "type": "string"
     },
     "state": {
       "enum": [
@@ -7594,104 +7034,6 @@ export const resource$$sharing_v4errors: JSONObject = {
 };
 
 /**
- * The schema of `rulesets_Errors` in responses.
- */
-export const rulesets_Errors: JSONObject = {
-  "items": {
-    "$ref": "#/$defs/rulesets_Message"
-  },
-  "type": "array"
-};
-
-/**
- * The schema of `rulesets_Message` in responses.
- */
-export const rulesets_Message: JSONObject = {
-  "properties": {
-    "code": {
-      "type": "integer"
-    },
-    "message": {
-      "type": "string"
-    },
-    "source": {
-      "properties": {
-        "pointer": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "pointer"
-      ],
-      "type": "object"
-    }
-  },
-  "required": [
-    "message"
-  ],
-  "type": "object"
-};
-
-/**
- * The schema of `rulesets_Messages` in responses.
- */
-export const rulesets_Messages: JSONObject = {
-  "items": {
-    "$ref": "#/$defs/rulesets_Message"
-  },
-  "type": "array"
-};
-
-/**
- * The schema of `rulesets_Response` in responses.
- */
-export const rulesets_Response: JSONObject = {
-  "properties": {
-    "errors": {
-      "$ref": "#/$defs/rulesets_Errors"
-    },
-    "messages": {
-      "$ref": "#/$defs/rulesets_Messages"
-    },
-    "result": {
-      "oneOf": [
-        {
-          "type": "object"
-        },
-        {
-          "items": {
-            "type": "object"
-          },
-          "type": "array"
-        },
-        {
-          "type": "string"
-        },
-        {
-          "type": "number"
-        },
-        {
-          "type": "boolean"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "success": {
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "errors",
-    "messages",
-    "result",
-    "success"
-  ],
-  "type": "object"
-};
-
-/**
  * The schema of `rum_api-response-common` in responses.
  */
 export const rum_api$$response$$common: JSONObject = {
@@ -7859,26 +7201,7 @@ export const security$$center_api$$response$$common$$failure: JSONObject = {
  * The schema of `security-center_api-response-single` in responses.
  */
 export const security$$center_api$$response$$single: JSONObject = {
-  "properties": {
-    "errors": {
-      "$ref": "#/$defs/security-center_messages"
-    },
-    "messages": {
-      "$ref": "#/$defs/security-center_messages"
-    },
-    "success": {
-      "enum": [
-        true
-      ],
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "errors",
-    "messages",
-    "success"
-  ],
-  "type": "object"
+  "$ref": "#/$defs/security-center_api-response-common"
 };
 
 /**
@@ -8257,26 +7580,7 @@ export const tls$$certificates$$and$$hostnames_api$$response$$common$$failure: J
  * responses.
  */
 export const tls$$certificates$$and$$hostnames_api$$response$$single: JSONObject = {
-  "properties": {
-    "errors": {
-      "$ref": "#/$defs/tls-certificates-and-hostnames_messages"
-    },
-    "messages": {
-      "$ref": "#/$defs/tls-certificates-and-hostnames_messages"
-    },
-    "success": {
-      "enum": [
-        true
-      ],
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "errors",
-    "messages",
-    "success"
-  ],
-  "type": "object"
+  "$ref": "#/$defs/tls-certificates-and-hostnames_api-response-common"
 };
 
 /**
@@ -8425,6 +7729,32 @@ export const tunnel_api$$response$$common: JSONObject = {
 };
 
 /**
+ * The schema of `tunnel_api-response-common-2` in responses.
+ */
+export const tunnel_api$$response$$common$$2: JSONObject = {
+  "properties": {
+    "errors": {
+      "$ref": "#/$defs/tunnel_messages-2"
+    },
+    "messages": {
+      "$ref": "#/$defs/tunnel_messages-2"
+    },
+    "success": {
+      "enum": [
+        true
+      ],
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "errors",
+    "messages",
+    "success"
+  ],
+  "type": "object"
+};
+
+/**
  * The schema of `tunnel_api-response-common-failure` in responses.
  */
 export const tunnel_api$$response$$common$$failure: JSONObject = {
@@ -8488,26 +7818,7 @@ export const tunnel_api$$response$$common$$failure$$2: JSONObject = {
  * The schema of `tunnel_api-response-single-2` in responses.
  */
 export const tunnel_api$$response$$single$$2: JSONObject = {
-  "properties": {
-    "errors": {
-      "$ref": "#/$defs/tunnel_messages-2"
-    },
-    "messages": {
-      "$ref": "#/$defs/tunnel_messages-2"
-    },
-    "success": {
-      "enum": [
-        true
-      ],
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "errors",
-    "messages",
-    "success"
-  ],
-  "type": "object"
+  "$ref": "#/$defs/tunnel_api-response-common-2"
 };
 
 /**
@@ -8826,135 +8137,6 @@ export const tunnel_warp_connector_tunnel: JSONObject = {
 };
 
 /**
- * The schema of `usage-analytics_api_error` in responses.
- */
-export const usage$$analytics_api_error: JSONObject = {
-  "properties": {
-    "code": {
-      "type": "integer"
-    },
-    "message": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "code",
-    "message"
-  ],
-  "type": "object"
-};
-
-/**
- * The schema of `usage-analytics_api_message` in responses.
- */
-export const usage$$analytics_api_message: JSONObject = {
-  "properties": {
-    "code": {
-      "type": "integer"
-    },
-    "message": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "code",
-    "message"
-  ],
-  "type": "object"
-};
-
-/**
- * The schema of `usage-analytics_error_response` in responses.
- */
-export const usage$$analytics_error_response: JSONObject = {
-  "properties": {
-    "errors": {
-      "items": {
-        "$ref": "#/$defs/usage-analytics_api_error"
-      },
-      "type": "array"
-    },
-    "messages": {
-      "items": {
-        "$ref": "#/$defs/usage-analytics_api_message"
-      },
-      "type": "array"
-    },
-    "result": {
-      "oneOf": [
-        {
-          "items": {
-            "type": "object"
-          },
-          "type": "array"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "success": {
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "errors",
-    "success"
-  ],
-  "type": "object"
-};
-
-/**
- * The schema of `usage-analytics_stream_usage_data_point` in responses.
- */
-export const usage$$analytics_stream_usage_data_point: JSONObject = {
-  "properties": {
-    "streamMinutesViewed": {
-      "type": "integer"
-    },
-    "ts": {
-      "type": "integer"
-    }
-  },
-  "type": "object"
-};
-
-/**
- * The schema of `usage-analytics_stream_usage_response` in responses.
- */
-export const usage$$analytics_stream_usage_response: JSONObject = {
-  "properties": {
-    "errors": {
-      "items": {
-        "$ref": "#/$defs/usage-analytics_api_error"
-      },
-      "type": "array"
-    },
-    "messages": {
-      "items": {
-        "$ref": "#/$defs/usage-analytics_api_message"
-      },
-      "type": "array"
-    },
-    "result": {
-      "items": {
-        "$ref": "#/$defs/usage-analytics_stream_usage_data_point"
-      },
-      "type": "array"
-    },
-    "success": {
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "errors",
-    "result",
-    "success"
-  ],
-  "type": "object"
-};
-
-/**
  * The schema of `waf-product-api-bundle_api-response-common` in responses.
  */
 export const waf$$product$$api$$bundle_api$$response$$common: JSONObject = {
@@ -9163,26 +8345,7 @@ export const workers_api$$response$$null$$result: JSONObject = {
  * The schema of `workers_api-response-single` in responses.
  */
 export const workers_api$$response$$single: JSONObject = {
-  "properties": {
-    "errors": {
-      "$ref": "#/$defs/workers_messages"
-    },
-    "messages": {
-      "$ref": "#/$defs/workers_messages"
-    },
-    "success": {
-      "enum": [
-        true
-      ],
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "errors",
-    "messages",
-    "success"
-  ],
-  "type": "object"
+  "$ref": "#/$defs/workers_api-response-common"
 };
 
 /**
@@ -9303,6 +8466,9 @@ export const workers_binding_item: JSONObject = {
     },
     {
       "$ref": "#/$defs/workers_binding_kind_vpc_network"
+    },
+    {
+      "$ref": "#/$defs/workers_binding_kind_worker_loader"
     }
   ]
 };
@@ -10395,6 +9561,28 @@ export const workers_binding_kind_wasm_module: JSONObject = {
 };
 
 /**
+ * The schema of `workers_binding_kind_worker_loader` in responses.
+ */
+export const workers_binding_kind_worker_loader: JSONObject = {
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "type": {
+      "enum": [
+        "worker_loader"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "type"
+  ],
+  "type": "object"
+};
+
+/**
  * The schema of `workers_binding_kind_workflow` in responses.
  */
 export const workers_binding_kind_workflow: JSONObject = {
@@ -11314,6 +10502,34 @@ export const workers_multiple_step_migrations: JSONObject = {
  */
 export const workers_observability$$2: JSONObject = {
   "properties": {
+    "agents": {
+      "oneOf": [
+        {
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "head_sampling_rate": {
+              "oneOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "persist": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "enabled": {
       "type": "boolean"
     },

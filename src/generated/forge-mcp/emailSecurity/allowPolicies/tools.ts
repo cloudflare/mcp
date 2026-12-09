@@ -15,6 +15,7 @@ import {
   email$$security_DeletedAllowPolicy,
 } from "./outputs.js";
 import {
+  email$$security_AllowPolicy as email$$security_AllowPolicy$,
   email$$security_CreateAllowPolicy,
   email$$security_UpdateAllowPolicy,
 } from "./schemas.js";
@@ -24,7 +25,7 @@ import {
  */
 export const tools: readonly Tool[] = [
   {
-    name: "emailSecurity_allowPolicies_batch",
+    name: "emailSecurity_allowPolicies_bulkApply",
     title: "Batch allow policy operations",
     description: "Executes multiple allow policy operations atomically: delete, partially update,\nreplace, and create allow policies in a single request. All four operation arrays\n(deletes, patches, puts, posts) are required and executed in order.\nSend empty arrays for unused operations.\n\nThis method is beta.\n\nConfirm with the user before calling this tool. This operation may delete the selected allow policies and restore normal security scanning and disposition actions for matching emails.\n\nPOST /accounts/{account_id}/email-security/settings/allow_policies/batch",
     inputSchema: {
@@ -137,6 +138,7 @@ export const tools: readonly Tool[] = [
       ],
       additionalProperties: false,
       $defs: {
+        "email-security_AllowPolicy": email$$security_AllowPolicy$,
         "email-security_CreateAllowPolicy": email$$security_CreateAllowPolicy,
         "email-security_UpdateAllowPolicy": email$$security_UpdateAllowPolicy,
       },
@@ -176,6 +178,7 @@ export const tools: readonly Tool[] = [
         "email-security_AllowPolicy": email$$security_AllowPolicy,
         "email-security_AllowPolicyList": email$$security_AllowPolicyList,
         "email-security_DeletedAllowPolicy": email$$security_DeletedAllowPolicy,
+        "email-security_api-response-common": email$$security_api$$response$$common,
         "email-security_api-response-single": email$$security_api$$response$$single,
         "email-security_messages": email$$security_messages,
       },
@@ -195,6 +198,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloud Email Security: Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloud-email-security.write"
         ],
         "x-stability": "beta"
       },
@@ -240,6 +246,7 @@ export const tools: readonly Tool[] = [
           "email-security_AllowPolicy": email$$security_AllowPolicy,
           "email-security_AllowPolicyList": email$$security_AllowPolicyList,
           "email-security_DeletedAllowPolicy": email$$security_DeletedAllowPolicy,
+          "email-security_api-response-common": email$$security_api$$response$$common,
           "email-security_api-response-common-failure": email$$security_api$$response$$common$$failure,
           "email-security_api-response-single": email$$security_api$$response$$single,
           "email-security_messages": email$$security_messages,
@@ -277,6 +284,7 @@ export const tools: readonly Tool[] = [
       ],
       additionalProperties: false,
       $defs: {
+        "email-security_AllowPolicy": email$$security_AllowPolicy$,
         "email-security_CreateAllowPolicy": email$$security_CreateAllowPolicy,
       },
     },
@@ -296,6 +304,7 @@ export const tools: readonly Tool[] = [
       ],
       $defs: {
         "email-security_AllowPolicy": email$$security_AllowPolicy,
+        "email-security_api-response-common": email$$security_api$$response$$common,
         "email-security_api-response-single": email$$security_api$$response$$single,
         "email-security_messages": email$$security_messages,
       },
@@ -315,6 +324,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloud Email Security: Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloud-email-security.write"
         ],
         "x-stability": "beta"
       },
@@ -341,6 +353,7 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "email-security_AllowPolicy": email$$security_AllowPolicy,
+          "email-security_api-response-common": email$$security_api$$response$$common,
           "email-security_api-response-common-failure": email$$security_api$$response$$common$$failure,
           "email-security_api-response-single": email$$security_api$$response$$single,
           "email-security_messages": email$$security_messages,
@@ -396,6 +409,7 @@ export const tools: readonly Tool[] = [
       ],
       $defs: {
         "email-security_DeletedAllowPolicy": email$$security_DeletedAllowPolicy,
+        "email-security_api-response-common": email$$security_api$$response$$common,
         "email-security_api-response-single": email$$security_api$$response$$single,
         "email-security_messages": email$$security_messages,
       },
@@ -414,6 +428,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloud Email Security: Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloud-email-security.write"
         ],
         "x-stability": "beta"
       },
@@ -440,6 +457,7 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "email-security_DeletedAllowPolicy": email$$security_DeletedAllowPolicy,
+          "email-security_api-response-common": email$$security_api$$response$$common,
           "email-security_api-response-common-failure": email$$security_api$$response$$common$$failure,
           "email-security_api-response-single": email$$security_api$$response$$single,
           "email-security_messages": email$$security_messages,
@@ -483,6 +501,7 @@ export const tools: readonly Tool[] = [
       ],
       additionalProperties: false,
       $defs: {
+        "email-security_AllowPolicy": email$$security_AllowPolicy$,
         "email-security_UpdateAllowPolicy": email$$security_UpdateAllowPolicy,
       },
     },
@@ -502,6 +521,7 @@ export const tools: readonly Tool[] = [
       ],
       $defs: {
         "email-security_AllowPolicy": email$$security_AllowPolicy,
+        "email-security_api-response-common": email$$security_api$$response$$common,
         "email-security_api-response-single": email$$security_api$$response$$single,
         "email-security_messages": email$$security_messages,
       },
@@ -521,6 +541,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloud Email Security: Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloud-email-security.write"
         ],
         "x-stability": "beta"
       },
@@ -547,6 +570,7 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "email-security_AllowPolicy": email$$security_AllowPolicy,
+          "email-security_api-response-common": email$$security_api$$response$$common,
           "email-security_api-response-common-failure": email$$security_api$$response$$common$$failure,
           "email-security_api-response-single": email$$security_api$$response$$single,
           "email-security_messages": email$$security_messages,
@@ -602,6 +626,7 @@ export const tools: readonly Tool[] = [
       ],
       $defs: {
         "email-security_AllowPolicy": email$$security_AllowPolicy,
+        "email-security_api-response-common": email$$security_api$$response$$common,
         "email-security_api-response-single": email$$security_api$$response$$single,
         "email-security_messages": email$$security_messages,
       },
@@ -621,6 +646,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloud Email Security: Write",
           "Cloud Email Security: Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloud-email-security.read",
+          "cloud-email-security.write"
         ],
         "x-stability": "beta"
       },
@@ -647,6 +676,7 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "email-security_AllowPolicy": email$$security_AllowPolicy,
+          "email-security_api-response-common": email$$security_api$$response$$common,
           "email-security_api-response-common-failure": email$$security_api$$response$$common$$failure,
           "email-security_api-response-single": email$$security_api$$response$$single,
           "email-security_messages": email$$security_messages,
@@ -802,6 +832,10 @@ export const tools: readonly Tool[] = [
           "Cloud Email Security: Write",
           "Cloud Email Security: Read"
         ],
+        "x-forge-oauth-scopes": [
+          "cloud-email-security.read",
+          "cloud-email-security.write"
+        ],
         "x-stability": "beta"
       },
       responses: {
@@ -872,6 +906,7 @@ export const tools: readonly Tool[] = [
       ],
       additionalProperties: false,
       $defs: {
+        "email-security_AllowPolicy": email$$security_AllowPolicy$,
         "email-security_CreateAllowPolicy": email$$security_CreateAllowPolicy,
       },
     },
@@ -891,6 +926,7 @@ export const tools: readonly Tool[] = [
       ],
       $defs: {
         "email-security_AllowPolicy": email$$security_AllowPolicy,
+        "email-security_api-response-common": email$$security_api$$response$$common,
         "email-security_api-response-single": email$$security_api$$response$$single,
         "email-security_messages": email$$security_messages,
       },
@@ -933,6 +969,7 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "email-security_AllowPolicy": email$$security_AllowPolicy,
+          "email-security_api-response-common": email$$security_api$$response$$common,
           "email-security_api-response-common-failure": email$$security_api$$response$$common$$failure,
           "email-security_api-response-single": email$$security_api$$response$$single,
           "email-security_messages": email$$security_messages,

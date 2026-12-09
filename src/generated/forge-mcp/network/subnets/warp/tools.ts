@@ -97,6 +97,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloudflare One Networks Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams-networks.write"
         ]
       },
       responses: {
@@ -181,6 +184,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloudflare One Networks Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams-networks.write"
         ]
       },
       responses: {
@@ -230,10 +236,6 @@ export const tools: readonly Tool[] = [
             },
             "name": {
               "description": "A user-friendly name for the subnet.",
-              "type": "string"
-            },
-            "network": {
-              "description": "The private IPv4 or IPv6 range defining the subnet, in CIDR notation.",
               "type": "string"
             }
           },
@@ -290,6 +292,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloudflare One Networks Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams-networks.write"
         ]
       },
       responses: {
@@ -376,6 +381,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudflare One Networks Write",
           "Cloudflare One Networks Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams-networks.read",
+          "teams-networks.write"
         ]
       },
       responses: {

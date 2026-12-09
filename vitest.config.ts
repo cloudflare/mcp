@@ -55,6 +55,8 @@ export default defineConfig({
     // parallel, which is too close to Vitest's 5s default.
     testTimeout: 15_000,
     include: ['tests/**/*.test.ts'],
+    // The Apps' shared stylesheet, which tests read as text (`?raw`); every other stylesheet stays empty.
+    css: { include: [/app-shell\/base\.css/] },
     setupFiles: ['./tests/setup/msw.ts']
   }
 })

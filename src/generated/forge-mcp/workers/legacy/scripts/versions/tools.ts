@@ -43,6 +43,7 @@ import {
   workers_binding_kind_vpc_network,
   workers_binding_kind_vpc_service,
   workers_binding_kind_wasm_module,
+  workers_binding_kind_worker_loader,
   workers_binding_kind_workflow,
   workers_bindings,
   workers_durable_object_deleted_export,
@@ -104,6 +105,7 @@ import {
   workers_binding_kind_vpc_network as workers_binding_kind_vpc_network$,
   workers_binding_kind_vpc_service as workers_binding_kind_vpc_service$,
   workers_binding_kind_wasm_module as workers_binding_kind_wasm_module$,
+  workers_binding_kind_worker_loader as workers_binding_kind_worker_loader$,
   workers_binding_kind_workflow as workers_binding_kind_workflow$,
   workers_bindings as workers_bindings$,
   workers_cache_options,
@@ -366,6 +368,7 @@ export const tools: readonly Tool[] = [
         "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network$,
         "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service$,
         "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module$,
+        "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader$,
         "workers_binding_kind_workflow": workers_binding_kind_workflow$,
         "workers_bindings": workers_bindings$,
         "workers_cache_options": workers_cache_options,
@@ -424,6 +427,7 @@ export const tools: readonly Tool[] = [
         "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
         "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
         "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+        "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
         "workers_binding_kind_workflow": workers_binding_kind_workflow,
         "workers_bindings": workers_bindings,
         "workers_durable_object_deleted_export": workers_durable_object_deleted_export,
@@ -474,6 +478,11 @@ export const tools: readonly Tool[] = [
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -540,6 +549,7 @@ export const tools: readonly Tool[] = [
           "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
           "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
           "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+          "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
           "workers_binding_kind_workflow": workers_binding_kind_workflow,
           "workers_bindings": workers_bindings,
           "workers_durable_object_deleted_export": workers_durable_object_deleted_export,
@@ -646,6 +656,7 @@ export const tools: readonly Tool[] = [
         "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
         "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
         "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+        "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
         "workers_binding_kind_workflow": workers_binding_kind_workflow,
         "workers_bindings": workers_bindings,
         "workers_durable_object_deleted_export": workers_durable_object_deleted_export,
@@ -689,6 +700,15 @@ export const tools: readonly Tool[] = [
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-tail.read",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -748,6 +768,7 @@ export const tools: readonly Tool[] = [
           "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
           "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
           "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+          "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
           "workers_binding_kind_workflow": workers_binding_kind_workflow,
           "workers_bindings": workers_bindings,
           "workers_durable_object_deleted_export": workers_durable_object_deleted_export,
@@ -807,6 +828,7 @@ export const tools: readonly Tool[] = [
               "type": "integer"
             },
             "per_page": {
+              "default": 10,
               "description": "Items per-page.",
               "type": "integer"
             }
@@ -860,6 +882,15 @@ export const tools: readonly Tool[] = [
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-tail.read",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {

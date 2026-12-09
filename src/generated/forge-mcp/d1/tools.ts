@@ -16,7 +16,6 @@ import {
 import {
   d1_batch$$query,
   d1_database$$update$$partial$$request$$body,
-  d1_database$$update$$request$$body,
   d1_params,
   d1_read$$replication$$details$$for$$request,
   d1_single$$query,
@@ -130,7 +129,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "D1 Write"
         ],
-        "x-forge-epilogue": "This command acts on remote D1 Databases."
+        "x-forge-epilogue": "This command acts on remote D1 Databases.",
+        "x-forge-oauth-scopes": [
+          "d1.write"
+        ]
       },
       responses: {
         schemas: {
@@ -228,7 +230,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "D1 Write"
         ],
-        "x-forge-epilogue": "This command acts on remote D1 Databases."
+        "x-forge-epilogue": "This command acts on remote D1 Databases.",
+        "x-forge-oauth-scopes": [
+          "d1.write"
+        ]
       },
       responses: {
         schemas: {
@@ -334,6 +339,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "D1 Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "d1.write"
         ]
       },
       responses: {
@@ -467,10 +475,18 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
+          "D1 Metadata Read",
+          "AI Search Index Engine",
           "D1 Read",
           "D1 Write"
         ],
-        "x-forge-epilogue": "This command acts on remote D1 Databases."
+        "x-forge-epilogue": "This command acts on remote D1 Databases.",
+        "x-forge-oauth-scopes": [
+          "d1.metadata_read",
+          "d1.read",
+          "d1.write",
+          "ai-search.index"
+        ]
       },
       responses: {
         schemas: {
@@ -526,6 +542,23 @@ export const tools: readonly Tool[] = [
         "query": {
           "additionalProperties": false,
           "properties": {
+            "fields": {
+              "description": "Comma-separated list of fields to include for each database. When omitted, every field except `recommendation_count` is returned.",
+              "items": {
+                "enum": [
+                  "uuid",
+                  "name",
+                  "created_at",
+                  "version",
+                  "jurisdiction",
+                  "num_tables",
+                  "file_size",
+                  "recommendation_count"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
             "name": {
               "description": "a database name to search for.",
               "type": "string"
@@ -604,13 +637,22 @@ export const tools: readonly Tool[] = [
         { name: "name", explode: true },
         { name: "page", explode: true },
         { name: "per_page", explode: true },
+        { name: "fields", explode: false },
       ],
       extensions: {
         "x-api-token-group": [
+          "D1 Metadata Read",
+          "AI Search Index Engine",
           "D1 Read",
           "D1 Write"
         ],
-        "x-forge-epilogue": "This command acts on remote D1 Databases."
+        "x-forge-epilogue": "This command acts on remote D1 Databases.",
+        "x-forge-oauth-scopes": [
+          "d1.metadata_read",
+          "d1.read",
+          "d1.write",
+          "ai-search.index"
+        ]
       },
       responses: {
         schemas: {
@@ -740,10 +782,18 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
+          "D1 Metadata Read",
+          "AI Search Index Engine",
           "D1 Read",
           "D1 Write"
         ],
-        "x-forge-epilogue": "This command acts on remote D1 Databases."
+        "x-forge-epilogue": "This command acts on remote D1 Databases.",
+        "x-forge-oauth-scopes": [
+          "d1.metadata_read",
+          "d1.read",
+          "d1.write",
+          "ai-search.index"
+        ]
       },
       responses: {
         schemas: {
@@ -857,10 +907,18 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
+          "D1 Metadata Read",
+          "AI Search Index Engine",
           "D1 Read",
           "D1 Write"
         ],
-        "x-forge-epilogue": "This command acts on remote D1 Databases."
+        "x-forge-epilogue": "This command acts on remote D1 Databases.",
+        "x-forge-oauth-scopes": [
+          "d1.metadata_read",
+          "d1.read",
+          "d1.write",
+          "ai-search.index"
+        ]
       },
       responses: {
         schemas: {
@@ -970,115 +1028,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/d1/database/${"database_id"}/undelete`,
       body: { mediaTypes: ["application/json"] },
       extensions: {
-        "x-forge-epilogue": "This command acts on remote D1 Databases."
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/d1_api-response-common"
-              },
-              {
-                "properties": {
-                  "result": {
-                    "$ref": "#/$defs/d1_database-details-response"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          },
-          "4XX": {
-            "$ref": "#/$defs/d1_api-response-common-failure"
-          }
-        },
-        $defs: {
-          "d1_api-response-common": d1_api$$response$$common,
-          "d1_api-response-common-failure": d1_api$$response$$common$$failure,
-          "d1_database-details-response": d1_database$$details$$response,
-          "d1_messages": d1_messages,
-          "d1_read-replication-details-for-response": d1_read$$replication$$details$$for$$response,
-        },
-      },
-    },
-  },
-  {
-    name: "d1_update",
-    title: "Update D1 Database",
-    description: "Update a D1 database's configuration.\n\nPUT /accounts/{account_id}/d1/database/{database_id}",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "body": {
-          "$ref": "#/$defs/d1_database-update-request-body"
-        },
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "description": "Account identifier tag.",
-              "type": "string"
-            },
-            "database_id": {
-              "description": "D1 database identifier (UUID).",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id",
-            "database_id"
-          ],
-          "type": "object"
-        }
-      },
-      required: [
-        "path",
-        "body"
-      ],
-      additionalProperties: false,
-      $defs: {
-        "d1_database-update-request-body": d1_database$$update$$request$$body,
-        "d1_read-replication-details-for-request": d1_read$$replication$$details$$for$$request,
-      },
-    },
-    outputSchema: {
-      "allOf": [
-        {
-          "$ref": "#/$defs/d1_api-response-common"
-        },
-        {
-          "properties": {
-            "result": {
-              "$ref": "#/$defs/d1_database-details-response"
-            }
-          },
-          "type": "object"
-        }
-      ],
-      $defs: {
-        "d1_api-response-common": d1_api$$response$$common,
-        "d1_database-details-response": d1_database$$details$$response,
-        "d1_messages": d1_messages,
-        "d1_read-replication-details-for-response": d1_read$$replication$$details$$for$$response,
-      },
-    },
-    annotations: {
-      "destructiveHint": true,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Update D1 Database"
-    },
-    [OPERATION]: {
-      method: "PUT",
-      path: "/accounts/{account_id}/d1/database/{database_id}",
-      pathOf: encodePath`/accounts/${"account_id"}/d1/database/${"database_id"}`,
-      body: { mediaTypes: ["application/json"] },
-      extensions: {
-        "x-api-token-group": [
-          "D1 Write"
-        ],
         "x-forge-epilogue": "This command acts on remote D1 Databases."
       },
       responses: {

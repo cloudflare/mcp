@@ -9,6 +9,8 @@ import {
   lists_messages,
 } from "../outputs.js";
 import {
+  lists_async$$operation,
+  lists_cursors,
   lists_item,
   lists_item$$response$$single,
   lists_item_base,
@@ -97,8 +99,8 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/lists_lists-async-response",
       $defs: {
-        "lists_api-response-collection": lists_api$$response$$collection,
         "lists_api-response-common": lists_api$$response$$common,
+        "lists_async-operation": lists_async$$operation,
         "lists_lists-async-response": lists_lists$$async$$response,
         "lists_messages": lists_messages,
       },
@@ -132,20 +134,13 @@ export const tools: readonly Tool[] = [
             "$ref": "#/$defs/lists_lists-async-response"
           },
           "4XX": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/lists_lists-async-response"
-              },
-              {
-                "$ref": "#/$defs/lists_api-response-common-failure"
-              }
-            ]
+            "$ref": "#/$defs/lists_api-response-common-failure"
           }
         },
         $defs: {
-          "lists_api-response-collection": lists_api$$response$$collection,
           "lists_api-response-common": lists_api$$response$$common,
           "lists_api-response-common-failure": lists_api$$response$$common$$failure,
+          "lists_async-operation": lists_async$$operation,
           "lists_lists-async-response": lists_lists$$async$$response,
           "lists_messages": lists_messages,
         },
@@ -209,8 +204,8 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/lists_lists-async-response",
       $defs: {
-        "lists_api-response-collection": lists_api$$response$$collection,
         "lists_api-response-common": lists_api$$response$$common,
+        "lists_async-operation": lists_async$$operation,
         "lists_lists-async-response": lists_lists$$async$$response,
         "lists_messages": lists_messages,
       },
@@ -236,7 +231,10 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "account-rule-lists.write"
+        ]
       },
       responses: {
         schemas: {
@@ -244,20 +242,13 @@ export const tools: readonly Tool[] = [
             "$ref": "#/$defs/lists_lists-async-response"
           },
           "4XX": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/lists_lists-async-response"
-              },
-              {
-                "$ref": "#/$defs/lists_api-response-common-failure"
-              }
-            ]
+            "$ref": "#/$defs/lists_api-response-common-failure"
           }
         },
         $defs: {
-          "lists_api-response-collection": lists_api$$response$$collection,
           "lists_api-response-common": lists_api$$response$$common,
           "lists_api-response-common-failure": lists_api$$response$$common$$failure,
+          "lists_async-operation": lists_async$$operation,
           "lists_lists-async-response": lists_lists$$async$$response,
           "lists_messages": lists_messages,
         },
@@ -341,7 +332,11 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "account-rule-lists.read",
+          "account-rule-lists.write"
+        ]
       },
       responses: {
         schemas: {
@@ -349,14 +344,7 @@ export const tools: readonly Tool[] = [
             "$ref": "#/$defs/lists_item-response-single"
           },
           "4XX": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/lists_item-response-single"
-              },
-              {
-                "$ref": "#/$defs/lists_api-response-common-failure"
-              }
-            ]
+            "$ref": "#/$defs/lists_api-response-common-failure"
           }
         },
         $defs: {
@@ -434,6 +422,7 @@ export const tools: readonly Tool[] = [
       $defs: {
         "lists_api-response-collection": lists_api$$response$$collection,
         "lists_api-response-common": lists_api$$response$$common,
+        "lists_cursors": lists_cursors,
         "lists_item": lists_item,
         "lists_item_base": lists_item_base,
         "lists_item_hostname": lists_item_hostname,
@@ -477,7 +466,11 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "account-rule-lists.read",
+          "account-rule-lists.write"
+        ]
       },
       responses: {
         schemas: {
@@ -485,20 +478,14 @@ export const tools: readonly Tool[] = [
             "$ref": "#/$defs/lists_items-list-response-collection"
           },
           "4XX": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/lists_items-list-response-collection"
-              },
-              {
-                "$ref": "#/$defs/lists_api-response-common-failure"
-              }
-            ]
+            "$ref": "#/$defs/lists_api-response-common-failure"
           }
         },
         $defs: {
           "lists_api-response-collection": lists_api$$response$$collection,
           "lists_api-response-common": lists_api$$response$$common,
           "lists_api-response-common-failure": lists_api$$response$$common$$failure,
+          "lists_cursors": lists_cursors,
           "lists_item": lists_item,
           "lists_item_base": lists_item_base,
           "lists_item_hostname": lists_item_hostname,
@@ -570,8 +557,8 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/lists_lists-async-response",
       $defs: {
-        "lists_api-response-collection": lists_api$$response$$collection,
         "lists_api-response-common": lists_api$$response$$common,
+        "lists_async-operation": lists_async$$operation,
         "lists_lists-async-response": lists_lists$$async$$response,
         "lists_messages": lists_messages,
       },
@@ -597,7 +584,10 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "account-rule-lists.write"
+        ]
       },
       responses: {
         schemas: {
@@ -605,20 +595,13 @@ export const tools: readonly Tool[] = [
             "$ref": "#/$defs/lists_lists-async-response"
           },
           "4XX": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/lists_lists-async-response"
-              },
-              {
-                "$ref": "#/$defs/lists_api-response-common-failure"
-              }
-            ]
+            "$ref": "#/$defs/lists_api-response-common-failure"
           }
         },
         $defs: {
-          "lists_api-response-collection": lists_api$$response$$collection,
           "lists_api-response-common": lists_api$$response$$common,
           "lists_api-response-common-failure": lists_api$$response$$common$$failure,
+          "lists_async-operation": lists_async$$operation,
           "lists_lists-async-response": lists_lists$$async$$response,
           "lists_messages": lists_messages,
         },

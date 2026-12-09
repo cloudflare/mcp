@@ -5,8 +5,10 @@ import { operation, tools as generatedTools } from '../src/generated/forge-mcp'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { clearSpec, seedSpec } from './helpers/spec'
+import { replaceLoneSurrogates } from '../src/lone-surrogates'
 import {
   MCP_URL,
+  type McpToolResult,
   mcpToolCallRequest,
   mcpToolListRequest,
   modernMcpRequest,
@@ -14,6 +16,7 @@ import {
   toolText
 } from './helpers/mcp'
 import { server } from './setup/msw'
+import { MCP_APP_TOOLS } from '../src/mcp-apps/registry'
 
 /**
  * The generated direct tools at /mcp?codemode=false,
@@ -66,12 +69,13 @@ afterEach(async () => {
 })
 
 describe('generated direct tools (?codemode=false)', () => {
-  it('lists docs, whoami and every generated tool, without their request code or response schemas', async () => {
+  it('lists the local tools and every generated tool, without their request code or response schemas', async () => {
     const tools = await listForgeTools(ACCOUNT_TOKEN)
 
     expect(tools.map((tool) => tool.name)).toEqual([
       'docs',
       'whoami',
+      ...MCP_APP_TOOLS.map((tool) => tool.name),
       ...generatedTools.map((tool) => tool.name)
     ])
     const d1 = tools.find((tool) => tool.name === 'd1_list')!
@@ -105,27 +109,20 @@ describe('generated direct tools (?codemode=false)', () => {
     ).resolves.toEqual({ error: 'nothing matched' })
   })
 
-  it("streams the pinned release's spec artifacts", async () => {
-    const text = async (name: Parameters<typeof env.FORGE_TOOLS.specArtifact>[0]) =>
-      new Response(await env.FORGE_TOOLS.specArtifact(name)).text()
-
-    const spec = JSON.parse(await text('spec.json')) as {
-      paths: Record<string, Record<string, { 'x-api-token-group'?: string[] }>>
-    }
-    expect(spec.paths['/accounts/{account_id}/d1/database'].get['x-api-token-group']).toContain(
-      'D1 Read'
-    )
+  it("searches the pinned release's spec, whose schemas are the API's own", async () => {
+    const { result } = await env.FORGE_TOOLS.search(`async () => {
+      const subdomain = spec.paths['/accounts/{account_id}/workers/subdomain'].get.responses['200'];
+      return {
+        permissions: spec.paths['/accounts/{account_id}/d1/database'].get['x-api-token-group'],
+        schema: JSON.stringify(subdomain.content['application/json'].schema),
+        resultInfo: 'x-result-info' in subdomain
+      };
+    }`)
+    const found = result as { permissions: string[]; schema: string; resultInfo: boolean }
+    expect(found.permissions).toContain('D1 Read')
     // Built with the current processSpec(): schemas are the API's own, envelope included.
-    const subdomain = (spec.paths['/accounts/{account_id}/workers/subdomain'].get as any).responses[
-      '200'
-    ]
-    expect(JSON.stringify(subdomain.content['application/json'].schema)).toContain('"success"')
-    expect(subdomain).not.toHaveProperty('x-result-info')
-    expect(JSON.parse(await text('products.json'))).toContain('workers')
-    const permissions = JSON.parse(await text('permissions.json')) as typeof spec.paths
-    expect(permissions['/accounts/{account_id}/d1/database'].get).toEqual({
-      'x-api-token-group': spec.paths['/accounts/{account_id}/d1/database'].get['x-api-token-group']
-    })
+    expect(found.schema).toContain('"success"')
+    expect(found.resultInfo).toBe(false)
   })
 
   it("fills in the session's account and sends the token", async () => {
@@ -148,6 +145,31 @@ describe('generated direct tools (?codemode=false)', () => {
     expect(called?.searchParams.get('name')).toBe('prod')
     expect(called?.searchParams.get('per_page')).toBe('5')
     expect(auth).toBe(`Bearer ${ACCOUNT_TOKEN}`)
+  })
+
+  it('sends a lone surrogate from the API as U+FFFD, not an escape strict JSON parsers refuse', async () => {
+    server.use(
+      http.get(
+        `${API_BASE}/accounts/${ACCOUNT_ID}/d1/database`,
+        () =>
+          // The API's own JSON can carry half of a surrogate pair.
+          new HttpResponse(
+            `{"success":true,"errors":[],"messages":[],"result":[{"name":"db \\ud83d"}]}`,
+            {
+              headers: { 'Content-Type': 'application/json' }
+            }
+          )
+      )
+    )
+
+    const req = new Request(FORGE_URL, mcpToolCallRequest(ACCOUNT_TOKEN, 'd1_list', {}))
+    const message: unknown = JSON.parse(await (await exports.default.fetch(req)).text())
+    const text = toolText(message as McpToolResult)
+
+    // Neither the message nor the JSON in its text holds a lone surrogate.
+    expect(replaceLoneSurrogates(message)).toBe(message)
+    expect(text).toContain('db \uFFFD')
+    expect(text).not.toMatch(/\\ud[89ab]/i)
   })
 
   it('sends a body in the media type its value fits: text as it is, an object as multipart', async () => {
@@ -193,6 +215,53 @@ describe('generated direct tools (?codemode=false)', () => {
 
     expect(result.result?.isError).toBeFalsy()
     expect(body).toEqual({ name: 'prod', primary_location_hint: 'weur' })
+  })
+
+  it('sends a POST once when the network fails, since it may have created the resource', async () => {
+    let calls = 0
+    server.use(
+      http.post(`${API_BASE}/accounts/${ACCOUNT_ID}/d1/database`, () => {
+        calls++
+        return HttpResponse.error()
+      })
+    )
+
+    const result = await callForgeTool(ACCOUNT_TOKEN, 'd1_create', {
+      body: { name: 'prod' }
+    })
+
+    expect(calls).toBe(1)
+    expect(result.result?.isError).toBe(true)
+  })
+
+  it('sends a DELETE again after a network error, unless an App view writes with the tool', async () => {
+    let d1 = 0
+    let alerting = 0
+    server.use(
+      http.delete(`${API_BASE}/accounts/${ACCOUNT_ID}/d1/database/db-1`, () => {
+        d1++
+        return d1 === 1 ? HttpResponse.error() : HttpResponse.json(cfSuccess(null))
+      }),
+      http.delete(`${API_BASE}/accounts/${ACCOUNT_ID}/alerting/v3/policies/p-1`, () => {
+        alerting++
+        return HttpResponse.error()
+      })
+    )
+
+    // Any other DELETE is resent, as before (#453).
+    const deleted = await callForgeTool(ACCOUNT_TOKEN, 'd1_delete', {
+      path: { database_id: 'db-1' }
+    })
+    // The threshold alert card reads its Undo's answer: a resent DELETE would answer 404 for a
+    // policy it did delete, so an App's write tool is sent once (resendsAfterNetworkError).
+    const undone = await callForgeTool(ACCOUNT_TOKEN, 'alerting_policies_delete', {
+      path: { policy_id: 'p-1' }
+    })
+
+    expect(d1).toBe(2)
+    expect(deleted.result?.isError).toBeFalsy()
+    expect(alerting).toBe(1)
+    expect(undone.result?.isError).toBe(true)
   })
 
   it('fills in the account for a merged path called with accounts, and needs the ID for zones', async () => {
@@ -296,6 +365,129 @@ describe('generated direct tools (?codemode=false)', () => {
     expect(JSON.parse(toolText(result))).toEqual({ Resources: [{ id: 'u1' }] })
   })
 
+  describe('responses that are not JSON', () => {
+    // A JPEG's first bytes: not valid UTF-8, so reading them as text loses them (#400).
+    const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x80, 0x81, 0xfe])
+    const KV_VALUE = `/accounts/${ACCOUNT_ID}/storage/kv/namespaces/ns/values/k`
+    const getKvValue = () =>
+      callForgeTool(ACCOUNT_TOKEN, 'kv_keys_get', {
+        path: { account_id: ACCOUNT_ID, namespace_id: 'ns', key_name: 'k' }
+      })
+    const serve = (path: string, body: BodyInit, type: string | undefined, status = 200) =>
+      server.use(
+        http.all(
+          `${API_BASE}${path}`,
+          () => new HttpResponse(body, { status, headers: type ? { 'Content-Type': type } : {} })
+        )
+      )
+    const bytesOf = (base64: string) => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
+
+    it('returns a binary KV value as an embedded resource, byte for byte', async () => {
+      // Every byte value, many times over: larger than one base64 chunk.
+      const value = Uint8Array.from({ length: 100_000 }, (_, i) => i % 256)
+      serve(KV_VALUE, value, 'application/octet-stream')
+
+      const { result } = await getKvValue()
+
+      expect(result?.isError).toBeFalsy()
+      expect(result?.content).toHaveLength(1)
+      const [block] = result!.content as unknown as [
+        { type: string; resource: { uri: string; mimeType: string; blob: string } }
+      ]
+      expect(block.type).toBe('resource')
+      expect(block.resource.uri).toBe(`${API_BASE}${KV_VALUE}`)
+      expect(block.resource.mimeType).toBe('application/octet-stream')
+      expect(bytesOf(block.resource.blob)).toEqual(value)
+    })
+
+    it('returns a text KV value as text, though KV serves it as application/octet-stream', async () => {
+      serve(KV_VALUE, 'hello, kv ✓', 'application/octet-stream')
+
+      const { result } = await getKvValue()
+
+      expect(result?.content).toEqual([{ type: 'text', text: 'hello, kv ✓' }])
+    })
+
+    it.each([
+      ['image/jpeg', 'images_getBlob', `/accounts/${ACCOUNT_ID}/images/v1/img/blob`, 'image'],
+      ['IMAGE/PNG; q=1', 'images_getBlob', `/accounts/${ACCOUNT_ID}/images/v1/img/blob`, 'image'],
+      ['audio/mpeg', 'images_getBlob', `/accounts/${ACCOUNT_ID}/images/v1/img/blob`, 'audio']
+    ])('returns %s as MCP %s content', async (type, tool, path, kind) => {
+      serve(path, JPEG, type)
+
+      const { result } = await callForgeTool(ACCOUNT_TOKEN, tool, {
+        path: { account_id: ACCOUNT_ID, image_id: 'img' }
+      })
+
+      const [block] = result!.content as unknown as [
+        { type: string; data: string; mimeType: string }
+      ]
+      expect(block.type).toBe(kind)
+      expect(block.mimeType).toBe(type.split(';')[0].toLowerCase())
+      expect(bytesOf(block.data)).toEqual(JPEG)
+    })
+
+    it.each([
+      ['application/pdf', 'application/pdf'],
+      ['application/zip', 'application/zip'],
+      [undefined, 'application/octet-stream']
+    ])('returns %s bytes from R2 as an embedded resource', async (type, mimeType) => {
+      const path = `/accounts/${ACCOUNT_ID}/r2/buckets/b/objects/report`
+      serve(path, JPEG, type)
+
+      const { result } = await callForgeTool(ACCOUNT_TOKEN, 'r2_objects_get', {
+        path: { account_id: ACCOUNT_ID, bucket_name: 'b', object_key: 'report' },
+        headers: { 'cf-r2-jurisdiction': 'eu' }
+      })
+
+      const [block] = result!.content as unknown as [
+        { type: string; resource: { mimeType: string; blob: string } }
+      ]
+      expect(block.type).toBe('resource')
+      expect(block.resource.mimeType).toBe(mimeType)
+      expect(bytesOf(block.resource.blob)).toEqual(JPEG)
+    })
+
+    it.each([
+      ['text/csv', 'a,b\n1,2'],
+      ['application/x-ndjson', '{"a":1}\n{"a":2}'],
+      ['image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"/>'],
+      ['application/octet-stream', '']
+    ])('returns a %s body that is text as text', async (type, body) => {
+      serve(KV_VALUE, body, type)
+
+      const { result } = await getKvValue()
+
+      expect(result?.content).toEqual([{ type: 'text', text: body }])
+    })
+
+    it('does not cut binary with ?truncateToolResult=true', async () => {
+      const value = Uint8Array.from({ length: 100_000 }, (_, i) => 128 + (i % 128))
+      serve(KV_VALUE, value, 'application/octet-stream')
+
+      const { result } = await callForgeTool(
+        ACCOUNT_TOKEN,
+        'kv_keys_get',
+        { path: { account_id: ACCOUNT_ID, namespace_id: 'ns', key_name: 'k' } },
+        `${FORGE_URL}&truncateToolResult=true`
+      )
+
+      const [block] = result!.content as unknown as [{ resource: { blob: string } }]
+      expect(bytesOf(block.resource.blob)).toEqual(value)
+    })
+
+    it('names a binary error body by its size and type instead of sending it', async () => {
+      serve(KV_VALUE, JPEG, 'application/octet-stream', 500)
+
+      const result = await getKvValue()
+
+      expect(result.result?.isError).toBe(true)
+      expect(result.result?.content).toHaveLength(1)
+      expect(toolText(result)).toContain(`GET ${KV_VALUE} returned HTTP 500`)
+      expect(toolText(result)).toContain('[11 bytes of application/octet-stream]')
+    })
+  })
+
   it('reports an unknown tool', async () => {
     const result = await callForgeTool(ACCOUNT_TOKEN, 'nope', {})
 
@@ -308,7 +500,13 @@ describe('generated direct tools (?codemode=false)', () => {
     const codemode = (await listTools(ACCOUNT_TOKEN, MCP_URL)).map((t) => t.name)
 
     expect(direct).toContain('d1_list')
-    expect(codemode).toEqual(['docs', 'search', 'execute', 'whoami'])
+    expect(codemode).toEqual([
+      'docs',
+      'search',
+      'execute',
+      'whoami',
+      ...MCP_APP_TOOLS.map((tool) => tool.name)
+    ])
   })
 
   describe('results', () => {
@@ -372,6 +570,7 @@ describe('generated direct tools (?codemode=false)', () => {
       expect(tools.filter((tool) => tool.outputSchema).map((tool) => tool.name)).toEqual([
         'docs',
         'whoami',
+        ...MCP_APP_TOOLS.map((tool) => tool.name),
         ...withOutput
       ])
     })
@@ -385,7 +584,7 @@ describe('generated direct tools (?codemode=false)', () => {
 
       expect(tools.length).toBeGreaterThan(0)
       const named = tools.filter((tool) => tool.outputSchema).map((tool) => tool.name)
-      expect(named.filter((name) => name !== 'docs' && name !== 'whoami')).toEqual([])
+      expect(named).toEqual(['docs', 'whoami', ...MCP_APP_TOOLS.map((tool) => tool.name)])
     })
 
     describe('calls', () => {

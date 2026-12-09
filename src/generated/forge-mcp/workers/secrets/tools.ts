@@ -24,7 +24,7 @@ import {
  */
 export const tools: readonly Tool[] = [
   {
-    name: "workers_secrets_bulk",
+    name: "workers_secrets_bulkEdit",
     title: "Patch multiple Worker script secrets",
     description: "Create, update, or delete multiple secrets on a Worker script in a single operation using JSON Merge Patch (RFC 7396).\nThis operation creates a single version with all changes included.\nPrefer this API instead of changing many secrets individually.\n\nUsage:\n\n- To create or update a secret, set its value to a secret object.\n- To delete a secret, set its value to `null`.\n- Secrets not included in the request are left unchanged.\n\nPATCH /accounts/{account_id}/workers/scripts/{script_name}/secrets-bulk",
     inputSchema: {
@@ -243,6 +243,10 @@ export const tools: readonly Tool[] = [
           "Workers Editor",
           "Individual Workers Admin",
           "Individual Workers Editor"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -472,6 +476,15 @@ export const tools: readonly Tool[] = [
           "Individual Workers Editor",
           "Individual Workers Content Read-Only",
           "Individual Workers Metadata Read-Only"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-tail.read",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -590,6 +603,10 @@ export const tools: readonly Tool[] = [
           "Workers Editor",
           "Individual Workers Admin",
           "Individual Workers Editor"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.admin"
         ]
       },
       responses: {

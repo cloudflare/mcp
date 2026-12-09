@@ -4,6 +4,36 @@
 import type { JSONObject } from "@modelcontextprotocol/server";
 
 /**
+ * The schema of `lists_async-operation` in responses.
+ */
+export const lists_async$$operation: JSONObject = {
+  "properties": {
+    "operation_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "operation_id"
+  ],
+  "type": "object"
+};
+
+/**
+ * The schema of `lists_cursors` in responses.
+ */
+export const lists_cursors: JSONObject = {
+  "properties": {
+    "after": {
+      "type": "string"
+    },
+    "before": {
+      "type": "string"
+    }
+  },
+  "type": "object"
+};
+
+/**
  * The schema of `lists_item` in responses.
  */
 export const lists_item: JSONObject = {
@@ -149,15 +179,7 @@ export const lists_items$$list$$response$$collection: JSONObject = {
         "result_info": {
           "properties": {
             "cursors": {
-              "properties": {
-                "after": {
-                  "type": "string"
-                },
-                "before": {
-                  "type": "string"
-                }
-              },
-              "type": "object"
+              "$ref": "#/$defs/lists_cursors"
             }
           },
           "type": "object"
@@ -295,21 +317,13 @@ export const lists_lists$$async$$response: JSONObject = {
     {
       "properties": {
         "result": {
-          "properties": {
-            "operation_id": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "operation_id"
-          ],
-          "type": "object"
+          "$ref": "#/$defs/lists_async-operation"
         }
       },
       "type": "object"
     },
     {
-      "$ref": "#/$defs/lists_api-response-collection"
+      "$ref": "#/$defs/lists_api-response-common"
     }
   ]
 };

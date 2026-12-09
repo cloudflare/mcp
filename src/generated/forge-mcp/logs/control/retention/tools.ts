@@ -3,6 +3,7 @@
 
 import { OPERATION, type Tool, encodePath } from "../../../_/tool.js";
 import {
+  logcontrol_api$$response$$common,
   logcontrol_api$$response$$common$$failure,
   logcontrol_api$$response$$single,
   logcontrol_messages,
@@ -53,6 +54,7 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/logcontrol_retention_flag_response_single",
       $defs: {
+        "logcontrol_api-response-common": logcontrol_api$$response$$common,
         "logcontrol_api-response-single": logcontrol_api$$response$$single,
         "logcontrol_messages": logcontrol_messages,
         "logcontrol_retention_flag": logcontrol_retention_flag,
@@ -73,6 +75,7 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
+          "Observability Write",
           "Logs Write"
         ],
         "x-cfPermissionsRequired": {
@@ -85,7 +88,11 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": false,
           "pro": false
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "logs.write",
+          "observability.write"
+        ]
       },
       responses: {
         schemas: {
@@ -97,6 +104,7 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "logcontrol_api-response-common": logcontrol_api$$response$$common,
           "logcontrol_api-response-common-failure": logcontrol_api$$response$$common$$failure,
           "logcontrol_api-response-single": logcontrol_api$$response$$single,
           "logcontrol_messages": logcontrol_messages,
@@ -135,6 +143,7 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/logcontrol_retention_flag_response_single",
       $defs: {
+        "logcontrol_api-response-common": logcontrol_api$$response$$common,
         "logcontrol_api-response-single": logcontrol_api$$response$$single,
         "logcontrol_messages": logcontrol_messages,
         "logcontrol_retention_flag": logcontrol_retention_flag,
@@ -154,6 +163,8 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/zones/${"zone_id"}/logs/control/retention/flag`,
       extensions: {
         "x-api-token-group": [
+          "Observability Write",
+          "Observability Read",
           "Logs Write",
           "Logs Read"
         ],
@@ -168,7 +179,13 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": false,
           "pro": false
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "logs.read",
+          "observability.read",
+          "logs.write",
+          "observability.write"
+        ]
       },
       responses: {
         schemas: {
@@ -180,6 +197,7 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "logcontrol_api-response-common": logcontrol_api$$response$$common,
           "logcontrol_api-response-common-failure": logcontrol_api$$response$$common$$failure,
           "logcontrol_api-response-single": logcontrol_api$$response$$single,
           "logcontrol_messages": logcontrol_messages,

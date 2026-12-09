@@ -24,7 +24,7 @@ import {
  */
 export const tools: readonly Tool[] = [
   {
-    name: "workersForPlatforms_dispatchNamespaces_scripts_secrets_bulk",
+    name: "workersForPlatforms_dispatchNamespaces_scripts_secrets_bulkEdit",
     title: "Patch multiple Workers for Platforms script secrets",
     description: "Create, update, or delete multiple secrets on a Workers for Platforms script in a single operation using JSON Merge Patch (RFC 7396).\nThis operation creates a single version with all changes included.\nPrefer this API instead of changing many secrets individually.\n\nUsage:\n\n- To create or update a secret, set its value to a secret object.\n- To delete a secret, set its value to `null`.\n- Secrets not included in the request are left unchanged.\n\nPATCH /accounts/{account_id}/workers/dispatch/namespaces/{dispatch_namespace}/scripts/{script_name}/secrets-bulk",
     inputSchema: {
@@ -131,6 +131,15 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/workers/dispatch/namespaces/${"dispatch_namespace"}/scripts/${"script_name"}/secrets-bulk`,
       headers: ["content-type"],
       body: { mediaTypes: ["application/json", "application/merge-patch+json"] },
+      extensions: {
+        "x-api-token-group": [
+          "Workers Scripts Write",
+          "Workers Admin",
+          "Workers Editor",
+          "Workers Namespace Admin",
+          "Workers Namespace Editor"
+        ]
+      },
       responses: {
         schemas: {
           "200": {
@@ -245,7 +254,14 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
-          "Workers Scripts Write"
+          "Workers Scripts Write",
+          "Workers Admin",
+          "Workers Namespace Admin",
+          "Workers Namespace Editor"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -360,7 +376,23 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Workers Tail Read",
           "Workers Scripts Write",
-          "Workers Scripts Read"
+          "Workers Scripts Read",
+          "Workers Admin",
+          "Workers Editor",
+          "Workers Content Read-Only",
+          "Workers Metadata Read-Only",
+          "Workers Namespace Admin",
+          "Workers Namespace Editor",
+          "Workers Namespace Content Read-Only"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-tail.read",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -477,7 +509,23 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Workers Tail Read",
           "Workers Scripts Write",
-          "Workers Scripts Read"
+          "Workers Scripts Read",
+          "Workers Admin",
+          "Workers Editor",
+          "Workers Content Read-Only",
+          "Workers Metadata Read-Only",
+          "Workers Namespace Admin",
+          "Workers Namespace Editor",
+          "Workers Namespace Content Read-Only"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-tail.read",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -602,7 +650,14 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
-          "Workers Scripts Write"
+          "Workers Scripts Write",
+          "Workers Admin",
+          "Workers Namespace Admin",
+          "Workers Namespace Editor"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.admin"
         ]
       },
       responses: {

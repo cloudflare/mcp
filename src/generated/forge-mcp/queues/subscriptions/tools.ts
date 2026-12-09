@@ -159,8 +159,14 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
+          "Workers Admin",
           "Queues Write",
           "Workers Scripts Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "queues.write",
+          "workers-scripts.write",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -289,8 +295,14 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/event_subscriptions/subscriptions/${"subscription_id"}`,
       extensions: {
         "x-api-token-group": [
+          "Workers Admin",
           "Queues Write",
           "Workers Scripts Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "queues.write",
+          "workers-scripts.write",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -337,354 +349,7 @@ export const tools: readonly Tool[] = [
     },
   },
   {
-    name: "queues_subscriptions_get",
-    title: "Get Event Subscription",
-    description: "Returns an existing Queue event subscription.\n\nGET /accounts/{account_id}/event_subscriptions/subscriptions/{subscription_id}",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "description": "A Resource identifier.",
-              "type": "string"
-            },
-            "subscription_id": {
-              "description": "A Resource identifier.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id",
-            "subscription_id"
-          ],
-          "type": "object"
-        }
-      },
-      required: [
-        "path"
-      ],
-      additionalProperties: false,
-    },
-    outputSchema: {
-      "allOf": [
-        {
-          "$ref": "#/$defs/mq_api-v4-success"
-        },
-        {
-          "properties": {
-            "result": {
-              "$ref": "#/$defs/mq_event-subscription"
-            }
-          },
-          "type": "object"
-        }
-      ],
-      $defs: {
-        "mq_api-v4-error": mq_api$$v4$$error,
-        "mq_api-v4-message": mq_api$$v4$$message,
-        "mq_api-v4-success": mq_api$$v4$$success,
-        "mq_event-destination": mq_event$$destination,
-        "mq_event-destination-queue": mq_event$$destination$$queue,
-        "mq_event-source": mq_event$$source,
-        "mq_event-source-images": mq_event$$source$$images,
-        "mq_event-source-kv": mq_event$$source$$kv,
-        "mq_event-source-r2": mq_event$$source$$r2,
-        "mq_event-source-super-slurper": mq_event$$source$$super$$slurper,
-        "mq_event-source-vectorize": mq_event$$source$$vectorize,
-        "mq_event-source-workers-ai-model": mq_event$$source$$workers$$ai$$model,
-        "mq_event-source-workers-builds-worker": mq_event$$source$$workers$$builds$$worker,
-        "mq_event-source-workers-script": mq_event$$source$$workers$$script,
-        "mq_event-source-workflows-workflow": mq_event$$source$$workflows$$workflow,
-        "mq_event-subscription": mq_event$$subscription,
-      },
-    },
-    annotations: {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": true,
-      "title": "Get Event Subscription"
-    },
-    [OPERATION]: {
-      method: "GET",
-      path: "/accounts/{account_id}/event_subscriptions/subscriptions/{subscription_id}",
-      pathOf: encodePath`/accounts/${"account_id"}/event_subscriptions/subscriptions/${"subscription_id"}`,
-      extensions: {
-        "x-api-token-group": [
-          "Queues Write",
-          "Workers Scripts Write"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/mq_api-v4-success"
-              },
-              {
-                "properties": {
-                  "result": {
-                    "$ref": "#/$defs/mq_event-subscription"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          },
-          "404": {
-            "$ref": "#/$defs/mq_api-v4-failure"
-          }
-        },
-        $defs: {
-          "mq_api-v4-error": mq_api$$v4$$error,
-          "mq_api-v4-failure": mq_api$$v4$$failure,
-          "mq_api-v4-message": mq_api$$v4$$message,
-          "mq_api-v4-success": mq_api$$v4$$success,
-          "mq_event-destination": mq_event$$destination,
-          "mq_event-destination-queue": mq_event$$destination$$queue,
-          "mq_event-source": mq_event$$source,
-          "mq_event-source-images": mq_event$$source$$images,
-          "mq_event-source-kv": mq_event$$source$$kv,
-          "mq_event-source-r2": mq_event$$source$$r2,
-          "mq_event-source-super-slurper": mq_event$$source$$super$$slurper,
-          "mq_event-source-vectorize": mq_event$$source$$vectorize,
-          "mq_event-source-workers-ai-model": mq_event$$source$$workers$$ai$$model,
-          "mq_event-source-workers-builds-worker": mq_event$$source$$workers$$builds$$worker,
-          "mq_event-source-workers-script": mq_event$$source$$workers$$script,
-          "mq_event-source-workflows-workflow": mq_event$$source$$workflows$$workflow,
-          "mq_event-subscription": mq_event$$subscription,
-        },
-      },
-    },
-  },
-  {
-    name: "queues_subscriptions_list",
-    title: "List Event Subscriptions",
-    description: "Returns a paginated list of Queue event subscriptions with optional sorting and filtering.\n\nGET /accounts/{account_id}/event_subscriptions/subscriptions",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "description": "A Resource identifier.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id"
-          ],
-          "type": "object"
-        },
-        "query": {
-          "additionalProperties": false,
-          "properties": {
-            "direction": {
-              "default": "asc",
-              "description": "Sort direction",
-              "enum": [
-                "asc",
-                "desc"
-              ],
-              "type": "string"
-            },
-            "order": {
-              "default": "name",
-              "description": "Field to sort by",
-              "enum": [
-                "created_at",
-                "name",
-                "enabled",
-                "source"
-              ],
-              "type": "string"
-            },
-            "page": {
-              "default": 1,
-              "description": "Page number for pagination",
-              "type": "integer"
-            },
-            "per_page": {
-              "default": 20,
-              "description": "Number of items per page",
-              "type": "integer"
-            }
-          },
-          "type": "object"
-        }
-      },
-      required: [
-        "path"
-      ],
-      additionalProperties: false,
-    },
-    outputSchema: {
-      "allOf": [
-        {
-          "$ref": "#/$defs/mq_api-v4-success"
-        },
-        {
-          "properties": {
-            "result": {
-              "items": {
-                "$ref": "#/$defs/mq_event-subscription"
-              },
-              "type": "array"
-            },
-            "result_info": {
-              "properties": {
-                "count": {
-                  "type": "integer"
-                },
-                "page": {
-                  "type": "integer"
-                },
-                "per_page": {
-                  "type": "integer"
-                },
-                "total_count": {
-                  "type": "integer"
-                },
-                "total_pages": {
-                  "type": "integer"
-                }
-              },
-              "required": [
-                "count",
-                "page",
-                "per_page",
-                "total_count",
-                "total_pages"
-              ],
-              "type": "object"
-            }
-          },
-          "type": "object"
-        }
-      ],
-      $defs: {
-        "mq_api-v4-error": mq_api$$v4$$error,
-        "mq_api-v4-message": mq_api$$v4$$message,
-        "mq_api-v4-success": mq_api$$v4$$success,
-        "mq_event-destination": mq_event$$destination,
-        "mq_event-destination-queue": mq_event$$destination$$queue,
-        "mq_event-source": mq_event$$source,
-        "mq_event-source-images": mq_event$$source$$images,
-        "mq_event-source-kv": mq_event$$source$$kv,
-        "mq_event-source-r2": mq_event$$source$$r2,
-        "mq_event-source-super-slurper": mq_event$$source$$super$$slurper,
-        "mq_event-source-vectorize": mq_event$$source$$vectorize,
-        "mq_event-source-workers-ai-model": mq_event$$source$$workers$$ai$$model,
-        "mq_event-source-workers-builds-worker": mq_event$$source$$workers$$builds$$worker,
-        "mq_event-source-workers-script": mq_event$$source$$workers$$script,
-        "mq_event-source-workflows-workflow": mq_event$$source$$workflows$$workflow,
-        "mq_event-subscription": mq_event$$subscription,
-      },
-    },
-    annotations: {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": true,
-      "title": "List Event Subscriptions"
-    },
-    [OPERATION]: {
-      method: "GET",
-      path: "/accounts/{account_id}/event_subscriptions/subscriptions",
-      pathOf: encodePath`/accounts/${"account_id"}/event_subscriptions/subscriptions`,
-      query: [
-        { name: "page", explode: true },
-        { name: "per_page", explode: true },
-        { name: "order", explode: true },
-        { name: "direction", explode: true },
-      ],
-      extensions: {
-        "x-api-token-group": [
-          "Queues Write",
-          "Queues Read",
-          "Workers Scripts Write",
-          "Workers Scripts Read"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/mq_api-v4-success"
-              },
-              {
-                "properties": {
-                  "result": {
-                    "items": {
-                      "$ref": "#/$defs/mq_event-subscription"
-                    },
-                    "type": "array"
-                  },
-                  "result_info": {
-                    "properties": {
-                      "count": {
-                        "type": "integer"
-                      },
-                      "page": {
-                        "type": "integer"
-                      },
-                      "per_page": {
-                        "type": "integer"
-                      },
-                      "total_count": {
-                        "type": "integer"
-                      },
-                      "total_pages": {
-                        "type": "integer"
-                      }
-                    },
-                    "required": [
-                      "count",
-                      "page",
-                      "per_page",
-                      "total_count",
-                      "total_pages"
-                    ],
-                    "type": "object"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          },
-          "4XX": {
-            "$ref": "#/$defs/mq_api-v4-failure"
-          }
-        },
-        $defs: {
-          "mq_api-v4-error": mq_api$$v4$$error,
-          "mq_api-v4-failure": mq_api$$v4$$failure,
-          "mq_api-v4-message": mq_api$$v4$$message,
-          "mq_api-v4-success": mq_api$$v4$$success,
-          "mq_event-destination": mq_event$$destination,
-          "mq_event-destination-queue": mq_event$$destination$$queue,
-          "mq_event-source": mq_event$$source,
-          "mq_event-source-images": mq_event$$source$$images,
-          "mq_event-source-kv": mq_event$$source$$kv,
-          "mq_event-source-r2": mq_event$$source$$r2,
-          "mq_event-source-super-slurper": mq_event$$source$$super$$slurper,
-          "mq_event-source-vectorize": mq_event$$source$$vectorize,
-          "mq_event-source-workers-ai-model": mq_event$$source$$workers$$ai$$model,
-          "mq_event-source-workers-builds-worker": mq_event$$source$$workers$$builds$$worker,
-          "mq_event-source-workers-script": mq_event$$source$$workers$$script,
-          "mq_event-source-workflows-workflow": mq_event$$source$$workflows$$workflow,
-          "mq_event-subscription": mq_event$$subscription,
-        },
-      },
-    },
-  },
-  {
-    name: "queues_subscriptions_update",
+    name: "queues_subscriptions_edit",
     title: "Update Event Subscription",
     description: "Updates an existing Queue event subscription.\n\nPATCH /accounts/{account_id}/event_subscriptions/subscriptions/{subscription_id}",
     inputSchema: {
@@ -791,8 +456,14 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
+          "Workers Admin",
           "Queues Write",
           "Workers Scripts Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "queues.write",
+          "workers-scripts.write",
+          "workers-scripts.admin"
         ],
         "x-forge-params": {
           "enabled": {
@@ -821,6 +492,380 @@ export const tools: readonly Tool[] = [
             "$ref": "#/$defs/mq_api-v4-failure"
           },
           "404": {
+            "$ref": "#/$defs/mq_api-v4-failure"
+          }
+        },
+        $defs: {
+          "mq_api-v4-error": mq_api$$v4$$error,
+          "mq_api-v4-failure": mq_api$$v4$$failure,
+          "mq_api-v4-message": mq_api$$v4$$message,
+          "mq_api-v4-success": mq_api$$v4$$success,
+          "mq_event-destination": mq_event$$destination,
+          "mq_event-destination-queue": mq_event$$destination$$queue,
+          "mq_event-source": mq_event$$source,
+          "mq_event-source-images": mq_event$$source$$images,
+          "mq_event-source-kv": mq_event$$source$$kv,
+          "mq_event-source-r2": mq_event$$source$$r2,
+          "mq_event-source-super-slurper": mq_event$$source$$super$$slurper,
+          "mq_event-source-vectorize": mq_event$$source$$vectorize,
+          "mq_event-source-workers-ai-model": mq_event$$source$$workers$$ai$$model,
+          "mq_event-source-workers-builds-worker": mq_event$$source$$workers$$builds$$worker,
+          "mq_event-source-workers-script": mq_event$$source$$workers$$script,
+          "mq_event-source-workflows-workflow": mq_event$$source$$workflows$$workflow,
+          "mq_event-subscription": mq_event$$subscription,
+        },
+      },
+    },
+  },
+  {
+    name: "queues_subscriptions_get",
+    title: "Get Event Subscription",
+    description: "Returns an existing Queue event subscription.\n\nGET /accounts/{account_id}/event_subscriptions/subscriptions/{subscription_id}",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "A Resource identifier.",
+              "type": "string"
+            },
+            "subscription_id": {
+              "description": "A Resource identifier.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "subscription_id"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path"
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      "allOf": [
+        {
+          "$ref": "#/$defs/mq_api-v4-success"
+        },
+        {
+          "properties": {
+            "result": {
+              "$ref": "#/$defs/mq_event-subscription"
+            }
+          },
+          "type": "object"
+        }
+      ],
+      $defs: {
+        "mq_api-v4-error": mq_api$$v4$$error,
+        "mq_api-v4-message": mq_api$$v4$$message,
+        "mq_api-v4-success": mq_api$$v4$$success,
+        "mq_event-destination": mq_event$$destination,
+        "mq_event-destination-queue": mq_event$$destination$$queue,
+        "mq_event-source": mq_event$$source,
+        "mq_event-source-images": mq_event$$source$$images,
+        "mq_event-source-kv": mq_event$$source$$kv,
+        "mq_event-source-r2": mq_event$$source$$r2,
+        "mq_event-source-super-slurper": mq_event$$source$$super$$slurper,
+        "mq_event-source-vectorize": mq_event$$source$$vectorize,
+        "mq_event-source-workers-ai-model": mq_event$$source$$workers$$ai$$model,
+        "mq_event-source-workers-builds-worker": mq_event$$source$$workers$$builds$$worker,
+        "mq_event-source-workers-script": mq_event$$source$$workers$$script,
+        "mq_event-source-workflows-workflow": mq_event$$source$$workflows$$workflow,
+        "mq_event-subscription": mq_event$$subscription,
+      },
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true,
+      "title": "Get Event Subscription"
+    },
+    [OPERATION]: {
+      method: "GET",
+      path: "/accounts/{account_id}/event_subscriptions/subscriptions/{subscription_id}",
+      pathOf: encodePath`/accounts/${"account_id"}/event_subscriptions/subscriptions/${"subscription_id"}`,
+      extensions: {
+        "x-api-token-group": [
+          "Workers Admin",
+          "Queues Write",
+          "Workers Scripts Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "queues.write",
+          "workers-scripts.write",
+          "workers-scripts.admin"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/mq_api-v4-success"
+              },
+              {
+                "properties": {
+                  "result": {
+                    "$ref": "#/$defs/mq_event-subscription"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "404": {
+            "$ref": "#/$defs/mq_api-v4-failure"
+          }
+        },
+        $defs: {
+          "mq_api-v4-error": mq_api$$v4$$error,
+          "mq_api-v4-failure": mq_api$$v4$$failure,
+          "mq_api-v4-message": mq_api$$v4$$message,
+          "mq_api-v4-success": mq_api$$v4$$success,
+          "mq_event-destination": mq_event$$destination,
+          "mq_event-destination-queue": mq_event$$destination$$queue,
+          "mq_event-source": mq_event$$source,
+          "mq_event-source-images": mq_event$$source$$images,
+          "mq_event-source-kv": mq_event$$source$$kv,
+          "mq_event-source-r2": mq_event$$source$$r2,
+          "mq_event-source-super-slurper": mq_event$$source$$super$$slurper,
+          "mq_event-source-vectorize": mq_event$$source$$vectorize,
+          "mq_event-source-workers-ai-model": mq_event$$source$$workers$$ai$$model,
+          "mq_event-source-workers-builds-worker": mq_event$$source$$workers$$builds$$worker,
+          "mq_event-source-workers-script": mq_event$$source$$workers$$script,
+          "mq_event-source-workflows-workflow": mq_event$$source$$workflows$$workflow,
+          "mq_event-subscription": mq_event$$subscription,
+        },
+      },
+    },
+  },
+  {
+    name: "queues_subscriptions_list",
+    title: "List Event Subscriptions",
+    description: "Returns a paginated list of Queue event subscriptions with optional sorting and filtering.\n\nGET /accounts/{account_id}/event_subscriptions/subscriptions",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "A Resource identifier.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id"
+          ],
+          "type": "object"
+        },
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "direction": {
+              "default": "asc",
+              "description": "Sort direction",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            },
+            "order": {
+              "default": "name",
+              "description": "Field to sort by",
+              "enum": [
+                "created_at",
+                "name",
+                "enabled",
+                "source"
+              ],
+              "type": "string"
+            },
+            "page": {
+              "default": 1,
+              "description": "Page number for pagination",
+              "type": "integer"
+            },
+            "per_page": {
+              "default": 20,
+              "description": "Number of items per page",
+              "type": "integer"
+            },
+            "queue_id": {
+              "description": "Filter event subscriptions by destination queue ID.",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      required: [
+        "path"
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      "allOf": [
+        {
+          "$ref": "#/$defs/mq_api-v4-success"
+        },
+        {
+          "properties": {
+            "result": {
+              "items": {
+                "$ref": "#/$defs/mq_event-subscription"
+              },
+              "type": "array"
+            },
+            "result_info": {
+              "properties": {
+                "count": {
+                  "type": "integer"
+                },
+                "page": {
+                  "type": "integer"
+                },
+                "per_page": {
+                  "type": "integer"
+                },
+                "total_count": {
+                  "type": "integer"
+                },
+                "total_pages": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "count",
+                "page",
+                "per_page",
+                "total_count",
+                "total_pages"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      ],
+      $defs: {
+        "mq_api-v4-error": mq_api$$v4$$error,
+        "mq_api-v4-message": mq_api$$v4$$message,
+        "mq_api-v4-success": mq_api$$v4$$success,
+        "mq_event-destination": mq_event$$destination,
+        "mq_event-destination-queue": mq_event$$destination$$queue,
+        "mq_event-source": mq_event$$source,
+        "mq_event-source-images": mq_event$$source$$images,
+        "mq_event-source-kv": mq_event$$source$$kv,
+        "mq_event-source-r2": mq_event$$source$$r2,
+        "mq_event-source-super-slurper": mq_event$$source$$super$$slurper,
+        "mq_event-source-vectorize": mq_event$$source$$vectorize,
+        "mq_event-source-workers-ai-model": mq_event$$source$$workers$$ai$$model,
+        "mq_event-source-workers-builds-worker": mq_event$$source$$workers$$builds$$worker,
+        "mq_event-source-workers-script": mq_event$$source$$workers$$script,
+        "mq_event-source-workflows-workflow": mq_event$$source$$workflows$$workflow,
+        "mq_event-subscription": mq_event$$subscription,
+      },
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true,
+      "title": "List Event Subscriptions"
+    },
+    [OPERATION]: {
+      method: "GET",
+      path: "/accounts/{account_id}/event_subscriptions/subscriptions",
+      pathOf: encodePath`/accounts/${"account_id"}/event_subscriptions/subscriptions`,
+      query: [
+        { name: "queue_id", explode: true },
+        { name: "page", explode: true },
+        { name: "per_page", explode: true },
+        { name: "order", explode: true },
+        { name: "direction", explode: true },
+      ],
+      extensions: {
+        "x-api-token-group": [
+          "Workers Metadata Read-Only",
+          "Workers Editor",
+          "Workers Content Read-Only",
+          "Workers Admin",
+          "Queues Metadata Read",
+          "Queues Write",
+          "Queues Read",
+          "Workers Scripts Write",
+          "Workers Scripts Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "queues.metadata_read",
+          "queues.read",
+          "queues.write",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/mq_api-v4-success"
+              },
+              {
+                "properties": {
+                  "result": {
+                    "items": {
+                      "$ref": "#/$defs/mq_event-subscription"
+                    },
+                    "type": "array"
+                  },
+                  "result_info": {
+                    "properties": {
+                      "count": {
+                        "type": "integer"
+                      },
+                      "page": {
+                        "type": "integer"
+                      },
+                      "per_page": {
+                        "type": "integer"
+                      },
+                      "total_count": {
+                        "type": "integer"
+                      },
+                      "total_pages": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "count",
+                      "page",
+                      "per_page",
+                      "total_count",
+                      "total_pages"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "4XX": {
             "$ref": "#/$defs/mq_api-v4-failure"
           }
         },

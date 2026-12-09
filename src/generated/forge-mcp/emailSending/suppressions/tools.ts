@@ -10,7 +10,7 @@ export const tools: readonly Tool[] = [
   {
     name: "emailSending_suppressions_create",
     title: "Create account Email Sending suppression",
-    description: "Creates a suppression for every sending domain of the account (default) or for one sending domain (`scope.type = sending_domain`). Creating an existing active suppression returns its identifier. If a mutable legacy zone-linked account row already exists, it is promoted without changing its identifier.\n\nPOST /accounts/{account_id}/email/sending/suppressions",
+    description: "Creates a suppression for every sending domain of the account (default) or for one sending domain (`scope.type = sending_domain`). Creating an existing active suppression returns its identifier.\n\nPOST /accounts/{account_id}/email/sending/suppressions",
     inputSchema: {
       type: "object",
       properties: {
@@ -187,6 +187,14 @@ export const tools: readonly Tool[] = [
       path: "/accounts/{account_id}/email/sending/suppressions",
       pathOf: encodePath`/accounts/${"account_id"}/email/sending/suppressions`,
       body: { mediaTypes: ["application/json"] },
+      extensions: {
+        "x-api-token-group": [
+          "Email Sending Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "email-sending.write"
+        ]
+      },
       responses: {
         schemas: {
           "200": {
@@ -450,7 +458,7 @@ export const tools: readonly Tool[] = [
   {
     name: "emailSending_suppressions_delete",
     title: "Delete account Email Sending suppression",
-    description: "Deletes the suppression, its note, and every legacy internal zone membership, allowing future delivery attempts to the address.\n\nConfirm with the user before calling this tool. This operation removes an Email Sending suppression and may allow email delivery to resume for the address.\n\nDELETE /accounts/{account_id}/email/sending/suppressions/{suppression_id}",
+    description: "Deletes the suppression and its note, allowing future delivery attempts to the address.\n\nConfirm with the user before calling this tool. This operation removes an Email Sending suppression and may allow email delivery to resume for the address.\n\nDELETE /accounts/{account_id}/email/sending/suppressions/{suppression_id}",
     inputSchema: {
       type: "object",
       properties: {
@@ -827,7 +835,7 @@ export const tools: readonly Tool[] = [
   {
     name: "emailSending_suppressions_edit",
     title: "Update account Email Sending suppression",
-    description: "Updates expiry or advisory note fields without changing legacy internal zone memberships. Scope cannot be changed.\n\nPATCH /accounts/{account_id}/email/sending/suppressions/{suppression_id}",
+    description: "Updates expiry or advisory note fields. Scope cannot be changed.\n\nPATCH /accounts/{account_id}/email/sending/suppressions/{suppression_id}",
     inputSchema: {
       type: "object",
       properties: {
@@ -1416,6 +1424,16 @@ export const tools: readonly Tool[] = [
       method: "GET",
       path: "/accounts/{account_id}/email/sending/suppressions/{suppression_id}",
       pathOf: encodePath`/accounts/${"account_id"}/email/sending/suppressions/${"suppression_id"}`,
+      extensions: {
+        "x-api-token-group": [
+          "Email Sending Write",
+          "Email Sending Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "email-sending.read",
+          "email-sending.write"
+        ]
+      },
       responses: {
         schemas: {
           "200": {
@@ -1827,6 +1845,14 @@ export const tools: readonly Tool[] = [
       path: "/accounts/{account_id}/email/sending/suppressions/bulk",
       pathOf: encodePath`/accounts/${"account_id"}/email/sending/suppressions/bulk`,
       body: { mediaTypes: ["application/json"] },
+      extensions: {
+        "x-api-token-group": [
+          "Email Sending Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "email-sending.write"
+        ]
+      },
       responses: {
         schemas: {
           "200": {
@@ -2009,7 +2035,7 @@ export const tools: readonly Tool[] = [
   {
     name: "emailSending_suppressions_list",
     title: "List account Email Sending suppressions",
-    description: "Lists every active Email Sending suppression owned by the account: sending-domain suppressions first, then account-wide suppressions (including legacy rows with internal zone memberships). Each group is newest first.\n\nGET /accounts/{account_id}/email/sending/suppressions",
+    description: "Lists every active Email Sending suppression owned by the account: sending-domain suppressions and account-wide suppressions. Each scope is listed newest first. The order between sending-domain and account-wide suppressions is not fixed; use `scope_type` to list one scope.\n\nGET /accounts/{account_id}/email/sending/suppressions",
     inputSchema: {
       type: "object",
       properties: {
@@ -2054,7 +2080,7 @@ export const tools: readonly Tool[] = [
               "type": "string"
             },
             "scope_type": {
-              "description": "Filter by scope: `account` returns only account-wide suppressions, `sending_domain` only sending-domain suppressions. Omit to list both, sending-domain suppressions first.",
+              "description": "Filter by scope: `account` returns only account-wide suppressions, `sending_domain` only sending-domain suppressions. Omit to list both; the order between the two scopes is not fixed.",
               "enum": [
                 "account",
                 "sending_domain"
@@ -2241,6 +2267,16 @@ export const tools: readonly Tool[] = [
         { name: "scope_type", explode: true },
         { name: "scope_value", explode: true },
       ],
+      extensions: {
+        "x-api-token-group": [
+          "Email Sending Write",
+          "Email Sending Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "email-sending.read",
+          "email-sending.write"
+        ]
+      },
       responses: {
         schemas: {
           "200": {

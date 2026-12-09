@@ -90,10 +90,14 @@ export const tools: readonly Tool[] = [
                     "medium"
                   ],
                   "type": "object"
+                },
+                "stale_articles": {
+                  "type": "integer"
                 }
               },
               "required": [
-                "articles"
+                "articles",
+                "stale_articles"
               ],
               "type": "object"
             },
@@ -174,6 +178,10 @@ export const tools: readonly Tool[] = [
           "Cloudforce One Write",
           "Cloudforce One Read"
         ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
+        ],
         "x-stability": "beta"
       },
       responses: {
@@ -216,10 +224,14 @@ export const tools: readonly Tool[] = [
                           "medium"
                         ],
                         "type": "object"
+                      },
+                      "stale_articles": {
+                        "type": "integer"
                       }
                     },
                     "required": [
-                      "articles"
+                      "articles",
+                      "stale_articles"
                     ],
                     "type": "object"
                   },
@@ -430,11 +442,15 @@ export const tools: readonly Tool[] = [
                 "type": "object"
               },
               "type": "array"
+            },
+            "stale_articles": {
+              "type": "integer"
             }
           },
           "required": [
             "articles",
-            "priorities"
+            "priorities",
+            "stale_articles"
           ],
           "type": "object"
         },
@@ -474,6 +490,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ],
         "x-stability": "beta"
       },
@@ -566,11 +586,15 @@ export const tools: readonly Tool[] = [
                       "type": "object"
                     },
                     "type": "array"
+                  },
+                  "stale_articles": {
+                    "type": "integer"
                   }
                 },
                 "required": [
                   "articles",
-                  "priorities"
+                  "priorities",
+                  "stale_articles"
                 ],
                 "type": "object"
               },
@@ -594,7 +618,7 @@ export const tools: readonly Tool[] = [
     },
   },
   {
-    name: "cloudforceOne_threatSignals_articles_bulkMarkRead",
+    name: "cloudforceOne_threatSignals_articles_bulkEdit",
     title: "Bulk update Threat Signals article read status",
     description: "Marks up to 50 Threat Signals articles as read or unread.\n\nPATCH /accounts/{account_id}/cloudforce-one/v2/threat-signals/articles",
     inputSchema: {
@@ -663,12 +687,6 @@ export const tools: readonly Tool[] = [
               "code": {
                 "type": "number"
               },
-              "custom_feed_count": {
-                "type": "integer"
-              },
-              "custom_feed_limit": {
-                "type": "integer"
-              },
               "expected": {
                 "type": "string"
               },
@@ -680,18 +698,6 @@ export const tools: readonly Tool[] = [
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "reason": {
-                "enum": [
-                  "threat_signals_feed_limit",
-                  "free_custom_skills_disabled",
-                  "free_skill_run_disabled",
-                  "free_tier_reconciliation_in_progress",
-                  "free_tier_reconciliation_failed",
-                  "raw_content_expired",
-                  "curated_visibility_changed"
-                ],
-                "type": "string"
               }
             },
             "required": [
@@ -742,6 +748,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -768,12 +777,6 @@ export const tools: readonly Tool[] = [
                     "code": {
                       "type": "number"
                     },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
                     "expected": {
                       "type": "string"
                     },
@@ -785,18 +788,6 @@ export const tools: readonly Tool[] = [
                         "type": "string"
                       },
                       "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -838,1603 +829,7 @@ export const tools: readonly Tool[] = [
     },
   },
   {
-    name: "cloudforceOne_threatSignals_articles_get",
-    title: "Get Threat Signals article",
-    description: "Retrieves a Threat Signals article with its summary, tags, indicator status and relevance to the account's Priority Intelligence Requirements.\n\nGET /accounts/{account_id}/cloudforce-one/v2/threat-signals/articles/{article_id}",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "type": "string"
-            },
-            "article_id": {
-              "description": "Threat Signals article UUID",
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id",
-            "article_id"
-          ],
-          "type": "object"
-        }
-      },
-      required: [
-        "path"
-      ],
-      additionalProperties: false,
-    },
-    outputSchema: {
-      "properties": {
-        "errors": {
-          "items": {
-            "properties": {
-              "message": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "message"
-            ],
-            "type": "object"
-          },
-          "type": "array"
-        },
-        "result": {
-          "properties": {
-            "bullet_points": {
-              "oneOf": [
-                {
-                  "properties": {
-                    "impact": {
-                      "type": "string"
-                    },
-                    "what_happened": {
-                      "type": "string"
-                    },
-                    "who_affected": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "impact",
-                    "what_happened",
-                    "who_affected"
-                  ],
-                  "type": "object"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "content_r2_key": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "feed_display_name": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "feed_id": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "fetched_at": {
-              "type": "string"
-            },
-            "id": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "indicator_extraction_status": {
-              "enum": [
-                "in_progress",
-                "complete",
-                "failed",
-                "unknown"
-              ],
-              "type": "string"
-            },
-            "link": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "metadata": {
-              "oneOf": [
-                {
-                  "type": "object"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "published_at": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "read": {
-              "type": "boolean"
-            },
-            "read_at": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "relevance": {
-              "oneOf": [
-                {
-                  "properties": {
-                    "band": {
-                      "enum": [
-                        "low",
-                        "medium",
-                        "high"
-                      ],
-                      "type": "string"
-                    },
-                    "pir_id": {
-                      "format": "uuid",
-                      "type": "string"
-                    },
-                    "pirs": {
-                      "items": {
-                        "properties": {
-                          "band": {
-                            "enum": [
-                              "low",
-                              "medium",
-                              "high"
-                            ],
-                            "type": "string"
-                          },
-                          "pir_id": {
-                            "format": "uuid",
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "band",
-                          "pir_id"
-                        ],
-                        "type": "object"
-                      },
-                      "type": "array"
-                    }
-                  },
-                  "required": [
-                    "band",
-                    "pir_id",
-                    "pirs"
-                  ],
-                  "type": "object"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "severity": {
-              "oneOf": [
-                {
-                  "enum": [
-                    "informational",
-                    "low",
-                    "medium",
-                    "high",
-                    "critical"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "skill_version": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "source_count": {
-              "type": "number"
-            },
-            "summary": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "summary_r2_key": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "tag_skill_version": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "tags": {
-              "items": {
-                "properties": {
-                  "applied_by": {
-                    "enum": [
-                      "ai",
-                      "analyst",
-                      "system"
-                    ],
-                    "type": "string"
-                  },
-                  "categoryId": {
-                    "oneOf": [
-                      {
-                        "format": "uuid",
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "uuid": {
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "applied_by",
-                  "categoryId",
-                  "uuid",
-                  "value"
-                ],
-                "type": "object"
-              },
-              "type": "array"
-            },
-            "title": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          "required": [
-            "bullet_points",
-            "content_r2_key",
-            "feed_display_name",
-            "feed_id",
-            "fetched_at",
-            "id",
-            "indicator_extraction_status",
-            "link",
-            "metadata",
-            "published_at",
-            "read",
-            "read_at",
-            "relevance",
-            "severity",
-            "source_count",
-            "summary",
-            "summary_r2_key",
-            "tags",
-            "title"
-          ],
-          "type": "object"
-        },
-        "success": {
-          "enum": [
-            true
-          ],
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "errors",
-        "result",
-        "success"
-      ],
-      "type": "object",
-    },
-    annotations: {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": true,
-      "title": "Get Threat Signals article"
-    },
-    [OPERATION]: {
-      method: "GET",
-      path: "/accounts/{account_id}/cloudforce-one/v2/threat-signals/articles/{article_id}",
-      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/v2/threat-signals/articles/${"article_id"}`,
-      extensions: {
-        "x-api-token-group": [
-          "Cloudforce One Write",
-          "Cloudforce One Read"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "properties": {
-              "errors": {
-                "items": {
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "message"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "result": {
-                "properties": {
-                  "bullet_points": {
-                    "oneOf": [
-                      {
-                        "properties": {
-                          "impact": {
-                            "type": "string"
-                          },
-                          "what_happened": {
-                            "type": "string"
-                          },
-                          "who_affected": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "impact",
-                          "what_happened",
-                          "who_affected"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "content_r2_key": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "feed_display_name": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "feed_id": {
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "fetched_at": {
-                    "type": "string"
-                  },
-                  "id": {
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "indicator_extraction_status": {
-                    "enum": [
-                      "in_progress",
-                      "complete",
-                      "failed",
-                      "unknown"
-                    ],
-                    "type": "string"
-                  },
-                  "link": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "metadata": {
-                    "oneOf": [
-                      {
-                        "type": "object"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "published_at": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "read": {
-                    "type": "boolean"
-                  },
-                  "read_at": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "relevance": {
-                    "oneOf": [
-                      {
-                        "properties": {
-                          "band": {
-                            "enum": [
-                              "low",
-                              "medium",
-                              "high"
-                            ],
-                            "type": "string"
-                          },
-                          "pir_id": {
-                            "format": "uuid",
-                            "type": "string"
-                          },
-                          "pirs": {
-                            "items": {
-                              "properties": {
-                                "band": {
-                                  "enum": [
-                                    "low",
-                                    "medium",
-                                    "high"
-                                  ],
-                                  "type": "string"
-                                },
-                                "pir_id": {
-                                  "format": "uuid",
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "band",
-                                "pir_id"
-                              ],
-                              "type": "object"
-                            },
-                            "type": "array"
-                          }
-                        },
-                        "required": [
-                          "band",
-                          "pir_id",
-                          "pirs"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "severity": {
-                    "oneOf": [
-                      {
-                        "enum": [
-                          "informational",
-                          "low",
-                          "medium",
-                          "high",
-                          "critical"
-                        ],
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "skill_version": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "source_count": {
-                    "type": "number"
-                  },
-                  "summary": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "summary_r2_key": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "tag_skill_version": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "tags": {
-                    "items": {
-                      "properties": {
-                        "applied_by": {
-                          "enum": [
-                            "ai",
-                            "analyst",
-                            "system"
-                          ],
-                          "type": "string"
-                        },
-                        "categoryId": {
-                          "oneOf": [
-                            {
-                              "format": "uuid",
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "uuid": {
-                          "format": "uuid",
-                          "type": "string"
-                        },
-                        "value": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "applied_by",
-                        "categoryId",
-                        "uuid",
-                        "value"
-                      ],
-                      "type": "object"
-                    },
-                    "type": "array"
-                  },
-                  "title": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "bullet_points",
-                  "content_r2_key",
-                  "feed_display_name",
-                  "feed_id",
-                  "fetched_at",
-                  "id",
-                  "indicator_extraction_status",
-                  "link",
-                  "metadata",
-                  "published_at",
-                  "read",
-                  "read_at",
-                  "relevance",
-                  "severity",
-                  "source_count",
-                  "summary",
-                  "summary_r2_key",
-                  "tags",
-                  "title"
-                ],
-                "type": "object"
-              },
-              "success": {
-                "enum": [
-                  true
-                ],
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "errors",
-              "result",
-              "success"
-            ],
-            "type": "object"
-          },
-          "4XX": null
-        },
-      },
-    },
-  },
-  {
-    name: "cloudforceOne_threatSignals_articles_getContent",
-    title: "Get Threat Signals article content",
-    description: "Retrieves the stored content of a Threat Signals article, unchanged. Depending on how the article was captured from its source, the content is HTML, Markdown, or plain text. The format parameter sets only the response Content-Type; it does not convert the content.\n\nGET /accounts/{account_id}/cloudforce-one/v2/threat-signals/articles/{article_id}/content",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "type": "string"
-            },
-            "article_id": {
-              "description": "Threat Signals article UUID",
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id",
-            "article_id"
-          ],
-          "type": "object"
-        },
-        "query": {
-          "additionalProperties": false,
-          "properties": {
-            "format": {
-              "description": "Response Content-Type: text (the default) for text/plain or html for text/html. Neither value converts the content. html is deprecated; use text.",
-              "enum": [
-                "text",
-                "html"
-              ],
-              "type": "string"
-            }
-          },
-          "type": "object"
-        }
-      },
-      required: [
-        "path"
-      ],
-      additionalProperties: false,
-    },
-    annotations: {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": true,
-      "title": "Get Threat Signals article content"
-    },
-    [OPERATION]: {
-      method: "GET",
-      path: "/accounts/{account_id}/cloudforce-one/v2/threat-signals/articles/{article_id}/content",
-      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/v2/threat-signals/articles/${"article_id"}/content`,
-      query: [
-        { name: "format", explode: true },
-      ],
-      extensions: {
-        "x-api-token-group": [
-          "Cloudforce One Write",
-          "Cloudforce One Read"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": null,
-          "4XX": null
-        },
-      },
-    },
-  },
-  {
-    name: "cloudforceOne_threatSignals_articles_list",
-    title: "List Threat Signals articles",
-    description: "Lists articles from the account's Threat Signals feeds.\n\nGET /accounts/{account_id}/cloudforce-one/v2/threat-signals/articles",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id"
-          ],
-          "type": "object"
-        },
-        "query": {
-          "additionalProperties": false,
-          "properties": {
-            "article_id": {
-              "description": "Repeatable article UUID filter. Returns the union of matching account-owned articles; use this to list every Threat Signals article referenced by an indicator's sources.",
-              "items": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "maxItems": 90,
-              "minItems": 1,
-              "type": "array"
-            },
-            "cursor": {
-              "description": "Opaque cursor from a previous response's `next_cursor`. When provided, pagination, ordering, totals, and article filters come from the cursor. Sending `per_page`, `sort`, `include_total`, or any article filter alongside it returns a 400 `CursorFilterConflictError`.",
-              "type": "string"
-            },
-            "feed_category": {
-              "description": "Exact feed-category filter after trimming. Omit to include every category.",
-              "type": "string"
-            },
-            "feed_id": {
-              "description": "Feed UUID filter. Omit to include articles from every account feed.",
-              "format": "uuid",
-              "type": "string"
-            },
-            "fetched_after": {
-              "description": "Include articles fetched at or after this ISO 8601 date-time with Z or a numeric UTC offset; normalized to UTC.",
-              "format": "date-time",
-              "type": "string"
-            },
-            "fetched_before": {
-              "description": "Include articles fetched at or before this ISO 8601 date-time with Z or a numeric UTC offset; normalized to UTC.",
-              "format": "date-time",
-              "type": "string"
-            },
-            "include_total": {
-              "default": false,
-              "description": "When true on the first page, count matching articles and return an exact total. Defaults to false; cursor pages do not recalculate totals.",
-              "type": "boolean"
-            },
-            "min_relevance": {
-              "description": "Beta. Return only articles at or above this relevance band for pir_id, or for any active PIR when pir_id is omitted. Excludes articles that have not been scored.",
-              "enum": [
-                "low",
-                "medium",
-                "high"
-              ],
-              "type": "string"
-            },
-            "per_page": {
-              "default": 20,
-              "description": "Number of articles per cursor page, from 1 to 100. Defaults to 20.",
-              "type": "integer"
-            },
-            "pir_id": {
-              "description": "Beta. Active Priority Intelligence Requirement to report, filter, and sort relevance by. Omit to use each article's most relevant active PIR. Returns a 400 error unless the PIR is active.",
-              "format": "uuid",
-              "type": "string"
-            },
-            "published_after": {
-              "description": "Include articles published at or after this ISO 8601 date-time with Z or a numeric UTC offset; normalized to UTC.",
-              "format": "date-time",
-              "type": "string"
-            },
-            "published_before": {
-              "description": "Include articles published at or before this ISO 8601 date-time with Z or a numeric UTC offset; normalized to UTC.",
-              "format": "date-time",
-              "type": "string"
-            },
-            "read": {
-              "description": "Filter by read state. Accepts true, false, 1, or 0; omit to include read and unread articles.",
-              "type": "boolean"
-            },
-            "search": {
-              "description": "NFC-normalized, trimmed literal substring filter on article titles; ASCII case-insensitive, from 1 to 500 characters.",
-              "type": "string"
-            },
-            "severity": {
-              "description": "Beta. Repeatable intrinsic severity band filter. An article matches any selected band, the band reported as its severity. Excludes articles without a severity. Like the severity field, severity is reported only while the account has an active Priority Intelligence Requirement; otherwise no articles match.",
-              "items": {
-                "enum": [
-                  "informational",
-                  "low",
-                  "medium",
-                  "high",
-                  "critical"
-                ],
-                "type": "string"
-              },
-              "maxItems": 5,
-              "minItems": 1,
-              "type": "array"
-            },
-            "sort": {
-              "default": "-fetched_at",
-              "description": "Sort by fetched_at, published_at, title, or relevance (beta). Prefix the field with - for descending order; defaults to -fetched_at. -relevance lists the most relevant articles first, by pir_id or by each article's most relevant active PIR, with unscored articles last.",
-              "type": "string"
-            },
-            "source_type": {
-              "description": "Filter by curated or custom feed source. Omit to include both source types.",
-              "enum": [
-                "curated",
-                "custom"
-              ],
-              "type": "string"
-            },
-            "tag": {
-              "description": "Legacy human-readable tag-value filter. Ignored when tag_id is supplied; prefer tag_id.",
-              "type": "string"
-            },
-            "tag_applied_by": {
-              "description": "Assignment provenance filter. When combined with tag_id or tag_category_id, the matching assignment must have this provenance.",
-              "enum": [
-                "ai",
-                "analyst",
-                "system"
-              ],
-              "type": "string"
-            },
-            "tag_category": {
-              "description": "Legacy category-name disambiguator for tag. It has no effect without tag; prefer tag_category_id.",
-              "type": "string"
-            },
-            "tag_category_id": {
-              "description": "Repeatable tag-category UUID filter. An article matches any selected category; when tag_id is also present, the tag and category groups are ANDed.",
-              "items": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "maxItems": 90,
-              "minItems": 1,
-              "type": "array"
-            },
-            "tag_id": {
-              "description": "Repeatable tag UUID filter. An article matches any selected tag.",
-              "items": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          "type": "object"
-        }
-      },
-      required: [
-        "path"
-      ],
-      additionalProperties: false,
-    },
-    outputSchema: {
-      "properties": {
-        "errors": {
-          "items": {
-            "properties": {
-              "message": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "message"
-            ],
-            "type": "object"
-          },
-          "type": "array"
-        },
-        "result": {
-          "properties": {
-            "articles": {
-              "items": {
-                "properties": {
-                  "dataset_id": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "event_id": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "feed_display_name": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "feed_id": {
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "fetched_at": {
-                    "type": "string"
-                  },
-                  "id": {
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "link": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "published_at": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "read": {
-                    "type": "boolean"
-                  },
-                  "read_at": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "relevance": {
-                    "oneOf": [
-                      {
-                        "properties": {
-                          "band": {
-                            "enum": [
-                              "low",
-                              "medium",
-                              "high"
-                            ],
-                            "type": "string"
-                          },
-                          "pir_id": {
-                            "format": "uuid",
-                            "type": "string"
-                          },
-                          "pirs": {
-                            "items": {
-                              "properties": {
-                                "band": {
-                                  "enum": [
-                                    "low",
-                                    "medium",
-                                    "high"
-                                  ],
-                                  "type": "string"
-                                },
-                                "pir_id": {
-                                  "format": "uuid",
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "band",
-                                "pir_id"
-                              ],
-                              "type": "object"
-                            },
-                            "type": "array"
-                          }
-                        },
-                        "required": [
-                          "band",
-                          "pir_id",
-                          "pirs"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "severity": {
-                    "oneOf": [
-                      {
-                        "enum": [
-                          "informational",
-                          "low",
-                          "medium",
-                          "high",
-                          "critical"
-                        ],
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "summary": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "tags": {
-                    "items": {
-                      "properties": {
-                        "applied_by": {
-                          "enum": [
-                            "ai",
-                            "analyst",
-                            "system"
-                          ],
-                          "type": "string"
-                        },
-                        "categoryId": {
-                          "oneOf": [
-                            {
-                              "format": "uuid",
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "uuid": {
-                          "format": "uuid",
-                          "type": "string"
-                        },
-                        "value": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "applied_by",
-                        "categoryId",
-                        "uuid",
-                        "value"
-                      ],
-                      "type": "object"
-                    },
-                    "type": "array"
-                  },
-                  "title": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "dataset_id",
-                  "event_id",
-                  "feed_display_name",
-                  "feed_id",
-                  "fetched_at",
-                  "id",
-                  "link",
-                  "published_at",
-                  "read",
-                  "read_at",
-                  "relevance",
-                  "severity",
-                  "summary",
-                  "tags",
-                  "title"
-                ],
-                "type": "object"
-              },
-              "type": "array"
-            },
-            "has_more": {
-              "type": "boolean"
-            },
-            "next_cursor": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "total_count": {
-              "oneOf": [
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "total_count_is_exact": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "articles",
-            "has_more",
-            "next_cursor",
-            "total_count",
-            "total_count_is_exact"
-          ],
-          "type": "object"
-        },
-        "success": {
-          "enum": [
-            true
-          ],
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "errors",
-        "result",
-        "success"
-      ],
-      "type": "object",
-    },
-    annotations: {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": true,
-      "title": "List Threat Signals articles"
-    },
-    [OPERATION]: {
-      method: "GET",
-      path: "/accounts/{account_id}/cloudforce-one/v2/threat-signals/articles",
-      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/v2/threat-signals/articles`,
-      query: [
-        { name: "cursor", explode: true },
-        { name: "per_page", explode: true },
-        { name: "feed_id", explode: true },
-        { name: "article_id", explode: true },
-        { name: "read", explode: true },
-        { name: "tag_id", explode: true },
-        { name: "tag_category_id", explode: true },
-        { name: "tag", explode: true },
-        { name: "tag_category", explode: true },
-        { name: "include_total", explode: true },
-        { name: "search", explode: true },
-        { name: "published_after", explode: true },
-        { name: "published_before", explode: true },
-        { name: "fetched_after", explode: true },
-        { name: "fetched_before", explode: true },
-        { name: "feed_category", explode: true },
-        { name: "source_type", explode: true },
-        { name: "tag_applied_by", explode: true },
-        { name: "pir_id", explode: true },
-        { name: "min_relevance", explode: true },
-        { name: "severity", explode: true },
-        { name: "sort", explode: true },
-      ],
-      extensions: {
-        "x-api-token-group": [
-          "Cloudforce One Write",
-          "Cloudforce One Read"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "properties": {
-              "errors": {
-                "items": {
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "message"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "result": {
-                "properties": {
-                  "articles": {
-                    "items": {
-                      "properties": {
-                        "dataset_id": {
-                          "oneOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "event_id": {
-                          "oneOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "feed_display_name": {
-                          "oneOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "feed_id": {
-                          "format": "uuid",
-                          "type": "string"
-                        },
-                        "fetched_at": {
-                          "type": "string"
-                        },
-                        "id": {
-                          "format": "uuid",
-                          "type": "string"
-                        },
-                        "link": {
-                          "oneOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "published_at": {
-                          "oneOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "read": {
-                          "type": "boolean"
-                        },
-                        "read_at": {
-                          "oneOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "relevance": {
-                          "oneOf": [
-                            {
-                              "properties": {
-                                "band": {
-                                  "enum": [
-                                    "low",
-                                    "medium",
-                                    "high"
-                                  ],
-                                  "type": "string"
-                                },
-                                "pir_id": {
-                                  "format": "uuid",
-                                  "type": "string"
-                                },
-                                "pirs": {
-                                  "items": {
-                                    "properties": {
-                                      "band": {
-                                        "enum": [
-                                          "low",
-                                          "medium",
-                                          "high"
-                                        ],
-                                        "type": "string"
-                                      },
-                                      "pir_id": {
-                                        "format": "uuid",
-                                        "type": "string"
-                                      }
-                                    },
-                                    "required": [
-                                      "band",
-                                      "pir_id"
-                                    ],
-                                    "type": "object"
-                                  },
-                                  "type": "array"
-                                }
-                              },
-                              "required": [
-                                "band",
-                                "pir_id",
-                                "pirs"
-                              ],
-                              "type": "object"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "severity": {
-                          "oneOf": [
-                            {
-                              "enum": [
-                                "informational",
-                                "low",
-                                "medium",
-                                "high",
-                                "critical"
-                              ],
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "summary": {
-                          "oneOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "tags": {
-                          "items": {
-                            "properties": {
-                              "applied_by": {
-                                "enum": [
-                                  "ai",
-                                  "analyst",
-                                  "system"
-                                ],
-                                "type": "string"
-                              },
-                              "categoryId": {
-                                "oneOf": [
-                                  {
-                                    "format": "uuid",
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
-                              },
-                              "uuid": {
-                                "format": "uuid",
-                                "type": "string"
-                              },
-                              "value": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "applied_by",
-                              "categoryId",
-                              "uuid",
-                              "value"
-                            ],
-                            "type": "object"
-                          },
-                          "type": "array"
-                        },
-                        "title": {
-                          "oneOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        }
-                      },
-                      "required": [
-                        "dataset_id",
-                        "event_id",
-                        "feed_display_name",
-                        "feed_id",
-                        "fetched_at",
-                        "id",
-                        "link",
-                        "published_at",
-                        "read",
-                        "read_at",
-                        "relevance",
-                        "severity",
-                        "summary",
-                        "tags",
-                        "title"
-                      ],
-                      "type": "object"
-                    },
-                    "type": "array"
-                  },
-                  "has_more": {
-                    "type": "boolean"
-                  },
-                  "next_cursor": {
-                    "oneOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "total_count": {
-                    "oneOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "total_count_is_exact": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "articles",
-                  "has_more",
-                  "next_cursor",
-                  "total_count",
-                  "total_count_is_exact"
-                ],
-                "type": "object"
-              },
-              "success": {
-                "enum": [
-                  true
-                ],
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "errors",
-              "result",
-              "success"
-            ],
-            "type": "object"
-          },
-          "4XX": null
-        },
-      },
-    },
-  },
-  {
-    name: "cloudforceOne_threatSignals_articles_markRead",
+    name: "cloudforceOne_threatSignals_articles_edit",
     title: "Update Threat Signals article read status",
     description: "Marks a Threat Signals article as read or unread.\n\nPATCH /accounts/{account_id}/cloudforce-one/v2/threat-signals/articles/{article_id}",
     inputSchema: {
@@ -2765,6 +1160,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -3049,6 +1447,2439 @@ export const tools: readonly Tool[] = [
     },
   },
   {
+    name: "cloudforceOne_threatSignals_articles_get",
+    title: "Get Threat Signals article",
+    description: "Retrieves a Threat Signals article with its summary, tags, indicator status, processing status and relevance to the account's Priority Intelligence Requirements.\n\nGET /accounts/{account_id}/cloudforce-one/v2/threat-signals/articles/{article_id}",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "type": "string"
+            },
+            "article_id": {
+              "description": "Threat Signals article UUID",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "article_id"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path"
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      "properties": {
+        "errors": {
+          "items": {
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "result": {
+          "properties": {
+            "bullet_points": {
+              "oneOf": [
+                {
+                  "properties": {
+                    "impact": {
+                      "type": "string"
+                    },
+                    "what_happened": {
+                      "type": "string"
+                    },
+                    "who_affected": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "impact",
+                    "what_happened",
+                    "who_affected"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "content_r2_key": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "feed_display_name": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "feed_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "fetched_at": {
+              "type": "string"
+            },
+            "id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "indicator_extraction_status": {
+              "enum": [
+                "in_progress",
+                "complete",
+                "failed",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            "link": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "metadata": {
+              "oneOf": [
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "processing": {
+              "oneOf": [
+                {
+                  "properties": {
+                    "counts": {
+                      "properties": {
+                        "failed": {
+                          "type": "integer"
+                        },
+                        "not_recorded": {
+                          "type": "integer"
+                        },
+                        "pending": {
+                          "type": "integer"
+                        },
+                        "running": {
+                          "type": "integer"
+                        },
+                        "skipped": {
+                          "type": "integer"
+                        },
+                        "succeeded": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "failed",
+                        "not_recorded",
+                        "pending",
+                        "running",
+                        "skipped",
+                        "succeeded",
+                        "total"
+                      ],
+                      "type": "object"
+                    },
+                    "done": {
+                      "type": "boolean"
+                    },
+                    "stages": {
+                      "properties": {
+                        "content": {
+                          "properties": {
+                            "counts": {
+                              "properties": {
+                                "failed": {
+                                  "type": "integer"
+                                },
+                                "not_recorded": {
+                                  "type": "integer"
+                                },
+                                "pending": {
+                                  "type": "integer"
+                                },
+                                "running": {
+                                  "type": "integer"
+                                },
+                                "skipped": {
+                                  "type": "integer"
+                                },
+                                "succeeded": {
+                                  "type": "integer"
+                                },
+                                "total": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "failed",
+                                "not_recorded",
+                                "pending",
+                                "running",
+                                "skipped",
+                                "succeeded",
+                                "total"
+                              ],
+                              "type": "object"
+                            },
+                            "finished_at": {
+                              "oneOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "started_at": {
+                              "oneOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "status": {
+                              "enum": [
+                                "pending",
+                                "running",
+                                "succeeded",
+                                "failed",
+                                "skipped"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "counts",
+                            "finished_at",
+                            "started_at",
+                            "status"
+                          ],
+                          "type": "object"
+                        },
+                        "enrichment": {
+                          "properties": {
+                            "counts": {
+                              "properties": {
+                                "failed": {
+                                  "type": "integer"
+                                },
+                                "not_recorded": {
+                                  "type": "integer"
+                                },
+                                "pending": {
+                                  "type": "integer"
+                                },
+                                "running": {
+                                  "type": "integer"
+                                },
+                                "skipped": {
+                                  "type": "integer"
+                                },
+                                "succeeded": {
+                                  "type": "integer"
+                                },
+                                "total": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "failed",
+                                "not_recorded",
+                                "pending",
+                                "running",
+                                "skipped",
+                                "succeeded",
+                                "total"
+                              ],
+                              "type": "object"
+                            },
+                            "finished_at": {
+                              "oneOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "started_at": {
+                              "oneOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "status": {
+                              "enum": [
+                                "pending",
+                                "running",
+                                "succeeded",
+                                "failed",
+                                "skipped"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "counts",
+                            "finished_at",
+                            "started_at",
+                            "status"
+                          ],
+                          "type": "object"
+                        },
+                        "indicators": {
+                          "properties": {
+                            "counts": {
+                              "properties": {
+                                "failed": {
+                                  "type": "integer"
+                                },
+                                "not_recorded": {
+                                  "type": "integer"
+                                },
+                                "pending": {
+                                  "type": "integer"
+                                },
+                                "running": {
+                                  "type": "integer"
+                                },
+                                "skipped": {
+                                  "type": "integer"
+                                },
+                                "succeeded": {
+                                  "type": "integer"
+                                },
+                                "total": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "failed",
+                                "not_recorded",
+                                "pending",
+                                "running",
+                                "skipped",
+                                "succeeded",
+                                "total"
+                              ],
+                              "type": "object"
+                            },
+                            "finished_at": {
+                              "oneOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "started_at": {
+                              "oneOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "status": {
+                              "enum": [
+                                "pending",
+                                "running",
+                                "succeeded",
+                                "failed",
+                                "skipped"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "counts",
+                            "finished_at",
+                            "started_at",
+                            "status"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "content",
+                        "enrichment",
+                        "indicators"
+                      ],
+                      "type": "object"
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "counts",
+                    "done",
+                    "stages",
+                    "updated_at"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "published_at": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "read": {
+              "type": "boolean"
+            },
+            "read_at": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "relevance": {
+              "oneOf": [
+                {
+                  "properties": {
+                    "band": {
+                      "enum": [
+                        "low",
+                        "medium",
+                        "high"
+                      ],
+                      "type": "string"
+                    },
+                    "pir_id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "pirs": {
+                      "items": {
+                        "properties": {
+                          "band": {
+                            "enum": [
+                              "low",
+                              "medium",
+                              "high"
+                            ],
+                            "type": "string"
+                          },
+                          "pir_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "requirement_basis": {
+                            "enum": [
+                              "current",
+                              "saved"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "band",
+                          "pir_id",
+                          "requirement_basis"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "band",
+                    "pir_id",
+                    "pirs"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "relevance_coverage": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "current",
+                    "stale",
+                    "pending",
+                    "unavailable"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "severity": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "informational",
+                    "low",
+                    "medium",
+                    "high",
+                    "critical"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "skill_version": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "source_count": {
+              "type": "number"
+            },
+            "summary": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "summary_r2_key": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "tag_skill_version": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "tags": {
+              "items": {
+                "properties": {
+                  "applied_by": {
+                    "enum": [
+                      "ai",
+                      "analyst",
+                      "system"
+                    ],
+                    "type": "string"
+                  },
+                  "categoryId": {
+                    "oneOf": [
+                      {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "uuid": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "applied_by",
+                  "categoryId",
+                  "uuid",
+                  "value"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "title": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "bullet_points",
+            "content_r2_key",
+            "feed_display_name",
+            "feed_id",
+            "fetched_at",
+            "id",
+            "indicator_extraction_status",
+            "link",
+            "metadata",
+            "processing",
+            "published_at",
+            "read",
+            "read_at",
+            "relevance",
+            "relevance_coverage",
+            "severity",
+            "source_count",
+            "summary",
+            "summary_r2_key",
+            "tags",
+            "title"
+          ],
+          "type": "object"
+        },
+        "success": {
+          "enum": [
+            true
+          ],
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "errors",
+        "result",
+        "success"
+      ],
+      "type": "object",
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true,
+      "title": "Get Threat Signals article"
+    },
+    [OPERATION]: {
+      method: "GET",
+      path: "/accounts/{account_id}/cloudforce-one/v2/threat-signals/articles/{article_id}",
+      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/v2/threat-signals/articles/${"article_id"}`,
+      extensions: {
+        "x-api-token-group": [
+          "Cloudforce One Write",
+          "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "result": {
+                "properties": {
+                  "bullet_points": {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "impact": {
+                            "type": "string"
+                          },
+                          "what_happened": {
+                            "type": "string"
+                          },
+                          "who_affected": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "impact",
+                          "what_happened",
+                          "who_affected"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "content_r2_key": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "feed_display_name": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "feed_id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "fetched_at": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "indicator_extraction_status": {
+                    "enum": [
+                      "in_progress",
+                      "complete",
+                      "failed",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  },
+                  "link": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "metadata": {
+                    "oneOf": [
+                      {
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "processing": {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "counts": {
+                            "properties": {
+                              "failed": {
+                                "type": "integer"
+                              },
+                              "not_recorded": {
+                                "type": "integer"
+                              },
+                              "pending": {
+                                "type": "integer"
+                              },
+                              "running": {
+                                "type": "integer"
+                              },
+                              "skipped": {
+                                "type": "integer"
+                              },
+                              "succeeded": {
+                                "type": "integer"
+                              },
+                              "total": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "failed",
+                              "not_recorded",
+                              "pending",
+                              "running",
+                              "skipped",
+                              "succeeded",
+                              "total"
+                            ],
+                            "type": "object"
+                          },
+                          "done": {
+                            "type": "boolean"
+                          },
+                          "stages": {
+                            "properties": {
+                              "content": {
+                                "properties": {
+                                  "counts": {
+                                    "properties": {
+                                      "failed": {
+                                        "type": "integer"
+                                      },
+                                      "not_recorded": {
+                                        "type": "integer"
+                                      },
+                                      "pending": {
+                                        "type": "integer"
+                                      },
+                                      "running": {
+                                        "type": "integer"
+                                      },
+                                      "skipped": {
+                                        "type": "integer"
+                                      },
+                                      "succeeded": {
+                                        "type": "integer"
+                                      },
+                                      "total": {
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "failed",
+                                      "not_recorded",
+                                      "pending",
+                                      "running",
+                                      "skipped",
+                                      "succeeded",
+                                      "total"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "finished_at": {
+                                    "oneOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "started_at": {
+                                    "oneOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "status": {
+                                    "enum": [
+                                      "pending",
+                                      "running",
+                                      "succeeded",
+                                      "failed",
+                                      "skipped"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "counts",
+                                  "finished_at",
+                                  "started_at",
+                                  "status"
+                                ],
+                                "type": "object"
+                              },
+                              "enrichment": {
+                                "properties": {
+                                  "counts": {
+                                    "properties": {
+                                      "failed": {
+                                        "type": "integer"
+                                      },
+                                      "not_recorded": {
+                                        "type": "integer"
+                                      },
+                                      "pending": {
+                                        "type": "integer"
+                                      },
+                                      "running": {
+                                        "type": "integer"
+                                      },
+                                      "skipped": {
+                                        "type": "integer"
+                                      },
+                                      "succeeded": {
+                                        "type": "integer"
+                                      },
+                                      "total": {
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "failed",
+                                      "not_recorded",
+                                      "pending",
+                                      "running",
+                                      "skipped",
+                                      "succeeded",
+                                      "total"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "finished_at": {
+                                    "oneOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "started_at": {
+                                    "oneOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "status": {
+                                    "enum": [
+                                      "pending",
+                                      "running",
+                                      "succeeded",
+                                      "failed",
+                                      "skipped"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "counts",
+                                  "finished_at",
+                                  "started_at",
+                                  "status"
+                                ],
+                                "type": "object"
+                              },
+                              "indicators": {
+                                "properties": {
+                                  "counts": {
+                                    "properties": {
+                                      "failed": {
+                                        "type": "integer"
+                                      },
+                                      "not_recorded": {
+                                        "type": "integer"
+                                      },
+                                      "pending": {
+                                        "type": "integer"
+                                      },
+                                      "running": {
+                                        "type": "integer"
+                                      },
+                                      "skipped": {
+                                        "type": "integer"
+                                      },
+                                      "succeeded": {
+                                        "type": "integer"
+                                      },
+                                      "total": {
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "failed",
+                                      "not_recorded",
+                                      "pending",
+                                      "running",
+                                      "skipped",
+                                      "succeeded",
+                                      "total"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "finished_at": {
+                                    "oneOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "started_at": {
+                                    "oneOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "status": {
+                                    "enum": [
+                                      "pending",
+                                      "running",
+                                      "succeeded",
+                                      "failed",
+                                      "skipped"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "counts",
+                                  "finished_at",
+                                  "started_at",
+                                  "status"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "content",
+                              "enrichment",
+                              "indicators"
+                            ],
+                            "type": "object"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "counts",
+                          "done",
+                          "stages",
+                          "updated_at"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "published_at": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "read": {
+                    "type": "boolean"
+                  },
+                  "read_at": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "relevance": {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "band": {
+                            "enum": [
+                              "low",
+                              "medium",
+                              "high"
+                            ],
+                            "type": "string"
+                          },
+                          "pir_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "pirs": {
+                            "items": {
+                              "properties": {
+                                "band": {
+                                  "enum": [
+                                    "low",
+                                    "medium",
+                                    "high"
+                                  ],
+                                  "type": "string"
+                                },
+                                "pir_id": {
+                                  "format": "uuid",
+                                  "type": "string"
+                                },
+                                "requirement_basis": {
+                                  "enum": [
+                                    "current",
+                                    "saved"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "band",
+                                "pir_id",
+                                "requirement_basis"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "band",
+                          "pir_id",
+                          "pirs"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "relevance_coverage": {
+                    "oneOf": [
+                      {
+                        "enum": [
+                          "current",
+                          "stale",
+                          "pending",
+                          "unavailable"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "severity": {
+                    "oneOf": [
+                      {
+                        "enum": [
+                          "informational",
+                          "low",
+                          "medium",
+                          "high",
+                          "critical"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "skill_version": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "source_count": {
+                    "type": "number"
+                  },
+                  "summary": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "summary_r2_key": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "tag_skill_version": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "tags": {
+                    "items": {
+                      "properties": {
+                        "applied_by": {
+                          "enum": [
+                            "ai",
+                            "analyst",
+                            "system"
+                          ],
+                          "type": "string"
+                        },
+                        "categoryId": {
+                          "oneOf": [
+                            {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "uuid": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "applied_by",
+                        "categoryId",
+                        "uuid",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "title": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "bullet_points",
+                  "content_r2_key",
+                  "feed_display_name",
+                  "feed_id",
+                  "fetched_at",
+                  "id",
+                  "indicator_extraction_status",
+                  "link",
+                  "metadata",
+                  "processing",
+                  "published_at",
+                  "read",
+                  "read_at",
+                  "relevance",
+                  "relevance_coverage",
+                  "severity",
+                  "source_count",
+                  "summary",
+                  "summary_r2_key",
+                  "tags",
+                  "title"
+                ],
+                "type": "object"
+              },
+              "success": {
+                "enum": [
+                  true
+                ],
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "result",
+              "success"
+            ],
+            "type": "object"
+          },
+          "4XX": null
+        },
+      },
+    },
+  },
+  {
+    name: "cloudforceOne_threatSignals_articles_getContent",
+    title: "Get Threat Signals article content",
+    description: "Retrieves the stored content of a Threat Signals article, unchanged. Depending on how the article was captured from its source, the content is HTML, Markdown, or plain text. The format parameter sets only the response Content-Type; it does not convert the content.\n\nGET /accounts/{account_id}/cloudforce-one/v2/threat-signals/articles/{article_id}/content",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "type": "string"
+            },
+            "article_id": {
+              "description": "Threat Signals article UUID",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "article_id"
+          ],
+          "type": "object"
+        },
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "format": {
+              "description": "Response Content-Type: text (the default) for text/plain or html for text/html. Neither value converts the content. html is deprecated; use text.",
+              "enum": [
+                "text",
+                "html"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      required: [
+        "path"
+      ],
+      additionalProperties: false,
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true,
+      "title": "Get Threat Signals article content"
+    },
+    [OPERATION]: {
+      method: "GET",
+      path: "/accounts/{account_id}/cloudforce-one/v2/threat-signals/articles/{article_id}/content",
+      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/v2/threat-signals/articles/${"article_id"}/content`,
+      query: [
+        { name: "format", explode: true },
+      ],
+      extensions: {
+        "x-api-token-group": [
+          "Cloudforce One Write",
+          "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": null,
+          "4XX": null
+        },
+      },
+    },
+  },
+  {
+    name: "cloudforceOne_threatSignals_articles_list",
+    title: "List Threat Signals articles",
+    description: "Lists articles from the account's Threat Signals feeds.\n\nGET /accounts/{account_id}/cloudforce-one/v2/threat-signals/articles",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id"
+          ],
+          "type": "object"
+        },
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "article_id": {
+              "description": "Repeatable article UUID filter. Returns the union of matching account-owned articles; use this to list every Threat Signals article referenced by an indicator's sources.",
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 90,
+              "minItems": 1,
+              "type": "array"
+            },
+            "cursor": {
+              "description": "Opaque cursor from a previous response's `next_cursor`. When provided, pagination, ordering, totals, and article filters come from the cursor. Sending `per_page`, `sort`, `include_total`, or any article filter alongside it returns a 400 `CursorFilterConflictError`.",
+              "type": "string"
+            },
+            "feed_category": {
+              "description": "Exact match on a feed's legacy free-form category after trimming. Omit to include every category; to filter by the categories shown on feeds, use feed_category_id.",
+              "type": "string"
+            },
+            "feed_category_id": {
+              "description": "Repeatable feed category UUID filter, using the ids from the feed categories list. An article matches when its feed has any selected category; feeds without a category never match.",
+              "items": {
+                "enum": [
+                  "b12a0fd6-f7b9-5393-9ef3-f888d506c550",
+                  "d5b70eaa-626f-5761-b55b-6d9590df49fb",
+                  "3b572d2b-890d-5286-9433-f18c85079030",
+                  "17f90d3b-37d3-5241-8ad4-7d6abbc2006c",
+                  "c68f28e9-7e8f-5d4b-853b-f3076893a9ee",
+                  "bb0e4a94-38ab-5c14-80a7-28cee9f4b139",
+                  "b1ef66d9-a73c-58dc-b269-22d34dfd11f4",
+                  "ab02a976-0a20-5c76-a553-7f6325afacfe"
+                ],
+                "type": "string"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            "feed_id": {
+              "description": "Repeatable feed UUID filter. An article matches any selected feed. Omit to include articles from every account feed.",
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 90,
+              "minItems": 1,
+              "type": "array"
+            },
+            "fetched_after": {
+              "description": "Include articles fetched at or after this ISO 8601 date-time with Z or a numeric UTC offset; normalized to UTC.",
+              "format": "date-time",
+              "type": "string"
+            },
+            "fetched_before": {
+              "description": "Include articles fetched at or before this ISO 8601 date-time with Z or a numeric UTC offset; normalized to UTC.",
+              "format": "date-time",
+              "type": "string"
+            },
+            "include_total": {
+              "default": false,
+              "description": "When true on the first page, count matching articles and return an exact total. Defaults to false; cursor pages do not recalculate totals.",
+              "type": "boolean"
+            },
+            "min_relevance": {
+              "description": "Beta. Return only articles at or above this relevance band for pir_id, or for any active PIR when pir_id is omitted. Excludes articles that have not been scored.",
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "type": "string"
+            },
+            "per_page": {
+              "default": 20,
+              "description": "Number of articles per cursor page, from 1 to 100. Defaults to 20.",
+              "type": "integer"
+            },
+            "pir_id": {
+              "description": "Beta. Active Priority Intelligence Requirement to report, filter, and sort relevance by. Omit to use each article's most relevant active PIR. Returns a 400 error unless the PIR is active.",
+              "format": "uuid",
+              "type": "string"
+            },
+            "published_after": {
+              "description": "Include articles published at or after this ISO 8601 date-time with Z or a numeric UTC offset; normalized to UTC.",
+              "format": "date-time",
+              "type": "string"
+            },
+            "published_before": {
+              "description": "Include articles published at or before this ISO 8601 date-time with Z or a numeric UTC offset; normalized to UTC.",
+              "format": "date-time",
+              "type": "string"
+            },
+            "read": {
+              "description": "Filter by read state. Accepts true, false, 1, or 0; omit to include read and unread articles.",
+              "type": "boolean"
+            },
+            "search": {
+              "description": "NFC-normalized, trimmed literal substring filter on article titles; ASCII case-insensitive, from 1 to 500 characters.",
+              "type": "string"
+            },
+            "severity": {
+              "description": "Beta. Repeatable intrinsic severity band filter. An article matches any selected band, the band reported as its severity. Excludes articles without a severity. Like the severity field, severity is reported only while the account has an active Priority Intelligence Requirement; otherwise no articles match.",
+              "items": {
+                "enum": [
+                  "informational",
+                  "low",
+                  "medium",
+                  "high",
+                  "critical"
+                ],
+                "type": "string"
+              },
+              "maxItems": 5,
+              "minItems": 1,
+              "type": "array"
+            },
+            "sort": {
+              "default": "-fetched_at",
+              "description": "Sort by fetched_at, published_at, title, or relevance (beta). Prefix the field with - for descending order; defaults to -fetched_at. -relevance lists the most relevant articles first, by pir_id or by each article's most relevant active PIR, with unscored articles last.",
+              "type": "string"
+            },
+            "source_type": {
+              "description": "Filter by curated or custom feed source. Omit to include both source types.",
+              "enum": [
+                "curated",
+                "custom"
+              ],
+              "type": "string"
+            },
+            "tag": {
+              "description": "Legacy human-readable tag-value filter. Ignored when tag_id is supplied; prefer tag_id.",
+              "type": "string"
+            },
+            "tag_applied_by": {
+              "description": "Assignment provenance filter. When combined with tag_id or tag_category_id, the matching assignment must have this provenance.",
+              "enum": [
+                "ai",
+                "analyst",
+                "system"
+              ],
+              "type": "string"
+            },
+            "tag_category": {
+              "description": "Legacy category-name disambiguator for tag. It has no effect without tag; prefer tag_category_id.",
+              "type": "string"
+            },
+            "tag_category_id": {
+              "description": "Repeatable tag-category UUID filter. An article matches any selected category; when tag_id is also present, the tag and category groups are ANDed.",
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 90,
+              "minItems": 1,
+              "type": "array"
+            },
+            "tag_id": {
+              "description": "Repeatable tag UUID filter. An article matches any selected tag.",
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      required: [
+        "path"
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      "properties": {
+        "errors": {
+          "items": {
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "result": {
+          "properties": {
+            "articles": {
+              "items": {
+                "properties": {
+                  "dataset_id": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "event_id": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "feed_display_name": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "feed_id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "fetched_at": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "link": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "processing": {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "content": {
+                            "enum": [
+                              "pending",
+                              "running",
+                              "succeeded",
+                              "failed",
+                              "skipped"
+                            ],
+                            "type": "string"
+                          },
+                          "done": {
+                            "type": "boolean"
+                          },
+                          "enrichment": {
+                            "enum": [
+                              "pending",
+                              "running",
+                              "succeeded",
+                              "failed",
+                              "skipped"
+                            ],
+                            "type": "string"
+                          },
+                          "indicators": {
+                            "enum": [
+                              "pending",
+                              "running",
+                              "succeeded",
+                              "failed",
+                              "skipped"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "content",
+                          "done",
+                          "enrichment",
+                          "indicators"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "published_at": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "read": {
+                    "type": "boolean"
+                  },
+                  "read_at": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "relevance": {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "band": {
+                            "enum": [
+                              "low",
+                              "medium",
+                              "high"
+                            ],
+                            "type": "string"
+                          },
+                          "pir_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "pirs": {
+                            "items": {
+                              "properties": {
+                                "band": {
+                                  "enum": [
+                                    "low",
+                                    "medium",
+                                    "high"
+                                  ],
+                                  "type": "string"
+                                },
+                                "pir_id": {
+                                  "format": "uuid",
+                                  "type": "string"
+                                },
+                                "requirement_basis": {
+                                  "enum": [
+                                    "current",
+                                    "saved"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "band",
+                                "pir_id",
+                                "requirement_basis"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "band",
+                          "pir_id",
+                          "pirs"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "relevance_coverage": {
+                    "oneOf": [
+                      {
+                        "enum": [
+                          "current",
+                          "stale",
+                          "pending",
+                          "unavailable"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "severity": {
+                    "oneOf": [
+                      {
+                        "enum": [
+                          "informational",
+                          "low",
+                          "medium",
+                          "high",
+                          "critical"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "summary": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "tags": {
+                    "items": {
+                      "properties": {
+                        "applied_by": {
+                          "enum": [
+                            "ai",
+                            "analyst",
+                            "system"
+                          ],
+                          "type": "string"
+                        },
+                        "categoryId": {
+                          "oneOf": [
+                            {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "uuid": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "applied_by",
+                        "categoryId",
+                        "uuid",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "title": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "dataset_id",
+                  "event_id",
+                  "feed_display_name",
+                  "feed_id",
+                  "fetched_at",
+                  "id",
+                  "link",
+                  "processing",
+                  "published_at",
+                  "read",
+                  "read_at",
+                  "relevance",
+                  "relevance_coverage",
+                  "severity",
+                  "summary",
+                  "tags",
+                  "title"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "has_more": {
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "total_count": {
+              "oneOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "total_count_is_exact": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "articles",
+            "has_more",
+            "next_cursor",
+            "total_count",
+            "total_count_is_exact"
+          ],
+          "type": "object"
+        },
+        "success": {
+          "enum": [
+            true
+          ],
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "errors",
+        "result",
+        "success"
+      ],
+      "type": "object",
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true,
+      "title": "List Threat Signals articles"
+    },
+    [OPERATION]: {
+      method: "GET",
+      path: "/accounts/{account_id}/cloudforce-one/v2/threat-signals/articles",
+      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/v2/threat-signals/articles`,
+      query: [
+        { name: "cursor", explode: true },
+        { name: "per_page", explode: true },
+        { name: "feed_id", explode: true },
+        { name: "article_id", explode: true },
+        { name: "read", explode: true },
+        { name: "tag_id", explode: true },
+        { name: "tag_category_id", explode: true },
+        { name: "tag", explode: true },
+        { name: "tag_category", explode: true },
+        { name: "include_total", explode: true },
+        { name: "search", explode: true },
+        { name: "published_after", explode: true },
+        { name: "published_before", explode: true },
+        { name: "fetched_after", explode: true },
+        { name: "fetched_before", explode: true },
+        { name: "feed_category", explode: true },
+        { name: "feed_category_id", explode: true },
+        { name: "source_type", explode: true },
+        { name: "tag_applied_by", explode: true },
+        { name: "pir_id", explode: true },
+        { name: "min_relevance", explode: true },
+        { name: "severity", explode: true },
+        { name: "sort", explode: true },
+      ],
+      extensions: {
+        "x-api-token-group": [
+          "Cloudforce One Write",
+          "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "result": {
+                "properties": {
+                  "articles": {
+                    "items": {
+                      "properties": {
+                        "dataset_id": {
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "event_id": {
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "feed_display_name": {
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "feed_id": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "fetched_at": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "link": {
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "processing": {
+                          "oneOf": [
+                            {
+                              "properties": {
+                                "content": {
+                                  "enum": [
+                                    "pending",
+                                    "running",
+                                    "succeeded",
+                                    "failed",
+                                    "skipped"
+                                  ],
+                                  "type": "string"
+                                },
+                                "done": {
+                                  "type": "boolean"
+                                },
+                                "enrichment": {
+                                  "enum": [
+                                    "pending",
+                                    "running",
+                                    "succeeded",
+                                    "failed",
+                                    "skipped"
+                                  ],
+                                  "type": "string"
+                                },
+                                "indicators": {
+                                  "enum": [
+                                    "pending",
+                                    "running",
+                                    "succeeded",
+                                    "failed",
+                                    "skipped"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "content",
+                                "done",
+                                "enrichment",
+                                "indicators"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "published_at": {
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "read": {
+                          "type": "boolean"
+                        },
+                        "read_at": {
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "relevance": {
+                          "oneOf": [
+                            {
+                              "properties": {
+                                "band": {
+                                  "enum": [
+                                    "low",
+                                    "medium",
+                                    "high"
+                                  ],
+                                  "type": "string"
+                                },
+                                "pir_id": {
+                                  "format": "uuid",
+                                  "type": "string"
+                                },
+                                "pirs": {
+                                  "items": {
+                                    "properties": {
+                                      "band": {
+                                        "enum": [
+                                          "low",
+                                          "medium",
+                                          "high"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "pir_id": {
+                                        "format": "uuid",
+                                        "type": "string"
+                                      },
+                                      "requirement_basis": {
+                                        "enum": [
+                                          "current",
+                                          "saved"
+                                        ],
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "band",
+                                      "pir_id",
+                                      "requirement_basis"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "band",
+                                "pir_id",
+                                "pirs"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "relevance_coverage": {
+                          "oneOf": [
+                            {
+                              "enum": [
+                                "current",
+                                "stale",
+                                "pending",
+                                "unavailable"
+                              ],
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "severity": {
+                          "oneOf": [
+                            {
+                              "enum": [
+                                "informational",
+                                "low",
+                                "medium",
+                                "high",
+                                "critical"
+                              ],
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "summary": {
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "tags": {
+                          "items": {
+                            "properties": {
+                              "applied_by": {
+                                "enum": [
+                                  "ai",
+                                  "analyst",
+                                  "system"
+                                ],
+                                "type": "string"
+                              },
+                              "categoryId": {
+                                "oneOf": [
+                                  {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "uuid": {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "applied_by",
+                              "categoryId",
+                              "uuid",
+                              "value"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "title": {
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "dataset_id",
+                        "event_id",
+                        "feed_display_name",
+                        "feed_id",
+                        "fetched_at",
+                        "id",
+                        "link",
+                        "processing",
+                        "published_at",
+                        "read",
+                        "read_at",
+                        "relevance",
+                        "relevance_coverage",
+                        "severity",
+                        "summary",
+                        "tags",
+                        "title"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "has_more": {
+                    "type": "boolean"
+                  },
+                  "next_cursor": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "total_count": {
+                    "oneOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "total_count_is_exact": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "articles",
+                  "has_more",
+                  "next_cursor",
+                  "total_count",
+                  "total_count_is_exact"
+                ],
+                "type": "object"
+              },
+              "success": {
+                "enum": [
+                  true
+                ],
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "result",
+              "success"
+            ],
+            "type": "object"
+          },
+          "4XX": null
+        },
+      },
+    },
+  },
+  {
     name: "cloudforceOne_threatSignals_articles_reprocess",
     title: "Reprocess a Threat Signals article",
     description: "Synchronously re-runs every processing step for a Threat Signals article: pull content, clean content, extract IOCs, filter IOCs, summary, CVE tags, IOC context, article tags, and Event publication. Replaces the article's summary, AI tags, and indicators; indicators no longer found are removed. Creates a Threat Event only when the article has none; an existing Event is never updated. Takes over the article from any queued processing. Requires a paid Threat Signals subscription and the Cloudforce One Write permission.\n\nPOST /accounts/{account_id}/cloudforce-one/v2/threat-signals/articles/{article_id}/reprocess",
@@ -3090,12 +3921,6 @@ export const tools: readonly Tool[] = [
               "code": {
                 "type": "number"
               },
-              "custom_feed_count": {
-                "type": "integer"
-              },
-              "custom_feed_limit": {
-                "type": "integer"
-              },
               "expected": {
                 "type": "string"
               },
@@ -3107,18 +3932,6 @@ export const tools: readonly Tool[] = [
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "reason": {
-                "enum": [
-                  "threat_signals_feed_limit",
-                  "free_custom_skills_disabled",
-                  "free_skill_run_disabled",
-                  "free_tier_reconciliation_in_progress",
-                  "free_tier_reconciliation_failed",
-                  "raw_content_expired",
-                  "curated_visibility_changed"
-                ],
-                "type": "string"
               }
             },
             "required": [
@@ -3134,12 +3947,6 @@ export const tools: readonly Tool[] = [
               "code": {
                 "type": "number"
               },
-              "custom_feed_count": {
-                "type": "integer"
-              },
-              "custom_feed_limit": {
-                "type": "integer"
-              },
               "expected": {
                 "type": "string"
               },
@@ -3151,18 +3958,6 @@ export const tools: readonly Tool[] = [
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "reason": {
-                "enum": [
-                  "threat_signals_feed_limit",
-                  "free_custom_skills_disabled",
-                  "free_skill_run_disabled",
-                  "free_tier_reconciliation_in_progress",
-                  "free_tier_reconciliation_failed",
-                  "raw_content_expired",
-                  "curated_visibility_changed"
-                ],
-                "type": "string"
               }
             },
             "required": [
@@ -3275,6 +4070,9 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write"
         ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
+        ],
         "x-stability": "beta"
       },
       responses: {
@@ -3287,12 +4085,6 @@ export const tools: readonly Tool[] = [
                     "code": {
                       "type": "number"
                     },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
                     "expected": {
                       "type": "string"
                     },
@@ -3304,18 +4096,6 @@ export const tools: readonly Tool[] = [
                         "type": "string"
                       },
                       "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -3331,12 +4111,6 @@ export const tools: readonly Tool[] = [
                     "code": {
                       "type": "number"
                     },
-                    "custom_feed_count": {
-                      "type": "integer"
-                    },
-                    "custom_feed_limit": {
-                      "type": "integer"
-                    },
                     "expected": {
                       "type": "string"
                     },
@@ -3348,18 +4122,6 @@ export const tools: readonly Tool[] = [
                         "type": "string"
                       },
                       "type": "array"
-                    },
-                    "reason": {
-                      "enum": [
-                        "threat_signals_feed_limit",
-                        "free_custom_skills_disabled",
-                        "free_skill_run_disabled",
-                        "free_tier_reconciliation_in_progress",
-                        "free_tier_reconciliation_failed",
-                        "raw_content_expired",
-                        "curated_visibility_changed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -3444,6 +4206,84 @@ export const tools: readonly Tool[] = [
               "success": {
                 "enum": [
                   true
+                ],
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "messages",
+              "result",
+              "success"
+            ],
+            "type": "object"
+          },
+          "403": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "number"
+                    },
+                    "expected": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "reason": {
+                      "enum": [
+                        "free_skill_run_disabled"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "messages": {
+                "items": {
+                  "properties": {
+                    "code": {
+                      "type": "number"
+                    },
+                    "expected": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "result": {
+                "type": "object"
+              },
+              "success": {
+                "enum": [
+                  false
                 ],
                 "type": "boolean"
               }

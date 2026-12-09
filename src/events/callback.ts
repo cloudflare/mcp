@@ -1,27 +1,49 @@
+import { recordMcpEventsCallback } from '../metrics'
 import { forwardAnsWebhook } from './ans-bridge'
+import { callbackStatus } from './callback-outcome'
+import type { CallbackResult } from './callback-outcome'
 import { publicWebhookFetch } from './service'
-import {
-  hashSecret,
-  openDeliverySecret,
-  readSubscriptionRecord,
-  type EventEnvironment
-} from './state'
+import { hashSecret, openDeliverySecret, readSubscriptionRecord } from './state'
+import type { EventEnvironment } from './state'
 
-/**
- * Why a callback from ANS was acknowledged, dropped or bounced. Logged once
- * per callback with safe fields only, so silent 204s can be told apart.
- */
-type CallbackOutcome = 'no_subscription' | 'expired' | 'stale_destination' | 'forwarded'
+interface CallbackSubscription {
+  readonly id: string
+  readonly alertType?: string
+  readonly expiresAt?: number
+}
 
-function logOutcome(
-  subscription: string,
-  outcome: CallbackOutcome,
-  status: number,
-  detail: Record<string, unknown> = {}
-): void {
+interface ReceivedCallback {
+  readonly result: CallbackResult
+  readonly subscription?: CallbackSubscription
+}
+
+function respond({ result, subscription }: ReceivedCallback): Response {
+  const status = callbackStatus(result)
   console.log(
-    JSON.stringify({ event: 'mcp_events_callback', subscription, outcome, status, ...detail })
+    JSON.stringify({
+      event: 'mcp_events_callback',
+      subscription: subscription?.id,
+      outcome: result.outcome,
+      detail: result.detail,
+      status,
+      subscriberStatus: result.subscriberStatus,
+      latencyMs: result.latencyMs,
+      expiresAt:
+        subscription?.expiresAt === undefined
+          ? undefined
+          : new Date(subscription.expiresAt).toISOString()
+    })
   )
+  recordMcpEventsCallback({
+    outcome: result.outcome,
+    detail: result.detail,
+    alertType: subscription?.alertType,
+    subscriptionId: subscription?.id,
+    ansStatus: status,
+    subscriberStatus: result.subscriberStatus,
+    latencyMs: result.latencyMs
+  })
+  return new Response(null, { status })
 }
 
 /**
@@ -38,32 +60,40 @@ export async function handleAnsCallback(
   request: Request,
   env: EventEnvironment
 ): Promise<Response> {
+  return respond(await receiveCallback(request, env))
+}
+
+async function receiveCallback(request: Request, env: EventEnvironment): Promise<ReceivedCallback> {
   const deadline = AbortSignal.timeout(4000)
-  if (request.method !== 'POST') return new Response(null, { status: 405 })
+  if (request.method !== 'POST') {
+    return { result: { outcome: 'method_not_allowed' } }
+  }
   const match = /^\/events\/ans\/(sub_[a-f0-9]{64})$/.exec(new URL(request.url).pathname)
-  if (!match) return new Response(null, { status: 404 })
+  if (!match) {
+    return { result: { outcome: 'unknown_path' } }
+  }
   const id = match[1]
   const presented = request.headers.get('cf-webhook-auth') ?? ''
   const seal = await openDeliverySecret(env, id, presented)
-  if (!seal) return new Response(null, { status: 401 })
+  if (!seal) {
+    return { result: { outcome: 'unauthorized' }, subscription: { id } }
+  }
   const record = await readSubscriptionRecord(env, id)
   // No record: ANS probing a new subscription's destination, or the
   // subscription expired or ended.
   if (!record) {
-    logOutcome(id, 'no_subscription', 204)
-    return new Response(null, { status: 204 })
+    return { result: { outcome: 'no_subscription' }, subscription: { id } }
   }
+  const known = { id, alertType: record.alertType, expiresAt: record.expiresAt }
   if (record.expiresAt <= Date.now()) {
-    logOutcome(id, 'expired', 204, { expiredAt: new Date(record.expiresAt).toISOString() })
-    return new Response(null, { status: 204 })
+    return { result: { outcome: 'expired' }, subscription: known }
   }
   // A destination for another signing secret: replaced on rotation, or a new
   // destination's creation probe before the record points at it.
   if ((await hashSecret(seal.signingSecret)) !== record.signingSecretHash) {
-    logOutcome(id, 'stale_destination', 204)
-    return new Response(null, { status: 204 })
+    return { result: { outcome: 'stale_destination' }, subscription: known }
   }
-  const response = await forwardAnsWebhook(request, id, {
+  const result = await forwardAnsWebhook(request, id, {
     loadSubscription: async () => ({
       id,
       accountId: record.accountId,
@@ -78,8 +108,5 @@ export async function handleAnsCallback(
     now: Date.now,
     webhookFetch: (input, init) => publicWebhookFetch(input, { ...init, signal: deadline })
   })
-  logOutcome(id, 'forwarded', response.status, {
-    expiresAt: new Date(record.expiresAt).toISOString()
-  })
-  return response
+  return { result, subscription: known }
 }

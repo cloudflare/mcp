@@ -80,11 +80,16 @@ export const abuse$$reports_MitigationListItem: JSONObject = {
         "url_pattern",
         "account",
         "zone",
+        "domain",
         "custom_expression"
       ],
       "type": "string"
     },
     "id": {
+      "type": "string"
+    },
+    "scheduled_removal_date": {
+      "format": "date-time",
       "type": "string"
     },
     "status": {

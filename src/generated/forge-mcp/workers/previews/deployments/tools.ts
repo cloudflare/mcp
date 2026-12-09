@@ -44,6 +44,7 @@ import {
   workers_binding_kind_vpc_network,
   workers_binding_kind_vpc_service,
   workers_binding_kind_wasm_module,
+  workers_binding_kind_worker_loader,
   workers_binding_kind_workflow,
   workers_bindings,
   workers_cache_options,
@@ -113,6 +114,7 @@ import {
   workers_binding_kind_vpc_network as workers_binding_kind_vpc_network$,
   workers_binding_kind_vpc_service as workers_binding_kind_vpc_service$,
   workers_binding_kind_wasm_module as workers_binding_kind_wasm_module$,
+  workers_binding_kind_worker_loader as workers_binding_kind_worker_loader$,
   workers_binding_kind_workflow as workers_binding_kind_workflow$,
   workers_bindings as workers_bindings$,
   workers_cache_options as workers_cache_options$,
@@ -135,6 +137,8 @@ import {
   workers_worker_export as workers_worker_export$,
 } from "../../../schemas.js";
 import {
+  workers_ErrorAuth,
+  workers_ErrorInternalServer,
   workers_container_item,
   workers_containers,
   workers_env,
@@ -256,16 +260,6 @@ export const tools: readonly Tool[] = [
             "preview_id"
           ],
           "type": "object"
-        },
-        "query": {
-          "additionalProperties": false,
-          "properties": {
-            "ignore_defaults": {
-              "description": "If true, preview defaults from the parent Worker are ignored.",
-              "type": "boolean"
-            }
-          },
-          "type": "object"
         }
       },
       required: [
@@ -315,6 +309,7 @@ export const tools: readonly Tool[] = [
         "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network$,
         "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service$,
         "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module$,
+        "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader$,
         "workers_binding_kind_workflow": workers_binding_kind_workflow$,
         "workers_bindings": workers_bindings$,
         "workers_cache_options": workers_cache_options$,
@@ -402,6 +397,7 @@ export const tools: readonly Tool[] = [
         "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
         "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
         "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+        "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
         "workers_binding_kind_workflow": workers_binding_kind_workflow,
         "workers_bindings": workers_bindings,
         "workers_cache_options": workers_cache_options,
@@ -446,9 +442,6 @@ export const tools: readonly Tool[] = [
       method: "POST",
       path: "/accounts/{account_id}/workers/workers/{worker_id}/previews/{preview_id}/deployments",
       pathOf: encodePath`/accounts/${"account_id"}/workers/workers/${"worker_id"}/previews/${"preview_id"}/deployments`,
-      query: [
-        { name: "ignore_defaults", explode: true },
-      ],
       headers: ["content-type"],
       body: { mediaTypes: ["application/json", "multipart/form-data"] },
       extensions: {
@@ -532,6 +525,7 @@ export const tools: readonly Tool[] = [
           "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
           "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
           "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+          "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
           "workers_binding_kind_workflow": workers_binding_kind_workflow,
           "workers_bindings": workers_bindings,
           "workers_cache_options": workers_cache_options,
@@ -630,10 +624,16 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/workers/workers/${"worker_id"}/previews/${"preview_id"}/deployments/${"deployment_id"}`,
       extensions: {
         "x-api-token-group": [
+          "Workers Admin",
+          "Individual Workers Admin",
           "Workers Scripts Write"
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -709,16 +709,6 @@ export const tools: readonly Tool[] = [
             "preview_id"
           ],
           "type": "object"
-        },
-        "query": {
-          "additionalProperties": false,
-          "properties": {
-            "ignore_defaults": {
-              "description": "If true, preview defaults from the parent Worker are ignored.",
-              "type": "boolean"
-            }
-          },
-          "type": "object"
         }
       },
       required: [
@@ -767,6 +757,7 @@ export const tools: readonly Tool[] = [
         "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network$,
         "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service$,
         "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module$,
+        "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader$,
         "workers_binding_kind_workflow": workers_binding_kind_workflow$,
         "workers_bindings": workers_bindings$,
         "workers_cache_options": workers_cache_options$,
@@ -854,6 +845,7 @@ export const tools: readonly Tool[] = [
         "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
         "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
         "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+        "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
         "workers_binding_kind_workflow": workers_binding_kind_workflow,
         "workers_bindings": workers_bindings,
         "workers_cache_options": workers_cache_options,
@@ -898,9 +890,6 @@ export const tools: readonly Tool[] = [
       method: "PATCH",
       path: "/accounts/{account_id}/workers/workers/{worker_id}/previews/{preview_id}/deployments/latest",
       pathOf: encodePath`/accounts/${"account_id"}/workers/workers/${"worker_id"}/previews/${"preview_id"}/deployments/latest`,
-      query: [
-        { name: "ignore_defaults", explode: true },
-      ],
       headers: ["content-type"],
       body: { mediaTypes: ["application/json", "application/merge-patch+json"] },
       extensions: {
@@ -984,6 +973,7 @@ export const tools: readonly Tool[] = [
           "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
           "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
           "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+          "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
           "workers_binding_kind_workflow": workers_binding_kind_workflow,
           "workers_bindings": workers_bindings,
           "workers_cache_options": workers_cache_options,
@@ -1060,9 +1050,10 @@ export const tools: readonly Tool[] = [
           "additionalProperties": false,
           "properties": {
             "include": {
-              "description": "Whether to include the `modules` property of the deployment in the response, which contains code and sourcemap content and may add several megabytes to the response size.",
+              "description": "Optional properties to include in the response. `modules` includes the `modules` property, which contains code and may add several megabytes to the response size. `modules,sourcemaps` also includes the deployment's source maps in `modules`.",
               "enum": [
-                "modules"
+                "modules",
+                "modules,sourcemaps"
               ],
               "type": "string"
             }
@@ -1136,6 +1127,7 @@ export const tools: readonly Tool[] = [
         "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
         "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
         "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+        "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
         "workers_binding_kind_workflow": workers_binding_kind_workflow,
         "workers_bindings": workers_bindings,
         "workers_cache_options": workers_cache_options,
@@ -1185,12 +1177,31 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
+          "Workers Metadata Read-Only",
+          "Workers Editor",
+          "Workers Content Read-Only",
+          "Workers Admin",
+          "Individual Workers Metadata Read-Only",
+          "Individual Workers Editor",
+          "Individual Workers Content Read-Only",
+          "Individual Workers Admin",
+          "Granular Workers Scripts Read",
+          "IAM Test - Granular Workers Read",
           "Workers Tail Read",
           "Workers Scripts Write",
           "Workers Scripts Read"
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-tail.read",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -1262,6 +1273,7 @@ export const tools: readonly Tool[] = [
           "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
           "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
           "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+          "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
           "workers_binding_kind_workflow": workers_binding_kind_workflow,
           "workers_bindings": workers_bindings,
           "workers_cache_options": workers_cache_options,
@@ -1414,6 +1426,7 @@ export const tools: readonly Tool[] = [
         "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
         "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
         "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+        "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
         "workers_binding_kind_workflow": workers_binding_kind_workflow,
         "workers_bindings": workers_bindings,
         "workers_cache_options": workers_cache_options,
@@ -1464,12 +1477,31 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
+          "Workers Metadata Read-Only",
+          "Workers Editor",
+          "Workers Content Read-Only",
+          "Workers Admin",
+          "Individual Workers Metadata Read-Only",
+          "Individual Workers Editor",
+          "Individual Workers Content Read-Only",
+          "Individual Workers Admin",
+          "Granular Workers Scripts Read",
+          "IAM Test - Granular Workers Read",
           "Workers Tail Read",
           "Workers Scripts Write",
           "Workers Scripts Read"
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-tail.read",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -1545,6 +1577,7 @@ export const tools: readonly Tool[] = [
           "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
           "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
           "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+          "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
           "workers_binding_kind_workflow": workers_binding_kind_workflow,
           "workers_bindings": workers_bindings,
           "workers_cache_options": workers_cache_options,
@@ -1576,6 +1609,176 @@ export const tools: readonly Tool[] = [
           "workers_placement_target": workers_placement_target,
           "workers_single_step_migrations": workers_single_step_migrations,
           "workers_worker_export": workers_worker_export,
+        },
+      },
+    },
+  },
+  {
+    name: "workers_previews_deployments_profile",
+    title: "Profile Preview Deployment",
+    description: "Captures a CPU or heap profile from a recently active isolate running the specified Preview deployment. This endpoint requires the Worker Preview profiling feature to be enabled for the account. If the deployment's bundle is identical to another deployed Worker version in the account, the profile may be captured from an isolate running that version.\n\nThis method is alpha.\n\nPOST /accounts/{account_id}/workers/workers/{worker_id}/previews/{preview_id}/deployments/{deployment_id}/profile",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "body": {
+          "properties": {
+            "actor_id": {
+              "description": "Identifies the exact Durable Object actor to profile. Must be specified together with namespace_id. The actor must currently be active and running the requested version.",
+              "type": "string"
+            },
+            "duration_ms": {
+              "description": "Profile duration in milliseconds.",
+              "type": "integer"
+            },
+            "namespace_id": {
+              "description": "Identifies the Durable Object namespace containing the actor to profile. Must be specified together with actor_id.",
+              "type": "string"
+            },
+            "profile_type": {
+              "default": "cpu",
+              "enum": [
+                "cpu",
+                "heap"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "duration_ms"
+          ],
+          "type": "object"
+        },
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Identifier.",
+              "type": "string"
+            },
+            "deployment_id": {
+              "description": "Identifier for the deployment, which can be a UUID, a UUID prefix (minimum length 8), or the literal \"latest\" to select the most recently created deployment.",
+              "type": "string"
+            },
+            "preview_id": {
+              "description": "Identifier for the Preview, which can be ID, slug, or URL-encoded name.",
+              "type": "string"
+            },
+            "worker_id": {
+              "description": "Identifies the Worker by ID or name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "worker_id",
+            "preview_id",
+            "deployment_id"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path",
+        "body"
+      ],
+      additionalProperties: false,
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Profile Preview Deployment"
+    },
+    [OPERATION]: {
+      method: "POST",
+      path: "/accounts/{account_id}/workers/workers/{worker_id}/previews/{preview_id}/deployments/{deployment_id}/profile",
+      pathOf: encodePath`/accounts/${"account_id"}/workers/workers/${"worker_id"}/previews/${"preview_id"}/deployments/${"deployment_id"}/profile`,
+      body: { mediaTypes: ["application/json"] },
+      responses: {
+        schemas: {
+          "200": null,
+          "400": {
+            "$ref": "#/$defs/workers_api-response-common-failure"
+          },
+          "401": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/workers_api-response-common-failure"
+              },
+              {
+                "properties": {
+                  "errors": {
+                    "items": {
+                      "$ref": "#/$defs/workers_ErrorAuth"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "errors"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "403": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/workers_api-response-common-failure"
+              },
+              {
+                "properties": {
+                  "errors": {
+                    "items": {
+                      "$ref": "#/$defs/workers_ErrorAuth"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "errors"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "404": {
+            "$ref": "#/$defs/workers_api-response-common-failure"
+          },
+          "429": {
+            "$ref": "#/$defs/workers_api-response-common-failure"
+          },
+          "500": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/workers_api-response-common-failure"
+              },
+              {
+                "properties": {
+                  "errors": {
+                    "items": {
+                      "$ref": "#/$defs/workers_ErrorInternalServer"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "errors"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "503": {
+            "$ref": "#/$defs/workers_api-response-common-failure"
+          }
+        },
+        $defs: {
+          "workers_ErrorAuth": workers_ErrorAuth,
+          "workers_ErrorInternalServer": workers_ErrorInternalServer,
+          "workers_api-response-common-failure": workers_api$$response$$common$$failure,
+          "workers_messages": workers_messages,
         },
       },
     },

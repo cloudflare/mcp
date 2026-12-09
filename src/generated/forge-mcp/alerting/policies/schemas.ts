@@ -51,11 +51,61 @@ export const aaa_filters: JSONObject = {
       },
       "type": "array"
     },
+    "alert_trigger_preferences_long_window": {
+      "description": "Usage depends on specific alert type. Takes at most one value, a duration such as `4h`. custom_analytics requires it when alert_trigger_preferences is slo, zscore_spike, zscore_drop or zscore_spike_and_drop. There it must be at most 24h, and for the z-score types at least six times alert_trigger_preferences_short_window.",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 1,
+      "type": "array"
+    },
+    "alert_trigger_preferences_minimum_threshold": {
+      "description": "Usage depends on specific alert type. Takes at most one value, a number as a string.",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 1,
+      "type": "array"
+    },
+    "alert_trigger_preferences_operator": {
+      "description": "Used for configuring custom_analytics, which requires it. Takes exactly one value, the operator that compares the result with alert_trigger_preferences_value. It must be `<` unless alert_trigger_preferences is threshold.",
+      "items": {
+        "enum": [
+          "<",
+          ">",
+          "<=",
+          ">=",
+          "==",
+          "!="
+        ],
+        "type": "string"
+      },
+      "maxItems": 1,
+      "minItems": 1,
+      "type": "array"
+    },
+    "alert_trigger_preferences_short_window": {
+      "description": "Usage depends on specific alert type. Takes at most one value, a duration such as `5m`. custom_analytics requires it, and it must be at least 1m there. queues_lag_alert requires it, at least 5m.",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 1,
+      "type": "array"
+    },
     "alert_trigger_preferences_value": {
       "description": "Usage depends on specific alert type",
       "items": {
         "type": "string"
       },
+      "type": "array"
+    },
+    "check_id": {
+      "description": "Used for configuring magic_endpoint_healthcheck_alert. Takes one or more health check IDs, each a UUID. That alert type requires check_id together with alert_trigger_preferences set to slo, a numeric alert_trigger_preferences_value, and selectors set to failures.",
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "minItems": 1,
       "type": "array"
     },
     "enabled": {
@@ -91,6 +141,14 @@ export const aaa_filters: JSONObject = {
       "items": {
         "type": "string"
       },
+      "type": "array"
+    },
+    "execution_interval": {
+      "description": "Used for configuring custom_analytics when source is sql_api. Other sources reject it. Takes at most one value, how often the query runs, as a duration in whole seconds such as `5m`. It can't be shorter than the minimum for the query, which is 1m, or 10m for Log Explorer datasets. If it's omitted, the API sets it to that minimum.",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 1,
       "type": "array"
     },
     "group_by": {
@@ -211,6 +269,15 @@ export const aaa_filters: JSONObject = {
       },
       "type": "array"
     },
+    "query_id": {
+      "description": "Used for configuring stakeout_saved_query_daily_digest_alert and stakeout_saved_query_immediate_alert, which require it. Takes exactly one value, the saved query ID.",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 1,
+      "minItems": 1,
+      "type": "array"
+    },
     "query_tag": {
       "description": "Usage depends on specific alert type",
       "items": {
@@ -246,6 +313,19 @@ export const aaa_filters: JSONObject = {
       },
       "type": "array"
     },
+    "source": {
+      "description": "Used for configuring custom_analytics, which requires it. Takes exactly one value, the dataset the alert queries.",
+      "items": {
+        "enum": [
+          "workers_analytics_engine",
+          "sql_api"
+        ],
+        "type": "string"
+      },
+      "maxItems": 1,
+      "minItems": 1,
+      "type": "array"
+    },
     "status": {
       "description": "Used for configuring health_check_status_notification",
       "items": {
@@ -279,6 +359,15 @@ export const aaa_filters: JSONObject = {
       "items": {
         "type": "string"
       },
+      "minItems": 1,
+      "type": "array"
+    },
+    "total_spend_dollars": {
+      "description": "Used for configuring billing_budget_alert. Takes exactly one value, the budget threshold in US dollars, as a string greater than zero.",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 1,
       "minItems": 1,
       "type": "array"
     },

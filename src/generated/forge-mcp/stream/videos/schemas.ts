@@ -79,7 +79,7 @@ export const stream_videoClipStandard: JSONObject = {
       "type": "string"
     },
     "watermark": {
-      "$ref": "#/$defs/stream_watermarkAtUpload"
+      "$ref": "#/$defs/stream_watermark_at_upload"
     }
   },
   "required": [
@@ -102,6 +102,15 @@ export const stream_video_copy_request: JSONObject = {
     },
     "creator": {
       "description": "A user-defined identifier for the media creator.",
+      "type": "string"
+    },
+    "encodingMode": {
+      "default": "default",
+      "description": "Specifies whether to generate a preview rendition before the standard encoding ladder. `default` generates only the standard encoding ladder. `previewFirst` generates a preview rendition first.",
+      "enum": [
+        "default",
+        "previewFirst"
+      ],
       "type": "string"
     },
     "input": {
@@ -231,19 +240,6 @@ export const stream_video_update: JSONObject = {
     "uploadExpiry": {
       "description": "The date and time when the video upload URL is no longer valid for direct user uploads.",
       "format": "date-time",
-      "type": "string"
-    }
-  },
-  "type": "object"
-};
-
-/**
- * The schema of `stream_watermarkAtUpload`.
- */
-export const stream_watermarkAtUpload: JSONObject = {
-  "properties": {
-    "uid": {
-      "description": "The unique identifier for the watermark profile.",
       "type": "string"
     }
   },

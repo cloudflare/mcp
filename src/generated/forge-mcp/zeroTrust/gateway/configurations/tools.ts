@@ -3,6 +3,7 @@
 
 import { OPERATION, type Tool, encodePath } from "../../../_/tool.js";
 import {
+  zero$$trust$$gateway_api$$response$$common,
   zero$$trust$$gateway_api$$response$$common$$failure,
   zero$$trust$$gateway_api$$response$$single,
   zero$$trust$$gateway_messages,
@@ -23,6 +24,8 @@ import {
   zero$$trust$$gateway_inspection$$settings,
   zero$$trust$$gateway_notification_settings,
   zero$$trust$$gateway_protocol$$detection,
+  zero$$trust$$gateway_region$$setting,
+  zero$$trust$$gateway_regions$$settings,
   zero$$trust$$gateway_sandbox,
   zero$$trust$$gateway_tls$$settings,
 } from "./outputs.js";
@@ -41,6 +44,8 @@ import {
   zero$$trust$$gateway_inspection$$settings as zero$$trust$$gateway_inspection$$settings$,
   zero$$trust$$gateway_notification_settings as zero$$trust$$gateway_notification_settings$,
   zero$$trust$$gateway_protocol$$detection as zero$$trust$$gateway_protocol$$detection$,
+  zero$$trust$$gateway_region$$setting as zero$$trust$$gateway_region$$setting$,
+  zero$$trust$$gateway_regions$$settings as zero$$trust$$gateway_regions$$settings$,
   zero$$trust$$gateway_sandbox as zero$$trust$$gateway_sandbox$,
   zero$$trust$$gateway_tls$$settings as zero$$trust$$gateway_tls$$settings$,
 } from "./schemas.js";
@@ -93,6 +98,8 @@ export const tools: readonly Tool[] = [
         "zero-trust-gateway_inspection-settings": zero$$trust$$gateway_inspection$$settings$,
         "zero-trust-gateway_notification_settings": zero$$trust$$gateway_notification_settings$,
         "zero-trust-gateway_protocol-detection": zero$$trust$$gateway_protocol$$detection$,
+        "zero-trust-gateway_region-setting": zero$$trust$$gateway_region$$setting$,
+        "zero-trust-gateway_regions-settings": zero$$trust$$gateway_regions$$settings$,
         "zero-trust-gateway_sandbox": zero$$trust$$gateway_sandbox$,
         "zero-trust-gateway_tls-settings": zero$$trust$$gateway_tls$$settings$,
       },
@@ -102,6 +109,7 @@ export const tools: readonly Tool[] = [
       $defs: {
         "zero-trust-gateway_activity-log-settings": zero$$trust$$gateway_activity$$log$$settings,
         "zero-trust-gateway_anti-virus-settings": zero$$trust$$gateway_anti$$virus$$settings,
+        "zero-trust-gateway_api-response-common": zero$$trust$$gateway_api$$response$$common,
         "zero-trust-gateway_api-response-single": zero$$trust$$gateway_api$$response$$single,
         "zero-trust-gateway_block-page-settings": zero$$trust$$gateway_block$$page$$settings,
         "zero-trust-gateway_body-scanning-settings": zero$$trust$$gateway_body$$scanning$$settings,
@@ -117,6 +125,8 @@ export const tools: readonly Tool[] = [
         "zero-trust-gateway_messages": zero$$trust$$gateway_messages,
         "zero-trust-gateway_notification_settings": zero$$trust$$gateway_notification_settings,
         "zero-trust-gateway_protocol-detection": zero$$trust$$gateway_protocol$$detection,
+        "zero-trust-gateway_region-setting": zero$$trust$$gateway_region$$setting,
+        "zero-trust-gateway_regions-settings": zero$$trust$$gateway_regions$$settings,
         "zero-trust-gateway_sandbox": zero$$trust$$gateway_sandbox,
         "zero-trust-gateway_tls-settings": zero$$trust$$gateway_tls$$settings,
       },
@@ -133,6 +143,14 @@ export const tools: readonly Tool[] = [
       path: "/accounts/{account_id}/gateway/configuration",
       pathOf: encodePath`/accounts/${"account_id"}/gateway/configuration`,
       body: { mediaTypes: ["application/json"] },
+      extensions: {
+        "x-api-token-group": [
+          "Zero Trust Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams.write"
+        ]
+      },
       responses: {
         schemas: {
           "200": {
@@ -152,6 +170,7 @@ export const tools: readonly Tool[] = [
         $defs: {
           "zero-trust-gateway_activity-log-settings": zero$$trust$$gateway_activity$$log$$settings,
           "zero-trust-gateway_anti-virus-settings": zero$$trust$$gateway_anti$$virus$$settings,
+          "zero-trust-gateway_api-response-common": zero$$trust$$gateway_api$$response$$common,
           "zero-trust-gateway_api-response-common-failure": zero$$trust$$gateway_api$$response$$common$$failure,
           "zero-trust-gateway_api-response-single": zero$$trust$$gateway_api$$response$$single,
           "zero-trust-gateway_block-page-settings": zero$$trust$$gateway_block$$page$$settings,
@@ -168,6 +187,8 @@ export const tools: readonly Tool[] = [
           "zero-trust-gateway_messages": zero$$trust$$gateway_messages,
           "zero-trust-gateway_notification_settings": zero$$trust$$gateway_notification_settings,
           "zero-trust-gateway_protocol-detection": zero$$trust$$gateway_protocol$$detection,
+          "zero-trust-gateway_region-setting": zero$$trust$$gateway_region$$setting,
+          "zero-trust-gateway_regions-settings": zero$$trust$$gateway_regions$$settings,
           "zero-trust-gateway_sandbox": zero$$trust$$gateway_sandbox,
           "zero-trust-gateway_tls-settings": zero$$trust$$gateway_tls$$settings,
         },
@@ -205,6 +226,7 @@ export const tools: readonly Tool[] = [
       $defs: {
         "zero-trust-gateway_activity-log-settings": zero$$trust$$gateway_activity$$log$$settings,
         "zero-trust-gateway_anti-virus-settings": zero$$trust$$gateway_anti$$virus$$settings,
+        "zero-trust-gateway_api-response-common": zero$$trust$$gateway_api$$response$$common,
         "zero-trust-gateway_api-response-single": zero$$trust$$gateway_api$$response$$single,
         "zero-trust-gateway_block-page-settings": zero$$trust$$gateway_block$$page$$settings,
         "zero-trust-gateway_body-scanning-settings": zero$$trust$$gateway_body$$scanning$$settings,
@@ -220,6 +242,8 @@ export const tools: readonly Tool[] = [
         "zero-trust-gateway_messages": zero$$trust$$gateway_messages,
         "zero-trust-gateway_notification_settings": zero$$trust$$gateway_notification_settings,
         "zero-trust-gateway_protocol-detection": zero$$trust$$gateway_protocol$$detection,
+        "zero-trust-gateway_region-setting": zero$$trust$$gateway_region$$setting,
+        "zero-trust-gateway_regions-settings": zero$$trust$$gateway_regions$$settings,
         "zero-trust-gateway_sandbox": zero$$trust$$gateway_sandbox,
         "zero-trust-gateway_tls-settings": zero$$trust$$gateway_tls$$settings,
       },
@@ -235,6 +259,16 @@ export const tools: readonly Tool[] = [
       method: "GET",
       path: "/accounts/{account_id}/gateway/configuration",
       pathOf: encodePath`/accounts/${"account_id"}/gateway/configuration`,
+      extensions: {
+        "x-api-token-group": [
+          "Zero Trust Read",
+          "Zero Trust Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams.read",
+          "teams.write"
+        ]
+      },
       responses: {
         schemas: {
           "200": {
@@ -254,6 +288,7 @@ export const tools: readonly Tool[] = [
         $defs: {
           "zero-trust-gateway_activity-log-settings": zero$$trust$$gateway_activity$$log$$settings,
           "zero-trust-gateway_anti-virus-settings": zero$$trust$$gateway_anti$$virus$$settings,
+          "zero-trust-gateway_api-response-common": zero$$trust$$gateway_api$$response$$common,
           "zero-trust-gateway_api-response-common-failure": zero$$trust$$gateway_api$$response$$common$$failure,
           "zero-trust-gateway_api-response-single": zero$$trust$$gateway_api$$response$$single,
           "zero-trust-gateway_block-page-settings": zero$$trust$$gateway_block$$page$$settings,
@@ -270,6 +305,8 @@ export const tools: readonly Tool[] = [
           "zero-trust-gateway_messages": zero$$trust$$gateway_messages,
           "zero-trust-gateway_notification_settings": zero$$trust$$gateway_notification_settings,
           "zero-trust-gateway_protocol-detection": zero$$trust$$gateway_protocol$$detection,
+          "zero-trust-gateway_region-setting": zero$$trust$$gateway_region$$setting,
+          "zero-trust-gateway_regions-settings": zero$$trust$$gateway_regions$$settings,
           "zero-trust-gateway_sandbox": zero$$trust$$gateway_sandbox,
           "zero-trust-gateway_tls-settings": zero$$trust$$gateway_tls$$settings,
         },
@@ -320,6 +357,8 @@ export const tools: readonly Tool[] = [
         "zero-trust-gateway_inspection-settings": zero$$trust$$gateway_inspection$$settings$,
         "zero-trust-gateway_notification_settings": zero$$trust$$gateway_notification_settings$,
         "zero-trust-gateway_protocol-detection": zero$$trust$$gateway_protocol$$detection$,
+        "zero-trust-gateway_region-setting": zero$$trust$$gateway_region$$setting$,
+        "zero-trust-gateway_regions-settings": zero$$trust$$gateway_regions$$settings$,
         "zero-trust-gateway_sandbox": zero$$trust$$gateway_sandbox$,
         "zero-trust-gateway_tls-settings": zero$$trust$$gateway_tls$$settings$,
       },
@@ -329,6 +368,7 @@ export const tools: readonly Tool[] = [
       $defs: {
         "zero-trust-gateway_activity-log-settings": zero$$trust$$gateway_activity$$log$$settings,
         "zero-trust-gateway_anti-virus-settings": zero$$trust$$gateway_anti$$virus$$settings,
+        "zero-trust-gateway_api-response-common": zero$$trust$$gateway_api$$response$$common,
         "zero-trust-gateway_api-response-single": zero$$trust$$gateway_api$$response$$single,
         "zero-trust-gateway_block-page-settings": zero$$trust$$gateway_block$$page$$settings,
         "zero-trust-gateway_body-scanning-settings": zero$$trust$$gateway_body$$scanning$$settings,
@@ -344,6 +384,8 @@ export const tools: readonly Tool[] = [
         "zero-trust-gateway_messages": zero$$trust$$gateway_messages,
         "zero-trust-gateway_notification_settings": zero$$trust$$gateway_notification_settings,
         "zero-trust-gateway_protocol-detection": zero$$trust$$gateway_protocol$$detection,
+        "zero-trust-gateway_region-setting": zero$$trust$$gateway_region$$setting,
+        "zero-trust-gateway_regions-settings": zero$$trust$$gateway_regions$$settings,
         "zero-trust-gateway_sandbox": zero$$trust$$gateway_sandbox,
         "zero-trust-gateway_tls-settings": zero$$trust$$gateway_tls$$settings,
       },
@@ -360,6 +402,14 @@ export const tools: readonly Tool[] = [
       path: "/accounts/{account_id}/gateway/configuration",
       pathOf: encodePath`/accounts/${"account_id"}/gateway/configuration`,
       body: { mediaTypes: ["application/json"] },
+      extensions: {
+        "x-api-token-group": [
+          "Zero Trust Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams.write"
+        ]
+      },
       responses: {
         schemas: {
           "200": {
@@ -379,6 +429,7 @@ export const tools: readonly Tool[] = [
         $defs: {
           "zero-trust-gateway_activity-log-settings": zero$$trust$$gateway_activity$$log$$settings,
           "zero-trust-gateway_anti-virus-settings": zero$$trust$$gateway_anti$$virus$$settings,
+          "zero-trust-gateway_api-response-common": zero$$trust$$gateway_api$$response$$common,
           "zero-trust-gateway_api-response-common-failure": zero$$trust$$gateway_api$$response$$common$$failure,
           "zero-trust-gateway_api-response-single": zero$$trust$$gateway_api$$response$$single,
           "zero-trust-gateway_block-page-settings": zero$$trust$$gateway_block$$page$$settings,
@@ -395,6 +446,8 @@ export const tools: readonly Tool[] = [
           "zero-trust-gateway_messages": zero$$trust$$gateway_messages,
           "zero-trust-gateway_notification_settings": zero$$trust$$gateway_notification_settings,
           "zero-trust-gateway_protocol-detection": zero$$trust$$gateway_protocol$$detection,
+          "zero-trust-gateway_region-setting": zero$$trust$$gateway_region$$setting,
+          "zero-trust-gateway_regions-settings": zero$$trust$$gateway_regions$$settings,
           "zero-trust-gateway_sandbox": zero$$trust$$gateway_sandbox,
           "zero-trust-gateway_tls-settings": zero$$trust$$gateway_tls$$settings,
         },

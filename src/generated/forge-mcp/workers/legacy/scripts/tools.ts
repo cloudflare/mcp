@@ -71,6 +71,7 @@ import {
   workers_binding_kind_vpc_network,
   workers_binding_kind_vpc_service,
   workers_binding_kind_wasm_module,
+  workers_binding_kind_worker_loader,
   workers_binding_kind_workflow,
   workers_bindings,
   workers_cache_options as workers_cache_options$,
@@ -88,7 +89,7 @@ import {
   workers_limits,
   workers_migration_step,
   workers_migration_tag_conditions,
-  workers_multipart$$script,
+  workers_multipart$$script$$metadata,
   workers_multiple_step_migrations,
   workers_observability$$2 as workers_observability$$2$,
   workers_placement_info as workers_placement_info$,
@@ -176,6 +177,10 @@ export const tools: readonly Tool[] = [
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -252,11 +257,21 @@ export const tools: readonly Tool[] = [
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-tail.read",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
         schemas: {
           "200": null,
+          "204": null,
           "4XX": {
             "$ref": "#/$defs/workers_api-response-common-failure"
           }
@@ -362,6 +377,15 @@ export const tools: readonly Tool[] = [
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-tail.read",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -416,13 +440,43 @@ export const tools: readonly Tool[] = [
               "type": "string"
             },
             {
-              "allOf": [
-                {
-                  "$ref": "#/$defs/workers_multipart-script"
+              "description": "As multipart/form-data.",
+              "properties": {
+                "files": {
+                  "description": "An array of modules (often JavaScript files) comprising a Worker script. At least one module must be present and referenced in the metadata as `main_module` or `body_part` by filename.<br/>Possible Content-Type(s) are: `application/javascript+module`, `text/javascript+module`, `application/javascript`, `text/javascript`, `text/x-python`, `text/x-python-requirement`, `application/wasm`, `text/plain`, `application/octet-stream`, `application/source-map`.",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "content": {
+                            "type": "string"
+                          },
+                          "contentType": {
+                            "type": "string"
+                          },
+                          "filename": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "content"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
                 },
-                {
-                  "properties": {
-                    "metadata": {
+                "metadata": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/workers_multipart-script-metadata"
+                    },
+                    {
                       "properties": {
                         "annotations": {
                           "description": "Annotations for the version created by this upload.",
@@ -441,11 +495,13 @@ export const tools: readonly Tool[] = [
                       },
                       "type": "object"
                     }
-                  },
-                  "type": "object"
+                  ]
                 }
+              },
+              "required": [
+                "metadata"
               ],
-              "description": "As multipart/form-data."
+              "type": "object"
             },
             {
               "description": "As text/javascript.",
@@ -545,6 +601,7 @@ export const tools: readonly Tool[] = [
         "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
         "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
         "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+        "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
         "workers_binding_kind_workflow": workers_binding_kind_workflow,
         "workers_bindings": workers_bindings,
         "workers_cache_options": workers_cache_options$,
@@ -562,7 +619,7 @@ export const tools: readonly Tool[] = [
         "workers_limits": workers_limits,
         "workers_migration_step": workers_migration_step,
         "workers_migration_tag_conditions": workers_migration_tag_conditions,
-        "workers_multipart-script": workers_multipart$$script,
+        "workers_multipart-script-metadata": workers_multipart$$script$$metadata,
         "workers_multiple_step_migrations": workers_multiple_step_migrations,
         "workers_observability-2": workers_observability$$2$,
         "workers_placement_info": workers_placement_info$,
@@ -627,6 +684,10 @@ export const tools: readonly Tool[] = [
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.admin"
         ]
       },
       responses: {

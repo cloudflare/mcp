@@ -257,6 +257,9 @@ export const cc_DurableObjectApplication: JSONObject = {
     "account_id": {
       "type": "string"
     },
+    "active_rollout_id": {
+      "type": "string"
+    },
     "configuration": {
       "$ref": "#/$defs/cc_DurableObjectApplicationConfiguration"
     },
@@ -289,6 +292,9 @@ export const cc_DurableObjectApplication: JSONObject = {
     },
     "updated_at": {
       "type": "string"
+    },
+    "version": {
+      "type": "integer"
     }
   },
   "required": [
@@ -313,6 +319,49 @@ export const cc_DurableObjectApplicationConfiguration: JSONObject = {
         "$ref": "#/$defs/cc_UserSSHPublicKey"
       },
       "type": "array"
+    },
+    "command": {
+      "$ref": "#/$defs/cc_Command"
+    },
+    "disk": {
+      "properties": {
+        "size_mb": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "size_mb"
+      ],
+      "type": "object"
+    },
+    "entrypoint": {
+      "$ref": "#/$defs/cc_Entrypoint"
+    },
+    "environment_variables": {
+      "items": {
+        "$ref": "#/$defs/cc_EnvironmentVariable"
+      },
+      "type": "array"
+    },
+    "image": {
+      "type": "string"
+    },
+    "instance_type": {
+      "enum": [
+        "lite",
+        "basic",
+        "standard-1",
+        "standard-2",
+        "standard-3",
+        "standard-4"
+      ],
+      "type": "string"
+    },
+    "memory_mib": {
+      "type": "integer"
+    },
+    "vcpu": {
+      "type": "number"
     },
     "wrangler_ssh": {
       "$ref": "#/$defs/cc_WranglerSSHConfig"

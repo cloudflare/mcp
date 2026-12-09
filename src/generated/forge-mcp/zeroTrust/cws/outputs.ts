@@ -20,6 +20,28 @@ export const cws_DeletedResult: JSONObject = {
 };
 
 /**
+ * The schema of `cws_ErrorDetails` in responses.
+ */
+export const cws_ErrorDetails: JSONObject = {
+  "properties": {
+    "references": {
+      "oneOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/cws_ResourceReference"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "type": "object"
+};
+
+/**
  * The schema of `cws_ErrorResponse` in responses.
  */
 export const cws_ErrorResponse: JSONObject = {
@@ -85,6 +107,36 @@ export const cws_MessageSource: JSONObject = {
 };
 
 /**
+ * The schema of `cws_ResourceReference` in responses.
+ */
+export const cws_ResourceReference: JSONObject = {
+  "properties": {
+    "id": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "resource_type": {
+      "enum": [
+        "deployment",
+        "policy_set",
+        "policy",
+        "rego_module"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "resource_type"
+  ],
+  "type": "object"
+};
+
+/**
  * The schema of `cws_ResponseDeletedResult` in responses.
  */
 export const cws_ResponseDeletedResult: JSONObject = {
@@ -138,6 +190,9 @@ export const cws_ResponseMessage: JSONObject = {
   "properties": {
     "code": {
       "type": "integer"
+    },
+    "details": {
+      "$ref": "#/$defs/cws_ErrorDetails"
     },
     "message": {
       "type": "string"

@@ -7,7 +7,7 @@ import {
   builds_ApiError,
   builds_ErrorResponse,
   builds_PaginationInfo,
-} from "../../outputs.js";
+} from "../outputs.js";
 import {
   builds_DeployHookResponse,
   builds_DetailedDeployHookResponse,
@@ -37,7 +37,7 @@ export const tools: readonly Tool[] = [
               "type": "string"
             },
             "script_name": {
-              "description": "Human-readable name of the worker.",
+              "description": "Name or script tag of the Worker.",
               "type": "string"
             }
           },
@@ -93,6 +93,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Workers CI Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-ci.write"
         ]
       },
       responses: {
@@ -138,7 +141,7 @@ export const tools: readonly Tool[] = [
   {
     name: "builds_deployHooks_delete",
     title: "Delete a deploy hook",
-    description: "Delete a deploy hook so its UUID can no longer start builds.\n\nDELETE /accounts/{account_id}/builds/workers/{script_name}/deploy_hooks/{deploy_hook_uuid}",
+    description: "Delete a deploy hook so its UUID can no longer start builds.\n\nConfirm with the user before calling this tool. This operation deletes the deploy hook. Requests to its URL will no longer start builds.\n\nDELETE /accounts/{account_id}/builds/workers/{script_name}/deploy_hooks/{deploy_hook_uuid}",
     inputSchema: {
       type: "object",
       properties: {
@@ -150,12 +153,12 @@ export const tools: readonly Tool[] = [
               "type": "string"
             },
             "deploy_hook_uuid": {
-              "description": "Deploy hook UUID",
+              "description": "UUID of the deploy hook, as returned by deploy-hooks list.",
               "format": "uuid",
               "type": "string"
             },
             "script_name": {
-              "description": "Human-readable name of the worker.",
+              "description": "Name or script tag of the Worker.",
               "type": "string"
             }
           },
@@ -207,6 +210,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Workers CI Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-ci.write"
         ]
       },
       responses: {
@@ -258,12 +264,12 @@ export const tools: readonly Tool[] = [
               "type": "string"
             },
             "deploy_hook_uuid": {
-              "description": "Deploy hook UUID",
+              "description": "UUID of the deploy hook, as returned by deploy-hooks list.",
               "format": "uuid",
               "type": "string"
             },
             "script_name": {
-              "description": "Human-readable name of the worker.",
+              "description": "Name or script tag of the Worker.",
               "type": "string"
             }
           },
@@ -314,8 +320,14 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/builds/workers/${"script_name"}/deploy_hooks/${"deploy_hook_uuid"}`,
       extensions: {
         "x-api-token-group": [
+          "Workers Metadata Read-Only",
           "Workers CI Write",
           "Workers CI Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-ci.read",
+          "workers-ci.write",
+          "workers-scripts.metadata_read"
         ]
       },
       responses: {
@@ -367,7 +379,7 @@ export const tools: readonly Tool[] = [
               "type": "string"
             },
             "script_name": {
-              "description": "Human-readable name of the worker.",
+              "description": "Name or script tag of the Worker.",
               "type": "string"
             }
           },
@@ -420,8 +432,14 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/builds/workers/${"script_name"}/deploy_hooks`,
       extensions: {
         "x-api-token-group": [
+          "Workers Metadata Read-Only",
           "Workers CI Write",
           "Workers CI Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-ci.read",
+          "workers-ci.write",
+          "workers-scripts.metadata_read"
         ]
       },
       responses: {
@@ -459,100 +477,7 @@ export const tools: readonly Tool[] = [
     },
   },
   {
-    name: "builds_deployHooks_trigger",
-    title: "Trigger deploy hook",
-    description: "Trigger a build using a deploy hook. This endpoint does not require authentication - the deploy_hook_uuid acts as a secret token.\n\nPOST /workers/builds/deploy_hooks/{deploy_hook_uuid}",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "deploy_hook_uuid": {
-              "description": "Deploy hook UUID",
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          "required": [
-            "deploy_hook_uuid"
-          ],
-          "type": "object"
-        }
-      },
-      required: [
-        "path"
-      ],
-      additionalProperties: false,
-    },
-    outputSchema: {
-      "allOf": [
-        {
-          "$ref": "#/$defs/builds_APIResponse"
-        },
-        {
-          "properties": {
-            "result": {
-              "$ref": "#/$defs/builds_TriggerDeployHookResponse"
-            }
-          },
-          "type": "object"
-        }
-      ],
-      $defs: {
-        "builds_APIResponse": builds_APIResponse,
-        "builds_ApiError": builds_ApiError,
-        "builds_PaginationInfo": builds_PaginationInfo,
-        "builds_TriggerDeployHookResponse": builds_TriggerDeployHookResponse,
-      },
-    },
-    annotations: {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Trigger deploy hook"
-    },
-    [OPERATION]: {
-      method: "POST",
-      path: "/workers/builds/deploy_hooks/{deploy_hook_uuid}",
-      pathOf: encodePath`/workers/builds/deploy_hooks/${"deploy_hook_uuid"}`,
-      responses: {
-        schemas: {
-          "200": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/builds_APIResponse"
-              },
-              {
-                "properties": {
-                  "result": {
-                    "$ref": "#/$defs/builds_TriggerDeployHookResponse"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          },
-          "404": {
-            "$ref": "#/$defs/builds_ErrorResponse"
-          },
-          "429": {
-            "$ref": "#/$defs/builds_ErrorResponse"
-          }
-        },
-        $defs: {
-          "builds_APIResponse": builds_APIResponse,
-          "builds_ApiError": builds_ApiError,
-          "builds_ErrorResponse": builds_ErrorResponse,
-          "builds_PaginationInfo": builds_PaginationInfo,
-          "builds_TriggerDeployHookResponse": builds_TriggerDeployHookResponse,
-        },
-      },
-    },
-  },
-  {
-    name: "builds_deployHooks_update",
+    name: "builds_deployHooks_replace",
     title: "Update a deploy hook",
     description: "Replace the name and target branch for a deploy hook.\n\nPUT /accounts/{account_id}/builds/workers/{script_name}/deploy_hooks/{deploy_hook_uuid}",
     inputSchema: {
@@ -569,12 +494,12 @@ export const tools: readonly Tool[] = [
               "type": "string"
             },
             "deploy_hook_uuid": {
-              "description": "Deploy hook UUID",
+              "description": "UUID of the deploy hook, as returned by deploy-hooks list.",
               "format": "uuid",
               "type": "string"
             },
             "script_name": {
-              "description": "Human-readable name of the worker.",
+              "description": "Name or script tag of the Worker.",
               "type": "string"
             }
           },
@@ -631,6 +556,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Workers CI Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-ci.write"
         ]
       },
       responses: {
@@ -669,6 +597,104 @@ export const tools: readonly Tool[] = [
           "builds_DeployHookResponse": builds_DeployHookResponse,
           "builds_ErrorResponse": builds_ErrorResponse,
           "builds_PaginationInfo": builds_PaginationInfo,
+        },
+      },
+    },
+  },
+  {
+    name: "builds_deployHooks_trigger",
+    title: "Trigger deploy hook",
+    description: "Trigger a build using a deploy hook. This endpoint does not require authentication - the deploy_hook_uuid acts as a secret token.\n\nPOST /workers/builds/deploy_hooks/{deploy_hook_uuid}",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "deploy_hook_uuid": {
+              "description": "UUID of the deploy hook, as returned by deploy-hooks list.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "deploy_hook_uuid"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path"
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      "allOf": [
+        {
+          "$ref": "#/$defs/builds_APIResponse"
+        },
+        {
+          "properties": {
+            "result": {
+              "$ref": "#/$defs/builds_TriggerDeployHookResponse"
+            }
+          },
+          "type": "object"
+        }
+      ],
+      $defs: {
+        "builds_APIResponse": builds_APIResponse,
+        "builds_ApiError": builds_ApiError,
+        "builds_PaginationInfo": builds_PaginationInfo,
+        "builds_TriggerDeployHookResponse": builds_TriggerDeployHookResponse,
+      },
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Trigger deploy hook"
+    },
+    [OPERATION]: {
+      method: "POST",
+      path: "/workers/builds/deploy_hooks/{deploy_hook_uuid}",
+      pathOf: encodePath`/workers/builds/deploy_hooks/${"deploy_hook_uuid"}`,
+      extensions: {
+        "x-fern-audiences": [
+          "sdk"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/builds_APIResponse"
+              },
+              {
+                "properties": {
+                  "result": {
+                    "$ref": "#/$defs/builds_TriggerDeployHookResponse"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "404": {
+            "$ref": "#/$defs/builds_ErrorResponse"
+          },
+          "429": {
+            "$ref": "#/$defs/builds_ErrorResponse"
+          }
+        },
+        $defs: {
+          "builds_APIResponse": builds_APIResponse,
+          "builds_ApiError": builds_ApiError,
+          "builds_ErrorResponse": builds_ErrorResponse,
+          "builds_PaginationInfo": builds_PaginationInfo,
+          "builds_TriggerDeployHookResponse": builds_TriggerDeployHookResponse,
         },
       },
     },

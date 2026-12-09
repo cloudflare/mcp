@@ -8,7 +8,7 @@ import {
   builds_EnvironmentVariablesResponse,
   builds_ErrorResponse,
   builds_PaginationInfo,
-} from "../../../outputs.js";
+} from "../../outputs.js";
 import { builds_EnvironmentVariablesRequest } from "../../schemas.js";
 
 /**
@@ -74,6 +74,12 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Workers CI Write"
+        ],
+        "x-fern-audiences": [
+          "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-ci.write"
         ]
       },
       responses: {
@@ -98,108 +104,7 @@ export const tools: readonly Tool[] = [
     },
   },
   {
-    name: "builds_triggers_environmentVariables_list",
-    title: "List build variables",
-    description: "List build-time variables configured for a trigger. Secret values are not returned.\n\nGET /accounts/{account_id}/builds/triggers/{trigger_uuid}/environment_variables",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "description": "Account identifier.",
-              "type": "string"
-            },
-            "trigger_uuid": {
-              "description": "Trigger UUID.",
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id",
-            "trigger_uuid"
-          ],
-          "type": "object"
-        }
-      },
-      required: [
-        "path"
-      ],
-      additionalProperties: false,
-    },
-    outputSchema: {
-      "allOf": [
-        {
-          "$ref": "#/$defs/builds_APIResponse"
-        },
-        {
-          "properties": {
-            "result": {
-              "$ref": "#/$defs/builds_EnvironmentVariablesResponse"
-            }
-          },
-          "type": "object"
-        }
-      ],
-      $defs: {
-        "builds_APIResponse": builds_APIResponse,
-        "builds_ApiError": builds_ApiError,
-        "builds_EnvironmentVariablesResponse": builds_EnvironmentVariablesResponse,
-        "builds_PaginationInfo": builds_PaginationInfo,
-      },
-    },
-    annotations: {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": true,
-      "title": "List build variables"
-    },
-    [OPERATION]: {
-      method: "GET",
-      path: "/accounts/{account_id}/builds/triggers/{trigger_uuid}/environment_variables",
-      pathOf: encodePath`/accounts/${"account_id"}/builds/triggers/${"trigger_uuid"}/environment_variables`,
-      extensions: {
-        "x-api-token-group": [
-          "Workers CI Write",
-          "Workers CI Read"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/builds_APIResponse"
-              },
-              {
-                "properties": {
-                  "result": {
-                    "$ref": "#/$defs/builds_EnvironmentVariablesResponse"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          },
-          "401": {
-            "$ref": "#/$defs/builds_ErrorResponse"
-          }
-        },
-        $defs: {
-          "builds_APIResponse": builds_APIResponse,
-          "builds_ApiError": builds_ApiError,
-          "builds_EnvironmentVariablesResponse": builds_EnvironmentVariablesResponse,
-          "builds_ErrorResponse": builds_ErrorResponse,
-          "builds_PaginationInfo": builds_PaginationInfo,
-        },
-      },
-    },
-  },
-  {
-    name: "builds_triggers_environmentVariables_upsert",
+    name: "builds_triggers_environmentVariables_edit",
     title: "Set build variables",
     description: "Add or replace build-time variables and secrets without changing unspecified keys.\n\nPATCH /accounts/{account_id}/builds/triggers/{trigger_uuid}/environment_variables",
     inputSchema: {
@@ -273,6 +178,12 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Workers CI Write"
+        ],
+        "x-fern-audiences": [
+          "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-ci.write"
         ]
       },
       responses: {
@@ -296,6 +207,116 @@ export const tools: readonly Tool[] = [
             "$ref": "#/$defs/builds_ErrorResponse"
           },
           "404": {
+            "$ref": "#/$defs/builds_ErrorResponse"
+          }
+        },
+        $defs: {
+          "builds_APIResponse": builds_APIResponse,
+          "builds_ApiError": builds_ApiError,
+          "builds_EnvironmentVariablesResponse": builds_EnvironmentVariablesResponse,
+          "builds_ErrorResponse": builds_ErrorResponse,
+          "builds_PaginationInfo": builds_PaginationInfo,
+        },
+      },
+    },
+  },
+  {
+    name: "builds_triggers_environmentVariables_list",
+    title: "List build variables",
+    description: "List build-time variables configured for a trigger. Secret values are not returned.\n\nGET /accounts/{account_id}/builds/triggers/{trigger_uuid}/environment_variables",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Account identifier.",
+              "type": "string"
+            },
+            "trigger_uuid": {
+              "description": "Trigger UUID.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "trigger_uuid"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path"
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      "allOf": [
+        {
+          "$ref": "#/$defs/builds_APIResponse"
+        },
+        {
+          "properties": {
+            "result": {
+              "$ref": "#/$defs/builds_EnvironmentVariablesResponse"
+            }
+          },
+          "type": "object"
+        }
+      ],
+      $defs: {
+        "builds_APIResponse": builds_APIResponse,
+        "builds_ApiError": builds_ApiError,
+        "builds_EnvironmentVariablesResponse": builds_EnvironmentVariablesResponse,
+        "builds_PaginationInfo": builds_PaginationInfo,
+      },
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true,
+      "title": "List build variables"
+    },
+    [OPERATION]: {
+      method: "GET",
+      path: "/accounts/{account_id}/builds/triggers/{trigger_uuid}/environment_variables",
+      pathOf: encodePath`/accounts/${"account_id"}/builds/triggers/${"trigger_uuid"}/environment_variables`,
+      extensions: {
+        "x-api-token-group": [
+          "Workers Metadata Read-Only",
+          "Workers CI Write",
+          "Workers CI Read"
+        ],
+        "x-fern-audiences": [
+          "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-ci.read",
+          "workers-ci.write",
+          "workers-scripts.metadata_read"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/builds_APIResponse"
+              },
+              {
+                "properties": {
+                  "result": {
+                    "$ref": "#/$defs/builds_EnvironmentVariablesResponse"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "401": {
             "$ref": "#/$defs/builds_ErrorResponse"
           }
         },

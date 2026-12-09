@@ -43,6 +43,7 @@ import {
   workers_binding_kind_vpc_network,
   workers_binding_kind_vpc_service,
   workers_binding_kind_wasm_module,
+  workers_binding_kind_worker_loader,
   workers_binding_kind_workflow,
   workers_bindings,
   workers_cache_options,
@@ -117,6 +118,7 @@ import {
   workers_binding_kind_vpc_network as workers_binding_kind_vpc_network$,
   workers_binding_kind_vpc_service as workers_binding_kind_vpc_service$,
   workers_binding_kind_wasm_module as workers_binding_kind_wasm_module$,
+  workers_binding_kind_worker_loader as workers_binding_kind_worker_loader$,
   workers_binding_kind_workflow as workers_binding_kind_workflow$,
   workers_bindings as workers_bindings$,
   workers_cache_options as workers_cache_options$,
@@ -234,6 +236,7 @@ export const tools: readonly Tool[] = [
         "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network$,
         "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service$,
         "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module$,
+        "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader$,
         "workers_binding_kind_workflow": workers_binding_kind_workflow$,
         "workers_bindings": workers_bindings$,
         "workers_cache_options": workers_cache_options$,
@@ -316,6 +319,7 @@ export const tools: readonly Tool[] = [
         "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
         "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
         "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+        "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
         "workers_binding_kind_workflow": workers_binding_kind_workflow,
         "workers_bindings": workers_bindings,
         "workers_cache_options": workers_cache_options,
@@ -365,7 +369,16 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["multipart/form-data"] },
       extensions: {
         "x-api-token-group": [
-          "Workers Scripts Write"
+          "Workers Scripts Write",
+          "Workers Admin",
+          "Workers Editor",
+          "Workers Namespace Admin",
+          "Workers Namespace Editor"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -437,6 +450,7 @@ export const tools: readonly Tool[] = [
           "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
           "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
           "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+          "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
           "workers_binding_kind_workflow": workers_binding_kind_workflow,
           "workers_bindings": workers_bindings,
           "workers_cache_options": workers_cache_options,
@@ -566,6 +580,7 @@ export const tools: readonly Tool[] = [
         "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
         "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
         "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+        "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
         "workers_binding_kind_workflow": workers_binding_kind_workflow,
         "workers_bindings": workers_bindings,
         "workers_cache_options": workers_cache_options,
@@ -616,7 +631,24 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Workers Tail Read",
           "Workers Scripts Write",
-          "Workers Scripts Read"
+          "Workers Scripts Read",
+          "Workers Admin",
+          "Workers Editor",
+          "Workers Content Read-Only",
+          "Workers Metadata Read-Only",
+          "Workers Namespace Admin",
+          "Workers Namespace Editor",
+          "Workers Namespace Content Read-Only",
+          "Workers Namespace Metadata Read-Only"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-tail.read",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -681,6 +713,7 @@ export const tools: readonly Tool[] = [
           "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
           "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
           "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+          "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
           "workers_binding_kind_workflow": workers_binding_kind_workflow,
           "workers_bindings": workers_bindings,
           "workers_cache_options": workers_cache_options,

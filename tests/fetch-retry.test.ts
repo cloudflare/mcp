@@ -15,7 +15,9 @@ describe('computeRetryDelay', () => {
     baseDelayMs: 1000,
     backoffFactor: 2,
     maxDelayMs: 30_000,
-    jitter: false
+    jitter: false,
+    retryRateLimited: true,
+    retryNetworkErrors: true
   }
 
   it('computes exponential delays without jitter', () => {
@@ -195,6 +197,49 @@ describe('fetchWithRetry', () => {
     )
   })
 
+  it('logs the rate-limit headers of the 429 it gives up on', async () => {
+    server.use(
+      http.get('https://api.example.com/accounts', () =>
+        HttpResponse.json(
+          {},
+          {
+            status: 429,
+            headers: {
+              'Retry-After': '1',
+              Ratelimit: '"default";r=0;t=300',
+              'Ratelimit-Policy': '"default";q=1200;w=300',
+              'cf-ray': '8f1a2b3c4d5e6f70-LHR'
+            }
+          }
+        )
+      )
+    )
+
+    await fetchWithRetry('https://api.example.com/accounts', undefined, {
+      maxRetries: 0,
+      caller: 'api_token_identity_probe'
+    })
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      'fetchWithRetry: failed caller=api_token_identity_probe url=https://api.example.com/accounts after 1 attempts with status 429 retry-after=1 ratelimit="default";r=0;t=300 ratelimit-policy="default";q=1200;w=300 ray=8f1a2b3c4d5e6f70-LHR'
+    )
+  })
+
+  it('returns a 429 at once when the caller waits out rate limits itself', async () => {
+    const api = respondInSequence(TEST_URL, 429, 200)
+
+    const result = await fetchWithRetry(TEST_URL, undefined, {
+      retryRateLimited: false,
+      caller: 'codemode_execute_tool_call'
+    })
+
+    expect(result.status).toBe(429)
+    expect(api.calls()).toBe(1)
+    expect(warnSpy).toHaveBeenCalledWith(
+      'fetchWithRetry: 429 caller=codemode_execute_tool_call url=https://api.example.com/test, not retried here'
+    )
+  })
+
   it('returns last 429 response after exhausting retries', async () => {
     const api = respondInSequence(TEST_URL, 429)
 
@@ -248,6 +293,75 @@ describe('fetchWithRetry', () => {
     ).rejects.toThrow(TypeError)
 
     // 1 initial + 1 retry = 2 total
+    expect(api.calls()).toBe(2)
+  })
+
+  it('does not retry a request its signal aborted, so a timeout is a hard limit', async () => {
+    // sandmich's review of #454: an aborted fetch was retried with backoff, and each retry
+    // failed at once and slept again, so a 10 s timeout took 15.7 s.
+    const api = respondInSequence(TEST_URL, () => new Promise<Response>(() => {}))
+    const started = Date.now()
+
+    const failure = await fetchWithRetry(
+      TEST_URL,
+      { signal: AbortSignal.timeout(50) },
+      {
+        maxRetries: 3,
+        baseDelayMs: 1000,
+        jitter: false
+      }
+    ).catch((error: unknown) => error)
+
+    expect(failure).toBeInstanceOf(DOMException)
+    expect(Date.now() - started).toBeLessThan(900)
+    expect(api.calls()).toBe(1)
+  })
+
+  it('stops waiting after a 429 as soon as the signal aborts, and returns that 429', async () => {
+    // sandmich's review: throwing the abort here turned a known 429 into an anonymous error, so
+    // the caller could no longer say how long to wait.
+    const api = respondInSequence(
+      TEST_URL,
+      new Response('rate limited', { status: 429, headers: { 'retry-after': '5' } })
+    )
+    const controller = new AbortController()
+    const started = Date.now()
+
+    const pending = fetchWithRetry(TEST_URL, { signal: controller.signal }, { maxRetries: 3 })
+    setTimeout(() => controller.abort(new Error('cancelled')), 50)
+    const response = await pending
+
+    expect(response.status).toBe(429)
+    expect(response.headers.get('retry-after')).toBe('5')
+    expect(Date.now() - started).toBeLessThan(900)
+    expect(api.calls()).toBe(1)
+  })
+
+  it('sends a request once and rethrows a network error without retrying, when told the request may have landed', async () => {
+    const api = respondInSequence(TEST_URL, 'network', 200)
+
+    const failure = await fetchWithRetry(
+      TEST_URL,
+      { method: 'POST', body: '{}' },
+      { maxRetries: 3, baseDelayMs: 10, jitter: false, retryNetworkErrors: false }
+    ).catch((error: unknown) => error)
+
+    expect(failure).toBeInstanceOf(TypeError)
+    expect(api.calls()).toBe(1)
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('not retried'))
+  })
+
+  it('does not retry a network error after a 429 retry either, when told the request may have landed', async () => {
+    const api = respondInSequence(TEST_URL, 429, 'network', 200)
+
+    const failure = await fetchWithRetry(
+      TEST_URL,
+      { method: 'POST', body: '{}' },
+      { maxRetries: 3, baseDelayMs: 10, jitter: false, retryNetworkErrors: false }
+    ).catch((error: unknown) => error)
+
+    // The 429 is retried (nothing landed); the network error on the retry is not.
+    expect(failure).toBeInstanceOf(TypeError)
     expect(api.calls()).toBe(2)
   })
 

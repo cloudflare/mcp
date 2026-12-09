@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { CallbackResult, MismatchField, TransportFailureReason } from './callback-outcome'
 
 export const MAX_EVENT_BYTES = 256 * 1024
 export const SUPPORTED_ALERT_TYPES: ReadonlySet<string> = new Set([
@@ -50,7 +51,7 @@ export const AlertArguments = z
       .number()
       .int()
       .min(3600)
-      .max(365 * 86400)
+      .max(365 * 86_400)
       .optional()
       .describe(
         'Instead of afterOccurrences: notify when an issue recurs after this many inactive seconds'
@@ -64,7 +65,7 @@ export const AlertArguments = z
 
 /**
  * Event names this server offers. Unknown names are not invalid parameters;
- * the methods answer them with `-32011 NotFound` (`data.kind: "event"`).
+ * the methods answer them with NotFound (`data.kind: "event"`).
  */
 const EventName = z.string().regex(/^cloudflare\.alert\.[a-z][a-z0-9_]*$/)
 
@@ -169,6 +170,7 @@ const IssueNotificationPayload = AlertPayload.extend({
     .passthrough()
 })
 
+// oxlint-disable-next-line quality/no-known-value-widening -- The notification type comes from the alert catalog at runtime.
 const EventPayloadSchemas: Readonly<Record<string, z.ZodType<NotificationPayload>>> = {
   workers_observability_real_time_issue: IssueNotificationPayload
 }
@@ -179,7 +181,7 @@ const EventPayloadSchemas: Readonly<Record<string, z.ZodType<NotificationPayload
  * `oneOf`/`anyOf`/`not`. ChatGPT drops events whose schema it cannot use.
  * The "at most one trigger" rule is enforced by `AlertArguments` instead.
  */
-function descriptorSchema(schema: z.ZodType): Record<string, unknown> {
+function descriptorSchema(schema: z.ZodType) {
   const { $schema: _dialect, ...rest } = z.toJSONSchema(schema)
   return rest
 }
@@ -220,10 +222,14 @@ export interface BridgeDependencies {
   now(): number
 }
 
-function decodeSecret(secret: string): Uint8Array {
-  if (!secret.startsWith('whsec_')) throw new Error('Invalid signing key prefix')
+function decodeSecret(secret: string): Uint8Array<ArrayBuffer> {
+  if (!secret.startsWith('whsec_')) {
+    throw new Error('Invalid signing key prefix')
+  }
   const encoded = secret.slice(6)
-  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw new Error('Invalid base64 signing key')
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+    throw new Error('Invalid base64 signing key')
+  }
   const decoded = atob(encoded)
   if (btoa(decoded).replace(/=+$/, '') !== encoded.replace(/=+$/, '')) {
     throw new Error('Noncanonical base64 signing key')
@@ -237,7 +243,9 @@ async function digest(value: string): Promise<string> {
 }
 
 function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalJson).join(',')}]`
+  }
   if (value !== null && typeof value === 'object') {
     return `{${Object.entries(value)
       .sort(([left], [right]) => left.localeCompare(right))
@@ -302,10 +310,12 @@ export async function signedHeaders(
   const signatures = await Promise.all(
     secrets.map(async (secret) => {
       const bytes = decodeSecret(secret)
-      if (bytes.length < 24 || bytes.length > 64) throw new Error('Invalid signing key length')
+      if (bytes.length < 24 || bytes.length > 64) {
+        throw new Error('Invalid signing key length')
+      }
       const key = await crypto.subtle.importKey(
         'raw',
-        bytes.buffer as ArrayBuffer,
+        bytes.buffer,
         { name: 'HMAC', hash: 'SHA-256' },
         false,
         ['sign']
@@ -344,15 +354,18 @@ export type CallbackVerification =
   | { readonly _tag: 'verified' }
   | { readonly _tag: 'failed'; readonly reason: CallbackFailureReason }
 
-function transportFailureReason(error: unknown): CallbackFailureReason {
+/** `undefined` for a throw that isn't fetch's: a bug, or a callback URL that no longer parses. */
+export function transportFailureReason(error: unknown): TransportFailureReason | undefined {
   if (
     error instanceof DOMException &&
     (error.name === 'TimeoutError' || error.name === 'AbortError')
-  )
+  ) {
     return 'timeout'
-  const message = error instanceof Error ? error.message.toLowerCase() : ''
-  if (/tls|ssl|certificate/.test(message)) return 'tls_error'
-  return 'connection_refused'
+  }
+  if (!(error instanceof TypeError)) {
+    return undefined
+  }
+  return /tls|ssl|certificate/i.test(error.message) ? 'tls_error' : 'connection_refused'
 }
 
 /**
@@ -370,8 +383,9 @@ export async function verifyCallback(
   webhookFetch: typeof fetch,
   now: number
 ): Promise<CallbackVerification> {
-  if (!CallbackUrl.safeParse(subscription.callbackUrl).success)
+  if (!CallbackUrl.safeParse(subscription.callbackUrl).success) {
     return { _tag: 'failed', reason: 'connection_refused' }
+  }
   const challenge = crypto.randomUUID()
   const body = JSON.stringify({ type: 'verification', challenge })
   let response: Response
@@ -389,12 +403,16 @@ export async function verifyCallback(
       body
     })
   } catch (error) {
-    return { _tag: 'failed', reason: transportFailureReason(error) }
+    return { _tag: 'failed', reason: transportFailureReason(error) ?? 'connection_refused' }
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => {})
-    if (response.status >= 500) return { _tag: 'failed', reason: 'http_5xx' }
-    if (response.status >= 400) return { _tag: 'failed', reason: 'http_4xx' }
+    if (response.status >= 500) {
+      return { _tag: 'failed', reason: 'http_5xx' }
+    }
+    if (response.status >= 400) {
+      return { _tag: 'failed', reason: 'http_4xx' }
+    }
     // A 3xx under manual redirects: the endpoint did not accept the challenge.
     return { _tag: 'failed', reason: 'challenge_failed' }
   }
@@ -405,26 +423,34 @@ export async function verifyCallback(
     return { _tag: 'failed', reason: 'challenge_failed' }
   }
   const result = z.object({ challenge: z.string() }).safeParse(echoed)
-  if (!result.success || !(await constantTimeEqual(challenge, result.data.challenge)))
+  if (!result.success || !(await constantTimeEqual(challenge, result.data.challenge))) {
     return { _tag: 'failed', reason: 'challenge_failed' }
+  }
   return { _tag: 'verified' }
 }
 
 export async function readJson(
   message: Request | Response,
   limit = MAX_EVENT_BYTES
+  // oxlint-disable-next-line quality/no-unknown-returns -- Callers validate the parsed body against their own event schemas.
 ): Promise<unknown> {
-  const reader = message.body?.getReader()
-  if (!reader) throw new Error('Missing JSON body')
+  const reader = (message.body as ReadableStream<Uint8Array> | null)?.getReader()
+  if (!reader) {
+    throw new Error('Missing JSON body')
+  }
   const decoder = new TextDecoder()
   let text = ''
   let size = 0
   try {
     while (true) {
       const part = await reader.read()
-      if (part.done) break
+      if (part.done) {
+        break
+      }
       size += part.value.length
-      if (size > limit) throw new Error('JSON body too large')
+      if (size > limit) {
+        throw new Error('JSON body too large')
+      }
       text += decoder.decode(part.value, { stream: true })
     }
     return JSON.parse(text + decoder.decode())
@@ -434,22 +460,67 @@ export async function readJson(
 }
 
 /** Key names and value types of a JSON value, without the values themselves. */
+// oxlint-disable-next-line quality/no-unknown-returns -- The redacted shape can contain arbitrary nested JSON keys.
 function payloadShape(value: unknown, depth = 0): unknown {
-  if (depth > 4) return '…'
-  if (Array.isArray(value)) return value.length ? [payloadShape(value[0], depth + 1)] : []
-  if (value !== null && typeof value === 'object')
+  if (depth > 4) {
+    // oxlint-disable-next-line quality/no-known-value-widening -- The depth marker is one case of the recursive redacted shape.
+    return '…'
+  }
+  if (Array.isArray(value)) {
+    return value.length ? [payloadShape(value[0], depth + 1)] : []
+  }
+  if (value !== null && typeof value === 'object') {
     return Object.fromEntries(
       Object.entries(value).map(([key, entry]) => [key, payloadShape(entry, depth + 1)])
     )
+  }
   return value === null ? 'null' : typeof value
+}
+
+const DASHED_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const COMPACT_UUID = /^[0-9a-f]{32}$/i
+
+/**
+ * Alerting API responses return 32-char compact hex policy IDs while ANS
+ * webhook payloads deliver the same UUID in dashed 8-4-4-4-12 form.
+ */
+function normalizePolicyId(value: string): string {
+  if (DASHED_UUID.test(value)) {
+    return value.replaceAll('-', '').toLowerCase()
+  }
+  if (COMPACT_UUID.test(value)) {
+    return value.toLowerCase()
+  }
+  return value
+}
+
+function mismatchedField(
+  subscription: Subscription,
+  alert: { account_id?: string; policy_id: string; alert_type: string }
+): MismatchField | undefined {
+  if (alert.account_id !== undefined && alert.account_id !== subscription.accountId) {
+    return 'account_id'
+  }
+  if (normalizePolicyId(alert.policy_id) !== normalizePolicyId(subscription.policyId)) {
+    return 'policy_id'
+  }
+  if (
+    !SUPPORTED_ALERT_TYPES.has(subscription.alertType) ||
+    alert.alert_type !== subscription.alertType
+  ) {
+    return 'alert_type'
+  }
+  return undefined
 }
 
 export async function forwardAnsWebhook(
   request: Request,
   id: string,
   dependencies: BridgeDependencies
-): Promise<Response> {
-  if (request.method !== 'POST') return new Response(null, { status: 405 })
+): Promise<CallbackResult> {
+  if (request.method !== 'POST') {
+    return { outcome: 'method_not_allowed' }
+  }
   const subscription = await dependencies.loadSubscription(id)
   if (
     !subscription ||
@@ -459,25 +530,27 @@ export async function forwardAnsWebhook(
     )) ||
     !subscription.ingressSecret
   ) {
-    return new Response(null, { status: 401 })
+    return { outcome: 'unauthorized' }
   }
   const now = dependencies.now()
   // Access is checked on subscribe and every refresh, with the caller's live
   // credentials. No credential is stored for delivery, so a subscription whose
   // owner lost access lapses at expiry instead.
   if (subscription.expiresAt <= now) {
-    return new Response(null, { status: 204 })
+    return { outcome: 'expired' }
   }
-  const reader = request.body?.getReader()
-  if (!reader) return new Response(null, { status: 400 })
-  const chunks: Uint8Array[] = []
+  const reader = (request.body as ReadableStream<Uint8Array> | null)?.getReader()
+  if (!reader) {
+    return { outcome: 'invalid_payload' }
+  }
+  const chunks: Array<Uint8Array> = []
   let size = 0
   let part = await reader.read()
   while (!part.done) {
     size += part.value.length
     if (size > MAX_EVENT_BYTES) {
       await reader.cancel()
-      return new Response(null, { status: 413 })
+      return { outcome: 'too_large' }
     }
     chunks.push(part.value)
     part = await reader.read()
@@ -493,7 +566,7 @@ export async function forwardAnsWebhook(
   try {
     raw = JSON.parse(input)
   } catch {
-    return new Response(null, { status: 400 })
+    return { outcome: 'invalid_payload' }
   }
   const parsed = (EventPayloadSchemas[subscription.alertType] ?? AlertPayload).safeParse(raw)
   if (!parsed.success) {
@@ -509,21 +582,21 @@ export async function forwardAnsWebhook(
         shape: payloadShape(raw)
       })
     )
-    return new Response(null, { status: 400 })
+    return { outcome: 'invalid_payload' }
   }
   const alert = parsed.data
-  if (
-    !SUPPORTED_ALERT_TYPES.has(subscription.alertType) ||
-    (alert.account_id !== undefined && alert.account_id !== subscription.accountId) ||
-    alert.policy_id !== subscription.policyId ||
-    alert.alert_type !== subscription.alertType
-  ) {
-    return new Response(null, { status: 403 })
+  const mismatch = mismatchedField(subscription, alert)
+  if (mismatch) {
+    return { outcome: 'mismatch', detail: mismatch }
   }
   const occurrenceTime = new Date(alert.ts * 1000)
-  if (!Number.isFinite(occurrenceTime.getTime())) return new Response(null, { status: 400 })
+  if (!Number.isFinite(occurrenceTime.getTime())) {
+    return { outcome: 'invalid_payload' }
+  }
   const identity = await dependencies.eventIdentity(subscription, alert)
-  if (!identity) return new Response(null, { status: 503 })
+  if (!identity) {
+    return { outcome: 'missing_event_id' }
+  }
   const eventId = `evt_${await digest(JSON.stringify([subscription.id, identity]))}`
   const body = JSON.stringify({
     eventId,
@@ -533,8 +606,9 @@ export async function forwardAnsWebhook(
     cursor: null
   })
   if (new TextEncoder().encode(body).length > MAX_EVENT_BYTES) {
-    return new Response(null, { status: 413 })
+    return { outcome: 'too_large' }
   }
+  const startedAt = dependencies.now()
   try {
     CallbackUrl.parse(subscription.callbackUrl)
     const response = await dependencies.webhookFetch(subscription.callbackUrl, {
@@ -545,16 +619,26 @@ export async function forwardAnsWebhook(
       body
     })
     await response.body?.cancel().catch(() => {})
-    if (response.ok) return new Response(null, { status: 204 })
+    const attempt = {
+      subscriberStatus: response.status,
+      latencyMs: dependencies.now() - startedAt
+    }
+    if (response.ok) {
+      return { outcome: 'delivered', ...attempt }
+    }
     // The draft makes 410 and 413 non-retryable for this delivery only; the
     // subscription itself stays active. Acknowledge so ANS does not retry.
     if (response.status === 410 || response.status === 413) {
-      return new Response(null, { status: 204 })
+      return { outcome: 'dropped', ...attempt }
     }
     // Every other non-2xx (including redirects, which are never followed) is
     // retried. ANS owns retries, with backoff and bounded attempts.
-    return new Response(null, { status: 503 })
-  } catch {
-    return new Response(null, { status: 503 })
+    return { outcome: 'subscriber_error', ...attempt }
+  } catch (error) {
+    return {
+      outcome: 'unreachable',
+      detail: transportFailureReason(error) ?? 'other',
+      latencyMs: dependencies.now() - startedAt
+    }
   }
 }

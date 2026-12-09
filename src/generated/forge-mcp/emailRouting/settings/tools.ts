@@ -2,8 +2,13 @@
 /* eslint-disable */
 
 import { OPERATION, type Tool, encodePath } from "../../_/tool.js";
-import { email_api$$response$$single, email_messages } from "../../outputs.js";
 import {
+  email_api$$response$$common,
+  email_api$$response$$single,
+  email_messages,
+} from "../../outputs.js";
+import {
+  email_email_settings_properties,
   email_email_settings_response_single,
   email_settings,
 } from "../outputs.js";
@@ -14,9 +19,9 @@ import { email_update_email_routing_settings_properties } from "./schemas.js";
  */
 export const tools: readonly Tool[] = [
   {
-    name: "emailRouting_settings_apply",
-    title: "Apply Email Routing settings",
-    description: "Apply the provided settings to your Email Routing zone. Omitted settings retain their current values, as with PATCH.\n\nPUT /zones/{zone_id}/email/routing",
+    name: "emailRouting_settings_edit",
+    title: "Update Email Routing settings",
+    description: "Update the settings for your Email Routing zone.\n\nPATCH /zones/{zone_id}/email/routing",
     inputSchema: {
       type: "object",
       properties: {
@@ -49,21 +54,23 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/email_email_settings_response_single",
       $defs: {
+        "email_api-response-common": email_api$$response$$common,
         "email_api-response-single": email_api$$response$$single,
+        "email_email_settings_properties": email_email_settings_properties,
         "email_email_settings_response_single": email_email_settings_response_single,
         "email_messages": email_messages,
         "email_settings": email_settings,
       },
     },
     annotations: {
-      "destructiveHint": true,
-      "idempotentHint": true,
+      "destructiveHint": false,
+      "idempotentHint": false,
       "openWorldHint": true,
       "readOnlyHint": false,
-      "title": "Apply Email Routing settings"
+      "title": "Update Email Routing settings"
     },
     [OPERATION]: {
-      method: "PUT",
+      method: "PATCH",
       path: "/zones/{zone_id}/email/routing",
       pathOf: encodePath`/zones/${"zone_id"}/email/routing`,
       body: { mediaTypes: ["application/json"] },
@@ -81,7 +88,10 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "zone-settings.write"
+        ]
       },
       responses: {
         schemas: {
@@ -91,7 +101,9 @@ export const tools: readonly Tool[] = [
           "403": null
         },
         $defs: {
+          "email_api-response-common": email_api$$response$$common,
           "email_api-response-single": email_api$$response$$single,
+          "email_email_settings_properties": email_email_settings_properties,
           "email_email_settings_response_single": email_email_settings_response_single,
           "email_messages": email_messages,
           "email_settings": email_settings,
@@ -128,7 +140,9 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/email_email_settings_response_single",
       $defs: {
+        "email_api-response-common": email_api$$response$$common,
         "email_api-response-single": email_api$$response$$single,
+        "email_email_settings_properties": email_email_settings_properties,
         "email_email_settings_response_single": email_email_settings_response_single,
         "email_messages": email_messages,
         "email_settings": email_settings,
@@ -160,7 +174,11 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "zone-settings.read",
+          "zone-settings.write"
+        ]
       },
       responses: {
         schemas: {
@@ -170,7 +188,9 @@ export const tools: readonly Tool[] = [
           "403": null
         },
         $defs: {
+          "email_api-response-common": email_api$$response$$common,
           "email_api-response-single": email_api$$response$$single,
+          "email_email_settings_properties": email_email_settings_properties,
           "email_email_settings_response_single": email_email_settings_response_single,
           "email_messages": email_messages,
           "email_settings": email_settings,
@@ -179,9 +199,9 @@ export const tools: readonly Tool[] = [
     },
   },
   {
-    name: "emailRouting_settings_update",
-    title: "Update Email Routing settings",
-    description: "Update the settings for your Email Routing zone.\n\nPATCH /zones/{zone_id}/email/routing",
+    name: "emailRouting_settings_replace",
+    title: "Apply Email Routing settings",
+    description: "Apply the provided settings to your Email Routing zone. Omitted settings retain their current values, as with PATCH.\n\nPUT /zones/{zone_id}/email/routing",
     inputSchema: {
       type: "object",
       properties: {
@@ -214,21 +234,23 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/email_email_settings_response_single",
       $defs: {
+        "email_api-response-common": email_api$$response$$common,
         "email_api-response-single": email_api$$response$$single,
+        "email_email_settings_properties": email_email_settings_properties,
         "email_email_settings_response_single": email_email_settings_response_single,
         "email_messages": email_messages,
         "email_settings": email_settings,
       },
     },
     annotations: {
-      "destructiveHint": false,
-      "idempotentHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
       "openWorldHint": true,
       "readOnlyHint": false,
-      "title": "Update Email Routing settings"
+      "title": "Apply Email Routing settings"
     },
     [OPERATION]: {
-      method: "PATCH",
+      method: "PUT",
       path: "/zones/{zone_id}/email/routing",
       pathOf: encodePath`/zones/${"zone_id"}/email/routing`,
       body: { mediaTypes: ["application/json"] },
@@ -246,7 +268,10 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "zone-settings.write"
+        ]
       },
       responses: {
         schemas: {
@@ -256,7 +281,9 @@ export const tools: readonly Tool[] = [
           "403": null
         },
         $defs: {
+          "email_api-response-common": email_api$$response$$common,
           "email_api-response-single": email_api$$response$$single,
+          "email_email_settings_properties": email_email_settings_properties,
           "email_email_settings_response_single": email_email_settings_response_single,
           "email_messages": email_messages,
           "email_settings": email_settings,

@@ -113,6 +113,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -242,6 +246,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -253,6 +260,188 @@ export const tools: readonly Tool[] = [
               }
             },
             "required": [
+              "uuid"
+            ],
+            "type": "object"
+          },
+          "400": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "result": {
+                "type": "object"
+              },
+              "success": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "result",
+              "success"
+            ],
+            "type": "object"
+          }
+        },
+      },
+    },
+  },
+  {
+    name: "cloudforceOne_threatIntel_events_categories_edit",
+    title: "Update an event category",
+    description: "Updates the given fields of an event category and leaves the other fields unchanged.\n\nPATCH /accounts/{account_id}/cloudforce-one/events/event-categories/by-id/{category_id}",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "body": {
+          "properties": {
+            "killChain": {
+              "type": "number"
+            },
+            "mitreAttack": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "mitreCapec": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "name": {
+              "type": "string"
+            },
+            "shortname": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Account ID.",
+              "type": "string"
+            },
+            "category_id": {
+              "description": "Category UUID.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "category_id"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path"
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      "properties": {
+        "killChain": {
+          "type": "number"
+        },
+        "mitreAttack": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mitreCapec": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "shortname": {
+          "type": "string"
+        },
+        "uuid": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "killChain",
+        "name",
+        "uuid"
+      ],
+      "type": "object",
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Update an event category"
+    },
+    [OPERATION]: {
+      method: "PATCH",
+      path: "/accounts/{account_id}/cloudforce-one/events/event-categories/by-id/{category_id}",
+      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/events/event-categories/by-id/${"category_id"}`,
+      body: { mediaTypes: ["application/json"] },
+      extensions: {
+        "x-api-token-group": [
+          "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "properties": {
+              "killChain": {
+                "type": "number"
+              },
+              "mitreAttack": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "mitreCapec": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              },
+              "shortname": {
+                "type": "string"
+              },
+              "uuid": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "killChain",
+              "name",
               "uuid"
             ],
             "type": "object"
@@ -372,6 +561,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -538,6 +731,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -578,185 +775,6 @@ export const tools: readonly Tool[] = [
               "type": "object"
             },
             "type": "array"
-          },
-          "400": {
-            "properties": {
-              "errors": {
-                "items": {
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "message"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "result": {
-                "type": "object"
-              },
-              "success": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "errors",
-              "result",
-              "success"
-            ],
-            "type": "object"
-          }
-        },
-      },
-    },
-  },
-  {
-    name: "cloudforceOne_threatIntel_events_categories_update",
-    title: "Update an event category",
-    description: "Updates the given fields of an event category and leaves the other fields unchanged.\n\nPATCH /accounts/{account_id}/cloudforce-one/events/event-categories/by-id/{category_id}",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "body": {
-          "properties": {
-            "killChain": {
-              "type": "number"
-            },
-            "mitreAttack": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "mitreCapec": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "name": {
-              "type": "string"
-            },
-            "shortname": {
-              "type": "string"
-            }
-          },
-          "type": "object"
-        },
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "description": "Account ID.",
-              "type": "string"
-            },
-            "category_id": {
-              "description": "Category UUID.",
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id",
-            "category_id"
-          ],
-          "type": "object"
-        }
-      },
-      required: [
-        "path"
-      ],
-      additionalProperties: false,
-    },
-    outputSchema: {
-      "properties": {
-        "killChain": {
-          "type": "number"
-        },
-        "mitreAttack": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "mitreCapec": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "name": {
-          "type": "string"
-        },
-        "shortname": {
-          "type": "string"
-        },
-        "uuid": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "killChain",
-        "name",
-        "uuid"
-      ],
-      "type": "object",
-    },
-    annotations: {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Update an event category"
-    },
-    [OPERATION]: {
-      method: "PATCH",
-      path: "/accounts/{account_id}/cloudforce-one/events/event-categories/by-id/{category_id}",
-      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/events/event-categories/by-id/${"category_id"}`,
-      body: { mediaTypes: ["application/json"] },
-      extensions: {
-        "x-api-token-group": [
-          "Cloudforce One Write"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "properties": {
-              "killChain": {
-                "type": "number"
-              },
-              "mitreAttack": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "mitreCapec": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "name": {
-                "type": "string"
-              },
-              "shortname": {
-                "type": "string"
-              },
-              "uuid": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "killChain",
-              "name",
-              "uuid"
-            ],
-            "type": "object"
           },
           "400": {
             "properties": {

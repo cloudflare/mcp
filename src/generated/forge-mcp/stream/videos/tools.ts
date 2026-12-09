@@ -26,7 +26,6 @@ import {
   stream_videoClipStandard,
   stream_video_copy_request,
   stream_video_update,
-  stream_watermarkAtUpload,
   stream_watermark_at_upload,
 } from "./schemas.js";
 
@@ -67,13 +66,14 @@ export const tools: readonly Tool[] = [
         "stream_allowedOrigins": stream_allowedOrigins$,
         "stream_media_metadata": stream_media_metadata$,
         "stream_videoClipStandard": stream_videoClipStandard,
-        "stream_watermarkAtUpload": stream_watermarkAtUpload,
+        "stream_watermark_at_upload": stream_watermark_at_upload,
       },
     },
     outputSchema: {
       "$ref": "#/$defs/stream_clipResponseSingle",
       $defs: {
         "stream_allowedOrigins": stream_allowedOrigins,
+        "stream_api-response-common": stream_api$$response$$common,
         "stream_api-response-single": stream_api$$response$$single,
         "stream_clipResponseSingle": stream_clipResponseSingle,
         "stream_input": stream_input,
@@ -100,6 +100,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Stream Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "stream.write"
         ]
       },
       responses: {
@@ -113,6 +116,7 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "stream_allowedOrigins": stream_allowedOrigins,
+          "stream_api-response-common": stream_api$$response$$common,
           "stream_api-response-common-failure": stream_api$$response$$common$$failure,
           "stream_api-response-single": stream_api$$response$$single,
           "stream_clipResponseSingle": stream_clipResponseSingle,
@@ -177,6 +181,7 @@ export const tools: readonly Tool[] = [
       "$ref": "#/$defs/stream_video_response_single",
       $defs: {
         "stream_allowedOrigins": stream_allowedOrigins,
+        "stream_api-response-common": stream_api$$response$$common,
         "stream_api-response-single": stream_api$$response$$single,
         "stream_input": stream_input,
         "stream_media_metadata": stream_media_metadata,
@@ -204,6 +209,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Stream Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "stream.write"
         ]
       },
       responses: {
@@ -217,6 +225,7 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "stream_allowedOrigins": stream_allowedOrigins,
+          "stream_api-response-common": stream_api$$response$$common,
           "stream_api-response-common-failure": stream_api$$response$$common$$failure,
           "stream_api-response-single": stream_api$$response$$single,
           "stream_input": stream_input,
@@ -257,7 +266,7 @@ export const tools: readonly Tool[] = [
               "type": "integer"
             },
             "upload-metadata": {
-              "description": "Comma-separated key-value pairs following the TUS protocol specification. Values are Base-64 encoded.\nSupported keys: `name`, `requiresignedurls`, `allowedorigins`, `thumbnailtimestamppct`, `watermark`, `scheduleddeletion`, `maxdurationseconds`.",
+              "description": "Comma-separated key-value pairs following the TUS protocol specification. Values are Base-64 encoded.\nSupported keys: `name`, `requiresignedurls`, `allowedorigins`, `thumbnailtimestamppct`, `watermark`, `scheduleddeletion`, `maxdurationseconds`, `encodingmode`.\n`encodingmode` accepts `default` or `previewFirst`.",
               "type": "string"
             }
           },
@@ -316,6 +325,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Stream Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "stream.write"
         ]
       },
       responses: {
@@ -377,6 +389,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Stream Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "stream.write"
         ]
       },
       responses: {
@@ -437,6 +452,7 @@ export const tools: readonly Tool[] = [
       "$ref": "#/$defs/stream_video_response_single",
       $defs: {
         "stream_allowedOrigins": stream_allowedOrigins,
+        "stream_api-response-common": stream_api$$response$$common,
         "stream_api-response-single": stream_api$$response$$single,
         "stream_input": stream_input,
         "stream_media_metadata": stream_media_metadata,
@@ -471,6 +487,7 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "stream_allowedOrigins": stream_allowedOrigins,
+          "stream_api-response-common": stream_api$$response$$common,
           "stream_api-response-common-failure": stream_api$$response$$common$$failure,
           "stream_api-response-single": stream_api$$response$$single,
           "stream_input": stream_input,
@@ -529,8 +546,16 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/stream/${"identifier"}/embed`,
       extensions: {
         "x-api-token-group": [
+          "Stream Metadata Read",
+          "AI Search Index Engine",
           "Stream Write",
           "Stream Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "stream.metadata_read",
+          "stream.read",
+          "stream.write",
+          "ai-search.index"
         ]
       },
       responses: {
@@ -582,6 +607,7 @@ export const tools: readonly Tool[] = [
       "$ref": "#/$defs/stream_video_response_single",
       $defs: {
         "stream_allowedOrigins": stream_allowedOrigins,
+        "stream_api-response-common": stream_api$$response$$common,
         "stream_api-response-single": stream_api$$response$$single,
         "stream_input": stream_input,
         "stream_media_metadata": stream_media_metadata,
@@ -606,8 +632,16 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/stream/${"identifier"}`,
       extensions: {
         "x-api-token-group": [
+          "Stream Metadata Read",
+          "AI Search Index Engine",
           "Stream Write",
           "Stream Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "stream.metadata_read",
+          "stream.read",
+          "stream.write",
+          "ai-search.index"
         ]
       },
       responses: {
@@ -621,6 +655,7 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "stream_allowedOrigins": stream_allowedOrigins,
+          "stream_api-response-common": stream_api$$response$$common,
           "stream_api-response-common-failure": stream_api$$response$$common$$failure,
           "stream_api-response-single": stream_api$$response$$single,
           "stream_input": stream_input,
@@ -787,8 +822,16 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
+          "Stream Metadata Read",
+          "AI Search Index Engine",
           "Stream Write",
           "Stream Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "stream.metadata_read",
+          "stream.read",
+          "stream.write",
+          "ai-search.index"
         ]
       },
       responses: {

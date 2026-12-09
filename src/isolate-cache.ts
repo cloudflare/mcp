@@ -1,26 +1,22 @@
 import { env } from 'cloudflare:workers'
 import { isolate } from './lib/isolate'
 import type { Tool } from '@modelcontextprotocol/server'
-import type { SpecArtifactName } from './spec-release'
-import {
-  SKILLS_MANIFEST_KEY,
-  SkillsManifest,
-  skillFileKey,
-  type Skill,
-  type SkillFile
-} from './skills/types'
+import bundledPermissions from './generated/spec/permissions.json.txt'
+import bundledProducts from './generated/spec/products.json.txt'
+import { SKILLS_MANIFEST_KEY, SkillsManifest, skillFileKey } from './skills/types'
+import type { Skill, SkillFile } from './skills/types'
 
 /**
- * In-isolate cache for what the forge tools service serves (two of the pinned
- * spec's artifacts, `products.json` and `permissions.json`, and the tool list;
- * `search` runs in the service, so this Worker never loads `spec.json`) and the
- * skills the scheduled handler writes to R2 (the manifest and
- * files).
+ * In-isolate cache for the two spec artifacts this Worker reads,
+ * `products.json` and `permissions.json`, which ship in its bundle; for the
+ * tool list the forge tools service serves (`search` runs in the service, so
+ * this Worker never loads `spec.json`); and for the skills the scheduled
+ * handler writes to R2 (the manifest and files).
  *
  * The MCP worker isolate stays warm across requests, so without this every
- * call re-read them. The spec changes only with a deploy and the skills at
- * most every six hours, so a short TTL keeps a warm isolate from serving stale
- * data for long after an update while still absorbing nearly all reads.
+ * call re-read them. The spec changes only with a deploy, so its artifacts are
+ * parsed once per isolate. The tool list and the skills are loaded over I/O
+ * and reloaded hourly.
  */
 
 const TTL_MS = 60 * 60 * 1000 // 1 hour
@@ -30,21 +26,27 @@ function artifact<T>(load: () => Promise<T>) {
   return isolate.value(load, { ttlMs: TTL_MS })
 }
 
-/** Reads one of the pinned spec's artifacts as text. */
-export type SpecArtifactSource = (name: SpecArtifactName) => Promise<string>
-
-/** The forge tools service, which ships the artifacts with the generated tools. */
-const serviceSource: SpecArtifactSource = async (name) =>
-  new Response(await env.FORGE_TOOLS.specArtifact(name)).text()
-
-let specArtifactSource: SpecArtifactSource = serviceSource
+/** The text of the spec artifacts this Worker reads. */
+export interface SpecArtifacts {
+  readonly products: string
+  readonly permissions: string
+}
 
 /**
- * Reads the spec artifacts from `source`, or from the forge tools service again
- * without one, and empties the cache. For tests, which serve fixtures.
+ * The pinned spec's artifacts, which `scripts/generate-tools.ts` writes
+ * with the generated tools. They are text modules, so bundling them costs a
+ * string until something reads them.
  */
-export function setSpecArtifactSource(source?: SpecArtifactSource): void {
-  specArtifactSource = source ?? serviceSource
+const BUNDLED: SpecArtifacts = { products: bundledProducts, permissions: bundledPermissions }
+
+let specArtifacts = BUNDLED
+
+/**
+ * Reads the spec artifacts from `artifacts`, or from the bundle again without
+ * them, and empties the cache. For tests, which serve fixtures.
+ */
+export function setSpecArtifacts(artifacts?: SpecArtifacts): void {
+  specArtifacts = artifacts ?? BUNDLED
   isolate.resetAll()
 }
 
@@ -54,25 +56,30 @@ export function setSpecArtifactSource(source?: SpecArtifactSource): void {
  * is enough. Operations without permissions are listed too, so a request
  * still finds its template.
  */
-export type PermissionPaths = Record<string, Record<string, { 'x-api-token-group'?: string[] }>>
+export type PermissionPaths = Record<
+  string,
+  Record<string, { 'x-api-token-group'?: Array<string> }>
+>
 
-const permissionPaths = artifact(
-  async (): Promise<PermissionPaths> =>
-    JSON.parse(await specArtifactSource('permissions.json')) as PermissionPaths
+const permissionPaths = isolate.lazy(
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The pinned release ships this generated JSON shape.
+  (): PermissionPaths => JSON.parse(specArtifacts.permissions) as PermissionPaths
 )
 
 /** Every operation's accepted permissions, for explaining a refused `execute` request. */
-export function getPermissionPaths(): Promise<PermissionPaths> {
-  return permissionPaths.get()
+export function getPermissionPaths(): PermissionPaths {
+  return permissionPaths()
 }
 
 const forgeToolList = artifact(
-  async (): Promise<Tool[]> => JSON.parse(await env.FORGE_TOOLS.listJson()) as Tool[]
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The pinned release ships this generated JSON shape.
+  async (): Promise<Array<Tool>> => JSON.parse(await env.FORGE_TOOLS.listJson()) as Array<Tool>
 )
 
 const forgeToolListWithOutput = artifact(
-  async (): Promise<Tool[]> =>
-    JSON.parse(await env.FORGE_TOOLS.listJson({ outputSchema: true })) as Tool[]
+  async (): Promise<Array<Tool>> =>
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The pinned release ships this generated JSON shape.
+    JSON.parse(await env.FORGE_TOOLS.listJson({ outputSchema: true })) as Array<Tool>
 )
 
 /**
@@ -84,22 +91,23 @@ const forgeToolListWithOutput = artifact(
  * @param outputSchema - Include each tool's generated output schema, a
  *   separate listing that is loaded only when asked for.
  */
-export function getForgeToolList({ outputSchema = false } = {}): Promise<Tool[]> {
+export function getForgeToolList({ outputSchema = false } = {}): Promise<Array<Tool>> {
   return outputSchema ? forgeToolListWithOutput.get() : forgeToolList.get()
 }
 
-const products = artifact(
-  async (): Promise<string[]> => JSON.parse(await specArtifactSource('products.json')) as string[]
+const products = isolate.lazy(
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The pinned release ships this generated JSON shape.
+  (): Array<string> => JSON.parse(specArtifacts.products) as Array<string>
 )
 
 /** The product list backing the `search` tool description. */
-export function getProducts(): Promise<string[]> {
-  return products.get()
+export function getProducts(): Array<string> {
+  return products()
 }
 
 /** The synced skills, indexed for `skills/get` and `resources/read`. */
 export interface SkillsIndex {
-  readonly skills: readonly Skill[]
+  readonly skills: ReadonlyArray<Skill>
   readonly skillsByUri: ReadonlyMap<string, Skill>
   readonly filesByUri: ReadonlyMap<string, SkillFile>
 }
@@ -141,7 +149,9 @@ const skillFileBytes = isolate.map<string, Uint8Array>({
 export async function readSkillFile(file: SkillFile): Promise<Uint8Array> {
   const key = skillFileKey(file.digest)
   const hit = skillFileBytes.get(key)
-  if (hit) return hit
+  if (hit) {
+    return hit
+  }
 
   const object = await env.SPEC_BUCKET.get(key)
   if (!object) {

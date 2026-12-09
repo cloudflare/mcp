@@ -3,14 +3,17 @@
 
 import { OPERATION, type Tool, encodePath } from "../../../_/tool.js";
 import {
-  dlp_api$$response$$common$$failure,
-  dlp_messages,
-} from "../../outputs.js";
-import {
-  dlp_api$$response$$collection,
-  dlp_api$$response$$common,
+  risk$$scoring_ResultInfo,
+  risk$$scoring_api$$response$$common,
+  risk$$scoring_api$$response$$common$$failure,
+  risk$$scoring_api$$response$$single,
+  risk$$scoring_messages,
 } from "../outputs.js";
-import { dlp_RiskSummary, dlp_UserRiskInfo } from "./outputs.js";
+import {
+  risk$$scoring_RiskSummary,
+  risk$$scoring_RiskSummaryResponse,
+  risk$$scoring_UserRiskInfo,
+} from "./outputs.js";
 
 /**
  * The tools of `zeroTrust.riskScoring.summary`.
@@ -19,7 +22,7 @@ export const tools: readonly Tool[] = [
   {
     name: "zeroTrust_riskScoring_summary_get",
     title: "Get risk score info for all users in the account",
-    description: "Gets an aggregate summary of risk scores across the account, including distribution and trends.\n\nGET /accounts/{account_id}/zt_risk_scoring/summary",
+    description: "Gets the users in an account that have risk events, with the highest risk level, the event\ncount, and the time of the last event for each user. The server reads risk events from at most\n180 days before the current time, and after the last reset of each user.\nReturns 404 when the request reaches a server outside of the configured region of the account.\n\nGET /accounts/{account_id}/zt_risk_scoring/summary",
     inputSchema: {
       type: "object",
       properties: {
@@ -27,12 +30,48 @@ export const tools: readonly Tool[] = [
           "additionalProperties": false,
           "properties": {
             "account_id": {
+              "description": "Cloudflare account tag.",
               "type": "string"
             }
           },
           "required": [
             "account_id"
           ],
+          "type": "object"
+        },
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "direction": {
+              "default": "desc",
+              "description": "Sort direction.",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            },
+            "order_by": {
+              "default": "last_event",
+              "description": "Field to sort the users by.",
+              "enum": [
+                "last_event",
+                "event_count",
+                "max_risk_level"
+              ],
+              "type": "string"
+            },
+            "page": {
+              "default": 1,
+              "description": "Page number, starting at 1.",
+              "type": "integer"
+            },
+            "per_page": {
+              "default": 25,
+              "description": "Number of results per page. The server uses 100 for a larger value.",
+              "type": "integer"
+            }
+          },
           "type": "object"
         }
       },
@@ -42,25 +81,15 @@ export const tools: readonly Tool[] = [
       additionalProperties: false,
     },
     outputSchema: {
-      "allOf": [
-        {
-          "$ref": "#/$defs/dlp_api-response-collection"
-        },
-        {
-          "properties": {
-            "result": {
-              "$ref": "#/$defs/dlp_RiskSummary"
-            }
-          },
-          "type": "object"
-        }
-      ],
+      "$ref": "#/$defs/risk-scoring_RiskSummaryResponse",
       $defs: {
-        "dlp_RiskSummary": dlp_RiskSummary,
-        "dlp_UserRiskInfo": dlp_UserRiskInfo,
-        "dlp_api-response-collection": dlp_api$$response$$collection,
-        "dlp_api-response-common": dlp_api$$response$$common,
-        "dlp_messages": dlp_messages,
+        "risk-scoring_ResultInfo": risk$$scoring_ResultInfo,
+        "risk-scoring_RiskSummary": risk$$scoring_RiskSummary,
+        "risk-scoring_RiskSummaryResponse": risk$$scoring_RiskSummaryResponse,
+        "risk-scoring_UserRiskInfo": risk$$scoring_UserRiskInfo,
+        "risk-scoring_api-response-common": risk$$scoring_api$$response$$common,
+        "risk-scoring_api-response-single": risk$$scoring_api$$response$$single,
+        "risk-scoring_messages": risk$$scoring_messages,
       },
     },
     annotations: {
@@ -74,39 +103,38 @@ export const tools: readonly Tool[] = [
       method: "GET",
       path: "/accounts/{account_id}/zt_risk_scoring/summary",
       pathOf: encodePath`/accounts/${"account_id"}/zt_risk_scoring/summary`,
+      query: [
+        { name: "page", explode: true },
+        { name: "per_page", explode: true },
+        { name: "order_by", explode: true },
+        { name: "direction", explode: true },
+      ],
       extensions: {
         "x-api-token-group": [
           "Zero Trust: PII Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams-pii.read"
         ]
       },
       responses: {
         schemas: {
           "200": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/dlp_api-response-collection"
-              },
-              {
-                "properties": {
-                  "result": {
-                    "$ref": "#/$defs/dlp_RiskSummary"
-                  }
-                },
-                "type": "object"
-              }
-            ]
+            "$ref": "#/$defs/risk-scoring_RiskSummaryResponse"
           },
           "4XX": {
-            "$ref": "#/$defs/dlp_api-response-common-failure"
+            "$ref": "#/$defs/risk-scoring_api-response-common-failure"
           }
         },
         $defs: {
-          "dlp_RiskSummary": dlp_RiskSummary,
-          "dlp_UserRiskInfo": dlp_UserRiskInfo,
-          "dlp_api-response-collection": dlp_api$$response$$collection,
-          "dlp_api-response-common": dlp_api$$response$$common,
-          "dlp_api-response-common-failure": dlp_api$$response$$common$$failure,
-          "dlp_messages": dlp_messages,
+          "risk-scoring_ResultInfo": risk$$scoring_ResultInfo,
+          "risk-scoring_RiskSummary": risk$$scoring_RiskSummary,
+          "risk-scoring_RiskSummaryResponse": risk$$scoring_RiskSummaryResponse,
+          "risk-scoring_UserRiskInfo": risk$$scoring_UserRiskInfo,
+          "risk-scoring_api-response-common": risk$$scoring_api$$response$$common,
+          "risk-scoring_api-response-common-failure": risk$$scoring_api$$response$$common$$failure,
+          "risk-scoring_api-response-single": risk$$scoring_api$$response$$single,
+          "risk-scoring_messages": risk$$scoring_messages,
         },
       },
     },

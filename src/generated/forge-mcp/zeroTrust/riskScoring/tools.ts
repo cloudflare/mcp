@@ -3,16 +3,16 @@
 
 import { OPERATION, type Tool, encodePath } from "../../_/tool.js";
 import {
-  dlp_Empty,
-  dlp_api$$response$$common$$failure,
-  dlp_api$$response$$single,
-  dlp_messages,
-} from "../outputs.js";
-import {
-  dlp_RiskEvent,
-  dlp_RiskEvents,
-  dlp_api$$response$$collection,
-  dlp_api$$response$$common,
+  risk$$scoring_Empty,
+  risk$$scoring_EmptyResponse,
+  risk$$scoring_ResultInfo,
+  risk$$scoring_RiskEvent,
+  risk$$scoring_RiskEvents,
+  risk$$scoring_RiskEventsResponse,
+  risk$$scoring_api$$response$$common,
+  risk$$scoring_api$$response$$common$$failure,
+  risk$$scoring_api$$response$$single,
+  risk$$scoring_messages,
 } from "./outputs.js";
 
 /**
@@ -22,7 +22,7 @@ export const tools: readonly Tool[] = [
   {
     name: "zeroTrust_riskScoring_get",
     title: "Get risk event/score information for a specific user",
-    description: "Retrieves the detailed risk score breakdown for a specific user, including contributing factors.\n\nGET /accounts/{account_id}/zt_risk_scoring/{user_id}",
+    description: "Gets the risk level, the last reset time, and the risk events of one user. The server reads\nrisk events from at most 180 days before the current time, and after the last reset of the user.\nReturns 404 when the request reaches a server outside of the configured region of the account.\n\nGET /accounts/{account_id}/zt_risk_scoring/{user_id}",
     inputSchema: {
       type: "object",
       properties: {
@@ -30,9 +30,11 @@ export const tools: readonly Tool[] = [
           "additionalProperties": false,
           "properties": {
             "account_id": {
+              "description": "Cloudflare account tag.",
               "type": "string"
             },
             "user_id": {
+              "description": "User ID (UUID v4).",
               "format": "uuid",
               "type": "string"
             }
@@ -42,6 +44,48 @@ export const tools: readonly Tool[] = [
             "user_id"
           ],
           "type": "object"
+        },
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "direction": {
+              "default": "desc",
+              "description": "Sort direction.",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            },
+            "order_by": {
+              "default": "timestamp",
+              "description": "Field to sort the events by.",
+              "enum": [
+                "timestamp",
+                "risk_level"
+              ],
+              "type": "string"
+            },
+            "page": {
+              "default": 1,
+              "description": "Page number, starting at 1.",
+              "type": "integer"
+            },
+            "per_page": {
+              "default": 25,
+              "description": "Number of results per page. The server uses 100 for a larger value.",
+              "type": "integer"
+            },
+            "time_zone": {
+              "description": "IANA time zone name. The server validates the value. The value does not change the response.",
+              "type": "string"
+            },
+            "timestamp.between": {
+              "description": "Time range as <start_seconds>:<end_seconds> in Unix epoch seconds. The start must be before\nthe end.",
+              "type": "string"
+            }
+          },
+          "type": "object"
         }
       },
       required: [
@@ -50,25 +94,15 @@ export const tools: readonly Tool[] = [
       additionalProperties: false,
     },
     outputSchema: {
-      "allOf": [
-        {
-          "$ref": "#/$defs/dlp_api-response-collection"
-        },
-        {
-          "properties": {
-            "result": {
-              "$ref": "#/$defs/dlp_RiskEvents"
-            }
-          },
-          "type": "object"
-        }
-      ],
+      "$ref": "#/$defs/risk-scoring_RiskEventsResponse",
       $defs: {
-        "dlp_RiskEvent": dlp_RiskEvent,
-        "dlp_RiskEvents": dlp_RiskEvents,
-        "dlp_api-response-collection": dlp_api$$response$$collection,
-        "dlp_api-response-common": dlp_api$$response$$common,
-        "dlp_messages": dlp_messages,
+        "risk-scoring_ResultInfo": risk$$scoring_ResultInfo,
+        "risk-scoring_RiskEvent": risk$$scoring_RiskEvent,
+        "risk-scoring_RiskEvents": risk$$scoring_RiskEvents,
+        "risk-scoring_RiskEventsResponse": risk$$scoring_RiskEventsResponse,
+        "risk-scoring_api-response-common": risk$$scoring_api$$response$$common,
+        "risk-scoring_api-response-single": risk$$scoring_api$$response$$single,
+        "risk-scoring_messages": risk$$scoring_messages,
       },
     },
     annotations: {
@@ -82,39 +116,40 @@ export const tools: readonly Tool[] = [
       method: "GET",
       path: "/accounts/{account_id}/zt_risk_scoring/{user_id}",
       pathOf: encodePath`/accounts/${"account_id"}/zt_risk_scoring/${"user_id"}`,
+      query: [
+        { name: "timestamp.between", explode: true },
+        { name: "time_zone", explode: true },
+        { name: "page", explode: true },
+        { name: "per_page", explode: true },
+        { name: "order_by", explode: true },
+        { name: "direction", explode: true },
+      ],
       extensions: {
         "x-api-token-group": [
           "Zero Trust: PII Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams-pii.read"
         ]
       },
       responses: {
         schemas: {
           "200": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/dlp_api-response-collection"
-              },
-              {
-                "properties": {
-                  "result": {
-                    "$ref": "#/$defs/dlp_RiskEvents"
-                  }
-                },
-                "type": "object"
-              }
-            ]
+            "$ref": "#/$defs/risk-scoring_RiskEventsResponse"
           },
           "4XX": {
-            "$ref": "#/$defs/dlp_api-response-common-failure"
+            "$ref": "#/$defs/risk-scoring_api-response-common-failure"
           }
         },
         $defs: {
-          "dlp_RiskEvent": dlp_RiskEvent,
-          "dlp_RiskEvents": dlp_RiskEvents,
-          "dlp_api-response-collection": dlp_api$$response$$collection,
-          "dlp_api-response-common": dlp_api$$response$$common,
-          "dlp_api-response-common-failure": dlp_api$$response$$common$$failure,
-          "dlp_messages": dlp_messages,
+          "risk-scoring_ResultInfo": risk$$scoring_ResultInfo,
+          "risk-scoring_RiskEvent": risk$$scoring_RiskEvent,
+          "risk-scoring_RiskEvents": risk$$scoring_RiskEvents,
+          "risk-scoring_RiskEventsResponse": risk$$scoring_RiskEventsResponse,
+          "risk-scoring_api-response-common": risk$$scoring_api$$response$$common,
+          "risk-scoring_api-response-common-failure": risk$$scoring_api$$response$$common$$failure,
+          "risk-scoring_api-response-single": risk$$scoring_api$$response$$single,
+          "risk-scoring_messages": risk$$scoring_messages,
         },
       },
     },
@@ -122,7 +157,7 @@ export const tools: readonly Tool[] = [
   {
     name: "zeroTrust_riskScoring_reset",
     title: "Clear the risk score for a particular user",
-    description: "Resets risk scores for specified users, clearing their accumulated risk history.\n\nConfirm with the user before calling this tool. This operation wipes risk-scoring history.\n\nPOST /accounts/{account_id}/zt_risk_scoring/{user_id}/reset",
+    description: "Resets the risk score of one user. Risk events before the reset do not count toward the score\nof the user.\n\nConfirm with the user before calling this tool. This operation wipes risk-scoring history.\n\nPOST /accounts/{account_id}/zt_risk_scoring/{user_id}/reset",
     inputSchema: {
       type: "object",
       properties: {
@@ -130,9 +165,11 @@ export const tools: readonly Tool[] = [
           "additionalProperties": false,
           "properties": {
             "account_id": {
+              "description": "Cloudflare account tag.",
               "type": "string"
             },
             "user_id": {
+              "description": "User ID (UUID v4).",
               "format": "uuid",
               "type": "string"
             }
@@ -150,23 +187,13 @@ export const tools: readonly Tool[] = [
       additionalProperties: false,
     },
     outputSchema: {
-      "allOf": [
-        {
-          "$ref": "#/$defs/dlp_api-response-single"
-        },
-        {
-          "properties": {
-            "result": {
-              "$ref": "#/$defs/dlp_Empty"
-            }
-          },
-          "type": "object"
-        }
-      ],
+      "$ref": "#/$defs/risk-scoring_EmptyResponse",
       $defs: {
-        "dlp_Empty": dlp_Empty,
-        "dlp_api-response-single": dlp_api$$response$$single,
-        "dlp_messages": dlp_messages,
+        "risk-scoring_Empty": risk$$scoring_Empty,
+        "risk-scoring_EmptyResponse": risk$$scoring_EmptyResponse,
+        "risk-scoring_api-response-common": risk$$scoring_api$$response$$common,
+        "risk-scoring_api-response-single": risk$$scoring_api$$response$$single,
+        "risk-scoring_messages": risk$$scoring_messages,
       },
     },
     annotations: {
@@ -183,34 +210,27 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Zero Trust Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams.write"
         ]
       },
       responses: {
         schemas: {
           "200": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/dlp_api-response-single"
-              },
-              {
-                "properties": {
-                  "result": {
-                    "$ref": "#/$defs/dlp_Empty"
-                  }
-                },
-                "type": "object"
-              }
-            ]
+            "$ref": "#/$defs/risk-scoring_EmptyResponse"
           },
           "4XX": {
-            "$ref": "#/$defs/dlp_api-response-common-failure"
+            "$ref": "#/$defs/risk-scoring_api-response-common-failure"
           }
         },
         $defs: {
-          "dlp_Empty": dlp_Empty,
-          "dlp_api-response-common-failure": dlp_api$$response$$common$$failure,
-          "dlp_api-response-single": dlp_api$$response$$single,
-          "dlp_messages": dlp_messages,
+          "risk-scoring_Empty": risk$$scoring_Empty,
+          "risk-scoring_EmptyResponse": risk$$scoring_EmptyResponse,
+          "risk-scoring_api-response-common": risk$$scoring_api$$response$$common,
+          "risk-scoring_api-response-common-failure": risk$$scoring_api$$response$$common$$failure,
+          "risk-scoring_api-response-single": risk$$scoring_api$$response$$single,
+          "risk-scoring_messages": risk$$scoring_messages,
         },
       },
     },

@@ -429,6 +429,8 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
+          "AI Search Index Engine",
+          "Auto Rag Write Run Engine",
           "AI Gateway Write"
         ],
         "x-cfPermissionsRequired": {
@@ -441,7 +443,12 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "aig.write",
+          "ai-search.index",
+          "rag.run"
+        ]
       },
       responses: {
         schemas: {
@@ -869,6 +876,22 @@ export const tools: readonly Tool[] = [
             "id"
           ],
           "type": "object"
+        },
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "page": {
+              "default": 1,
+              "description": "Page number",
+              "type": "integer"
+            },
+            "per_page": {
+              "default": 20,
+              "description": "Number of deployments per page",
+              "type": "integer"
+            }
+          },
+          "type": "object"
         }
       },
       required: [
@@ -945,8 +968,15 @@ export const tools: readonly Tool[] = [
       method: "GET",
       path: "/accounts/{account_id}/ai-gateway/gateways/{gateway_id}/routes/{id}/deployments",
       pathOf: encodePath`/accounts/${"account_id"}/ai-gateway/gateways/${"gateway_id"}/routes/${"id"}/deployments`,
+      query: [
+        { name: "page", explode: true },
+        { name: "per_page", explode: true },
+      ],
       extensions: {
         "x-api-token-group": [
+          "AI Gateway Metadata Read",
+          "AI Search Index Engine",
+          "Auto Rag Write Run Engine",
           "AI Gateway Write",
           "AI Gateway Read"
         ],
@@ -960,7 +990,14 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "aig.metadata_read",
+          "aig.read",
+          "aig.write",
+          "ai-search.index",
+          "rag.run"
+        ]
       },
       responses: {
         schemas: {

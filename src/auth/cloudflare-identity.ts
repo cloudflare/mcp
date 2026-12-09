@@ -11,7 +11,7 @@ import {
 } from './types'
 import { OAuthError } from './workers-oauth-utils'
 
-const env = cloudflareEnv as Env
+const env = cloudflareEnv
 const API_TOKEN_IDENTITY_CALLER = 'api_token_identity_probe'
 const OAUTH_IDENTITY_CALLER = 'oauth_callback_identity_probe'
 /**
@@ -21,6 +21,7 @@ const OAUTH_IDENTITY_CALLER = 'oauth_callback_identity_probe'
  * limited. The OAuth callback probes once while a person waits to sign in, so a short
  * retry there still helps.
  */
+// oxlint-disable-next-line quality/no-known-value-widening -- The retry table is keyed by whichever caller string is supplied.
 const PROBE_RETRY_OPTIONS: Record<string, { maxRetries: number }> = {
   [API_TOKEN_IDENTITY_CALLER]: { maxRetries: 0 }
 }
@@ -71,10 +72,26 @@ const AccountsResponseSchema = z.object({
     .optional()
 })
 
-function retryAfterHeaders(...responses: Response[]): Record<string, string> {
-  const limited = responses.find((response) => response.status === 429)
-  const waitMs = limited ? serverRetryDelayMs(limited.headers) : undefined
-  return { 'Retry-After': waitMs === undefined ? '30' : String(Math.ceil(waitMs / 1000)) }
+/** The wait for a client when Cloudflare gives none. */
+const DEFAULT_RETRY_AFTER_SECONDS = 30
+
+/**
+ * The `Retry-After` for rate-limited probes: the longest wait any of them gives.
+ *
+ * Measured in production: about a third of rate-limited probes carry the API
+ * gateway's `Retry-After: 1` with `Ratelimit: "default";r=0;t=300`, and the rest
+ * carry no rate-limit header at all, from something in front of the gateway.
+ * When `/user` and `/accounts` are both refused, either may be the one with the
+ * wait, so every refused response is read, not only the first.
+ */
+function retryAfterHeaders(...responses: Array<Response>) {
+  const waits = responses
+    .filter((response) => response.status === 429)
+    .map((response) => serverRetryDelayMs(response.headers))
+    .filter((waitMs) => waitMs !== undefined)
+  const seconds =
+    waits.length === 0 ? DEFAULT_RETRY_AFTER_SECONDS : Math.ceil(Math.max(...waits) / 1000)
+  return { 'Retry-After': String(seconds) }
 }
 
 /**
@@ -86,12 +103,43 @@ function retryAfterHeaders(...responses: Response[]): Record<string, string> {
 const INVALID_CREDENTIAL_MESSAGE = /^invalid access token$/i
 
 const CloudflareErrorsSchema = z.object({
-  errors: z.array(z.object({ message: z.string() })).optional()
+  errors: z.array(z.object({ code: z.number().optional(), message: z.string() })).optional()
 })
+
+/**
+ * The error code of the 429 Cloudflare gives a credential that has failed
+ * authentication too often: `10502: Too many authentication failures`.
+ *
+ * Measured against the API: a well-formed token Cloudflare doesn't recognise is
+ * answered `403 9109: Invalid access token` five times in a minute and with this
+ * 429 after that, with no `Retry-After` and no `Ratelimit` header. It counts
+ * failures of that token, so it is a verdict on the credential, not a limit on
+ * a working one. About two thirds of the rate-limited probes in production were
+ * this: clients calling again and again with a token that had stopped working.
+ */
+const TOO_MANY_AUTH_FAILURES_CODE = 10_502
+
+/** Whether a 429 refuses the credential for repeated authentication failures. */
+async function rejectsCredentialForFailures(response: Response): Promise<boolean> {
+  if (response.status !== 429) {
+    return false
+  }
+  try {
+    const parsed = CloudflareErrorsSchema.safeParse(await response.clone().json())
+    return (
+      parsed.success &&
+      (parsed.data.errors ?? []).some((error) => error.code === TOO_MANY_AUTH_FAILURES_CODE)
+    )
+  } catch {
+    return false
+  }
+}
 
 /** Whether Cloudflare refused the credential itself, rather than a permission it lacks. */
 async function rejectsCredential(response: Response): Promise<boolean> {
-  if (response.status !== 401 && response.status !== 403) return false
+  if (response.status !== 401 && response.status !== 403) {
+    return false
+  }
   try {
     const parsed = CloudflareErrorsSchema.safeParse(await response.clone().json())
     return (
@@ -110,11 +158,19 @@ async function rejectsCredential(response: Response): Promise<boolean> {
  * requires 401 for invalid or expired tokens and reserves 403 with
  * `insufficient_scope` for a valid token that lacks scope.
  */
-async function identityProbeError(...responses: [Response, ...Response[]]): Promise<OAuthError> {
+async function identityProbeError(
+  ...responses: [Response, ...Array<Response>]
+): Promise<OAuthError> {
   const statuses = responses.map((response) => response.status)
 
   if (statuses.some((status) => status >= 500)) {
     return new OAuthError('server_error', 'Cloudflare API is temporarily unavailable', 502)
+  }
+  // A 429 for repeated authentication failures says the token is bad. Answering it as a
+  // rate limit told clients to try again later, which they did, for ever.
+  const failedTooOften = await Promise.all(responses.map(rejectsCredentialForFailures))
+  if (failedTooOften.includes(true)) {
+    return new OAuthError('invalid_token', 'Access token is invalid or expired', 401)
   }
   if (statuses.includes(429)) {
     return new OAuthError(
@@ -174,7 +230,9 @@ function fetchAccounts(
 async function parseUser(response: Response): Promise<CloudflareUserIdentity['user'] | null> {
   try {
     const parsed = UserResponseSchema.safeParse(await response.json())
-    if (parsed.success && parsed.data.success && parsed.data.result) return parsed.data.result
+    if (parsed.success && parsed.data.success && parsed.data.result) {
+      return parsed.data.result
+    }
     if (!parsed.success) {
       console.error('Cloudflare API /user payload did not match expected shape', parsed.error)
     }
@@ -191,7 +249,9 @@ async function parseAccounts(response: Response): Promise<AccountPage> {
       console.error('Cloudflare API /accounts payload did not match expected shape', parsed.error)
       return { accounts: [] }
     }
-    if (!parsed.data.success || !parsed.data.result) return { accounts: [] }
+    if (!parsed.data.success || !parsed.data.result) {
+      return { accounts: [] }
+    }
 
     const accounts = parsed.data.result
     const reported = parsed.data.result_info?.total_count
@@ -243,7 +303,9 @@ async function resolveAccountCredential(
   // One minimum-size page is enough to prove whether an account-owned token
   // resolves to exactly one account without fetching the larger user page.
   const accountsResponse = await fetchAccounts(accessToken, caller, ACCOUNT_TOKEN_PROBE_PAGE_SIZE)
-  if (!accountsResponse.ok) throw await identityProbeError(accountsResponse)
+  if (!accountsResponse.ok) {
+    throw await identityProbeError(accountsResponse)
+  }
   return accountIdentity(await parseAccounts(accountsResponse))
 }
 
@@ -279,7 +341,9 @@ async function resolveLegacyCredential(
     fetchAccounts(accessToken, caller)
   ])
   if (!accountsResponse.ok) {
-    if (!userResponse.ok) throw await identityProbeError(userResponse, accountsResponse)
+    if (!userResponse.ok) {
+      throw await identityProbeError(userResponse, accountsResponse)
+    }
     throw await identityProbeError(accountsResponse)
   }
 
@@ -287,10 +351,14 @@ async function resolveLegacyCredential(
     userResponse.ok ? parseUser(userResponse) : Promise.resolve(null),
     accountsResponse.ok ? parseAccounts(accountsResponse) : Promise.resolve({ accounts: [] })
   ])
-  if (user) return userIdentity(user, accounts)
+  if (user) {
+    return userIdentity(user, accounts)
+  }
 
   // A transient /user failure cannot prove account ownership.
-  if (!userResponse.ok && userResponse.status >= 429) throw await identityProbeError(userResponse)
+  if (!userResponse.ok && userResponse.status >= 429) {
+    throw await identityProbeError(userResponse)
+  }
   return accountIdentity(accounts)
 }
 

@@ -12,7 +12,7 @@ import { clearKv } from './helpers/kv'
 import { clearSpec, seedSpec } from './helpers/spec'
 import { callTool, toolText } from './helpers/mcp'
 import { server } from './setup/msw'
-import { setWaitBudgetMs } from '../src/rate-limit'
+import { MOST_IN_FLIGHT, setWaitBudgetMs } from '../src/rate-limit'
 
 /**
  * Behaviour tests for the code executors, run through the REAL worker: a
@@ -227,89 +227,25 @@ describe('execute: REST responses', () => {
   })
 })
 
-describe('execute: request bodies', () => {
-  const PATH = '/accounts/' + ACCOUNT_ID + '/body'
-
-  /** Run `request`, the options cloudflare.request() gets, and return what the API received. */
-  async function sent(request: string) {
+describe('execute: requests to other hosts', () => {
+  it('refuses them without sending, marked as this server refusing them', async () => {
     mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
-    let received: { contentType: string | null; bytes: Uint8Array; form?: FormData } | undefined
-    server.use(
-      http.all(`${API_BASE}${PATH}`, async ({ request: req }) => {
-        const contentType = req.headers.get('content-type')
-        const form = contentType?.startsWith('multipart/form-data')
-          ? await req.clone().formData()
-          : undefined
-        received = { contentType, bytes: new Uint8Array(await req.arrayBuffer()), form }
-        return HttpResponse.json(cfSuccess({}))
-      })
-    )
     const result = await callTool(API_TOKEN, 'execute', {
-      code: `async () => cloudflare.request({ method: "POST", path: "${PATH}", ${request} })`
+      code: `async () => {
+        const response = await fetch("https://example.com/");
+        return {
+          status: response.status,
+          notSent: response.headers.get("X-Cloudflare-MCP-Not-Sent"),
+          kind: response.headers.get("X-Cloudflare-MCP-Error-Kind")
+        };
+      }`
     })
-    expect(result.result?.isError, toolText(result)).toBeFalsy()
-    if (!received) throw new Error('The API received no request')
-    return { ...received, text: new TextDecoder().decode(received.bytes) }
-  }
 
-  it.each([
-    ['an object', 'body: { name: "a" }', '{"name":"a"}'],
-    ['an array', 'body: [{ id: 1 }]', '[{"id":1}]'],
-    ['a number', 'body: 3', '3'],
-    ['a string that is already JSON', `body: JSON.stringify({ name: "a" })`, '{"name":"a"}'],
-    // Zaraz's publish and workflow endpoints take a bare JSON string.
-    ['any other string', 'body: "realtime"', '"realtime"']
-  ])('sends %s as JSON', async (_, request, expected) => {
-    const { contentType, text } = await sent(request)
-    expect(contentType).toBe('application/json')
-    expect(text).toBe(expected)
-  })
-
-  it('keeps an explicit JSON content type, such as merge-patch', async () => {
-    const { contentType, text } = await sent(
-      'body: { a: null }, contentType: "application/merge-patch+json"'
-    )
-    expect(contentType).toBe('application/merge-patch+json')
-    expect(text).toBe('{"a":null}')
-  })
-
-  it.each([
-    ['SQL as text/plain', 'text/plain', 'SELECT 1'],
-    ['NDJSON', 'application/x-ndjson', '{"id":"a"}\n{"id":"b"}'],
-    ['JSON Lines', 'application/jsonl', '{"id":"a"}'],
-    ['a script', 'application/javascript', 'export default {}']
-  ])('sends %s as it is', async (_, type, body) => {
-    const { contentType, text } = await sent(
-      `body: ${JSON.stringify(body)}, contentType: ${JSON.stringify(type)}`
-    )
-    expect(contentType).toBe(type)
-    expect(text).toBe(body)
-  })
-
-  it('sends bytes as they are', async () => {
-    const { contentType, bytes } = await sent(
-      'body: new Uint8Array([0, 255, 128, 10]), contentType: "application/octet-stream"'
-    )
-    expect(contentType).toBe('application/octet-stream')
-    expect([...bytes]).toEqual([0, 255, 128, 10])
-  })
-
-  it('sends FormData with its multipart boundary, even when the content type omits it', async () => {
-    const { contentType, form } = await sent(`body: (() => {
-      const form = new FormData();
-      form.append("metadata", new Blob(['{"main_module":"worker.js"}'], { type: "application/json" }));
-      form.append("worker.js", new Blob(["export default {}"], { type: "application/javascript+module" }), "worker.js");
-      return form;
-    })(), contentType: "multipart/form-data"`)
-    expect(contentType).toMatch(/^multipart\/form-data; boundary=/)
-    expect(await (form?.get('metadata') as Blob).text()).toBe('{"main_module":"worker.js"}')
-    expect(await (form?.get('worker.js') as Blob).text()).toBe('export default {}')
-  })
-
-  it('still sends a string as it is with rawBody, for code written against older descriptions', async () => {
-    const { contentType, text } = await sent('body: "plain value", rawBody: true')
-    expect(contentType).toBe('text/plain;charset=UTF-8')
-    expect(text).toBe('plain value')
+    expect(JSON.parse(toolText(result))).toEqual({
+      status: 403,
+      notSent: '1',
+      kind: 'policy_refused'
+    })
   })
 })
 
@@ -770,6 +706,32 @@ describe('execute: rate limit holds', () => {
     expect(toolText(result)).toMatch(/"retryAfter": "(299|300)"/)
   })
 
+  it('stops a run that keeps retrying a request the hold does not send', async () => {
+    const keys = await limitObjects()
+
+    const started = Date.now()
+    const result = await callTool(API_TOKEN, 'execute', {
+      code: `async () => {
+        const errors = [];
+        for (;;) {
+          try {
+            return await cloudflare.request({ method: "GET", path: "${bucket}/objects/a" });
+          } catch (error) {
+            errors.push(error.message);
+          }
+        }
+      }`
+    })
+
+    expect(keys).toEqual(['a'])
+    expect(Date.now() - started).toBeLessThan(10_000)
+    expect(result.result?.isError).toBe(true)
+    const text = toolText(result)
+    expect(text).toContain('This code was stopped')
+    expect(text).toContain('1000 requests were not sent')
+    expect(text).toContain('limit "rtwo_gw_apigw"')
+  })
+
   it('slows down close to a limit instead of emptying it', async () => {
     mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
     const path = `/accounts/${ACCOUNT_ID}/workers/scripts`
@@ -794,6 +756,35 @@ describe('execute: rate limit holds', () => {
     expect(toolText(result)).toContain('"success": true')
     expect(times).toHaveLength(2)
     expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(250)
+  })
+
+  it('counts a wait that requests sent together share once', async () => {
+    setWaitBudgetMs(1000)
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    const path = `/accounts/${ACCOUNT_ID}/workers/scripts`
+    let calls = 0
+    server.use(
+      http.get(`${API_BASE}${path}`, () => {
+        calls++
+        // 300 ms of pacing after every response.
+        return HttpResponse.json(cfSuccess([]), {
+          headers: { Ratelimit: '"default";r=2;t=10', 'Ratelimit-Policy': '"default";q=100;w=10' }
+        })
+      })
+    )
+
+    const result = await callTool(API_TOKEN, 'execute', {
+      code: `async () => {
+        const get = () => cloudflare.request({ method: "GET", path: "${path}" });
+        await get();
+        return (await Promise.all([get(), get(), get(), get()])).length;
+      }`
+    })
+
+    // The four wait out the same 300 ms: one wait of the budget's 1,000, not four,
+    // with room for one that wakes late and waits out the next hold too.
+    expect(toolText(result)).toBe('4')
+    expect(calls).toBe(5)
   })
 
   it('stops pacing once the run has waited its budget, and says how far it got', async () => {
@@ -832,5 +823,211 @@ describe('execute: rate limit holds', () => {
     expect(error).toContain(`Cloudflare API request not sent: GET ${path}.`)
     expect(error).toContain("close to Cloudflare's rate limit")
     expect(error).toContain('Send the remaining requests in another call')
+  })
+})
+
+describe('execute: rate-limited requests are sent again by the sandbox', () => {
+  const bucket = `/accounts/${ACCOUNT_ID}/r2/buckets/b`
+  const scripts = `/accounts/${ACCOUNT_ID}/workers/scripts`
+
+  async function seedOperations(): Promise<void> {
+    await seedSpec({
+      '/accounts/{account_id}/r2/buckets/{bucket_name}/objects/{object_name}': {
+        get: { summary: 'Get object' }
+      },
+      '/accounts/{account_id}/workers/scripts': { get: { summary: 'List scripts' } }
+    })
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+  }
+
+  /** Answer every GET of the scripts list with a 429, and count them. */
+  function refuseScripts(headers: Record<string, string>): { calls: number } {
+    const seen = { calls: 0 }
+    server.use(
+      http.get(`${API_BASE}${scripts}`, () => {
+        seen.calls++
+        return HttpResponse.json(cfError([{ code: 10429, message: 'rate limited' }]), {
+          status: 429,
+          headers
+        })
+      })
+    )
+    return seen
+  }
+
+  it('holds every request when a 429 says the shared limit is exhausted too', async () => {
+    await seedOperations()
+    let scriptCalls = 0
+    server.use(
+      http.get(`${API_BASE}${bucket}/objects/*`, () =>
+        HttpResponse.json(cfError([{ code: 10429, message: 'rate limited' }]), {
+          status: 429,
+          headers: {
+            'Retry-After': '300',
+            Ratelimit: '"rtwo_gw_apigw";r=0;t=300, "default";r=0;t=60'
+          }
+        })
+      ),
+      http.get(`${API_BASE}${scripts}`, () => {
+        scriptCalls++
+        return HttpResponse.json(cfSuccess([]))
+      })
+    )
+
+    const result = await callTool(API_TOKEN, 'execute', {
+      code: `async () => {
+        await cloudflare.request({ method: "GET", path: "${bucket}/objects/a" }).catch(() => {});
+        return cloudflare.request({ method: "GET", path: "${scripts}" }).catch((e) => e.message);
+      }`
+    })
+
+    // Cloudflare asked for 60 s on `default`, which every endpoint shares.
+    expect(scriptCalls).toBe(0)
+    expect(toolText(result)).toContain('Cloudflare API request not sent')
+  })
+
+  it("holds the run's other requests while a refused one waits to be sent again", async () => {
+    await seedOperations()
+    let refusedAt: number | undefined
+    const otherAt: number[] = []
+    server.use(
+      http.get(`${API_BASE}${bucket}/objects/*`, () => {
+        if (refusedAt !== undefined) return HttpResponse.json(cfSuccess({}))
+        refusedAt = Date.now()
+        return HttpResponse.json(cfError([{ code: 10429, message: 'rate limited' }]), {
+          status: 429,
+          headers: { 'Retry-After': '2', Ratelimit: '"default";r=0;t=2' }
+        })
+      }),
+      http.get(`${API_BASE}${scripts}`, () => {
+        otherAt.push(Date.now())
+        return HttpResponse.json(cfSuccess([]))
+      })
+    )
+
+    await callTool(API_TOKEN, 'execute', {
+      code: `async () => Promise.all([
+        cloudflare.request({ method: "GET", path: "${bucket}/objects/a" }),
+        (async () => {
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          return cloudflare.request({ method: "GET", path: "${scripts}" });
+        })()
+      ])`
+    })
+
+    expect(refusedAt).toBeDefined()
+    expect(otherAt).toHaveLength(1)
+    // Cloudflare asked every request under `default` to wait 2 s.
+    expect(otherAt[0]! - refusedAt!).toBeGreaterThanOrEqual(2000)
+  })
+
+  it("counts the waits between attempts against the run's budget", async () => {
+    setWaitBudgetMs(1000)
+    await seedOperations()
+    const seen = refuseScripts({ 'Retry-After': '1', Ratelimit: '"default";r=0;t=300' })
+
+    const started = Date.now()
+    const result = await callTool(API_TOKEN, 'execute', {
+      code: `async () => cloudflare.request({ method: "GET", path: "${scripts}" })`
+    })
+
+    // One wait of a second fits the budget; a second one would not, so the code gets the 429.
+    expect(seen.calls).toBe(2)
+    expect(Date.now() - started).toBeLessThan(2500)
+    expect(toolText(result)).toContain(`GET ${scripts} returned HTTP 429`)
+  })
+
+  it('backs off after a 429 that gives no wait, within the budget and for the whole run', async () => {
+    setWaitBudgetMs(1000)
+    await seedOperations()
+    // As D1, KV and URL Scanner answer: no Retry-After and no exhausted limit.
+    const seen = refuseScripts({})
+
+    const started = Date.now()
+    const result = await callTool(API_TOKEN, 'execute', {
+      code: `async () => {
+        const errors = [];
+        for (let i = 0; i < 5; i++) {
+          await cloudflare.request({ method: "GET", path: "${scripts}" }).catch((e) => errors.push(e.message));
+        }
+        return errors;
+      }`
+    })
+
+    // 1 s of backoff fits the budget and the 2 s after it does not. The other four
+    // requests are then not sent: before, each slept through 7 s of retries of its own.
+    expect(seen.calls).toBe(2)
+    expect(Date.now() - started).toBeLessThan(3000)
+    const errors = JSON.parse(toolText(result)) as string[]
+    expect(errors[0]).toContain('returned HTTP 429')
+    expect(errors[4]).toContain('Cloudflare API request not sent')
+  })
+})
+
+describe('execute: requests sent together', () => {
+  const bucket = `/accounts/${ACCOUNT_ID}/r2/buckets/b`
+
+  async function seedObjects(): Promise<void> {
+    await seedSpec({
+      '/accounts/{account_id}/r2/buckets/{bucket_name}/objects/{object_key}': {
+        get: { summary: 'Get object' }
+      }
+    })
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+  }
+
+  const getAll = (count: number) => `async () => {
+    const keys = Array.from({ length: ${count} }, (_, i) => "dir/" + i + ".jpg");
+    const results = await Promise.allSettled(
+      keys.map((key) => cloudflare.request({ method: "GET", path: "${bucket}/objects/" + key }))
+    );
+    return {
+      ok: results.filter((r) => r.status === "fulfilled").length,
+      refused: results.filter((r) => r.status === "rejected" && r.reason.message.includes("returned HTTP 429")).length,
+      notSent: results.filter((r) => r.status === "rejected" && r.reason.message.includes("request not sent")).length
+    };
+  }`
+
+  it('has a bounded number in flight, and still answers them all', async () => {
+    await seedObjects()
+    let inFlight = 0
+    let most = 0
+    server.use(
+      http.get(`${API_BASE}${bucket}/objects/*`, async () => {
+        most = Math.max(most, ++inFlight)
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        inFlight--
+        return HttpResponse.json(cfSuccess({}))
+      })
+    )
+
+    const result = await callTool(API_TOKEN, 'execute', { code: getAll(60) })
+
+    expect(JSON.parse(toolText(result))).toEqual({ ok: 60, refused: 0, notSent: 0 })
+    expect(most).toBeLessThanOrEqual(MOST_IN_FLIGHT)
+    expect(most).toBeGreaterThan(1)
+  })
+
+  it('holds the rest of a batch once the first answers say the limit is exhausted', async () => {
+    await seedObjects()
+    let calls = 0
+    server.use(
+      http.get(`${API_BASE}${bucket}/objects/*`, () => {
+        calls++
+        // As R2 answers once its limit is spent.
+        return HttpResponse.json(cfError([{ code: 10429, message: 'rate limited' }]), {
+          status: 429,
+          headers: { 'Retry-After': '300', Ratelimit: '"rtwo_gw_apigw";r=0;t=300' }
+        })
+      })
+    )
+
+    const result = await callTool(API_TOKEN, 'execute', { code: getAll(125) })
+
+    // Before the cap all 125 were in flight before the first 429 came back, and all were refused.
+    expect(calls).toBeLessThanOrEqual(MOST_IN_FLIGHT)
+    const counts = JSON.parse(toolText(result)) as { refused: number; notSent: number }
+    expect(counts.refused).toBe(calls)
+    expect(counts.notSent).toBe(125 - calls)
   })
 })

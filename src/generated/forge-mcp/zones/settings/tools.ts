@@ -12,6 +12,7 @@ import {
   zones_api$$response$$common$$failure$$3,
   zones_automatic_https_rewrites$$2,
   zones_automatic_platform_optimization,
+  zones_avif,
   zones_base,
   zones_brotli,
   zones_browser_cache_ttl$$2,
@@ -162,6 +163,7 @@ export const tools: readonly Tool[] = [
         "zones_api-response-common-4": zones_api$$response$$common$$4,
         "zones_automatic_https_rewrites-2": zones_automatic_https_rewrites$$2,
         "zones_automatic_platform_optimization": zones_automatic_platform_optimization,
+        "zones_avif": zones_avif,
         "zones_base": zones_base,
         "zones_brotli": zones_brotli,
         "zones_browser_cache_ttl-2": zones_browser_cache_ttl$$2,
@@ -248,7 +250,8 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
-          "Zone Settings Write"
+          "Zone Settings Write",
+          "Workers Routes Write"
         ],
         "x-cfPermissionsRequired": {
           "enum": [
@@ -260,7 +263,11 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": false,
           "pro": false
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "workers-routes.write",
+          "zone-settings.write"
+        ]
       },
       responses: {
         schemas: {
@@ -292,6 +299,7 @@ export const tools: readonly Tool[] = [
           "zones_api-response-common-failure-3": zones_api$$response$$common$$failure$$3,
           "zones_automatic_https_rewrites-2": zones_automatic_https_rewrites$$2,
           "zones_automatic_platform_optimization": zones_automatic_platform_optimization,
+          "zones_avif": zones_avif,
           "zones_base": zones_base,
           "zones_brotli": zones_brotli,
           "zones_browser_cache_ttl-2": zones_browser_cache_ttl$$2,
@@ -419,6 +427,7 @@ export const tools: readonly Tool[] = [
         "zones_api-response-common-4": zones_api$$response$$common$$4,
         "zones_automatic_https_rewrites-2": zones_automatic_https_rewrites$$2,
         "zones_automatic_platform_optimization": zones_automatic_platform_optimization,
+        "zones_avif": zones_avif,
         "zones_base": zones_base,
         "zones_brotli": zones_brotli,
         "zones_browser_cache_ttl-2": zones_browser_cache_ttl$$2,
@@ -504,8 +513,14 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/zones/${"zone_id"}/settings/${"setting_id"}`,
       extensions: {
         "x-api-token-group": [
+          "Workers Metadata Read-Only",
+          "Workers Editor",
+          "Workers Content Read-Only",
+          "Workers Admin",
           "Zone Settings Write",
-          "Zone Settings Read"
+          "Zone Settings Read",
+          "Workers Routes Write",
+          "Workers Routes Read"
         ],
         "x-cfPermissionsRequired": {
           "enum": [
@@ -517,7 +532,17 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": false,
           "pro": false
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "workers-routes.read",
+          "zone-settings.read",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-routes.write",
+          "workers-scripts.edit",
+          "workers-scripts.admin",
+          "zone-settings.write"
+        ]
       },
       responses: {
         schemas: {
@@ -549,6 +574,7 @@ export const tools: readonly Tool[] = [
           "zones_api-response-common-failure-3": zones_api$$response$$common$$failure$$3,
           "zones_automatic_https_rewrites-2": zones_automatic_https_rewrites$$2,
           "zones_automatic_platform_optimization": zones_automatic_platform_optimization,
+          "zones_avif": zones_avif,
           "zones_base": zones_base,
           "zones_brotli": zones_brotli,
           "zones_browser_cache_ttl-2": zones_browser_cache_ttl$$2,

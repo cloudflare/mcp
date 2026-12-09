@@ -37,6 +37,34 @@ export const tools: readonly Tool[] = [
             "observability": {
               "description": "Observability settings for the Preview.",
               "properties": {
+                "agents": {
+                  "description": "Agents observability settings for the Preview.",
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "enabled": {
+                          "default": false,
+                          "description": "Whether Agents observability is enabled for the Preview.",
+                          "type": "boolean"
+                        },
+                        "head_sampling_rate": {
+                          "default": 1,
+                          "description": "The sampling rate for Agents observability. From 0 to 1 (1 = 100%, 0.1 = 10%).",
+                          "type": "number"
+                        },
+                        "persist": {
+                          "default": true,
+                          "description": "Whether Agents observability data is persisted for the Preview.",
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "enabled": {
                   "default": false,
                   "description": "Whether observability is enabled for the Preview.",
@@ -196,10 +224,6 @@ export const tools: readonly Tool[] = [
             "ignore_base_config": {
               "description": "If true, preview base config from the parent Worker is ignored.",
               "type": "boolean"
-            },
-            "ignore_defaults": {
-              "description": "If true, preview defaults/base config from the parent Worker is ignored.",
-              "type": "boolean"
             }
           },
           "type": "object"
@@ -246,7 +270,6 @@ export const tools: readonly Tool[] = [
       path: "/accounts/{account_id}/workers/workers/{worker_id}/previews",
       pathOf: encodePath`/accounts/${"account_id"}/workers/workers/${"worker_id"}/previews`,
       query: [
-        { name: "ignore_defaults", explode: true },
         { name: "ignore_base_config", explode: true },
       ],
       body: { mediaTypes: ["application/json"] },
@@ -501,12 +524,31 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/workers/workers/${"worker_id"}/previews/${"preview_id"}`,
       extensions: {
         "x-api-token-group": [
+          "Workers Metadata Read-Only",
+          "Workers Editor",
+          "Workers Content Read-Only",
+          "Workers Admin",
+          "Individual Workers Metadata Read-Only",
+          "Individual Workers Editor",
+          "Individual Workers Content Read-Only",
+          "Individual Workers Admin",
+          "Granular Workers Scripts Read",
+          "IAM Test - Granular Workers Read",
           "Workers Tail Read",
           "Workers Scripts Write",
           "Workers Scripts Read"
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-tail.read",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -666,12 +708,31 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
+          "Workers Metadata Read-Only",
+          "Workers Editor",
+          "Workers Content Read-Only",
+          "Workers Admin",
+          "Individual Workers Metadata Read-Only",
+          "Individual Workers Editor",
+          "Individual Workers Content Read-Only",
+          "Individual Workers Admin",
+          "Granular Workers Scripts Read",
+          "IAM Test - Granular Workers Read",
           "Workers Tail Read",
           "Workers Scripts Write",
           "Workers Scripts Read"
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-tail.read",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -733,6 +794,34 @@ export const tools: readonly Tool[] = [
             "observability": {
               "description": "Observability settings for the Preview.",
               "properties": {
+                "agents": {
+                  "description": "Agents observability settings for the Preview.",
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "enabled": {
+                          "default": false,
+                          "description": "Whether Agents observability is enabled for the Preview.",
+                          "type": "boolean"
+                        },
+                        "head_sampling_rate": {
+                          "default": 1,
+                          "description": "The sampling rate for Agents observability. From 0 to 1 (1 = 100%, 0.1 = 10%).",
+                          "type": "number"
+                        },
+                        "persist": {
+                          "default": true,
+                          "description": "Whether Agents observability data is persisted for the Preview.",
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "enabled": {
                   "default": false,
                   "description": "Whether observability is enabled for the Preview.",
@@ -897,10 +986,6 @@ export const tools: readonly Tool[] = [
             "ignore_base_config": {
               "description": "If true, preview base config from the parent Worker is ignored.",
               "type": "boolean"
-            },
-            "ignore_defaults": {
-              "description": "If true, preview defaults/base config from the parent Worker is ignored.",
-              "type": "boolean"
             }
           },
           "type": "object"
@@ -947,16 +1032,24 @@ export const tools: readonly Tool[] = [
       path: "/accounts/{account_id}/workers/workers/{worker_id}/previews/{preview_id}",
       pathOf: encodePath`/accounts/${"account_id"}/workers/workers/${"worker_id"}/previews/${"preview_id"}`,
       query: [
-        { name: "ignore_defaults", explode: true },
         { name: "ignore_base_config", explode: true },
       ],
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
+          "Workers Editor",
+          "Workers Admin",
+          "Individual Workers Editor",
+          "Individual Workers Admin",
           "Workers Scripts Write"
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {

@@ -30,28 +30,33 @@ export class EventApi {
   ) {}
 
   async request(path: string, method = 'GET', body?: unknown) {
-    const response = await fetchWithRetry(
-      `${this.base}/accounts/${this.accountId}${path}`,
-      {
-        method,
-        redirect: 'manual',
-        signal: this.signal
-          ? AbortSignal.any([this.signal, AbortSignal.timeout(10_000)])
-          : AbortSignal.timeout(10_000),
-        headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) })
-      },
-      { maxRetries: 0, caller: 'mcp_events_api' }
-    )
+    const init: RequestInit = {
+      method,
+      redirect: 'manual',
+      signal: this.signal
+        ? AbortSignal.any([this.signal, AbortSignal.timeout(10_000)])
+        : AbortSignal.timeout(10_000),
+      headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' }
+    }
+    if (body !== undefined) {
+      init.body = JSON.stringify(body)
+    }
+    const response = await fetchWithRetry(`${this.base}/accounts/${this.accountId}${path}`, init, {
+      maxRetries: 0,
+      caller: 'mcp_events_api'
+    })
     if (!response.ok) {
       await response.body?.cancel()
       throw new EventApiError(response.status)
     }
     const envelope = Envelope.parse(await readJson(response, 2 * 1024 * 1024))
-    if (!envelope.success) throw new EventApiError(502)
+    if (!envelope.success) {
+      throw new EventApiError(502)
+    }
     return envelope
   }
 
+  // oxlint-disable-next-line quality/no-unknown-returns -- The result shape varies by endpoint and the caller supplies its schema.
   async result(path: string, method = 'GET', body?: unknown): Promise<unknown> {
     return (await this.request(path, method, body)).result
   }
@@ -67,16 +72,20 @@ export class EventApi {
       const envelope = await this.request(
         listing.pagination === 'paged' ? `${path}?page=${page}&per_page=100` : path
       )
-      const value = listing.collection
-        ? z.record(z.string(), z.unknown()).parse(envelope.result)[listing.collection]
-        : envelope.result
-      const resources = z.array(Resource).parse(value)
+      const resources = z.array(Resource).parse(listed(envelope.result, listing))
       const found = resources.find((resource) => resource.name === name)
-      if (resources.filter((resource) => resource.name === name).length > 1)
+      if (resources.filter((resource) => resource.name === name).length > 1) {
         throw new EventApiError(409)
-      if (found) return found.id
-      if (listing.pagination === 'unpaged') return
-      if (!envelope.result_info?.total_pages || page >= envelope.result_info.total_pages) return
+      }
+      if (found) {
+        return found.id
+      }
+      if (listing.pagination === 'unpaged') {
+        return
+      }
+      if (!envelope.result_info?.total_pages || page >= envelope.result_info.total_pages) {
+        return
+      }
     }
     throw new EventApiError(503)
   }
@@ -85,13 +94,32 @@ export class EventApi {
    * Find every resource with this exact name. Used for destinations, which can
    * briefly share a name while a signing secret rotates.
    */
-  async findAll(path: string, name: string): Promise<string[]> {
-    const ids: string[] = []
+  async findAll(path: string, name: string): Promise<Array<string>> {
+    return (await this.idsByName(path)).get(name) ?? []
+  }
+
+  /** Every resource's id, grouped by name, from one listing. */
+  async idsByName(path: string, listing: Listing = PAGED): Promise<Map<string, Array<string>>> {
+    const ids = new Map<string, Array<string>>()
+    for (const { id, name } of z.array(Resource).parse(await this.list(path, listing))) {
+      if (name !== undefined) {
+        ids.set(name, [...(ids.get(name) ?? []), id])
+      }
+    }
+    return ids
+  }
+
+  async list(path: string, listing: Listing = PAGED): Promise<Array<unknown>> {
+    if (listing.pagination === 'unpaged') {
+      return listed((await this.request(path)).result, listing)
+    }
+    const items: Array<unknown> = []
     for (let page = 1; page <= 100; page++) {
       const envelope = await this.request(`${path}?page=${page}&per_page=100`)
-      const resources = z.array(Resource).parse(envelope.result)
-      ids.push(...resources.filter((resource) => resource.name === name).map(({ id }) => id))
-      if (!envelope.result_info?.total_pages || page >= envelope.result_info.total_pages) return ids
+      items.push(...listed(envelope.result, listing))
+      if (!envelope.result_info?.total_pages || page >= envelope.result_info.total_pages) {
+        return items
+      }
     }
     throw new EventApiError(503)
   }
@@ -107,7 +135,9 @@ export class EventApi {
     try {
       await this.result(path, 'DELETE')
     } catch (error) {
-      if (!(error instanceof EventApiError && error.status === 404)) throw error
+      if (!(error instanceof EventApiError && error.status === 404)) {
+        throw error
+      }
     }
   }
 }
@@ -119,6 +149,16 @@ export interface Listing {
 }
 
 const PAGED: Listing = { pagination: 'paged' }
+
+function listed(result: unknown, listing: Listing): Array<unknown> {
+  return z
+    .array(z.unknown())
+    .parse(
+      listing.collection
+        ? z.record(z.string(), z.unknown()).parse(result)[listing.collection]
+        : result
+    )
+}
 
 /** The issue automations list: one unpaginated page under `result.automations`. */
 export const AUTOMATIONS_LISTING: Listing = { pagination: 'unpaged', collection: 'automations' }

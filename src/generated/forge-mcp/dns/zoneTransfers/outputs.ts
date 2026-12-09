@@ -99,26 +99,26 @@ export const secondary$$dns_api$$response$$common$$failure: JSONObject = {
  * The schema of `secondary-dns_api-response-single` in responses.
  */
 export const secondary$$dns_api$$response$$single: JSONObject = {
-  "properties": {
-    "errors": {
-      "$ref": "#/$defs/secondary-dns_messages"
+  "$ref": "#/$defs/secondary-dns_api-response-common"
+};
+
+/**
+ * The schema of `secondary-dns_force_response` in responses.
+ */
+export const secondary$$dns_force_response: JSONObject = {
+  "allOf": [
+    {
+      "$ref": "#/$defs/secondary-dns_api-response-single"
     },
-    "messages": {
-      "$ref": "#/$defs/secondary-dns_messages"
-    },
-    "success": {
-      "enum": [
-        true
-      ],
-      "type": "boolean"
+    {
+      "properties": {
+        "result": {
+          "type": "string"
+        }
+      },
+      "type": "object"
     }
-  },
-  "required": [
-    "errors",
-    "messages",
-    "success"
-  ],
-  "type": "object"
+  ]
 };
 
 /**

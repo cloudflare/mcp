@@ -8,7 +8,10 @@ import {
   security$$center_api$$response$$single,
   security$$center_messages,
 } from "../outputs.js";
-import { security$$center_securityTxt } from "./outputs.js";
+import {
+  security$$center_ExternalApiResponseSingleNoTerraform,
+  security$$center_securityTxt,
+} from "./outputs.js";
 import { security$$center_securityTxt as security$$center_securityTxt$ } from "./schemas.js";
 
 /**
@@ -44,6 +47,7 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/security-center_api-response-single",
       $defs: {
+        "security-center_api-response-common": security$$center_api$$response$$common,
         "security-center_api-response-single": security$$center_api$$response$$single,
         "security-center_messages": security$$center_messages,
       },
@@ -62,6 +66,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Zone Settings Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "zone-settings.write"
         ]
       },
       responses: {
@@ -74,6 +81,7 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "security-center_api-response-common": security$$center_api$$response$$common,
           "security-center_api-response-common-failure": security$$center_api$$response$$common$$failure,
           "security-center_api-response-single": security$$center_api$$response$$single,
           "security-center_messages": security$$center_messages,
@@ -142,6 +150,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Zone Settings Write",
           "Zone Settings Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "zone-settings.read",
+          "zone-settings.write"
         ]
       },
       responses: {
@@ -208,9 +220,9 @@ export const tools: readonly Tool[] = [
       },
     },
     outputSchema: {
-      "$ref": "#/$defs/security-center_api-response-single",
+      "$ref": "#/$defs/security-center_ExternalApiResponseSingleNoTerraform",
       $defs: {
-        "security-center_api-response-single": security$$center_api$$response$$single,
+        "security-center_ExternalApiResponseSingleNoTerraform": security$$center_ExternalApiResponseSingleNoTerraform,
         "security-center_messages": security$$center_messages,
       },
     },
@@ -229,20 +241,23 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Zone Settings Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "zone-settings.write"
         ]
       },
       responses: {
         schemas: {
           "200": {
-            "$ref": "#/$defs/security-center_api-response-single"
+            "$ref": "#/$defs/security-center_ExternalApiResponseSingleNoTerraform"
           },
           "4XX": {
             "$ref": "#/$defs/security-center_api-response-common-failure"
           }
         },
         $defs: {
+          "security-center_ExternalApiResponseSingleNoTerraform": security$$center_ExternalApiResponseSingleNoTerraform,
           "security-center_api-response-common-failure": security$$center_api$$response$$common$$failure,
-          "security-center_api-response-single": security$$center_api$$response$$single,
           "security-center_messages": security$$center_messages,
         },
       },

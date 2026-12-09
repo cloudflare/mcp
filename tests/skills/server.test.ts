@@ -6,6 +6,7 @@ import { MCP_HOST, MCP_URL, modernMcpRequest, parseMcpResult } from '../helpers/
 import { clearSpec, seedSpec } from '../helpers/spec'
 import { seedSkills, skillMarkdown } from '../helpers/skills'
 import { SKILL_FILES_PREFIX } from '../../src/skills/types'
+import { MCP_APP_RESOURCES } from '../../src/mcp-apps/registry'
 
 /**
  * Drives the real worker through `exports.default.fetch`: auth, the MCP
@@ -102,7 +103,11 @@ describe('skills extension with a synced catalog', () => {
     const body = await modern('server/discover', {}, url)
 
     expect(body.result?.capabilities?.resources).toEqual({})
-    expect(body.result?.capabilities?.extensions).toEqual({ 'io.modelcontextprotocol/skills': {} })
+    expect(body.result?.capabilities?.extensions).toEqual({
+      'io.modelcontextprotocol/events': { listChanged: false },
+      'io.modelcontextprotocol/skills': {},
+      'io.modelcontextprotocol/ui': {}
+    })
   })
 
   it('lists every skill as a complete, cacheable manifest', async () => {
@@ -143,6 +148,23 @@ describe('skills extension with a synced catalog', () => {
     ])
   })
 
+  it('lets a host keep an App’s HTML for five minutes, a skill file for an hour', async () => {
+    // Arrange: a deploy changes an App's view under the same ui:// URI, and ChatGPT keeps a view as long as the
+    // TTL says (it ran the previous view for an hour).
+    const views = MCP_APP_RESOURCES.map((resource) => resource.descriptor.uri)
+
+    // Act
+    const reads = await Promise.all(views.map((uri) => modern('resources/read', { uri })))
+    const skill = await modern('resources/read', { uri: 'skill://wrangler/SKILL.md' })
+
+    // Assert
+    expect(views).toContain('ui://cloudflare/d1-studio.html')
+    for (const read of reads) {
+      expect(read.result).toMatchObject({ ttlMs: 300_000, cacheScope: 'public' })
+    }
+    expect(skill.result).toMatchObject({ ttlMs: 3_600_000, cacheScope: 'public' })
+  })
+
   it('serves files whose bytes match the digests in skills/get', async () => {
     const { result } = await modern('skills/get', { uri: 'skill://wrangler/SKILL.md' })
     expect(result).toMatchObject({ resultType: 'complete', ttlMs: 3_600_000, cacheScope: 'public' })
@@ -180,8 +202,11 @@ describe('skills extension with a synced catalog', () => {
     expect(body.error?.code).toBe(-32603)
   })
 
-  it('lists only SKILL.md files in resources/list', async () => {
-    const body = await modern('resources/list')
+  it('lists SKILL.md files, and the MCP App resources to an MCP Apps host, in a resources/list not shared between clients', async () => {
+    const response = await exports.default.fetch(
+      modernMcpRequest(API_TOKEN, 'resources/list', {}, { mcpApps: true })
+    )
+    const body = (await parseMcpResult(response)) as JsonRpcBody
 
     expect(body.result?.resources).toEqual([
       {
@@ -195,8 +220,10 @@ describe('skills extension with a synced catalog', () => {
         name: 'wrangler',
         description: 'Use the Wrangler CLI',
         mimeType: 'text/markdown'
-      }
+      },
+      ...MCP_APP_RESOURCES.map((resource) => resource.descriptor)
     ])
+    expect(body.result).toMatchObject({ ttlMs: 300_000, cacheScope: 'private' })
   })
 
   it.each([

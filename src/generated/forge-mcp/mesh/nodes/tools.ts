@@ -33,7 +33,6 @@ export const tools: readonly Tool[] = [
         "body": {
           "properties": {
             "ha": {
-              "default": false,
               "description": "Indicates that the tunnel will be created to be highly available. If omitted, defaults to false.",
               "type": "boolean"
             },
@@ -95,6 +94,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudflare One Connectors Write",
           "Cloudflare One Connector: WARP Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams-connector-warp.write",
+          "teams-connectors.write"
         ]
       },
       responses: {
@@ -185,6 +188,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudflare One Connectors Write",
           "Cloudflare One Connector: WARP Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams-connector-warp.write",
+          "teams-connectors.write"
         ]
       },
       responses: {
@@ -290,6 +297,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudflare One Connectors Write",
           "Cloudflare One Connector: WARP Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams-connector-warp.write",
+          "teams-connectors.write"
         ]
       },
       responses: {
@@ -391,6 +402,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudflare One Connectors Write",
           "Cloudflare One Connector: WARP Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams-connector-warp.write",
+          "teams-connectors.write"
         ]
       },
       responses: {
@@ -479,6 +494,12 @@ export const tools: readonly Tool[] = [
           "Cloudflare One Connectors Read",
           "Cloudflare One Connector: WARP Write",
           "Cloudflare One Connector: WARP Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams-connector-warp.read",
+          "teams-connector-warp.write",
+          "teams-connectors.read",
+          "teams-connectors.write"
         ]
       },
       responses: {
@@ -636,6 +657,12 @@ export const tools: readonly Tool[] = [
           "Cloudflare One Connectors Read",
           "Cloudflare One Connector: WARP Write",
           "Cloudflare One Connector: WARP Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "teams-connector-warp.read",
+          "teams-connector-warp.write",
+          "teams-connectors.read",
+          "teams-connectors.write"
         ]
       },
       responses: {

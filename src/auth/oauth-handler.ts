@@ -10,11 +10,13 @@ import {
 import {
   ALL_SCOPES,
   DEFAULT_TEMPLATE,
+  READ_SCOPES,
   REQUIRED_SCOPES,
   SCOPE_DEFINITIONS,
   SCOPE_TEMPLATES
 } from './scopes'
-import { AuthProps as AuthPropsSchema, AUTH_PROPS_VERSION, type AuthProps } from './types'
+import { AuthProps as AuthPropsSchema, AUTH_PROPS_VERSION } from './types'
+import type { AuthProps } from './types'
 import {
   parseRedirectApproval,
   renderApprovalDialog,
@@ -26,19 +28,19 @@ import { withRefreshAdmission } from './refresh-admission-gate'
 import { MetricsTracker, AuthUser } from '../metrics'
 import { SERVER_INFO } from '../constants'
 
-import {
-  AuthorizationError,
-  CimdFetchError,
-  type AuthRequest,
-  type OAuthHelpers,
-  type TokenExchangeCallbackOptions,
-  type TokenExchangeCallbackResult
+import { AuthorizationError, CimdFetchError } from '@cloudflare/workers-oauth-provider'
+import type {
+  AuthRequest,
+  OAuthHelpers,
+  TokenExchangeCallbackOptions,
+  TokenExchangeCallbackResult
 } from '@cloudflare/workers-oauth-provider'
 
 interface AuthEnv extends Env {
   OAUTH_PROVIDER: OAuthHelpers
 }
 
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The OAuth provider attaches this helper binding at runtime.
 const env = cloudflareEnv as AuthEnv
 const ALLOWED_SCOPES = new Set<string>(ALL_SCOPES)
 const metrics = new MetricsTracker(env.MCP_METRICS, SERVER_INFO)
@@ -57,16 +59,54 @@ function authErrorMessage(prefix: string, e: unknown): string {
 }
 
 /**
+ * workers-oauth-provider's descriptions of a sign-in transaction it can't use, and what to tell the
+ * person instead. The provider gives these no distinct error code, so they are matched by text;
+ * tests/auth/oauth-routes.test.ts drives each through the real provider, so a reworded provider
+ * message fails a test rather than silently falling back to the provider's text.
+ */
+const TRANSACTION_ERROR_PAGES: ReadonlyArray<{
+  readonly matches: ReadonlyArray<string>
+  readonly title: string
+  readonly message: string
+}> = [
+  {
+    matches: ['expired or was already used'],
+    title: 'This sign-in has already finished',
+    message:
+      'This sign-in was already completed, or it took longer than 10 minutes. If your app shows Cloudflare as connected, you can close this page. Otherwise, go back to the app and connect again.'
+  },
+  {
+    matches: ['not started in this browser', 'belongs to a different browser session'],
+    title: 'Finish signing in where you started',
+    message:
+      'This sign-in was started in a different browser or browser profile. Go back to the app, connect again, and complete every step in the same browser.'
+  }
+]
+
+/** The error page for an `AuthorizationError`, explaining unusable sign-in transactions in plain words. */
+function authorizationErrorResponse(error: AuthorizationError): Response {
+  const page = TRANSACTION_ERROR_PAGES.find(({ matches }) =>
+    matches.some((match) => error.description.includes(match))
+  )
+  if (!page) {
+    return new OAuthError(error.code, error.description).toHtmlResponse()
+  }
+  return renderErrorPage(page.title, page.message, `Error code: ${error.code}`, 400)
+}
+
+/**
  * The scopes an MCP token may claim: those requested that Cloudflare actually granted. Cloudflare can
  * grant fewer than requested (the account can't grant one, or the user narrows them on its consent);
  * the MCP token must not claim more than the upstream token can do. Without an upstream `scope`,
  * keep the requested scopes.
  */
 export function grantedScopes(
-  requested: readonly string[],
+  requested: ReadonlyArray<string>,
   upstreamScope: string | undefined
-): string[] {
-  if (!upstreamScope) return [...requested]
+): Array<string> {
+  if (!upstreamScope) {
+    return [...requested]
+  }
   const granted = new Set(upstreamScope.split(/\s+/).filter(Boolean))
   return requested.filter((scope) => granted.has(scope))
 }
@@ -85,10 +125,14 @@ export async function handleTokenExchangeCallback(
   clientId: string,
   clientSecret: string
 ): Promise<TokenExchangeCallbackResult | undefined> {
-  if (options.grantType !== 'refresh_token') return undefined
+  if (options.grantType !== 'refresh_token') {
+    return undefined
+  }
 
   const props = AuthPropsSchema.parse(options.props)
-  if (props.type !== 'user_token' || !props.refreshToken) return undefined
+  if (props.type !== 'user_token' || !props.refreshToken) {
+    return undefined
+  }
   if (!options.userId || !options.grantId) {
     throw new Error('Refresh token exchange is missing its grant identity')
   }
@@ -124,7 +168,7 @@ async function redirectToCloudflare(
   requestUrl: string,
   stateToken: string,
   codeChallenge: string,
-  scopes: string[],
+  scopes: Array<string>,
   additionalHeaders: Record<string, string> = {}
 ): Promise<Response> {
   const { authUrl } = await getAuthorizationURL({
@@ -183,8 +227,12 @@ export function createAuthHandlers() {
           const redirect = new URL(error.redirectUri)
           redirect.searchParams.set('error', error.code)
           redirect.searchParams.set('error_description', error.description)
-          if (error.state) redirect.searchParams.set('state', error.state)
-          if (error.issuer) redirect.searchParams.set('iss', error.issuer)
+          if (error.state) {
+            redirect.searchParams.set('state', error.state)
+          }
+          if (error.issuer) {
+            redirect.searchParams.set('iss', error.issuer)
+          }
           return new Response(null, {
             status: 302,
             headers: { Location: redirect.href, 'Cache-Control': 'no-store' }
@@ -206,7 +254,7 @@ export function createAuthHandlers() {
       }
       // Clients request the resource's required scopes (its 401 names them), which says nothing
       // about what else they want: only a request beyond them overrides the default template.
-      const requiredScopes: readonly string[] = REQUIRED_SCOPES
+      const requiredScopes: ReadonlyArray<string> = REQUIRED_SCOPES
       const choseScopes = requestedScopes.some((scope) => !requiredScopes.includes(scope))
       const scopesToRequest = Array.from(
         new Set([...(choseScopes ? requestedScopes : defaultScopes), ...REQUIRED_SCOPES])
@@ -228,14 +276,20 @@ export function createAuthHandlers() {
         scopeTemplates: SCOPE_TEMPLATES,
         scopeDefinitions: SCOPE_DEFINITIONS,
         requiredScopes: REQUIRED_SCOPES,
-        initialScopes: scopesToRequest
+        initialScopes: scopesToRequest,
+        // The client is unverified, so its request may preselect read access at most.
+        preselectableScopes: READ_SCOPES
       })
-    } catch (e) {
-      if (e instanceof CimdFetchError) return cimdUnavailableResponse()
-      metrics.logEvent(new AuthUser({ errorMessage: authErrorMessage('Authorize Error', e) }))
-      if (e instanceof OAuthError) return e.toHtmlResponse()
+    } catch (error) {
+      if (error instanceof CimdFetchError) {
+        return cimdUnavailableResponse()
+      }
+      metrics.logEvent(new AuthUser({ errorMessage: authErrorMessage('Authorize Error', error) }))
+      if (error instanceof OAuthError) {
+        return error.toHtmlResponse()
+      }
       const errorId = crypto.randomUUID()
-      console.error(`Authorize error [${errorId}]:`, e)
+      console.error(`Authorize error [${errorId}]:`, error)
       return renderErrorPage(
         'Server Error',
         'An unexpected error occurred. Please try again.',
@@ -283,14 +337,19 @@ export function createAuthHandlers() {
       }
 
       return redirectResponse
-    } catch (e) {
-      metrics.logEvent(new AuthUser({ errorMessage: authErrorMessage('Authorize POST Error', e) }))
+    } catch (error) {
+      metrics.logEvent(
+        new AuthUser({ errorMessage: authErrorMessage('Authorize POST Error', error) })
+      )
       // Consent/upstream transaction expired, used, or opened in another browser: render locally.
-      if (e instanceof AuthorizationError)
-        return new OAuthError(e.code, e.description).toHtmlResponse()
-      if (e instanceof OAuthError) return e.toHtmlResponse()
+      if (error instanceof AuthorizationError) {
+        return authorizationErrorResponse(error)
+      }
+      if (error instanceof OAuthError) {
+        return error.toHtmlResponse()
+      }
       const errorId = crypto.randomUUID()
-      console.error(`Authorize POST error [${errorId}]:`, e)
+      console.error(`Authorize POST error [${errorId}]:`, error)
       return renderErrorPage(
         'Server Error',
         'An unexpected error occurred. Please try again.',
@@ -314,8 +373,12 @@ export function createAuthHandlers() {
       if (c.req.query('error')) {
         const redirect = new URL(oauthReqInfo.redirectUri)
         redirect.searchParams.set('error', 'access_denied')
-        if (oauthReqInfo.state) redirect.searchParams.set('state', oauthReqInfo.state)
-        if (oauthReqInfo.issuer) redirect.searchParams.set('iss', oauthReqInfo.issuer)
+        if (oauthReqInfo.state) {
+          redirect.searchParams.set('state', oauthReqInfo.state)
+        }
+        if (oauthReqInfo.issuer) {
+          redirect.searchParams.set('iss', oauthReqInfo.issuer)
+        }
         headers.set('Location', redirect.href)
         return new Response(null, { status: 302, headers })
       }
@@ -365,15 +428,20 @@ export function createAuthHandlers() {
 
       headers.set('Location', redirectTo)
       return new Response(null, { status: 302, headers })
-    } catch (e) {
-      if (e instanceof CimdFetchError) return cimdCallbackFailureResponse()
-      metrics.logEvent(new AuthUser({ errorMessage: authErrorMessage('Callback Error', e) }))
+    } catch (error) {
+      if (error instanceof CimdFetchError) {
+        return cimdCallbackFailureResponse()
+      }
+      metrics.logEvent(new AuthUser({ errorMessage: authErrorMessage('Callback Error', error) }))
       // Consent/upstream transaction expired, used, or opened in another browser: render locally.
-      if (e instanceof AuthorizationError)
-        return new OAuthError(e.code, e.description).toHtmlResponse()
-      if (e instanceof OAuthError) return e.toHtmlResponse()
+      if (error instanceof AuthorizationError) {
+        return authorizationErrorResponse(error)
+      }
+      if (error instanceof OAuthError) {
+        return error.toHtmlResponse()
+      }
       const errorId = crypto.randomUUID()
-      console.error(`Callback error [${errorId}]:`, e)
+      console.error(`Callback error [${errorId}]:`, error)
       return renderErrorPage(
         'Server Error',
         'An unexpected error occurred during authorization.',

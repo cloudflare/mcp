@@ -8,7 +8,7 @@ import { OPERATION, type Tool, encodePath } from "../../_/tool.js";
  */
 export const tools: readonly Tool[] = [
   {
-    name: "radar_dns_summaryV2",
+    name: "radar_dns_summary",
     title: "Get DNS summary by dimension",
     description: "Retrieves the distribution of DNS queries by the specified dimension.\n\nGET /radar/dns/summary/{dimension}",
     inputSchema: {
@@ -21,6 +21,7 @@ export const tools: readonly Tool[] = [
               "description": "Specifies the attribute by which to group the results. Grouping by `TLD_DNS_MAGNITUDE` does not support sub-daily aggregation intervals; `15m` and `1h` are raised to `1d`.",
               "enum": [
                 "AS",
+                "AS_CATEGORY",
                 "CACHE_HIT",
                 "DNSSEC",
                 "DNSSEC_AWARE",
@@ -46,6 +47,19 @@ export const tools: readonly Tool[] = [
         "query": {
           "additionalProperties": false,
           "properties": {
+            "asCategory": {
+              "description": "Filters results by the inferred network type of the Autonomous System: `ACCESS_ISP` (networks connecting end users, plus transit), `HOSTING_CLOUD_CONTENT` (hosting providers, clouds and CDNs), `ORGANIZATION` (enterprises, universities, governments, banks and IXP route servers), or `UNCLASSIFIED` (the AS isn't classified, or the traffic couldn't be mapped to an AS). In HTTP, only supported for date ranges starting on or after 2023-05-01.",
+              "items": {
+                "enum": [
+                  "ACCESS_ISP",
+                  "HOSTING_CLOUD_CONTENT",
+                  "ORGANIZATION",
+                  "UNCLASSIFIED"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
             "asn": {
               "description": "Filters results by Autonomous System. Specify one or more Autonomous System Numbers (ASNs) as a comma-separated list. Prefix with `-` to exclude ASNs from results. For example, `-174, 3356` excludes results from AS174, but includes results from AS3356.",
               "items": {
@@ -566,6 +580,7 @@ export const tools: readonly Tool[] = [
         { name: "dnssec", explode: true },
         { name: "dnssecAware", explode: true },
         { name: "dnssecE2e", explode: true },
+        { name: "asCategory", explode: true },
         { name: "ipVersion", explode: true },
         { name: "limitPerGroup", explode: true },
         { name: "matchingAnswer", explode: true },
@@ -582,7 +597,11 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "user-details.read",
+          "user-details.write"
+        ]
       },
       responses: {
         schemas: {
@@ -825,6 +844,19 @@ export const tools: readonly Tool[] = [
                 "1w"
               ],
               "type": "string"
+            },
+            "asCategory": {
+              "description": "Filters results by the inferred network type of the Autonomous System: `ACCESS_ISP` (networks connecting end users, plus transit), `HOSTING_CLOUD_CONTENT` (hosting providers, clouds and CDNs), `ORGANIZATION` (enterprises, universities, governments, banks and IXP route servers), or `UNCLASSIFIED` (the AS isn't classified, or the traffic couldn't be mapped to an AS). In HTTP, only supported for date ranges starting on or after 2023-05-01.",
+              "items": {
+                "enum": [
+                  "ACCESS_ISP",
+                  "HOSTING_CLOUD_CONTENT",
+                  "ORGANIZATION",
+                  "UNCLASSIFIED"
+                ],
+                "type": "string"
+              },
+              "type": "array"
             },
             "asn": {
               "description": "Filters results by Autonomous System. Specify one or more Autonomous System Numbers (ASNs) as a comma-separated list. Prefix with `-` to exclude ASNs from results. For example, `-174, 3356` excludes results from AS174, but includes results from AS3356.",
@@ -1366,6 +1398,7 @@ export const tools: readonly Tool[] = [
         { name: "dnssec", explode: true },
         { name: "dnssecAware", explode: true },
         { name: "dnssecE2e", explode: true },
+        { name: "asCategory", explode: true },
         { name: "ipVersion", explode: true },
         { name: "matchingAnswer", explode: true },
         { name: "tld", explode: true },
@@ -1381,7 +1414,11 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "user-details.read",
+          "user-details.write"
+        ]
       },
       responses: {
         schemas: {
@@ -1632,7 +1669,7 @@ export const tools: readonly Tool[] = [
     },
   },
   {
-    name: "radar_dns_timeseriesGroupsV2",
+    name: "radar_dns_timeseriesGroups",
     title: "Get DNS time series grouped by dimension",
     description: "Retrieves the distribution of DNS queries grouped by dimension over time.\n\nGET /radar/dns/timeseries_groups/{dimension}",
     inputSchema: {
@@ -1645,6 +1682,7 @@ export const tools: readonly Tool[] = [
               "description": "Specifies the attribute by which to group the results. Grouping by `TLD_DNS_MAGNITUDE` does not support sub-daily aggregation intervals; `15m` and `1h` are raised to `1d`.",
               "enum": [
                 "AS",
+                "AS_CATEGORY",
                 "CACHE_HIT",
                 "DNSSEC",
                 "DNSSEC_AWARE",
@@ -1679,6 +1717,19 @@ export const tools: readonly Tool[] = [
                 "1w"
               ],
               "type": "string"
+            },
+            "asCategory": {
+              "description": "Filters results by the inferred network type of the Autonomous System: `ACCESS_ISP` (networks connecting end users, plus transit), `HOSTING_CLOUD_CONTENT` (hosting providers, clouds and CDNs), `ORGANIZATION` (enterprises, universities, governments, banks and IXP route servers), or `UNCLASSIFIED` (the AS isn't classified, or the traffic couldn't be mapped to an AS). In HTTP, only supported for date ranges starting on or after 2023-05-01.",
+              "items": {
+                "enum": [
+                  "ACCESS_ISP",
+                  "HOSTING_CLOUD_CONTENT",
+                  "ORGANIZATION",
+                  "UNCLASSIFIED"
+                ],
+                "type": "string"
+              },
+              "type": "array"
             },
             "asn": {
               "description": "Filters results by Autonomous System. Specify one or more Autonomous System Numbers (ASNs) as a comma-separated list. Prefix with `-` to exclude ASNs from results. For example, `-174, 3356` excludes results from AS174, but includes results from AS3356.",
@@ -2237,6 +2288,7 @@ export const tools: readonly Tool[] = [
         { name: "dnssec", explode: true },
         { name: "dnssecAware", explode: true },
         { name: "dnssecE2e", explode: true },
+        { name: "asCategory", explode: true },
         { name: "ipVersion", explode: true },
         { name: "limitPerGroup", explode: true },
         { name: "matchingAnswer", explode: true },
@@ -2254,7 +2306,11 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "user-details.read",
+          "user-details.write"
+        ]
       },
       responses: {
         schemas: {

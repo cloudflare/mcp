@@ -19,6 +19,10 @@ import {
   mconn$$telemetry_snapshot_metadata,
   mconn$$telemetry_snapshot_mount,
   mconn$$telemetry_snapshot_netdev,
+  mconn$$telemetry_snapshot_qdisc,
+  mconn$$telemetry_snapshot_qdisc_cake,
+  mconn$$telemetry_snapshot_qdisc_cake_options,
+  mconn$$telemetry_snapshot_qdisc_cake_tin,
   mconn$$telemetry_snapshot_route,
   mconn$$telemetry_snapshot_thermal,
   mconn$$telemetry_snapshot_tunnel,
@@ -76,6 +80,10 @@ export const tools: readonly Tool[] = [
         "mconn-telemetry_snapshot_interface_address": mconn$$telemetry_snapshot_interface_address,
         "mconn-telemetry_snapshot_mount": mconn$$telemetry_snapshot_mount,
         "mconn-telemetry_snapshot_netdev": mconn$$telemetry_snapshot_netdev,
+        "mconn-telemetry_snapshot_qdisc": mconn$$telemetry_snapshot_qdisc,
+        "mconn-telemetry_snapshot_qdisc_cake": mconn$$telemetry_snapshot_qdisc_cake,
+        "mconn-telemetry_snapshot_qdisc_cake_options": mconn$$telemetry_snapshot_qdisc_cake_options,
+        "mconn-telemetry_snapshot_qdisc_cake_tin": mconn$$telemetry_snapshot_qdisc_cake_tin,
         "mconn-telemetry_snapshot_route": mconn$$telemetry_snapshot_route,
         "mconn-telemetry_snapshot_thermal": mconn$$telemetry_snapshot_thermal,
         "mconn-telemetry_snapshot_tunnel": mconn$$telemetry_snapshot_tunnel,
@@ -102,7 +110,11 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": false,
           "pro": false
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "magic-wan.read",
+          "magic-wan.write"
+        ]
       },
       responses: {
         schemas: {
@@ -140,6 +152,10 @@ export const tools: readonly Tool[] = [
           "mconn-telemetry_snapshot_interface_address": mconn$$telemetry_snapshot_interface_address,
           "mconn-telemetry_snapshot_mount": mconn$$telemetry_snapshot_mount,
           "mconn-telemetry_snapshot_netdev": mconn$$telemetry_snapshot_netdev,
+          "mconn-telemetry_snapshot_qdisc": mconn$$telemetry_snapshot_qdisc,
+          "mconn-telemetry_snapshot_qdisc_cake": mconn$$telemetry_snapshot_qdisc_cake,
+          "mconn-telemetry_snapshot_qdisc_cake_options": mconn$$telemetry_snapshot_qdisc_cake_options,
+          "mconn-telemetry_snapshot_qdisc_cake_tin": mconn$$telemetry_snapshot_qdisc_cake_tin,
           "mconn-telemetry_snapshot_route": mconn$$telemetry_snapshot_route,
           "mconn-telemetry_snapshot_thermal": mconn$$telemetry_snapshot_thermal,
           "mconn-telemetry_snapshot_tunnel": mconn$$telemetry_snapshot_tunnel,
@@ -237,7 +253,11 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": false,
           "pro": false
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "magic-wan.read",
+          "magic-wan.write"
+        ]
       },
       responses: {
         schemas: {

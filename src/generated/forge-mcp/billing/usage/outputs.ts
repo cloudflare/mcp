@@ -334,6 +334,12 @@ export const billable$$usage$$api_v2_account_billable_metric: JSONObject = {
         "$ref": "#/$defs/billable-usage-api_v2_product_family"
       },
       "type": "array"
+    },
+    "TagKeys": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
     }
   },
   "required": [
@@ -341,7 +347,8 @@ export const billable$$usage$$api_v2_account_billable_metric: JSONObject = {
     "Id",
     "Name",
     "ProductCategory",
-    "ProductFamily"
+    "ProductFamily",
+    "TagKeys"
   ],
   "type": "object"
 };
@@ -434,80 +441,6 @@ export const billable$$usage$$api_v2_product_family: JSONObject = {
   "required": [
     "Id",
     "Name"
-  ],
-  "type": "object"
-};
-
-/**
- * The schema of `usage-analytics_billing_usage_data_point` in responses.
- */
-export const usage$$analytics_billing_usage_data_point: JSONObject = {
-  "properties": {
-    "argoAcceleratedBytes": {
-      "type": "integer"
-    },
-    "imageResizingRequests": {
-      "type": "integer"
-    },
-    "loadBalancingQueries": {
-      "type": "integer"
-    },
-    "mediaUniqueTransformations": {
-      "type": "integer"
-    },
-    "rateLimitingRequestsAllowed": {
-      "type": "integer"
-    },
-    "spectrumBytesTransferred": {
-      "type": "integer"
-    },
-    "streamMinutesViewed": {
-      "type": "integer"
-    },
-    "ts": {
-      "type": "integer"
-    },
-    "workersKVReads": {
-      "type": "integer"
-    },
-    "workersRequests": {
-      "type": "integer"
-    }
-  },
-  "type": "object"
-};
-
-/**
- * The schema of `usage-analytics_billing_usage_response` in responses.
- */
-export const usage$$analytics_billing_usage_response: JSONObject = {
-  "properties": {
-    "errors": {
-      "items": {
-        "$ref": "#/$defs/usage-analytics_api_error"
-      },
-      "type": "array"
-    },
-    "messages": {
-      "items": {
-        "$ref": "#/$defs/usage-analytics_api_message"
-      },
-      "type": "array"
-    },
-    "result": {
-      "items": {
-        "$ref": "#/$defs/usage-analytics_billing_usage_data_point"
-      },
-      "type": "array"
-    },
-    "success": {
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "errors",
-    "result",
-    "success"
   ],
   "type": "object"
 };

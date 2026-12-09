@@ -120,7 +120,7 @@ export const cc_ContainersCreateScheduledApplicationRequest: JSONObject = {
     },
     "durable_objects": {
       "$ref": "#/$defs/cc_DurableObjectsConfiguration",
-      "description": "Optionally associates this scheduler-backed application with a Durable Object namespace."
+      "description": "Associates this scheduler-backed application with a Durable Object namespace. Required\nfor default scheduling on private-network-only accounts unless the account has a\ntemporary standalone-application exception."
     },
     "instances": {
       "description": "The initial number of deployments to create.",
@@ -236,6 +236,57 @@ export const cc_DurableObjectApplicationConfiguration: JSONObject = {
         "$ref": "#/$defs/cc_UserSSHPublicKey"
       },
       "type": "array"
+    },
+    "command": {
+      "$ref": "#/$defs/cc_Command",
+      "description": "The command that runs when the container starts, passed to the entrypoint.\nYou can override this at run-time. If you override only the command,\nit gets passed to the default entrypoint specified in the image."
+    },
+    "disk": {
+      "description": "Default disk allocation. Cannot be combined with instance_type.",
+      "properties": {
+        "size_mb": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "size_mb"
+      ],
+      "type": "object"
+    },
+    "entrypoint": {
+      "$ref": "#/$defs/cc_Entrypoint",
+      "description": "The entry point for the container, specifying the executable to run when the container starts.\nYou can override this at run-time. If you do, the default command from the image is ignored.\nSpecify both entrypoint and command at run-time to completely replace the image defaults."
+    },
+    "environment_variables": {
+      "description": "Container environment variables. Start options override matching application variable names.",
+      "items": {
+        "$ref": "#/$defs/cc_EnvironmentVariable"
+      },
+      "type": "array"
+    },
+    "image": {
+      "description": "Default image for a container started without an explicit image or guest snapshot.",
+      "type": "string"
+    },
+    "instance_type": {
+      "description": "Default resource allocation for a container started without an explicit instance.",
+      "enum": [
+        "lite",
+        "basic",
+        "standard-1",
+        "standard-2",
+        "standard-3",
+        "standard-4"
+      ],
+      "type": "string"
+    },
+    "memory_mib": {
+      "description": "Default memory allocation, in MiB. Cannot be combined with instance_type.",
+      "type": "integer"
+    },
+    "vcpu": {
+      "description": "Default vCPU allocation. Cannot be combined with instance_type.",
+      "type": "number"
     },
     "wrangler_ssh": {
       "$ref": "#/$defs/cc_WranglerSSHConfig",

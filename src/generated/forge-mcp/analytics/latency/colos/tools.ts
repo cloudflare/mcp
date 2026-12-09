@@ -69,7 +69,10 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "analytics.read"
+        ]
       },
       responses: {
         schemas: {
@@ -77,14 +80,7 @@ export const tools: readonly Tool[] = [
             "$ref": "#/$defs/argo-analytics_response_single"
           },
           "4XX": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/argo-analytics_response_single"
-              },
-              {
-                "$ref": "#/$defs/argo-analytics_api-response-common-failure"
-              }
-            ]
+            "$ref": "#/$defs/argo-analytics_api-response-common-failure"
           }
         },
         $defs: {

@@ -15,6 +15,7 @@ import {
   alexandria_application_list_item,
   alexandria_application_port_protocols,
   alexandria_application_reference,
+  alexandria_application_references_response,
   alexandria_application_score_composition,
   alexandria_application_support_domains,
   alexandria_application_supported,
@@ -113,6 +114,12 @@ export const tools: readonly Tool[] = [
           "201": {
             "$ref": "#/$defs/alexandria_get_application_response"
           },
+          "403": {
+            "$ref": "#/$defs/alexandria_api_response_common_failure"
+          },
+          "429": {
+            "$ref": "#/$defs/alexandria_api_response_common_failure"
+          },
           "4XX": {
             "$ref": "#/$defs/alexandria_api_response_common_failure"
           }
@@ -194,8 +201,14 @@ export const tools: readonly Tool[] = [
           "200": {
             "$ref": "#/$defs/alexandria_delete_application_response"
           },
+          "403": {
+            "$ref": "#/$defs/alexandria_api_response_common_failure"
+          },
           "409": {
             "$ref": "#/$defs/alexandria_delete_application_conflict_response"
+          },
+          "429": {
+            "$ref": "#/$defs/alexandria_api_response_common_failure"
           },
           "4XX": {
             "$ref": "#/$defs/alexandria_api_response_common_failure"
@@ -285,6 +298,9 @@ export const tools: readonly Tool[] = [
           "200": {
             "$ref": "#/$defs/alexandria_get_application_response"
           },
+          "403": {
+            "$ref": "#/$defs/alexandria_api_response_common_failure"
+          },
           "4XX": {
             "$ref": "#/$defs/alexandria_api_response_common_failure"
           }
@@ -355,7 +371,7 @@ export const tools: readonly Tool[] = [
               "type": "integer"
             },
             "order_by": {
-              "description": "Order results using field:direction format. Supported fields are name, id, human_id,\ncategory_id, application_type, application_confidence_score, and gen_ai_score.\nSupported directions are asc and desc. Ignored when search is provided; results are\nranked by relevance instead. Also ignored when lookup is provided.",
+              "description": "Order results using field:direction format. Supported fields are name, id, human_id,\ncategory_id, application_type, application_confidence_score, and gen_ai_score.\nSupported directions are asc and desc. name and application_type ignore the case of\nthe letters A to Z, and ties sort by id. Ignored when search is provided; results are\nranked by relevance instead. Also ignored when lookup is provided.",
               "type": "string"
             },
             "search": {
@@ -584,6 +600,90 @@ export const tools: readonly Tool[] = [
     },
   },
   {
+    name: "accounts_applications_references",
+    title: "Get application references",
+    description: "List the resources in the account that reference a custom application, such as Gateway rules. This is the same list a delete of the application returns when it is rejected. A delete checks the references again, so the list can change before the delete runs.\n\nGET /accounts/{account_id}/resource-library/applications/{id}/references",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Account ID.",
+              "type": "string"
+            },
+            "id": {
+              "description": "Application ID of a custom application in the account.",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "account_id",
+            "id"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path"
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      "$ref": "#/$defs/alexandria_application_references_response",
+      $defs: {
+        "alexandria_api-response-common": alexandria_api$$response$$common,
+        "alexandria_application_reference": alexandria_application_reference,
+        "alexandria_application_references_response": alexandria_application_references_response,
+        "alexandria_messages": alexandria_messages,
+      },
+    },
+    annotations: {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true,
+      "title": "Get application references"
+    },
+    [OPERATION]: {
+      method: "GET",
+      path: "/accounts/{account_id}/resource-library/applications/{id}/references",
+      pathOf: encodePath`/accounts/${"account_id"}/resource-library/applications/${"id"}/references`,
+      extensions: {
+        "x-api-token-group": [
+          "Zero Trust Read",
+          "Zero Trust Write",
+          "Resource Library Read",
+          "Resource Library Write"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "$ref": "#/$defs/alexandria_application_references_response"
+          },
+          "403": {
+            "$ref": "#/$defs/alexandria_api_response_common_failure"
+          },
+          "4XX": {
+            "$ref": "#/$defs/alexandria_api_response_common_failure"
+          },
+          "502": {
+            "$ref": "#/$defs/alexandria_api_response_common_failure"
+          }
+        },
+        $defs: {
+          "alexandria_api-response-common": alexandria_api$$response$$common,
+          "alexandria_api_response_common_failure": alexandria_api_response_common_failure,
+          "alexandria_application_reference": alexandria_application_reference,
+          "alexandria_application_references_response": alexandria_application_references_response,
+          "alexandria_messages": alexandria_messages,
+        },
+      },
+    },
+  },
+  {
     name: "accounts_applications_update",
     title: "Update application",
     description: "Replace the supplied network matchers for a custom application and create a new version. Omitted matcher lists remain unchanged; send an empty list to clear a matcher type.\n\nPATCH /accounts/{account_id}/resource-library/applications/{id}",
@@ -662,6 +762,12 @@ export const tools: readonly Tool[] = [
         schemas: {
           "200": {
             "$ref": "#/$defs/alexandria_get_application_response"
+          },
+          "403": {
+            "$ref": "#/$defs/alexandria_api_response_common_failure"
+          },
+          "429": {
+            "$ref": "#/$defs/alexandria_api_response_common_failure"
           },
           "4XX": {
             "$ref": "#/$defs/alexandria_api_response_common_failure"

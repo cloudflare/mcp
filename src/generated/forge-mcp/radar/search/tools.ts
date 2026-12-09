@@ -10,7 +10,7 @@ export const tools: readonly Tool[] = [
   {
     name: "radar_search_global",
     title: "Search for locations, ASes, reports, and more",
-    description: "Searches for locations, autonomous systems, reports, bots, certificate logs, certificate authorities, industries and verticals. Location names can be localized by sending an `Accept-Language` HTTP header with a BCP 47 language tag (e.g., `Accept-Language: pt-PT`). The full quality-value chain is supported (e.g., `pt-PT,pt;q=0.9,en;q=0.8`).\n\nGET /radar/search/global",
+    description: "Searches for locations, autonomous systems, reports, bots, bot operators, certificate logs, certificate authorities, industries and verticals. Location names can be localized by sending an `Accept-Language` HTTP header with a BCP 47 language tag (e.g., `Accept-Language: pt-PT`). The full quality-value chain is supported (e.g., `pt-PT,pt;q=0.9,en;q=0.8`). ASN, ADM1 and ADM2 results include an `entity` with details about the matched entity.\n\nGET /radar/search/global",
     inputSchema: {
       type: "object",
       properties: {
@@ -24,6 +24,7 @@ export const tools: readonly Tool[] = [
                   "ADM1S",
                   "ASNS",
                   "BOTS",
+                  "BOT_OPERATORS",
                   "CERTIFICATE_AUTHORITIES",
                   "CERTIFICATE_LOGS",
                   "ORIGINS",
@@ -53,6 +54,7 @@ export const tools: readonly Tool[] = [
                   "ADM1S",
                   "ASNS",
                   "BOTS",
+                  "BOT_OPERATORS",
                   "CERTIFICATE_AUTHORITIES",
                   "CERTIFICATE_LOGS",
                   "ORIGINS",
@@ -101,6 +103,122 @@ export const tools: readonly Tool[] = [
                 "properties": {
                   "code": {
                     "type": "string"
+                  },
+                  "entity": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "aka": {
+                            "oneOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "asn": {
+                            "type": "integer"
+                          },
+                          "category": {
+                            "oneOf": [
+                              {
+                                "enum": [
+                                  "ACCESS_ISP",
+                                  "HOSTING_CLOUD_CONTENT",
+                                  "ORGANIZATION"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "country": {
+                            "oneOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "name": {
+                            "oneOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "aka",
+                          "asn",
+                          "category",
+                          "country",
+                          "name"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "geoId": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "parent": {
+                            "oneOf": [
+                              {
+                                "properties": {
+                                  "code": {
+                                    "oneOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "code",
+                                  "name",
+                                  "type"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "geoId",
+                          "name",
+                          "parent"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "name": {
                     "type": "string"
@@ -163,7 +281,11 @@ export const tools: readonly Tool[] = [
           "enterprise": true,
           "free": true,
           "pro": true
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "user-details.read",
+          "user-details.write"
+        ]
       },
       responses: {
         schemas: {
@@ -176,6 +298,122 @@ export const tools: readonly Tool[] = [
                       "properties": {
                         "code": {
                           "type": "string"
+                        },
+                        "entity": {
+                          "anyOf": [
+                            {
+                              "properties": {
+                                "aka": {
+                                  "oneOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "asn": {
+                                  "type": "integer"
+                                },
+                                "category": {
+                                  "oneOf": [
+                                    {
+                                      "enum": [
+                                        "ACCESS_ISP",
+                                        "HOSTING_CLOUD_CONTENT",
+                                        "ORGANIZATION"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "country": {
+                                  "oneOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "name": {
+                                  "oneOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "aka",
+                                "asn",
+                                "category",
+                                "country",
+                                "name"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "properties": {
+                                "geoId": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "parent": {
+                                  "oneOf": [
+                                    {
+                                      "properties": {
+                                        "code": {
+                                          "oneOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "type": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "code",
+                                        "name",
+                                        "type"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "geoId",
+                                "name",
+                                "parent"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "name": {
                           "type": "string"

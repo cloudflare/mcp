@@ -159,9 +159,9 @@ export const api$$shield_basic_operation: JSONObject = {
 };
 
 /**
- * The schema of `bill-subs-api_component_value`.
+ * The schema of `bill-subs_component_value`.
  */
-export const bill$$subs$$api_component_value: JSONObject = {
+export const bill$$subs_component_value: JSONObject = {
   "description": "A component value for a subscription.",
   "properties": {
     "default": {
@@ -198,20 +198,20 @@ export const bill$$subs$$api_component_value: JSONObject = {
 };
 
 /**
- * The schema of `bill-subs-api_component_values`.
+ * The schema of `bill-subs_component_values`.
  */
-export const bill$$subs$$api_component_values: JSONObject = {
+export const bill$$subs_component_values: JSONObject = {
   "description": "Configurable component values for the subscription.",
   "items": {
-    "$ref": "#/$defs/bill-subs-api_component_value"
+    "$ref": "#/$defs/bill-subs_component_value"
   },
   "type": "array"
 };
 
 /**
- * The schema of `bill-subs-api_rate_plan`.
+ * The schema of `bill-subs_rate_plan`.
  */
-export const bill$$subs$$api_rate_plan: JSONObject = {
+export const bill$$subs_rate_plan: JSONObject = {
   "description": "The rate plan applied to the subscription.",
   "properties": {
     "currency": {
@@ -250,9 +250,9 @@ export const bill$$subs$$api_rate_plan: JSONObject = {
 };
 
 /**
- * The schema of `bill-subs-api_subscription-v2`.
+ * The schema of `bill-subs_subscription-v2`.
  */
-export const bill$$subs$$api_subscription$$v2: JSONObject = {
+export const bill$$subs_subscription$$v2: JSONObject = {
   "properties": {
     "app": {
       "deprecated": true,
@@ -267,7 +267,7 @@ export const bill$$subs$$api_subscription$$v2: JSONObject = {
       "type": "object"
     },
     "component_values": {
-      "$ref": "#/$defs/bill-subs-api_component_values",
+      "$ref": "#/$defs/bill-subs_component_values",
       "description": "Configurable component values for the subscription."
     },
     "frequency": {
@@ -281,232 +281,22 @@ export const bill$$subs$$api_subscription$$v2: JSONObject = {
       "type": "string"
     },
     "rate_plan": {
-      "$ref": "#/$defs/bill-subs-api_rate_plan",
+      "$ref": "#/$defs/bill-subs_rate_plan",
       "description": "The rate plan applied to the subscription."
     },
     "zone": {
-      "$ref": "#/$defs/bill-subs-api_zone"
+      "$ref": "#/$defs/bill-subs_zone"
     }
   },
   "type": "object"
 };
 
 /**
- * The schema of `bill-subs-api_zone`.
+ * The schema of `bill-subs_zone`.
  */
-export const bill$$subs$$api_zone: JSONObject = {
+export const bill$$subs_zone: JSONObject = {
   "description": "A simple zone object. May have null properties if not a zone subscription.",
   "type": "object"
-};
-
-/**
- * The schema of `builds_BuildSeedRepoInput`.
- */
-export const builds_BuildSeedRepoInput: JSONObject = {
-  "properties": {
-    "branch": {
-      "description": "Repository branch to seed.",
-      "type": "string"
-    },
-    "files": {
-      "description": "Files to add or replace for this build. Maximum 2.",
-      "items": {
-        "$ref": "#/$defs/builds_BuildSeedRepoInputFile"
-      },
-      "maxItems": 2,
-      "type": "array"
-    },
-    "owner": {
-      "description": "Repository owner or namespace.",
-      "type": "string"
-    },
-    "path": {
-      "description": "Path within the repository to seed.",
-      "type": "string"
-    },
-    "provider": {
-      "description": "Source control provider for the seed repository.",
-      "enum": [
-        "github",
-        "gitlab"
-      ],
-      "type": "string"
-    },
-    "repository": {
-      "description": "Repository name.",
-      "type": "string"
-    }
-  },
-  "required": [
-    "owner",
-    "provider",
-    "repository"
-  ],
-  "type": "object"
-};
-
-/**
- * The schema of `builds_BuildSeedRepoInputFile`.
- */
-export const builds_BuildSeedRepoInputFile: JSONObject = {
-  "properties": {
-    "content": {
-      "type": "string"
-    },
-    "filename": {
-      "type": "string"
-    },
-    "isBase64": {
-      "default": false,
-      "description": "Whether content is Base64-encoded.",
-      "type": "boolean"
-    },
-    "replace": {
-      "description": "Existing text in the target file to replace with content.",
-      "type": "string"
-    }
-  },
-  "required": [
-    "content",
-    "filename"
-  ],
-  "type": "object"
-};
-
-/**
- * The schema of `builds_CreateBuildRequest`.
- */
-export const builds_CreateBuildRequest: JSONObject = {
-  "properties": {
-    "branch": {
-      "description": "Git branch name (required if commit_hash not provided)",
-      "type": "string"
-    },
-    "commit_hash": {
-      "description": "Git commit hash (required if branch not provided)",
-      "type": "string"
-    },
-    "seed_repo": {
-      "$ref": "#/$defs/builds_BuildSeedRepoInput",
-      "description": "Optional repository and file overrides used to seed this build."
-    }
-  },
-  "type": "object"
-};
-
-/**
- * The schema of `builds_UpdateWorkerBuildSettingsInput`.
- */
-export const builds_UpdateWorkerBuildSettingsInput: JSONObject = {
-  "description": "Partial build settings for updating a Worker build configuration",
-  "properties": {
-    "build_caching_enabled": {
-      "default": false,
-      "description": "Whether builds reuse cached dependencies and build artifacts.",
-      "type": "boolean"
-    },
-    "build_command": {
-      "description": "Command to build the Worker.",
-      "type": "string"
-    },
-    "build_token_uuid": {
-      "description": "UUID of the build token used when deploying the Worker.",
-      "format": "uuid",
-      "type": "string"
-    },
-    "deploy_command": {
-      "description": "Command to deploy the Worker.",
-      "type": "string"
-    },
-    "environment_variables": {
-      "additionalProperties": {
-        "oneOf": [
-          {
-            "properties": {
-              "is_secret": {
-                "description": "Whether to hide the value after it is saved. Secret values remain available to builds but appear as `null` when you list variables; non-secret values remain visible.",
-                "type": "boolean"
-              },
-              "value": {
-                "description": "Value made available to the build. Maximum length is 5000 characters.",
-                "type": "string"
-              }
-            },
-            "required": [
-              "is_secret",
-              "value"
-            ],
-            "type": "object"
-          },
-          {
-            "type": "null"
-          }
-        ]
-      },
-      "description": "Environment variable updates. Set the variable entry to null to delete it.",
-      "type": "object"
-    },
-    "path_excludes": {
-      "$ref": "#/$defs/builds_path_excludes",
-      "description": "Path patterns that must not start builds."
-    },
-    "path_includes": {
-      "$ref": "#/$defs/builds_path_includes",
-      "default": [
-        "*"
-      ],
-      "description": "Path patterns that can start builds."
-    },
-    "root_directory": {
-      "description": "Repository directory in which build and deploy commands run.",
-      "type": "string"
-    }
-  },
-  "type": "object"
-};
-
-/**
- * The schema of `builds_branch_excludes`.
- */
-export const builds_branch_excludes: JSONObject = {
-  "description": "Branch patterns that must not start builds.",
-  "items": {
-    "type": "string"
-  },
-  "type": "array"
-};
-
-/**
- * The schema of `builds_branch_includes`.
- */
-export const builds_branch_includes: JSONObject = {
-  "description": "Branch patterns that can start builds.",
-  "items": {
-    "type": "string"
-  },
-  "type": "array"
-};
-
-/**
- * The schema of `builds_path_excludes`.
- */
-export const builds_path_excludes: JSONObject = {
-  "description": "Path patterns that must not start builds.",
-  "items": {
-    "type": "string"
-  },
-  "type": "array"
-};
-
-/**
- * The schema of `builds_path_includes`.
- */
-export const builds_path_includes: JSONObject = {
-  "description": "Path patterns that can start builds.",
-  "items": {
-    "type": "string"
-  },
-  "type": "array"
 };
 
 /**
@@ -688,6 +478,46 @@ export const firewall_rule: JSONObject = {
   "required": [
     "configuration",
     "mode"
+  ],
+  "type": "object"
+};
+
+/**
+ * The schema of `iam_account`.
+ */
+export const iam_account: JSONObject = {
+  "properties": {
+    "id": {
+      "description": "Identifier",
+      "type": "string"
+    },
+    "managed_by": {
+      "description": "Parent container details",
+      "type": "object"
+    },
+    "name": {
+      "description": "Account name. When creating or updating an account, the name is limited to 65 UTF-8 bytes.",
+      "type": "string"
+    },
+    "settings": {
+      "description": "Account settings",
+      "properties": {
+        "abuse_contact_email": {
+          "description": "Sets an abuse contact email to notify for abuse reports.",
+          "type": "string"
+        },
+        "enforce_twofactor": {
+          "default": false,
+          "description": "Indicates whether membership in this account requires that\nTwo-Factor Authentication is enabled",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "id",
+    "name"
   ],
   "type": "object"
 };
@@ -1361,9 +1191,43 @@ export const load$$balancing_schemas$$header: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_ModifyProfileRequest`.
+ * The schema of `nel-config_nel_setting_patch`.
  */
-export const organizations$$api_ModifyProfileRequest: JSONObject = {
+export const nel$$config_nel_setting_patch: JSONObject = {
+  "description": "Request body for updating the NEL setting.",
+  "properties": {
+    "value": {
+      "$ref": "#/$defs/nel-config_nel_value",
+      "description": "The NEL configuration value."
+    }
+  },
+  "required": [
+    "value"
+  ],
+  "type": "object"
+};
+
+/**
+ * The schema of `nel-config_nel_value`.
+ */
+export const nel$$config_nel_value: JSONObject = {
+  "description": "The NEL configuration value.",
+  "properties": {
+    "enabled": {
+      "description": "Whether Network Error Logging is enabled for the zone. When enabled, browsers report network errors to Cloudflare's NEL endpoint.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "enabled"
+  ],
+  "type": "object"
+};
+
+/**
+ * The schema of `organizations_ModifyProfileRequest`.
+ */
+export const organizations_ModifyProfileRequest: JSONObject = {
   "description": "Partial business profile update. Omitted, empty, or null fields remain unchanged. At least\none of business name, address, phone, or email must be non-empty.",
   "properties": {
     "business_address": {
@@ -1455,18 +1319,8 @@ export const r2$$data$$catalog_catalog$$credential$$request: JSONObject = {
  * The schema of `r2-data-catalog_catalog-maintenance-update-request`.
  */
 export const r2$$data$$catalog_catalog$$maintenance$$update$$request: JSONObject = {
-  "description": "Contains request to update catalog maintenance configuration.",
-  "properties": {
-    "compaction": {
-      "$ref": "#/$defs/r2-data-catalog_compaction-update-params",
-      "description": "Updates compaction configuration (all fields optional)."
-    },
-    "snapshot_expiration": {
-      "$ref": "#/$defs/r2-data-catalog_snapshot-expiration-update-params",
-      "description": "Updates snapshot expiration configuration (all fields optional)."
-    }
-  },
-  "type": "object"
+  "$ref": "#/$defs/r2-data-catalog_maintenance-update-params",
+  "description": "Contains request to update catalog maintenance configuration."
 };
 
 /**
@@ -1492,6 +1346,24 @@ export const r2$$data$$catalog_compaction$$update$$params: JSONObject = {
         "512"
       ],
       "type": "string"
+    }
+  },
+  "type": "object"
+};
+
+/**
+ * The schema of `r2-data-catalog_maintenance-update-params`.
+ */
+export const r2$$data$$catalog_maintenance$$update$$params: JSONObject = {
+  "description": "Contains maintenance update parameters.",
+  "properties": {
+    "compaction": {
+      "$ref": "#/$defs/r2-data-catalog_compaction-update-params",
+      "description": "Updates compaction configuration (all fields optional)."
+    },
+    "snapshot_expiration": {
+      "$ref": "#/$defs/r2-data-catalog_snapshot-expiration-update-params",
+      "description": "Updates snapshot expiration configuration (all fields optional)."
     }
   },
   "type": "object"
@@ -1903,6 +1775,9 @@ export const workers_binding_item: JSONObject = {
     },
     {
       "$ref": "#/$defs/workers_binding_kind_vpc_network"
+    },
+    {
+      "$ref": "#/$defs/workers_binding_kind_worker_loader"
     }
   ]
 };
@@ -3137,6 +3012,30 @@ export const workers_binding_kind_wasm_module: JSONObject = {
 };
 
 /**
+ * The schema of `workers_binding_kind_worker_loader`.
+ */
+export const workers_binding_kind_worker_loader: JSONObject = {
+  "properties": {
+    "name": {
+      "description": "A JavaScript variable name for the binding.",
+      "type": "string"
+    },
+    "type": {
+      "description": "The kind of resource that the binding provides.",
+      "enum": [
+        "worker_loader"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "type"
+  ],
+  "type": "object"
+};
+
+/**
  * The schema of `workers_binding_kind_workflow`.
  */
 export const workers_binding_kind_workflow: JSONObject = {
@@ -3655,179 +3554,142 @@ export const workers_migration_tag_conditions: JSONObject = {
 };
 
 /**
- * The schema of `workers_multipart-script`.
+ * The schema of `workers_multipart-script-metadata`.
  */
-export const workers_multipart$$script: JSONObject = {
+export const workers_multipart$$script$$metadata: JSONObject = {
+  "description": "JSON-encoded metadata about the uploaded parts and Worker configuration.",
   "properties": {
-    "files": {
-      "description": "An array of modules (often JavaScript files) comprising a Worker script. At least one module must be present and referenced in the metadata as `main_module` or `body_part` by filename.<br/>Possible Content-Type(s) are: `application/javascript+module`, `text/javascript+module`, `application/javascript`, `text/javascript`, `text/x-python`, `text/x-python-requirement`, `application/wasm`, `text/plain`, `application/octet-stream`, `application/source-map`.",
+    "assets": {
+      "$ref": "#/$defs/workers_assets-2",
+      "description": "Configuration for assets within a Worker."
+    },
+    "bindings": {
+      "$ref": "#/$defs/workers_bindings",
+      "description": "List of bindings attached to a Worker. You can find more about bindings on our docs: https://developers.cloudflare.com/workers/configuration/multipart-upload-metadata/#bindings."
+    },
+    "body_part": {
+      "description": "Name of the uploaded file that contains the script (e.g. the file adding a listener to the `fetch` event). Indicates a `service worker syntax` Worker.",
+      "type": "string"
+    },
+    "cache_options": {
+      "$ref": "#/$defs/workers_cache_options",
+      "description": "Global CacheW configuration for the Worker. When caching is on,\nthe platform provisions a `cloudflare.app` zone for the Worker.\nA `type: worker` entry in the `exports` map can override this\nvalue for a single entrypoint."
+    },
+    "code_update_strategy": {
+      "description": "Choose whether to apply Durable Object code updates immediately or defer them. When omitted, the default strategy applies.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/workers_code_update_strategy"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "compatibility_date": {
+      "description": "Date indicating targeted support in the Workers runtime. Backwards incompatible fixes to the runtime following this date will not affect this Worker.",
+      "type": "string"
+    },
+    "compatibility_flags": {
+      "$ref": "#/$defs/workers_compatibility_flags",
+      "default": [],
+      "description": "Flags that enable or disable certain features in the Workers runtime. Used to enable upcoming features or opt in or out of specific changes not included in a `compatibility_date`."
+    },
+    "exports": {
+      "$ref": "#/$defs/workers_exports_config_map",
+      "description": "Declarative exports for the Worker. Worker entrypoint\nentries (`type: worker`) carry cache configuration for\nthat entrypoint."
+    },
+    "keep_assets": {
+      "description": "Retain assets which exist for a previously uploaded Worker version; used in lieu of providing a completion token. An explicit `assets` upload takes precedence over `keep_assets`.",
+      "type": "boolean"
+    },
+    "keep_bindings": {
+      "description": "List of binding types to keep from previous_upload.",
       "items": {
-        "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "content": {
-                "type": "string"
-              },
-              "contentType": {
-                "type": "string"
-              },
-              "filename": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "content"
-            ],
-            "type": "object"
-          }
-        ]
+        "type": "string"
       },
       "type": "array"
     },
-    "metadata": {
-      "description": "JSON-encoded metadata about the uploaded parts and Worker configuration.",
-      "properties": {
-        "assets": {
-          "$ref": "#/$defs/workers_assets-2",
-          "description": "Configuration for assets within a Worker."
+    "limits": {
+      "$ref": "#/$defs/workers_limits",
+      "description": "Limits to apply for this Worker."
+    },
+    "logpush": {
+      "default": false,
+      "description": "Whether Logpush is turned on for the Worker.",
+      "type": "boolean"
+    },
+    "main_module": {
+      "description": "Name of the uploaded file that contains the main module (e.g. the file exporting a `fetch` handler). Indicates a `module syntax` Worker.",
+      "type": "string"
+    },
+    "migrations": {
+      "description": "Migrations to apply for Durable Objects associated with this Worker.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/workers_single_step_migrations"
         },
-        "bindings": {
-          "$ref": "#/$defs/workers_bindings",
-          "description": "List of bindings attached to a Worker. You can find more about bindings on our docs: https://developers.cloudflare.com/workers/configuration/multipart-upload-metadata/#bindings."
-        },
-        "body_part": {
-          "description": "Name of the uploaded file that contains the script (e.g. the file adding a listener to the `fetch` event). Indicates a `service worker syntax` Worker.",
-          "type": "string"
-        },
-        "cache_options": {
-          "$ref": "#/$defs/workers_cache_options",
-          "description": "Global CacheW configuration for the Worker. When caching is on,\nthe platform provisions a `cloudflare.app` zone for the Worker.\nA `type: worker` entry in the `exports` map can override this\nvalue for a single entrypoint."
-        },
-        "code_update_strategy": {
-          "description": "Choose whether to apply Durable Object code updates immediately or defer them. When omitted, the default strategy applies.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/workers_code_update_strategy"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "compatibility_date": {
-          "description": "Date indicating targeted support in the Workers runtime. Backwards incompatible fixes to the runtime following this date will not affect this Worker.",
-          "type": "string"
-        },
-        "compatibility_flags": {
-          "$ref": "#/$defs/workers_compatibility_flags",
-          "default": [],
-          "description": "Flags that enable or disable certain features in the Workers runtime. Used to enable upcoming features or opt in or out of specific changes not included in a `compatibility_date`."
-        },
-        "exports": {
-          "$ref": "#/$defs/workers_exports_config_map",
-          "description": "Declarative exports for the Worker. Worker entrypoint\nentries (`type: worker`) carry cache configuration for\nthat entrypoint."
-        },
-        "keep_assets": {
-          "description": "Retain assets which exist for a previously uploaded Worker version; used in lieu of providing a completion token. An explicit `assets` upload takes precedence over `keep_assets`.",
-          "type": "boolean"
-        },
-        "keep_bindings": {
-          "description": "List of binding types to keep from previous_upload.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "limits": {
-          "$ref": "#/$defs/workers_limits",
-          "description": "Limits to apply for this Worker."
-        },
-        "logpush": {
-          "default": false,
-          "description": "Whether Logpush is turned on for the Worker.",
-          "type": "boolean"
-        },
-        "main_module": {
-          "description": "Name of the uploaded file that contains the main module (e.g. the file exporting a `fetch` handler). Indicates a `module syntax` Worker.",
-          "type": "string"
-        },
-        "migrations": {
-          "description": "Migrations to apply for Durable Objects associated with this Worker.",
-          "oneOf": [
-            {
-              "$ref": "#/$defs/workers_single_step_migrations"
-            },
-            {
-              "$ref": "#/$defs/workers_multiple_step_migrations"
-            }
-          ]
-        },
-        "observability": {
-          "$ref": "#/$defs/workers_observability-2",
-          "description": "Observability settings for the Worker."
-        },
-        "package_dependencies": {
-          "description": "The list of npm packages that were installed and used when this Worker\nversion was built.",
-          "items": {
-            "properties": {
-              "installedVersion": {
-                "description": "The exact version that was resolved and installed by the package manager.",
-                "type": "string"
-              },
-              "name": {
-                "description": "The npm package name.",
-                "type": "string"
-              },
-              "packageJsonVersion": {
-                "description": "The version constraint as written in package.json.",
-                "type": "string"
-              }
-            },
-            "required": [
-              "installedVersion",
-              "name",
-              "packageJsonVersion"
-            ],
-            "type": "object"
-          },
-          "type": "array"
-        },
-        "placement": {
-          "$ref": "#/$defs/workers_placement_info",
-          "description": "Configuration for [Smart Placement](https://developers.cloudflare.com/workers/configuration/smart-placement). Specify mode='smart' for Smart Placement, or one of region/hostname/host."
-        },
-        "tags": {
-          "description": "List of strings to use as tags for this Worker.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "tail_consumers": {
-          "$ref": "#/$defs/workers_tail_consumers",
-          "description": "List of Workers that will consume logs from the attached Worker."
-        },
-        "usage_model": {
-          "default": "standard",
-          "description": "Usage model for the Worker invocations.",
-          "enum": [
-            "standard",
-            "bundled",
-            "unbound"
-          ],
-          "type": "string"
+        {
+          "$ref": "#/$defs/workers_multiple_step_migrations"
         }
+      ]
+    },
+    "observability": {
+      "$ref": "#/$defs/workers_observability-2",
+      "description": "Observability settings for the Worker."
+    },
+    "package_dependencies": {
+      "description": "The list of npm packages that were installed and used when this Worker\nversion was built.",
+      "items": {
+        "properties": {
+          "installedVersion": {
+            "description": "The exact version that was resolved and installed by the package manager.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The npm package name.",
+            "type": "string"
+          },
+          "packageJsonVersion": {
+            "description": "The version constraint as written in package.json.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "installedVersion",
+          "name",
+          "packageJsonVersion"
+        ],
+        "type": "object"
       },
-      "type": "object"
+      "type": "array"
+    },
+    "placement": {
+      "$ref": "#/$defs/workers_placement_info",
+      "description": "Configuration for [Smart Placement](https://developers.cloudflare.com/workers/configuration/smart-placement). Specify mode='smart' for Smart Placement, or one of region/hostname/host."
+    },
+    "tags": {
+      "description": "List of strings to use as tags for this Worker.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "tail_consumers": {
+      "$ref": "#/$defs/workers_tail_consumers",
+      "description": "List of Workers that will consume logs from the attached Worker."
+    },
+    "usage_model": {
+      "default": "standard",
+      "description": "Usage model for the Worker invocations.",
+      "enum": [
+        "standard",
+        "bundled",
+        "unbound"
+      ],
+      "type": "string"
     }
   },
-  "required": [
-    "metadata"
-  ],
   "type": "object"
 };
 
@@ -3860,6 +3722,39 @@ export const workers_multiple_step_migrations: JSONObject = {
 export const workers_observability$$2: JSONObject = {
   "description": "Observability settings for the Worker.",
   "properties": {
+    "agents": {
+      "description": "Agents observability settings for the Worker.",
+      "oneOf": [
+        {
+          "properties": {
+            "enabled": {
+              "description": "Whether Agents observability is enabled for the Worker.",
+              "type": "boolean"
+            },
+            "head_sampling_rate": {
+              "description": "The sampling rate for Agents observability. From 0 to 1 (1 = 100%, 0.1 = 10%). Defaults to the root head_sampling_rate.",
+              "oneOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "persist": {
+              "default": true,
+              "description": "Whether Agents observability data is persisted for the Worker.",
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "enabled": {
       "description": "Whether observability is enabled for the Worker.",
       "type": "boolean"

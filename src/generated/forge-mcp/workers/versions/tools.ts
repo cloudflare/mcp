@@ -44,6 +44,7 @@ import {
   workers_binding_kind_vpc_network,
   workers_binding_kind_vpc_service,
   workers_binding_kind_wasm_module,
+  workers_binding_kind_worker_loader,
   workers_binding_kind_workflow,
   workers_bindings,
   workers_cache_options,
@@ -113,6 +114,7 @@ import {
   workers_binding_kind_vpc_network as workers_binding_kind_vpc_network$,
   workers_binding_kind_vpc_service as workers_binding_kind_vpc_service$,
   workers_binding_kind_wasm_module as workers_binding_kind_wasm_module$,
+  workers_binding_kind_worker_loader as workers_binding_kind_worker_loader$,
   workers_binding_kind_workflow as workers_binding_kind_workflow$,
   workers_bindings as workers_bindings$,
   workers_cache_options as workers_cache_options$,
@@ -139,10 +141,14 @@ import {
   workers_ErrorInternalServer,
   workers_container_item,
   workers_containers,
+  workers_env,
+  workers_env_binding_item,
 } from "../outputs.js";
 import {
   workers_container_item as workers_container_item$,
   workers_containers as workers_containers$,
+  workers_env as workers_env$,
+  workers_env_binding_item as workers_env_binding_item$,
 } from "../schemas.js";
 import { workers_Version } from "./outputs.js";
 import { workers_Version as workers_Version$ } from "./schemas.js";
@@ -236,6 +242,7 @@ export const tools: readonly Tool[] = [
         "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network$,
         "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service$,
         "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module$,
+        "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader$,
         "workers_binding_kind_workflow": workers_binding_kind_workflow$,
         "workers_bindings": workers_bindings$,
         "workers_cache_options": workers_cache_options$,
@@ -249,6 +256,8 @@ export const tools: readonly Tool[] = [
         "workers_durable_object_renamed_export": workers_durable_object_renamed_export$,
         "workers_durable_object_transferred_export": workers_durable_object_transferred_export$,
         "workers_entrypoint_cache_options": workers_entrypoint_cache_options$,
+        "workers_env": workers_env$,
+        "workers_env_binding_item": workers_env_binding_item$,
         "workers_export_config": workers_export_config$,
         "workers_exports_config_map": workers_exports_config_map$,
         "workers_migration_step": workers_migration_step$,
@@ -318,6 +327,7 @@ export const tools: readonly Tool[] = [
         "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
         "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
         "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+        "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
         "workers_binding_kind_workflow": workers_binding_kind_workflow,
         "workers_bindings": workers_bindings,
         "workers_cache_options": workers_cache_options,
@@ -331,6 +341,8 @@ export const tools: readonly Tool[] = [
         "workers_durable_object_renamed_export": workers_durable_object_renamed_export,
         "workers_durable_object_transferred_export": workers_durable_object_transferred_export,
         "workers_entrypoint_cache_options": workers_entrypoint_cache_options,
+        "workers_env": workers_env,
+        "workers_env_binding_item": workers_env_binding_item,
         "workers_export_config": workers_export_config,
         "workers_exports_config_map": workers_exports_config_map,
         "workers_exports_reconciliation_info": workers_exports_reconciliation_info,
@@ -374,6 +386,11 @@ export const tools: readonly Tool[] = [
         ],
         "x-fern-audiences": [
           "sdk"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -449,6 +466,7 @@ export const tools: readonly Tool[] = [
           "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
           "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
           "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+          "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
           "workers_binding_kind_workflow": workers_binding_kind_workflow,
           "workers_bindings": workers_bindings,
           "workers_cache_options": workers_cache_options,
@@ -462,6 +480,8 @@ export const tools: readonly Tool[] = [
           "workers_durable_object_renamed_export": workers_durable_object_renamed_export,
           "workers_durable_object_transferred_export": workers_durable_object_transferred_export,
           "workers_entrypoint_cache_options": workers_entrypoint_cache_options,
+          "workers_env": workers_env,
+          "workers_env_binding_item": workers_env_binding_item,
           "workers_export_config": workers_export_config,
           "workers_exports_config_map": workers_exports_config_map,
           "workers_exports_reconciliation_error": workers_exports_reconciliation_error,
@@ -544,6 +564,10 @@ export const tools: readonly Tool[] = [
           "Workers Admin",
           "Individual Workers Admin",
           "Individual Workers Editor"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-scripts.write",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -597,9 +621,10 @@ export const tools: readonly Tool[] = [
           "additionalProperties": false,
           "properties": {
             "include": {
-              "description": "Whether to include the `modules` property of the version in the response, which contains code and sourcemap content and may add several megabytes to the response size.",
+              "description": "Optional properties to include in the response. `modules` includes the `modules` property, which contains code and may add several megabytes to the response size. `modules,sourcemaps` also includes the version's source maps in `modules`.",
               "enum": [
-                "modules"
+                "modules",
+                "modules,sourcemaps"
               ],
               "type": "string"
             }
@@ -670,6 +695,7 @@ export const tools: readonly Tool[] = [
         "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
         "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
         "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+        "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
         "workers_binding_kind_workflow": workers_binding_kind_workflow,
         "workers_bindings": workers_bindings,
         "workers_cache_options": workers_cache_options,
@@ -683,6 +709,8 @@ export const tools: readonly Tool[] = [
         "workers_durable_object_renamed_export": workers_durable_object_renamed_export,
         "workers_durable_object_transferred_export": workers_durable_object_transferred_export,
         "workers_entrypoint_cache_options": workers_entrypoint_cache_options,
+        "workers_env": workers_env,
+        "workers_env_binding_item": workers_env_binding_item,
         "workers_export_config": workers_export_config,
         "workers_exports_config_map": workers_exports_config_map,
         "workers_exports_reconciliation_info": workers_exports_reconciliation_info,
@@ -726,6 +754,15 @@ export const tools: readonly Tool[] = [
           "Individual Workers Admin",
           "Individual Workers Editor",
           "Individual Workers Content Read-Only"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-tail.read",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -794,6 +831,7 @@ export const tools: readonly Tool[] = [
           "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
           "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
           "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+          "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
           "workers_binding_kind_workflow": workers_binding_kind_workflow,
           "workers_bindings": workers_bindings,
           "workers_cache_options": workers_cache_options,
@@ -807,6 +845,8 @@ export const tools: readonly Tool[] = [
           "workers_durable_object_renamed_export": workers_durable_object_renamed_export,
           "workers_durable_object_transferred_export": workers_durable_object_transferred_export,
           "workers_entrypoint_cache_options": workers_entrypoint_cache_options,
+          "workers_env": workers_env,
+          "workers_env_binding_item": workers_env_binding_item,
           "workers_export_config": workers_export_config,
           "workers_exports_config_map": workers_exports_config_map,
           "workers_exports_reconciliation_info": workers_exports_reconciliation_info,
@@ -936,6 +976,7 @@ export const tools: readonly Tool[] = [
         "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
         "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
         "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+        "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
         "workers_binding_kind_workflow": workers_binding_kind_workflow,
         "workers_bindings": workers_bindings,
         "workers_cache_options": workers_cache_options,
@@ -949,6 +990,8 @@ export const tools: readonly Tool[] = [
         "workers_durable_object_renamed_export": workers_durable_object_renamed_export,
         "workers_durable_object_transferred_export": workers_durable_object_transferred_export,
         "workers_entrypoint_cache_options": workers_entrypoint_cache_options,
+        "workers_env": workers_env,
+        "workers_env_binding_item": workers_env_binding_item,
         "workers_export_config": workers_export_config,
         "workers_exports_config_map": workers_exports_config_map,
         "workers_exports_reconciliation_info": workers_exports_reconciliation_info,
@@ -995,6 +1038,15 @@ export const tools: readonly Tool[] = [
           "Individual Workers Editor",
           "Individual Workers Content Read-Only",
           "Individual Workers Metadata Read-Only"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-tail.read",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
         ]
       },
       responses: {
@@ -1067,6 +1119,7 @@ export const tools: readonly Tool[] = [
           "workers_binding_kind_vpc_network": workers_binding_kind_vpc_network,
           "workers_binding_kind_vpc_service": workers_binding_kind_vpc_service,
           "workers_binding_kind_wasm_module": workers_binding_kind_wasm_module,
+          "workers_binding_kind_worker_loader": workers_binding_kind_worker_loader,
           "workers_binding_kind_workflow": workers_binding_kind_workflow,
           "workers_bindings": workers_bindings,
           "workers_cache_options": workers_cache_options,
@@ -1080,6 +1133,8 @@ export const tools: readonly Tool[] = [
           "workers_durable_object_renamed_export": workers_durable_object_renamed_export,
           "workers_durable_object_transferred_export": workers_durable_object_transferred_export,
           "workers_entrypoint_cache_options": workers_entrypoint_cache_options,
+          "workers_env": workers_env,
+          "workers_env_binding_item": workers_env_binding_item,
           "workers_export_config": workers_export_config,
           "workers_exports_config_map": workers_exports_config_map,
           "workers_exports_reconciliation_info": workers_exports_reconciliation_info,

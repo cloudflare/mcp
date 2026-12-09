@@ -44,6 +44,20 @@ export const tools: readonly Tool[] = [
             },
             "queue_name": {
               "type": "string"
+            },
+            "settings": {
+              "description": "Optional delivery and message retention settings for the new queue.",
+              "properties": {
+                "delivery_delay": {
+                  "description": "Number of seconds to delay delivery of all messages to consumers.",
+                  "type": "integer"
+                },
+                "message_retention_period": {
+                  "description": "Number of seconds to retain unconsumed messages before they expire. The maximum is 86400 seconds (24 hours) on the Workers Free plan.",
+                  "type": "integer"
+                }
+              },
+              "type": "object"
             }
           },
           "required": [
@@ -112,6 +126,7 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
+          "Workers Admin",
           "Queues Write",
           "Workers Scripts Write"
         ],
@@ -119,7 +134,12 @@ export const tools: readonly Tool[] = [
           "enum": [
             "com.cloudflare.edge.worker.queue.create"
           ]
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "queues.write",
+          "workers-scripts.write",
+          "workers-scripts.admin"
+        ]
       },
       responses: {
         schemas: {
@@ -211,6 +231,7 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/queues/${"queue_id"}`,
       extensions: {
         "x-api-token-group": [
+          "Workers Admin",
           "Queues Write",
           "Workers Scripts Write"
         ],
@@ -218,7 +239,12 @@ export const tools: readonly Tool[] = [
           "enum": [
             "com.cloudflare.edge.worker.queue.delete"
           ]
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "queues.write",
+          "workers-scripts.write",
+          "workers-scripts.admin"
+        ]
       },
       responses: {
         schemas: {
@@ -318,6 +344,8 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
+          "Workers Editor",
+          "Workers Admin",
           "Queues Write",
           "Workers Scripts Write"
         ],
@@ -325,7 +353,13 @@ export const tools: readonly Tool[] = [
           "enum": [
             "com.cloudflare.edge.worker.queue.update"
           ]
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "queues.write",
+          "workers-scripts.write",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
+        ]
       },
       responses: {
         schemas: {
@@ -437,6 +471,11 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/queues/${"queue_id"}`,
       extensions: {
         "x-api-token-group": [
+          "Workers Metadata Read-Only",
+          "Workers Editor",
+          "Workers Content Read-Only",
+          "Workers Admin",
+          "Queues Metadata Read",
           "Queues Write",
           "Queues Read",
           "Workers Scripts Write",
@@ -446,7 +485,18 @@ export const tools: readonly Tool[] = [
           "enum": [
             "com.cloudflare.edge.worker.queue.read"
           ]
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "queues.metadata_read",
+          "queues.read",
+          "queues.write",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
+        ]
       },
       responses: {
         schemas: {
@@ -504,6 +554,22 @@ export const tools: readonly Tool[] = [
           "required": [
             "account_id"
           ],
+          "type": "object"
+        },
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "page": {
+              "default": 1,
+              "description": "Page number of queues, starting at 1.",
+              "type": "integer"
+            },
+            "per_page": {
+              "default": 100,
+              "description": "Number of queues per page. Takes precedence over the legacy perPage query parameter.",
+              "type": "integer"
+            }
+          },
           "type": "object"
         }
       },
@@ -574,8 +640,17 @@ export const tools: readonly Tool[] = [
       method: "GET",
       path: "/accounts/{account_id}/queues",
       pathOf: encodePath`/accounts/${"account_id"}/queues`,
+      query: [
+        { name: "page", explode: true },
+        { name: "per_page", explode: true },
+      ],
       extensions: {
         "x-api-token-group": [
+          "Workers Metadata Read-Only",
+          "Workers Editor",
+          "Workers Content Read-Only",
+          "Workers Admin",
+          "Queues Metadata Read",
           "Queues Write",
           "Queues Read",
           "Workers Scripts Write",
@@ -585,7 +660,18 @@ export const tools: readonly Tool[] = [
           "enum": [
             "com.cloudflare.edge.worker.queue.list"
           ]
-        }
+        },
+        "x-forge-oauth-scopes": [
+          "queues.metadata_read",
+          "queues.read",
+          "queues.write",
+          "workers-scripts.read",
+          "workers-scripts.write",
+          "workers-scripts.content_read",
+          "workers-scripts.metadata_read",
+          "workers-scripts.edit",
+          "workers-scripts.admin"
+        ]
       },
       responses: {
         schemas: {

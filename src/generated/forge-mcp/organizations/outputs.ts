@@ -4,9 +4,9 @@
 import type { JSONObject } from "@modelcontextprotocol/server";
 
 /**
- * The schema of `organizations-api_DeleteOrganizationResult` in responses.
+ * The schema of `organizations_DeleteOrganizationResult` in responses.
  */
-export const organizations$$api_DeleteOrganizationResult: JSONObject = {
+export const organizations_DeleteOrganizationResult: JSONObject = {
   "properties": {
     "id": {
       "type": "string"
@@ -19,9 +19,9 @@ export const organizations$$api_DeleteOrganizationResult: JSONObject = {
 };
 
 /**
- * The schema of `organizations-api_MemberSubjectUser` in responses.
+ * The schema of `organizations_MemberSubjectUser` in responses.
  */
-export const organizations$$api_MemberSubjectUser: JSONObject = {
+export const organizations_MemberSubjectUser: JSONObject = {
   "properties": {
     "email": {
       "type": "string"

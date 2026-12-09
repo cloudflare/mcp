@@ -16,6 +16,8 @@
  * instead of cutting every record down to a few fields.
  */
 
+import { replaceLoneSurrogates } from './lone-surrogates'
+
 const CHARS_PER_TOKEN = 4
 const MAX_TOKENS = 6000
 const MAX_CHARS = MAX_TOKENS * CHARS_PER_TOKEN
@@ -49,7 +51,7 @@ export function formatterFor(
   return (truncate ?? truncateByDefault) ? truncateResponse : stringifyResponse
 }
 
-type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
+type Json = string | number | boolean | null | Array<Json> | { [key: string]: Json }
 
 /**
  * Render a tool result as text with no size cap. Strings pass through; other
@@ -57,8 +59,11 @@ type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
  * `undefined` from code that returns nothing, becomes its `String()` form.
  */
 export function stringifyResponse(content: unknown): string {
-  if (typeof content === 'string') return content
-  return JSON.stringify(content, null, 2) ?? String(content)
+  if (typeof content === 'string') {
+    return content
+  }
+  // A lone surrogate would be written as an escape strict JSON parsers refuse.
+  return JSON.stringify(replaceLoneSurrogates(content), null, 2) ?? String(content)
 }
 
 /**
@@ -70,32 +75,66 @@ export function stringifyResponse(content: unknown): string {
  * JSON that fits. Other oversized text is sliced and followed by a notice with
  * the original size, so the agent knows to narrow its request.
  */
-export function truncateResponse(content: unknown): string {
-  if (typeof content === 'string') {
-    if (content.length <= MAX_CHARS) return content
-    const json = parseJsonContainer(content)
-    return json === undefined ? truncateText(content) : shrinkToText(json)
+export function truncateResponse(value: unknown): string {
+  if (typeof value === 'string') {
+    if (value.length <= MAX_CHARS) {
+      return value
+    }
+    const json = parseJsonContainer(value)
+    return json === undefined ? truncateText(value) : shrinkToText(replaceLoneSurrogates(json))
   }
 
+  // A lone surrogate would be written as an escape strict JSON parsers refuse.
+  const content = replaceLoneSurrogates(value)
   const compact: string | undefined = JSON.stringify(content)
-  if (compact === undefined) return String(content)
+  if (compact === undefined) {
+    return String(content)
+  }
   // Re-parse so `toJSON` and `undefined` members are seen the way they serialize.
-  if (compact.length > MAX_CHARS) return shrinkToText(JSON.parse(compact))
+  if (compact.length > MAX_CHARS) {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- JSON.parse returns a JSON value or throws.
+    return shrinkToText(JSON.parse(compact) as Json)
+  }
 
   const pretty = JSON.stringify(content, null, 2)
   return pretty.length <= MAX_CHARS ? pretty : compact
 }
 
+/**
+ * The first `end` UTF-16 code units of `text`, one fewer when the cut would
+ * split a surrogate pair, so an emoji is kept or dropped whole rather than
+ * leaving half of it behind (see `src/lone-surrogates.ts`).
+ */
+function sliceWholeCharacters(text: string, end: number): string {
+  const splitsPair =
+    end > 0 &&
+    end < text.length &&
+    isHighSurrogate(text.charCodeAt(end - 1)) &&
+    isLowSurrogate(text.charCodeAt(end))
+  return text.slice(0, splitsPair ? end - 1 : end)
+}
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd8_00 && code <= 0xdb_ff
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc_00 && code <= 0xdf_ff
+}
+
 function truncateText(text: string): string {
   const estimatedTokens = Math.ceil(text.length / CHARS_PER_TOKEN)
-  return `${text.slice(0, MAX_CHARS)}\n\n${TRUNCATION_MARKER}\nResponse was ~${estimatedTokens.toLocaleString()} tokens (limit: ${MAX_TOKENS.toLocaleString()}). Use more specific queries to reduce response size.`
+  return `${sliceWholeCharacters(text, MAX_CHARS)}\n\n${TRUNCATION_MARKER}\nResponse was ~${estimatedTokens.toLocaleString()} tokens (limit: ${MAX_TOKENS.toLocaleString()}). Use more specific queries to reduce response size.`
 }
 
 /** Parse text holding a JSON object or array. Anything else is plain text. */
 function parseJsonContainer(text: string): Json | undefined {
-  if (!/^\s*[[{]/.test(text)) return undefined
+  if (!/^\s*[[{]/.test(text)) {
+    return undefined
+  }
   try {
-    return JSON.parse(text)
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- JSON.parse returns a JSON value or throws.
+    return JSON.parse(text) as Json
   } catch {
     return undefined
   }
@@ -132,7 +171,7 @@ function keyCost(key: string): number {
   return size(key) + 1
 }
 
-function sum(values: number[]): number {
+function sum(values: Array<number>): number {
   return values.reduce((total, value) => total + value, 0)
 }
 
@@ -165,21 +204,29 @@ function keyFloor(value: Json, maxChars: number): number {
 }
 
 function shrink(value: Json, maxChars: number): Json {
-  if (size(value) <= maxChars) return value
-  if (typeof value === 'string') return shrinkString(value, maxChars)
-  if (Array.isArray(value)) return shrinkArray(value, maxChars)
-  if (typeof value === 'object' && value !== null) return shrinkObject(value, maxChars)
+  if (size(value) <= maxChars) {
+    return value
+  }
+  if (typeof value === 'string') {
+    return shrinkString(value, maxChars)
+  }
+  if (Array.isArray(value)) {
+    return shrinkArray(value, maxChars)
+  }
+  if (typeof value === 'object' && value !== null) {
+    return shrinkObject(value, maxChars)
+  }
   return value
 }
 
 function shrinkString(value: string, maxChars: number): string {
   const suffix = ` ${TRUNCATION_MARKER} ${value.length.toLocaleString()} chars`
   let keep = Math.max(0, maxChars - suffix.length - 2)
-  let out = value.slice(0, keep) + suffix
+  let out = sliceWholeCharacters(value, keep) + suffix
   // Escapes inflate the serialized form; back off until it fits.
   while (keep > 0 && size(out) > maxChars) {
     keep = Math.max(0, keep - (size(out) - maxChars))
-    out = value.slice(0, keep) + suffix
+    out = sliceWholeCharacters(value, keep) + suffix
   }
   // No room for a prefix and the size note: keep as much of the marker as fits.
   return size(out) <= maxChars ? out : TRUNCATION_MARKER.slice(0, Math.max(0, maxChars - 2))
@@ -191,7 +238,7 @@ function shrinkString(value: string, maxChars: number): string {
  * every child either reaches its full size or takes an equal share of what is
  * left. Requires `available >= Σ floors`.
  */
-function allocate(sizes: number[], floors: number[], available: number): number[] {
+function allocate(sizes: Array<number>, floors: Array<number>, available: number): Array<number> {
   const allocation = [...floors]
   const wants = sizes.map((full, i) => full - floors[i])
   const order = wants.map((_, i) => i).sort((a, b) => wants[a] - wants[b])
@@ -206,8 +253,9 @@ function allocate(sizes: number[], floors: number[], available: number): number[
   return allocation
 }
 
-function shrinkArray(items: Json[], maxChars: number): Json[] {
-  const marker = (dropped: number) => `${TRUNCATION_MARKER} ${dropped.toLocaleString()} more items`
+const marker = (dropped: number) => `${TRUNCATION_MARKER} ${dropped.toLocaleString()} more items`
+
+function shrinkArray(items: Array<Json>, maxChars: number): Array<Json> {
   // Items keep every key, so a list of records keeps whole records from the
   // start rather than every record cut down to a few fields.
   const floors = items.map((item) => keyFloor(item, maxChars))
@@ -262,7 +310,9 @@ function shrinkObject(value: { [key: string]: Json }, maxChars: number): { [key:
 
   // The marker entry must not shadow a real key.
   let markerKey = TRUNCATION_MARKER
-  while (Object.hasOwn(value, markerKey)) markerKey += ' '
+  while (Object.hasOwn(value, markerKey)) {
+    markerKey += ' '
+  }
   const floors = entries.map(([k, v]) => keyCost(k) + floorSize(v, maxChars))
   const noteFloor = (chars: number) =>
     Math.min(chars, MIN_SLOT, Math.max(2, Math.floor(maxChars / 2)))
@@ -282,7 +332,9 @@ function shrinkObject(value: { [key: string]: Json }, maxChars: number): { [key:
     return skeleton(present + (dropped.size > 0 ? 1 : 0)) + floorsSum + marker
   }
   for (const i of byValueSize) {
-    if (cost() <= maxChars) break
+    if (cost() <= maxChars) {
+      break
+    }
     dropped.add(i)
     present--
     floorsSum -= floors[i]
@@ -298,8 +350,10 @@ function shrinkObject(value: { [key: string]: Json }, maxChars: number): { [key:
     const room = maxChars - 2 - keyCost(markerKey)
     return room >= 2 ? { [markerKey]: shrink(note, room) } : {}
   }
-  const all: [string, Json][] = [...kept]
-  if (omitted.length > 0) all.push([markerKey, note])
+  const all: Array<[string, Json]> = [...kept]
+  if (omitted.length > 0) {
+    all.push([markerKey, note])
+  }
   const values = all.map(([, v]) => v)
   // The note is shrunk like any other value, so it can never overshoot.
   const allocation = allocate(

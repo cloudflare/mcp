@@ -3,6 +3,7 @@
 
 import { OPERATION, type Tool, encodePath } from "../../../_/tool.js";
 import {
+  addressing_api$$response$$common,
   addressing_api$$response$$common$$failure,
   addressing_api$$response$$single,
   addressing_messages,
@@ -19,7 +20,7 @@ export const tools: readonly Tool[] = [
   {
     name: "addressing_prefixes_validate_create",
     title: "Validate Prefix",
-    description: "Triggers a new prefix validation. The checks are run asynchronously and include IRR, RPKI, and prefix ownership.\n\nPOST /accounts/{account_id}/addressing/prefixes/{prefix_id}/validate",
+    description: "Triggers a new prefix validation. The checks run asynchronously and include IRR, RPKI, prefix ownership, and, when applicable, ASN ownership and Autonomous System Provider Authorization (ASPA). Use Prefix Details to monitor the results. Approval does not advertise the prefix or activate traffic.\n\nPOST /accounts/{account_id}/addressing/prefixes/{prefix_id}/validate",
     inputSchema: {
       type: "object",
       properties: {
@@ -50,6 +51,7 @@ export const tools: readonly Tool[] = [
     outputSchema: {
       "$ref": "#/$defs/addressing_single_response",
       $defs: {
+        "addressing_api-response-common": addressing_api$$response$$common,
         "addressing_api-response-single": addressing_api$$response$$single,
         "addressing_ipam-prefixes": addressing_ipam$$prefixes,
         "addressing_messages": addressing_messages,
@@ -71,6 +73,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Magic Transit Write",
           "IP Prefixes: Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "ip-prefix.write",
+          "magic-transit.write"
         ]
       },
       responses: {
@@ -90,6 +96,7 @@ export const tools: readonly Tool[] = [
           }
         },
         $defs: {
+          "addressing_api-response-common": addressing_api$$response$$common,
           "addressing_api-response-common-failure": addressing_api$$response$$common$$failure,
           "addressing_api-response-single": addressing_api$$response$$single,
           "addressing_ipam-prefixes": addressing_ipam$$prefixes,

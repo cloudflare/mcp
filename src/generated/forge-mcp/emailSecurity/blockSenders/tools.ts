@@ -15,6 +15,7 @@ import {
   email$$security_DeletedBlockedSender,
 } from "./outputs.js";
 import {
+  email$$security_BlockedSender as email$$security_BlockedSender$,
   email$$security_CreateBlockedSender,
   email$$security_UpdateBlockedSender,
 } from "./schemas.js";
@@ -24,7 +25,7 @@ import {
  */
 export const tools: readonly Tool[] = [
   {
-    name: "emailSecurity_blockSenders_batch",
+    name: "emailSecurity_blockSenders_bulkApply",
     title: "Batch blocked sender operations",
     description: "Executes multiple blocked sender operations atomically: delete, partially update,\nreplace, and create blocked sender patterns in a single request. All four operation\narrays (deletes, patches, puts, posts) are required and executed in order.\nSend empty arrays for unused operations.\n\nThis method is beta.\n\nConfirm with the user before calling this tool. This operation may delete the selected blocked sender patterns and stop automatically blocking matching emails based on those rules.\n\nPOST /accounts/{account_id}/email-security/settings/block_senders/batch",
     inputSchema: {
@@ -137,6 +138,7 @@ export const tools: readonly Tool[] = [
       ],
       additionalProperties: false,
       $defs: {
+        "email-security_BlockedSender": email$$security_BlockedSender$,
         "email-security_CreateBlockedSender": email$$security_CreateBlockedSender,
         "email-security_UpdateBlockedSender": email$$security_UpdateBlockedSender,
       },
@@ -176,6 +178,7 @@ export const tools: readonly Tool[] = [
         "email-security_BlockedSender": email$$security_BlockedSender,
         "email-security_BlockedSenderList": email$$security_BlockedSenderList,
         "email-security_DeletedBlockedSender": email$$security_DeletedBlockedSender,
+        "email-security_api-response-common": email$$security_api$$response$$common,
         "email-security_api-response-single": email$$security_api$$response$$single,
         "email-security_messages": email$$security_messages,
       },
@@ -195,6 +198,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloud Email Security: Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloud-email-security.write"
         ],
         "x-stability": "beta"
       },
@@ -240,6 +246,7 @@ export const tools: readonly Tool[] = [
           "email-security_BlockedSender": email$$security_BlockedSender,
           "email-security_BlockedSenderList": email$$security_BlockedSenderList,
           "email-security_DeletedBlockedSender": email$$security_DeletedBlockedSender,
+          "email-security_api-response-common": email$$security_api$$response$$common,
           "email-security_api-response-common-failure": email$$security_api$$response$$common$$failure,
           "email-security_api-response-single": email$$security_api$$response$$single,
           "email-security_messages": email$$security_messages,
@@ -277,6 +284,7 @@ export const tools: readonly Tool[] = [
       ],
       additionalProperties: false,
       $defs: {
+        "email-security_BlockedSender": email$$security_BlockedSender$,
         "email-security_CreateBlockedSender": email$$security_CreateBlockedSender,
       },
     },
@@ -296,6 +304,7 @@ export const tools: readonly Tool[] = [
       ],
       $defs: {
         "email-security_BlockedSender": email$$security_BlockedSender,
+        "email-security_api-response-common": email$$security_api$$response$$common,
         "email-security_api-response-single": email$$security_api$$response$$single,
         "email-security_messages": email$$security_messages,
       },
@@ -315,6 +324,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloud Email Security: Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloud-email-security.write"
         ],
         "x-stability": "beta"
       },
@@ -341,6 +353,7 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "email-security_BlockedSender": email$$security_BlockedSender,
+          "email-security_api-response-common": email$$security_api$$response$$common,
           "email-security_api-response-common-failure": email$$security_api$$response$$common$$failure,
           "email-security_api-response-single": email$$security_api$$response$$single,
           "email-security_messages": email$$security_messages,
@@ -396,6 +409,7 @@ export const tools: readonly Tool[] = [
       ],
       $defs: {
         "email-security_DeletedBlockedSender": email$$security_DeletedBlockedSender,
+        "email-security_api-response-common": email$$security_api$$response$$common,
         "email-security_api-response-single": email$$security_api$$response$$single,
         "email-security_messages": email$$security_messages,
       },
@@ -414,6 +428,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloud Email Security: Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloud-email-security.write"
         ],
         "x-stability": "beta"
       },
@@ -440,6 +457,7 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "email-security_DeletedBlockedSender": email$$security_DeletedBlockedSender,
+          "email-security_api-response-common": email$$security_api$$response$$common,
           "email-security_api-response-common-failure": email$$security_api$$response$$common$$failure,
           "email-security_api-response-single": email$$security_api$$response$$single,
           "email-security_messages": email$$security_messages,
@@ -483,6 +501,7 @@ export const tools: readonly Tool[] = [
       ],
       additionalProperties: false,
       $defs: {
+        "email-security_BlockedSender": email$$security_BlockedSender$,
         "email-security_UpdateBlockedSender": email$$security_UpdateBlockedSender,
       },
     },
@@ -502,6 +521,7 @@ export const tools: readonly Tool[] = [
       ],
       $defs: {
         "email-security_BlockedSender": email$$security_BlockedSender,
+        "email-security_api-response-common": email$$security_api$$response$$common,
         "email-security_api-response-single": email$$security_api$$response$$single,
         "email-security_messages": email$$security_messages,
       },
@@ -521,6 +541,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloud Email Security: Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloud-email-security.write"
         ],
         "x-stability": "beta"
       },
@@ -547,6 +570,7 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "email-security_BlockedSender": email$$security_BlockedSender,
+          "email-security_api-response-common": email$$security_api$$response$$common,
           "email-security_api-response-common-failure": email$$security_api$$response$$common$$failure,
           "email-security_api-response-single": email$$security_api$$response$$single,
           "email-security_messages": email$$security_messages,
@@ -602,6 +626,7 @@ export const tools: readonly Tool[] = [
       ],
       $defs: {
         "email-security_BlockedSender": email$$security_BlockedSender,
+        "email-security_api-response-common": email$$security_api$$response$$common,
         "email-security_api-response-single": email$$security_api$$response$$single,
         "email-security_messages": email$$security_messages,
       },
@@ -621,6 +646,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloud Email Security: Write",
           "Cloud Email Security: Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloud-email-security.read",
+          "cloud-email-security.write"
         ],
         "x-stability": "beta"
       },
@@ -647,6 +676,7 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "email-security_BlockedSender": email$$security_BlockedSender,
+          "email-security_api-response-common": email$$security_api$$response$$common,
           "email-security_api-response-common-failure": email$$security_api$$response$$common$$failure,
           "email-security_api-response-single": email$$security_api$$response$$single,
           "email-security_messages": email$$security_messages,
@@ -782,6 +812,10 @@ export const tools: readonly Tool[] = [
           "Cloud Email Security: Write",
           "Cloud Email Security: Read"
         ],
+        "x-forge-oauth-scopes": [
+          "cloud-email-security.read",
+          "cloud-email-security.write"
+        ],
         "x-stability": "beta"
       },
       responses: {
@@ -852,6 +886,7 @@ export const tools: readonly Tool[] = [
       ],
       additionalProperties: false,
       $defs: {
+        "email-security_BlockedSender": email$$security_BlockedSender$,
         "email-security_CreateBlockedSender": email$$security_CreateBlockedSender,
       },
     },
@@ -871,6 +906,7 @@ export const tools: readonly Tool[] = [
       ],
       $defs: {
         "email-security_BlockedSender": email$$security_BlockedSender,
+        "email-security_api-response-common": email$$security_api$$response$$common,
         "email-security_api-response-single": email$$security_api$$response$$single,
         "email-security_messages": email$$security_messages,
       },
@@ -913,6 +949,7 @@ export const tools: readonly Tool[] = [
         },
         $defs: {
           "email-security_BlockedSender": email$$security_BlockedSender,
+          "email-security_api-response-common": email$$security_api$$response$$common,
           "email-security_api-response-common-failure": email$$security_api$$response$$common$$failure,
           "email-security_api-response-single": email$$security_api$$response$$single,
           "email-security_messages": email$$security_messages,

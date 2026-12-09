@@ -155,6 +155,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -493,6 +497,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -600,7 +608,120 @@ export const tools: readonly Tool[] = [
     },
   },
   {
-    name: "cloudforceOne_threatIntel_events_bulkUpdate",
+    name: "cloudforceOne_threatIntel_events_bulkDelete",
+    title: "Delete events",
+    description: "Deletes one or more events from a dataset. Pass the event UUIDs in `eventIds`.\n\nDELETE /accounts/{account_id}/cloudforce-one/events/datasets/{dataset_id}/events",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Account ID.",
+              "type": "string"
+            },
+            "dataset_id": {
+              "description": "Dataset UUID.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "dataset_id"
+          ],
+          "type": "object"
+        },
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "eventIds": {
+              "description": "Array of Event IDs to delete.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "eventIds"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path",
+        "query"
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      "type": "number",
+    },
+    annotations: {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Delete events"
+    },
+    [OPERATION]: {
+      method: "DELETE",
+      path: "/accounts/{account_id}/cloudforce-one/events/datasets/{dataset_id}/events",
+      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/events/datasets/${"dataset_id"}/events`,
+      query: [
+        { name: "eventIds", explode: true },
+      ],
+      extensions: {
+        "x-api-token-group": [
+          "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "type": "number"
+          },
+          "400": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "result": {
+                "type": "object"
+              },
+              "success": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "errors",
+              "result",
+              "success"
+            ],
+            "type": "object"
+          }
+        },
+      },
+    },
+  },
+  {
+    name: "cloudforceOne_threatIntel_events_bulkEdit",
     title: "Update events in bulk",
     description: "Applies the same field values to up to 100 events in one dataset. The `date` field can't be changed in bulk.\n\nPATCH /accounts/{account_id}/cloudforce-one/events/update/bulk",
     inputSchema: {
@@ -764,6 +885,9 @@ export const tools: readonly Tool[] = [
       extensions: {
         "x-api-token-group": [
           "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -951,6 +1075,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -1029,7 +1157,7 @@ export const tools: readonly Tool[] = [
   {
     name: "cloudforceOne_threatIntel_events_create",
     title: "Create an event",
-    description: "Creates an event. Without `datasetId`, the event is created in the default Cloudforce One Threat Events dataset. To create a dataset, use `threat-intel datasets create`.\n\nPOST /accounts/{account_id}/cloudforce-one/events/create",
+    description: "Creates an event in the dataset given by `datasetId`. Omitting `datasetId` is deprecated: the event is created in the default Cloudforce One Threat Events dataset, and a future release will reject the request. To create a dataset, use `threat-intel datasets create`.\n\nPOST /accounts/{account_id}/cloudforce-one/events/create",
     inputSchema: {
       type: "object",
       properties: {
@@ -1358,6 +1486,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -1539,12 +1671,90 @@ export const tools: readonly Tool[] = [
     },
   },
   {
-    name: "cloudforceOne_threatIntel_events_delete",
-    title: "Delete events",
-    description: "Deletes one or more events from a dataset. Pass the event UUIDs in `eventIds`.\n\nDELETE /accounts/{account_id}/cloudforce-one/events/datasets/{dataset_id}/events",
+    name: "cloudforceOne_threatIntel_events_edit",
+    title: "Update an event",
+    description: "Updates the given fields of an event and leaves the other fields unchanged. `datasetId` is required.\n\nPATCH /accounts/{account_id}/cloudforce-one/events/{event_id}",
     inputSchema: {
       type: "object",
       properties: {
+        "body": {
+          "properties": {
+            "attacker": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "attackerCountry": {
+              "type": "string"
+            },
+            "category": {
+              "type": "string"
+            },
+            "createdAt": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "datasetId": {
+              "description": "Dataset ID containing the event to update.",
+              "type": "string"
+            },
+            "date": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "event": {
+              "type": "string"
+            },
+            "indicator": {
+              "type": "string"
+            },
+            "indicatorType": {
+              "type": "string"
+            },
+            "insight": {
+              "type": "string"
+            },
+            "raw": {
+              "properties": {
+                "data": {
+                  "oneOf": [
+                    {
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "source": {
+                  "type": "string"
+                },
+                "tlp": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "targetCountry": {
+              "type": "string"
+            },
+            "targetIndustry": {
+              "type": "string"
+            },
+            "tlp": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "datasetId"
+          ],
+          "type": "object"
+        },
         "path": {
           "additionalProperties": false,
           "properties": {
@@ -1552,67 +1762,328 @@ export const tools: readonly Tool[] = [
               "description": "Account ID.",
               "type": "string"
             },
-            "dataset_id": {
-              "description": "Dataset UUID.",
-              "format": "uuid",
+            "event_id": {
+              "description": "Event UUID.",
               "type": "string"
             }
           },
           "required": [
             "account_id",
-            "dataset_id"
-          ],
-          "type": "object"
-        },
-        "query": {
-          "additionalProperties": false,
-          "properties": {
-            "eventIds": {
-              "description": "Array of Event IDs to delete.",
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "eventIds"
+            "event_id"
           ],
           "type": "object"
         }
       },
       required: [
-        "path",
-        "query"
+        "path"
       ],
       additionalProperties: false,
     },
     outputSchema: {
-      "type": "number",
+      "properties": {
+        "attacker": {
+          "type": "string"
+        },
+        "attackerCountry": {
+          "type": "string"
+        },
+        "attackerCountryAlpha3": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string"
+        },
+        "datasetId": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string"
+        },
+        "event": {
+          "type": "string"
+        },
+        "hasChildren": {
+          "type": "boolean"
+        },
+        "indicator": {
+          "type": "string"
+        },
+        "indicatorType": {
+          "type": "string"
+        },
+        "indicatorTypeId": {
+          "type": "number"
+        },
+        "insight": {
+          "type": "string"
+        },
+        "killChain": {
+          "type": "number"
+        },
+        "mitreAttack": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mitreCapec": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "numReferenced": {
+          "type": "number"
+        },
+        "numReferences": {
+          "type": "number"
+        },
+        "rawId": {
+          "type": "string"
+        },
+        "referenced": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "referencedIds": {
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "references": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "referencesIds": {
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "releasabilityId": {
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "targetCountry": {
+          "type": "string"
+        },
+        "targetCountryAlpha3": {
+          "type": "string"
+        },
+        "targetIndustry": {
+          "type": "string"
+        },
+        "tlp": {
+          "type": "string"
+        },
+        "uuid": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "attacker",
+        "attackerCountry",
+        "attackerCountryAlpha3",
+        "category",
+        "datasetId",
+        "date",
+        "event",
+        "hasChildren",
+        "indicator",
+        "indicatorType",
+        "indicatorTypeId",
+        "killChain",
+        "mitreAttack",
+        "mitreCapec",
+        "numReferenced",
+        "numReferences",
+        "rawId",
+        "referenced",
+        "referencedIds",
+        "references",
+        "referencesIds",
+        "tags",
+        "targetCountry",
+        "targetCountryAlpha3",
+        "targetIndustry",
+        "tlp",
+        "uuid"
+      ],
+      "type": "object",
     },
     annotations: {
-      "destructiveHint": true,
-      "idempotentHint": true,
+      "destructiveHint": false,
+      "idempotentHint": false,
       "openWorldHint": true,
       "readOnlyHint": false,
-      "title": "Delete events"
+      "title": "Update an event"
     },
     [OPERATION]: {
-      method: "DELETE",
-      path: "/accounts/{account_id}/cloudforce-one/events/datasets/{dataset_id}/events",
-      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/events/datasets/${"dataset_id"}/events`,
-      query: [
-        { name: "eventIds", explode: true },
-      ],
+      method: "PATCH",
+      path: "/accounts/{account_id}/cloudforce-one/events/{event_id}",
+      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/events/${"event_id"}`,
+      body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
           "Cloudforce One Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.write"
         ]
       },
       responses: {
         schemas: {
           "200": {
-            "type": "number"
+            "properties": {
+              "attacker": {
+                "type": "string"
+              },
+              "attackerCountry": {
+                "type": "string"
+              },
+              "attackerCountryAlpha3": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "datasetId": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string"
+              },
+              "event": {
+                "type": "string"
+              },
+              "hasChildren": {
+                "type": "boolean"
+              },
+              "indicator": {
+                "type": "string"
+              },
+              "indicatorType": {
+                "type": "string"
+              },
+              "indicatorTypeId": {
+                "type": "number"
+              },
+              "insight": {
+                "type": "string"
+              },
+              "killChain": {
+                "type": "number"
+              },
+              "mitreAttack": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "mitreCapec": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "numReferenced": {
+                "type": "number"
+              },
+              "numReferences": {
+                "type": "number"
+              },
+              "rawId": {
+                "type": "string"
+              },
+              "referenced": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "referencedIds": {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              "references": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "referencesIds": {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              "releasabilityId": {
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "targetCountry": {
+                "type": "string"
+              },
+              "targetCountryAlpha3": {
+                "type": "string"
+              },
+              "targetIndustry": {
+                "type": "string"
+              },
+              "tlp": {
+                "type": "string"
+              },
+              "uuid": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "attacker",
+              "attackerCountry",
+              "attackerCountryAlpha3",
+              "category",
+              "datasetId",
+              "date",
+              "event",
+              "hasChildren",
+              "indicator",
+              "indicatorType",
+              "indicatorTypeId",
+              "killChain",
+              "mitreAttack",
+              "mitreCapec",
+              "numReferenced",
+              "numReferences",
+              "rawId",
+              "referenced",
+              "referencedIds",
+              "references",
+              "referencesIds",
+              "tags",
+              "targetCountry",
+              "targetCountryAlpha3",
+              "targetIndustry",
+              "tlp",
+              "uuid"
+            ],
+            "type": "object"
           },
           "400": {
             "properties": {
@@ -1841,6 +2312,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -2090,6 +2565,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -2228,6 +2707,7 @@ export const tools: readonly Tool[] = [
             },
             "search": {
               "default": [],
+              "description": "JSON-encoded. Structured search as a JSON array of {field, op, value} objects, AND'd together. Max 10 conditions per request. `in` and `notIn` take an array of up to 100 values. `containsAny` takes an array of up to 50 strings and matches when the field contains any of them; it is not supported for `indicator`, `date`, `killChain`, or `hasChildren`. Exclusions: `not` drops events without a value for the field; `notIn` and `notContains` keep them. On intelligence datasets, a `notIn` list containing `\"unknown\"` also drops them; analytics datasets treat `\"unknown\"` as a literal value.",
               "items": {
                 "anyOf": [
                   {
@@ -2264,7 +2744,8 @@ export const tools: readonly Tool[] = [
                           "contains",
                           "startsWith",
                           "endsWith",
-                          "find"
+                          "find",
+                          "notContains"
                         ],
                         "type": "string"
                       },
@@ -2303,7 +2784,8 @@ export const tools: readonly Tool[] = [
                       },
                       "op": {
                         "enum": [
-                          "in"
+                          "in",
+                          "notIn"
                         ],
                         "type": "string"
                       },
@@ -2312,6 +2794,48 @@ export const tools: readonly Tool[] = [
                           "type": "string"
                         },
                         "maxItems": 100,
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "field",
+                      "op",
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "field": {
+                        "enum": [
+                          "attacker",
+                          "attackerCountry",
+                          "category",
+                          "createdAt",
+                          "event",
+                          "indicatorType",
+                          "mitreAttack",
+                          "mitreCapec",
+                          "tags",
+                          "targetCountry",
+                          "targetIndustry",
+                          "tlp",
+                          "uuid"
+                        ],
+                        "type": "string"
+                      },
+                      "op": {
+                        "enum": [
+                          "containsAny"
+                        ],
+                        "type": "string"
+                      },
+                      "value": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 50,
                         "minItems": 1,
                         "type": "array"
                       }
@@ -2370,7 +2894,8 @@ export const tools: readonly Tool[] = [
                       },
                       "op": {
                         "enum": [
-                          "in"
+                          "in",
+                          "notIn"
                         ],
                         "type": "string"
                       },
@@ -2451,7 +2976,8 @@ export const tools: readonly Tool[] = [
                       },
                       "op": {
                         "enum": [
-                          "in"
+                          "in",
+                          "notIn"
                         ],
                         "type": "string"
                       },
@@ -2529,7 +3055,8 @@ export const tools: readonly Tool[] = [
                             "contains",
                             "startsWith",
                             "endsWith",
-                            "find"
+                            "find",
+                            "notContains"
                           ],
                           "type": "string"
                         },
@@ -2568,7 +3095,8 @@ export const tools: readonly Tool[] = [
                         },
                         "op": {
                           "enum": [
-                            "in"
+                            "in",
+                            "notIn"
                           ],
                           "type": "string"
                         },
@@ -2577,6 +3105,48 @@ export const tools: readonly Tool[] = [
                             "type": "string"
                           },
                           "maxItems": 100,
+                          "minItems": 1,
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "field",
+                        "op",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "field": {
+                          "enum": [
+                            "attacker",
+                            "attackerCountry",
+                            "category",
+                            "createdAt",
+                            "event",
+                            "indicatorType",
+                            "mitreAttack",
+                            "mitreCapec",
+                            "tags",
+                            "targetCountry",
+                            "targetIndustry",
+                            "tlp",
+                            "uuid"
+                          ],
+                          "type": "string"
+                        },
+                        "op": {
+                          "enum": [
+                            "containsAny"
+                          ],
+                          "type": "string"
+                        },
+                        "value": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50,
                           "minItems": 1,
                           "type": "array"
                         }
@@ -2635,7 +3205,8 @@ export const tools: readonly Tool[] = [
                         },
                         "op": {
                           "enum": [
-                            "in"
+                            "in",
+                            "notIn"
                           ],
                           "type": "string"
                         },
@@ -2716,7 +3287,8 @@ export const tools: readonly Tool[] = [
                         },
                         "op": {
                           "enum": [
-                            "in"
+                            "in",
+                            "notIn"
                           ],
                           "type": "string"
                         },
@@ -2942,6 +3514,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -3259,6 +3835,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -3390,7 +3970,7 @@ export const tools: readonly Tool[] = [
             },
             "search": {
               "default": [],
-              "description": "Structured search as a JSON array of {field, op, value} objects. Use the 'in' operator with an array value to bulk-check up to 100 values. Multiple conditions are AND'd together. Max 10 conditions per request.",
+              "description": "Structured search as a JSON array of {field, op, value} objects, AND'd together. Max 10 conditions per request. `in` and `notIn` take an array of up to 100 values. `containsAny` takes an array of up to 50 strings and matches when the field contains any of them; it is not supported for `indicator`, `date`, `killChain`, or `hasChildren`. Exclusions: `not` drops events without a value for the field; `notIn` and `notContains` keep them. On intelligence datasets, a `notIn` list containing `\"unknown\"` also drops them; analytics datasets treat `\"unknown\"` as a literal value.",
               "items": {
                 "anyOf": [
                   {
@@ -3427,7 +4007,8 @@ export const tools: readonly Tool[] = [
                           "contains",
                           "startsWith",
                           "endsWith",
-                          "find"
+                          "find",
+                          "notContains"
                         ],
                         "type": "string"
                       },
@@ -3466,7 +4047,8 @@ export const tools: readonly Tool[] = [
                       },
                       "op": {
                         "enum": [
-                          "in"
+                          "in",
+                          "notIn"
                         ],
                         "type": "string"
                       },
@@ -3475,6 +4057,48 @@ export const tools: readonly Tool[] = [
                           "type": "string"
                         },
                         "maxItems": 100,
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "field",
+                      "op",
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "field": {
+                        "enum": [
+                          "attacker",
+                          "attackerCountry",
+                          "category",
+                          "createdAt",
+                          "event",
+                          "indicatorType",
+                          "mitreAttack",
+                          "mitreCapec",
+                          "tags",
+                          "targetCountry",
+                          "targetIndustry",
+                          "tlp",
+                          "uuid"
+                        ],
+                        "type": "string"
+                      },
+                      "op": {
+                        "enum": [
+                          "containsAny"
+                        ],
+                        "type": "string"
+                      },
+                      "value": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 50,
                         "minItems": 1,
                         "type": "array"
                       }
@@ -3533,7 +4157,8 @@ export const tools: readonly Tool[] = [
                       },
                       "op": {
                         "enum": [
-                          "in"
+                          "in",
+                          "notIn"
                         ],
                         "type": "string"
                       },
@@ -3614,7 +4239,8 @@ export const tools: readonly Tool[] = [
                       },
                       "op": {
                         "enum": [
-                          "in"
+                          "in",
+                          "notIn"
                         ],
                         "type": "string"
                       },
@@ -3692,7 +4318,8 @@ export const tools: readonly Tool[] = [
                             "contains",
                             "startsWith",
                             "endsWith",
-                            "find"
+                            "find",
+                            "notContains"
                           ],
                           "type": "string"
                         },
@@ -3731,7 +4358,8 @@ export const tools: readonly Tool[] = [
                         },
                         "op": {
                           "enum": [
-                            "in"
+                            "in",
+                            "notIn"
                           ],
                           "type": "string"
                         },
@@ -3740,6 +4368,48 @@ export const tools: readonly Tool[] = [
                             "type": "string"
                           },
                           "maxItems": 100,
+                          "minItems": 1,
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "field",
+                        "op",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "field": {
+                          "enum": [
+                            "attacker",
+                            "attackerCountry",
+                            "category",
+                            "createdAt",
+                            "event",
+                            "indicatorType",
+                            "mitreAttack",
+                            "mitreCapec",
+                            "tags",
+                            "targetCountry",
+                            "targetIndustry",
+                            "tlp",
+                            "uuid"
+                          ],
+                          "type": "string"
+                        },
+                        "op": {
+                          "enum": [
+                            "containsAny"
+                          ],
+                          "type": "string"
+                        },
+                        "value": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 50,
                           "minItems": 1,
                           "type": "array"
                         }
@@ -3798,7 +4468,8 @@ export const tools: readonly Tool[] = [
                         },
                         "op": {
                           "enum": [
-                            "in"
+                            "in",
+                            "notIn"
                           ],
                           "type": "string"
                         },
@@ -3879,7 +4550,8 @@ export const tools: readonly Tool[] = [
                         },
                         "op": {
                           "enum": [
-                            "in"
+                            "in",
+                            "notIn"
                           ],
                           "type": "string"
                         },
@@ -4136,6 +4808,10 @@ export const tools: readonly Tool[] = [
         "x-api-token-group": [
           "Cloudforce One Write",
           "Cloudforce One Read"
+        ],
+        "x-forge-oauth-scopes": [
+          "cloudforce-one.read",
+          "cloudforce-one.write"
         ]
       },
       responses: {
@@ -4284,452 +4960,6 @@ export const tools: readonly Tool[] = [
               "type": "object"
             },
             "type": "array"
-          },
-          "400": {
-            "properties": {
-              "errors": {
-                "items": {
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "message"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              "result": {
-                "type": "object"
-              },
-              "success": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "errors",
-              "result",
-              "success"
-            ],
-            "type": "object"
-          }
-        },
-      },
-    },
-  },
-  {
-    name: "cloudforceOne_threatIntel_events_update",
-    title: "Update an event",
-    description: "Updates the given fields of an event and leaves the other fields unchanged. `datasetId` is required.\n\nPATCH /accounts/{account_id}/cloudforce-one/events/{event_id}",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "body": {
-          "properties": {
-            "attacker": {
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "attackerCountry": {
-              "type": "string"
-            },
-            "category": {
-              "type": "string"
-            },
-            "createdAt": {
-              "format": "date-time",
-              "type": "string"
-            },
-            "datasetId": {
-              "description": "Dataset ID containing the event to update.",
-              "type": "string"
-            },
-            "date": {
-              "format": "date-time",
-              "type": "string"
-            },
-            "event": {
-              "type": "string"
-            },
-            "indicator": {
-              "type": "string"
-            },
-            "indicatorType": {
-              "type": "string"
-            },
-            "insight": {
-              "type": "string"
-            },
-            "raw": {
-              "properties": {
-                "data": {
-                  "oneOf": [
-                    {
-                      "type": "object"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "source": {
-                  "type": "string"
-                },
-                "tlp": {
-                  "type": "string"
-                }
-              },
-              "type": "object"
-            },
-            "targetCountry": {
-              "type": "string"
-            },
-            "targetIndustry": {
-              "type": "string"
-            },
-            "tlp": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "datasetId"
-          ],
-          "type": "object"
-        },
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "description": "Account ID.",
-              "type": "string"
-            },
-            "event_id": {
-              "description": "Event UUID.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id",
-            "event_id"
-          ],
-          "type": "object"
-        }
-      },
-      required: [
-        "path"
-      ],
-      additionalProperties: false,
-    },
-    outputSchema: {
-      "properties": {
-        "attacker": {
-          "type": "string"
-        },
-        "attackerCountry": {
-          "type": "string"
-        },
-        "attackerCountryAlpha3": {
-          "type": "string"
-        },
-        "category": {
-          "type": "string"
-        },
-        "datasetId": {
-          "type": "string"
-        },
-        "date": {
-          "type": "string"
-        },
-        "event": {
-          "type": "string"
-        },
-        "hasChildren": {
-          "type": "boolean"
-        },
-        "indicator": {
-          "type": "string"
-        },
-        "indicatorType": {
-          "type": "string"
-        },
-        "indicatorTypeId": {
-          "type": "number"
-        },
-        "insight": {
-          "type": "string"
-        },
-        "killChain": {
-          "type": "number"
-        },
-        "mitreAttack": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "mitreCapec": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "numReferenced": {
-          "type": "number"
-        },
-        "numReferences": {
-          "type": "number"
-        },
-        "rawId": {
-          "type": "string"
-        },
-        "referenced": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "referencedIds": {
-          "items": {
-            "type": "number"
-          },
-          "type": "array"
-        },
-        "references": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "referencesIds": {
-          "items": {
-            "type": "number"
-          },
-          "type": "array"
-        },
-        "releasabilityId": {
-          "type": "string"
-        },
-        "tags": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "targetCountry": {
-          "type": "string"
-        },
-        "targetCountryAlpha3": {
-          "type": "string"
-        },
-        "targetIndustry": {
-          "type": "string"
-        },
-        "tlp": {
-          "type": "string"
-        },
-        "uuid": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "attacker",
-        "attackerCountry",
-        "attackerCountryAlpha3",
-        "category",
-        "datasetId",
-        "date",
-        "event",
-        "hasChildren",
-        "indicator",
-        "indicatorType",
-        "indicatorTypeId",
-        "killChain",
-        "mitreAttack",
-        "mitreCapec",
-        "numReferenced",
-        "numReferences",
-        "rawId",
-        "referenced",
-        "referencedIds",
-        "references",
-        "referencesIds",
-        "tags",
-        "targetCountry",
-        "targetCountryAlpha3",
-        "targetIndustry",
-        "tlp",
-        "uuid"
-      ],
-      "type": "object",
-    },
-    annotations: {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Update an event"
-    },
-    [OPERATION]: {
-      method: "PATCH",
-      path: "/accounts/{account_id}/cloudforce-one/events/{event_id}",
-      pathOf: encodePath`/accounts/${"account_id"}/cloudforce-one/events/${"event_id"}`,
-      body: { mediaTypes: ["application/json"] },
-      extensions: {
-        "x-api-token-group": [
-          "Cloudforce One Write"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "properties": {
-              "attacker": {
-                "type": "string"
-              },
-              "attackerCountry": {
-                "type": "string"
-              },
-              "attackerCountryAlpha3": {
-                "type": "string"
-              },
-              "category": {
-                "type": "string"
-              },
-              "datasetId": {
-                "type": "string"
-              },
-              "date": {
-                "type": "string"
-              },
-              "event": {
-                "type": "string"
-              },
-              "hasChildren": {
-                "type": "boolean"
-              },
-              "indicator": {
-                "type": "string"
-              },
-              "indicatorType": {
-                "type": "string"
-              },
-              "indicatorTypeId": {
-                "type": "number"
-              },
-              "insight": {
-                "type": "string"
-              },
-              "killChain": {
-                "type": "number"
-              },
-              "mitreAttack": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "mitreCapec": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "numReferenced": {
-                "type": "number"
-              },
-              "numReferences": {
-                "type": "number"
-              },
-              "rawId": {
-                "type": "string"
-              },
-              "referenced": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "referencedIds": {
-                "items": {
-                  "type": "number"
-                },
-                "type": "array"
-              },
-              "references": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "referencesIds": {
-                "items": {
-                  "type": "number"
-                },
-                "type": "array"
-              },
-              "releasabilityId": {
-                "type": "string"
-              },
-              "tags": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "targetCountry": {
-                "type": "string"
-              },
-              "targetCountryAlpha3": {
-                "type": "string"
-              },
-              "targetIndustry": {
-                "type": "string"
-              },
-              "tlp": {
-                "type": "string"
-              },
-              "uuid": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "attacker",
-              "attackerCountry",
-              "attackerCountryAlpha3",
-              "category",
-              "datasetId",
-              "date",
-              "event",
-              "hasChildren",
-              "indicator",
-              "indicatorType",
-              "indicatorTypeId",
-              "killChain",
-              "mitreAttack",
-              "mitreCapec",
-              "numReferenced",
-              "numReferences",
-              "rawId",
-              "referenced",
-              "referencedIds",
-              "references",
-              "referencesIds",
-              "tags",
-              "targetCountry",
-              "targetCountryAlpha3",
-              "targetIndustry",
-              "tlp",
-              "uuid"
-            ],
-            "type": "object"
           },
           "400": {
             "properties": {

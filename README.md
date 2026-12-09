@@ -151,7 +151,7 @@ The server also serves the [Cloudflare skills](https://github.com/cloudflare/ski
 
 ## Supported Products
 
-Workers, KV, R2, D1, Pages, DNS, Firewall, Load Balancers, Stream, Images, AI Gateway, Vectorize, Access, Gateway, and more. The server ships the OpenAPI document from a pinned [Forge](https://github.com/cloudflare/forge) release (`openapi.forge.json`), updated by pull request.
+Workers, KV, R2, D1, Pages, DNS, Firewall, Load Balancers, Stream, Images, AI Gateway, Vectorize, Access, Gateway, and more. The server ships the OpenAPI document from a pinned commit of [`cloudflare/api-schemas`](https://github.com/cloudflare/api-schemas) (`openapi.json`), updated by pull request.
 
 ## Usage
 
@@ -202,6 +202,17 @@ execute({
   }`,
 });
 ```
+
+### Static asset uploads
+
+In Code Mode, mint the upload JWT with the MCP connection's credentials, then pass it as `Authorization: Bearer <jwt>` only on the asset POSTs. The outbound proxy applies the same authentication rules to `cloudflare.request()` and `fetch()`.
+
+| Product | Get an upload JWT | Send assets with the JWT | Finish with MCP connection credentials |
+| --- | --- | --- | --- |
+| Pages | `GET /accounts/{id}/pages/projects/{project}/upload-token` | `POST /pages/assets/check-missing`, `/pages/assets/upload`, and `/pages/assets/upsert-hashes` | Create the Pages deployment with the multipart manifest. |
+| Workers | `POST /accounts/{id}/workers/scripts/{script}/assets-upload-session` | `POST /accounts/{id}/workers/assets/upload?base64=true` with base64 file bytes in multipart `FormData` | Create the Worker version with the completion JWT in multipart metadata at `assets.jwt`. |
+
+The proxy does not substitute the MCP credential for a missing or unusable upload JWT, follow upload redirects, or retry ambiguous network failures. Cloudflare validates the JWT and its upload scope. An upload authentication error does not prompt an MCP OAuth reconnect; use a fresh JWT for the intended project or Worker instead. Do not return JWTs in tool output or logs.
 
 ### GraphQL Analytics API
 

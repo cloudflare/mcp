@@ -8,7 +8,7 @@ import type { JSONObject } from "@modelcontextprotocol/server";
  */
 export const stream_webhook_request: JSONObject = {
   "properties": {
-    "notification_url": {
+    "notificationUrl": {
       "description": "The URL where webhooks will be sent.",
       "type": "string"
     }

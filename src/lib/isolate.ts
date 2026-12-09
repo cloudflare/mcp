@@ -43,8 +43,7 @@ export interface IsolateValueOptions {
   readonly ttlMs?: number
   /**
    * How long a request waits on a load another request started before loading
-   * for itself. A load is I/O owned by the request that began it; if that
-   * request is cancelled, its promise may never settle. Default: 15 seconds.
+   * for itself. Default: 15 seconds.
    */
   readonly sharedLoadWaitMs?: number
   /** The clock, for tests. Default: `Date.now`. */
@@ -61,8 +60,19 @@ const DEFAULT_SHARED_LOAD_WAIT_MS = 15_000
  * isolate's memory. A failed load is not cached: the next `get` tries again.
  * With `ttlMs`, the value is reloaded once it is that old.
  *
- * @param load - Loads the value. Called at most once at a time, unless a load
- *   outlives `sharedLoadWaitMs`.
+ * A load is I/O owned by the request that began it. When that request ends
+ * first (its client disconnected), workerd rejects every other request's wait
+ * on the promise at once: "This promise was created by a request that has
+ * since ended, so it can never settle". The promise itself stays pending for
+ * ever. So a request whose wait on another's load fails, or outlasts
+ * `sharedLoadWaitMs`, takes the load over: it loads in its own request, and
+ * that load is the one later requests share. Without this, every direct
+ * `tools/list` on the isolate failed until the dead load's TTL ran out, which
+ * was about 70 exceptions a day in production and 1,700 in the minutes after
+ * a deploy, when every isolate is cold.
+ *
+ * @param load - Loads the value. Called at most once at a time, unless a
+ *   request takes over another's load.
  */
 function value<T>(load: () => Promise<T>, options: IsolateValueOptions = {}): IsolateValue<T> {
   const {
@@ -81,7 +91,9 @@ function value<T>(load: () => Promise<T>, options: IsolateValueOptions = {}): Is
         current.settled = true
       },
       () => {
-        if (entry === current) entry = undefined
+        if (entry === current) {
+          entry = undefined
+        }
       }
     )
     return promise
@@ -90,16 +102,36 @@ function value<T>(load: () => Promise<T>, options: IsolateValueOptions = {}): Is
   return register({
     get(): Promise<T> {
       const at = now()
-      if (!entry || entry.expiresAt <= at) return start(at)
-      if (entry.settled) return entry.promise
-      // Another request is loading. Wait for it, but not forever.
-      const shared = entry.promise
+      if (!entry || entry.expiresAt <= at) {
+        return start(at)
+      }
+      if (entry.settled) {
+        return entry.promise
+      }
+      // Another request is loading. Wait for it, but take the load over if the
+      // wait fails or goes on too long. If a third request already has, share its load.
+      const waitedOn = entry
+      const takeOver = (): Promise<T> =>
+        entry && entry !== waitedOn ? entry.promise : start(now())
       let timer: ReturnType<typeof setTimeout> | undefined
-      const fallback = new Promise<T>((resolve, reject) => {
-        timer = setTimeout(() => load().then(resolve, reject), sharedLoadWaitMs)
+      const tooLong = new Promise<T>((resolve, reject) => {
+        timer = setTimeout(() => {
+          void takeOver().then(resolve, reject)
+        }, sharedLoadWaitMs)
       })
-      return Promise.race([shared, fallback]).finally(() => {
-        if (timer !== undefined) clearTimeout(timer)
+      // Awaited here, in this request: workerd rejects the await itself when the load's
+      // request has ended, and the load's own promise never settles.
+      const shared = (async () => {
+        try {
+          return await waitedOn.promise
+        } catch {
+          return takeOver()
+        }
+      })()
+      return Promise.race([shared, tooLong]).finally(() => {
+        if (timer !== undefined) {
+          clearTimeout(timer)
+        }
       })
     },
     reset() {
@@ -124,14 +156,17 @@ export interface IsolateLazy<T> {
  */
 function lazy<T>(build: () => T): IsolateLazy<T> {
   let built: { value: T } | undefined
-  const get = (() => {
+  const get = () => {
     built ??= { value: build() }
     return built.value
-  }) as IsolateLazy<T>
-  get.reset = () => {
-    built = undefined
   }
-  return register(get)
+  return register(
+    Object.assign(get, {
+      reset() {
+        built = undefined
+      }
+    })
+  )
 }
 
 /** Values by key, kept per isolate. */
@@ -175,7 +210,9 @@ function map<K, V>(options: IsolateMapOptions<V> = {}): IsolateMap<K, V> {
     get: (key) => entries.get(key),
     set(key, value) {
       const valueSize = sizeOf(value)
-      if (valueSize > maxSize) return value
+      if (valueSize > maxSize) {
+        return value
+      }
       const previous = entries.get(key)
       if (previous !== undefined) {
         entries.delete(key)
@@ -190,7 +227,10 @@ function map<K, V>(options: IsolateMapOptions<V> = {}): IsolateMap<K, V> {
       return value
     },
     getOrSet(key, compute) {
-      if (entries.has(key)) return entries.get(key) as V
+      if (entries.has(key)) {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Map.has confirms the key is present, even when its cached value is undefined.
+        return entries.get(key) as V
+      }
       return cache.set(key, compute(key))
     },
     get size() {
@@ -224,23 +264,28 @@ export interface IsolateDerived<S extends object, T> {
  */
 function derived<S extends object, T>(compute: (source: S) => T): IsolateDerived<S, T> {
   let computed = new WeakMap<S, { value: T }>()
-  const get = ((source: S) => {
+  const get = (source: S) => {
     let hit = computed.get(source)
     if (!hit) {
       hit = { value: compute(source) }
       computed.set(source, hit)
     }
     return hit.value
-  }) as IsolateDerived<S, T>
-  get.reset = () => {
-    computed = new WeakMap()
   }
-  return register(get)
+  return register(
+    Object.assign(get, {
+      reset() {
+        computed = new WeakMap()
+      }
+    })
+  )
 }
 
 /** Drop every isolate cache, as if the isolate had just started. For tests. */
 function resetAll(): void {
-  for (const cache of registry) cache.reset()
+  for (const cache of registry) {
+    cache.reset()
+  }
 }
 
 /** Isolate-lifetime caches. See the module documentation. */
