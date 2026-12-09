@@ -117,9 +117,21 @@ Provide `account_id`, optional Worker `service`, and exactly one trigger:
 
 These are Vega settings, not ANS policy filters. Issue automations must be enabled
 for the account. Credentials must allow reading and managing notification
-policies/destinations and Workers Observability issue automations. The consent page
-defaults to read-only scopes, so OAuth users must add `notifications.write` and
-`workers-observability.write` there before subscribing.
+policies/destinations and Workers Observability issue automations: OAuth scopes
+`notifications.write` and `workers-observability.write`. The consent page defaults
+to Minimal, which has neither.
+
+When Cloudflare refuses a subscribe or unsubscribe request for a scope an OAuth
+connection lacks, the server asks the client to step up, as the tools do. One
+`insufficient_scope` challenge names every scope the method needs that the
+connection lacks (both, on a Minimal connection), plus the baseline scopes and the
+ones it holds, so the user is asked once. Which scopes those are comes from the
+endpoints' permissions in the pinned spec (`EVENTS_METHOD_NEEDS` in
+`src/events/step-up.ts`). The client re-authorizes and retries, which is safe:
+subscribe reuses what the first attempt created and unsubscribe is idempotent. A
+connection that already holds a scope the refused endpoint accepts is not
+challenged, and nor is a direct credential. `events/list` skips an account it may
+not read, so it never challenges.
 
 ChatGPT supplies its callback URL and signing secret when the user asks it to
 monitor an event. The server verifies the signed callback challenge before creating
@@ -134,6 +146,12 @@ resources. Refresh and unsubscribe use the original identity and arguments.
 | `-32024` Forbidden | `-32012` | Missing Cloudflare permissions, another account, or another principal's subscription |
 | `-32027` CallbackEndpointError | `-32015` | Verification failed; `data.reason` is `challenge_failed`, `timeout`, `connection_refused`, `tls_error`, `http_4xx` or `http_5xx` |
 | `-32603` | `-32603` | Cloudflare API failure; retry, partial resources are reused |
+
+A Forbidden for a missing scope is a step-up challenge. A client that steps up on
+HTTP gets the `403` with `WWW-Authenticate: Bearer error="insufficient_scope"`
+instead of the error. ChatGPT and Codex (`scopeChallenge: 'tool'` in
+`src/clients.ts`) get the error, with the challenge in
+`data["mcp/www_authenticate"]`, an array as in a tool result's `_meta`.
 
 The codes are the extension's. ChatGPT implements the earlier draft, which used
 `-32011` to `-32015`, so a token issued to a ChatGPT connector gets those
