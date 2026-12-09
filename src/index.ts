@@ -5,6 +5,7 @@ import { createAuthHandlers, handleTokenExchangeCallback } from './auth/oauth-ha
 import { ALL_SCOPES, REQUIRED_SCOPES } from './auth/scopes'
 import { resolveExternalToken } from './auth/api-token-mode'
 import { logRefusedRegistration } from './auth/registration-log'
+import { isBrowserDocumentNavigation, mcpDocsRedirectResponse } from './browser-redirect'
 import {
   MCP_ROUTE,
   handleMcpPreflight,
@@ -78,6 +79,10 @@ export default {
       })
     }
 
+    if (url.pathname === '/' && (request.method === 'GET' || request.method === 'HEAD')) {
+      return mcpDocsRedirectResponse()
+    }
+
     const isMcpRoute = url.pathname === MCP_ROUTE
     if (url.pathname.startsWith(MCP_ROUTE) && !isMcpRoute) {
       return new Response('Not Found', { status: 404 })
@@ -91,6 +96,9 @@ export default {
       }
       if (request.method === 'OPTIONS') {
         return handleMcpPreflight(request)
+      }
+      if (isBrowserDocumentNavigation(request)) {
+        return mcpDocsRedirectResponse({ varyByNavigationHeaders: true })
       }
     }
 
