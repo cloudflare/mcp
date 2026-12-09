@@ -23,6 +23,7 @@ cloudflare-mcp/
 │   ├── server.ts                  # MCP server setup & tool registration
 │   ├── events/                    # Stateless MCP Events mapping to ANS policies and Vega automations
 │   ├── mcp-apps/                  # Shared MCP Apps: defineMcpApp, read-only apiReader, registry, usage events, app-shell
+│   ├── worker-diagram/            # The workers_diagram MCP App: collector, tool and React/Kumo view
 │   ├── threshold-alert/           # Shared threshold alert Apps: presets, units, model, collector, form, policy writes and their guard
 │   ├── usage-alert/               # usage_alert: one App over every usage metric, by `metric`
 │   ├── workers-usage-alert/       # usage_alert's Workers request variants, and the view every threshold App shares
@@ -232,6 +233,9 @@ The server declares `io.modelcontextprotocol/ui` in its capabilities to every cl
 #### MCP Apps usage events
 
 The Apps send anonymous usage counts (`view`, `retry`, `open_link`, `send_message`, `display_mode`, `call_tool`; app, host family, display, theme, width band, language) to this Worker's `POST /apps/events` (`src/mcp-apps/usage-events.ts`), which checks each against the fixed vocabulary in `src/mcp-apps/app-shell/usage-event-fields.ts` and forwards it to Sparrow → Town Lake. No user, account or conversation data, by decision: user IDs need a consent flow first. Off until `SPARROW_SOURCE_KEY` (secret) is set; `SPARROW_API_URL` (var), `APP_EVENTS_SAMPLE_RATE` (optional var, 0-1) and `APP_EVENTS_LIMITER` (rate limit binding) configure it. With a key, `resources/read` adds a `<meta name="cloudflare-app-events">` tag to each App's HTML that turns them on for its views (and App results carry `_meta["cloudflare/appEvents"]` for HTML without it), and the CSP's only connect domain is then this Worker's origin; without a key it declares none. See "Usage events" in `docs/mcp-apps.md`.
+### Worker diagram App
+
+`src/worker-diagram/` is the `workers_diagram` MCP App, registered in `MCP_APPS`. The read-only collector maps one Worker's configured bindings, triggers and connections, with per-category coverage. See `docs/worker-diagram.md`.
 
 ### Worker Loader API
 
