@@ -11,10 +11,15 @@ import {
   managedName
 } from '../src/events/service'
 import { isolate } from '../src/lib/isolate'
+import { getPermissionPaths, setSpecArtifacts } from '../src/isolate-cache'
+import { findOperation } from '../src/api-permissions'
+import { EVENTS_METHOD_NEEDS } from '../src/events/step-up'
+import type { EventsMethod } from '../src/metrics'
 import { decryptState, encryptState } from '../src/events/state'
-import { API_BASE, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
+import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
-import { modernMcpRequest } from './helpers/mcp'
+import { MCP_URL, modernMcpRequest } from './helpers/mcp'
+import { connectWithOAuth } from './helpers/oauth'
 import { clearSpec, seedSpec } from './helpers/spec'
 import { server } from './setup/msw'
 
@@ -25,6 +30,8 @@ const token = 'cfat_events-local-test-token'
  * principal, so this one names the same subscriptions, but it may only read.
  */
 const readOnlyToken = 'cfat_events-local-test-read-only-token'
+/** The Cloudflare token behind every connection `connectWithOAuth` makes. */
+const oauthUpstreamToken = 'upstream-access-token'
 const callbackUrl = 'https://receiver.example.com/events'
 const signingSecret = `whsec_${btoa('a'.repeat(32))}`
 const params = {
@@ -309,7 +316,11 @@ beforeEach(async () => {
     }),
     http.all(`${API_BASE}/accounts/${accountId}/*`, async ({ request }) => {
       const bearer = request.headers.get('Authorization')
-      expect([`Bearer ${token}`, `Bearer ${readOnlyToken}`]).toContain(bearer)
+      expect([
+        `Bearer ${token}`,
+        `Bearer ${readOnlyToken}`,
+        `Bearer ${oauthUpstreamToken}`
+      ]).toContain(bearer)
       expect(request.headers.get('User-Agent')).toBe(USER_AGENT)
       const path = new URL(request.url).pathname.slice(`/client/v4/accounts/${accountId}`.length)
       const collection = [WEBHOOKS, POLICIES, AUTOMATIONS].find(
@@ -1131,5 +1142,179 @@ describe('sweeping expired subscriptions', () => {
     )
     expect((await rpc('events/subscribe', params)).error).toBeUndefined()
     expect(await awaitSweepLog(log)).toMatchObject({ expired: 1, removed: 0, failed: 0 })
+  })
+})
+
+describe('stepping up OAuth scopes', () => {
+  const BASELINE = ['user:read', 'account:read']
+  const WRITE_SCOPES = ['notifications.write', 'workers-observability.write']
+  const unsubscribeParams = { ...params, delivery: { url: callbackUrl } }
+
+  beforeEach(() => {
+    // The pinned spec's permissions decide which scopes are asked for.
+    setSpecArtifacts()
+  })
+
+  /** Cloudflare refusing the OAuth connection's requests, every one or those `refuses` picks. */
+  function refuseOAuth(
+    refuses: (request: { method: string; url: string }) => boolean = () => true
+  ) {
+    server.use(
+      http.all(`${API_BASE}/accounts/${accountId}/*`, ({ request }) => {
+        if (request.headers.get('Authorization') !== `Bearer ${oauthUpstreamToken}`) return
+        if (!refuses(request)) return
+        return HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+          status: 403
+        })
+      })
+    )
+  }
+
+  function connect(scopes: ReadonlyArray<string>, redirectUri?: string) {
+    return connectWithOAuth(scopes, { id: accountId, name: 'Events test' }, undefined, redirectUri)
+  }
+
+  function expectChallenge(response: Response, scopes: ReadonlyArray<string>) {
+    expect(response.status).toBe(403)
+    const challenge = response.headers.get('WWW-Authenticate') ?? ''
+    expect(challenge).toContain('error="insufficient_scope"')
+    expect(challenge).toContain(`scope="${scopes.join(' ')}"`)
+  }
+
+  it('knows every request each method sends', async () => {
+    const sent: Array<[string, string | undefined]> = []
+    server.use(
+      http.all(`${API_BASE}/accounts/${accountId}/*`, ({ request }) => {
+        const path = new URL(request.url).pathname.slice('/client/v4'.length)
+        const template = findOperation(getPermissionPaths(), request.method, path)?.template
+        sent.push([request.method, template])
+      })
+    )
+    const run = async (method: EventsMethod, input?: Record<string, unknown>) => {
+      sent.length = 0
+      expect((await rpc(method, input)).error).toBeUndefined()
+      return [...new Set(sent.map((request) => request.join(' ')))].sort()
+    }
+    const needs = (method: EventsMethod) =>
+      EVENTS_METHOD_NEEDS[method].requests.map((request) => request.join(' ')).sort()
+
+    expect(await run('events/list')).toEqual(needs('events/list'))
+    const subscribed = await run('events/subscribe', params)
+    const otherSecret = `whsec_${btoa('b'.repeat(32))}`
+    validKeys = [otherSecret]
+    const delivery = { ...params.delivery, secret: otherSecret }
+    const refreshed = await run('events/subscribe', { ...params, delivery })
+    expect([...new Set([...subscribed, ...refreshed])].sort()).toEqual(needs('events/subscribe'))
+    expect(await run('events/unsubscribe', unsubscribeParams)).toEqual(needs('events/unsubscribe'))
+  })
+
+  it('asks a connection without the write scopes for every one subscribe needs, at once', async () => {
+    const token = await connect(BASELINE)
+    refuseOAuth()
+    expectChallenge(
+      await exports.default.fetch(modernMcpRequest(token, 'events/subscribe', params)),
+      [...BASELINE, ...WRITE_SCOPES]
+    )
+  })
+
+  it('asks for the scope unsubscribe needs as well', async () => {
+    const token = await connect(BASELINE)
+    refuseOAuth()
+    expectChallenge(
+      await exports.default.fetch(modernMcpRequest(token, 'events/unsubscribe', unsubscribeParams)),
+      [...BASELINE, ...WRITE_SCOPES]
+    )
+  })
+
+  it('keeps the scopes the connection holds and asks only for the ones it lacks', async () => {
+    const token = await connect([...BASELINE, 'notifications.write'])
+    refuseOAuth(({ url }) => new URL(url).pathname.includes(AUTOMATIONS))
+    expectChallenge(
+      await exports.default.fetch(modernMcpRequest(token, 'events/subscribe', params)),
+      [...BASELINE, 'notifications.write', 'workers-observability.write']
+    )
+  })
+
+  it('asks a read-only connection for both write scopes before creating anything', async () => {
+    const readScopes = ['notifications.read', 'workers-observability.read']
+    const token = await connect([...BASELINE, ...readScopes])
+    refuseOAuth(({ method }) => method !== 'GET')
+    expectChallenge(
+      await exports.default.fetch(modernMcpRequest(token, 'events/subscribe', params)),
+      [...BASELINE, ...readScopes, ...WRITE_SCOPES]
+    )
+    expect(requests.map(({ method }) => method)).toContain('GET')
+    expect([...resources.values()].every((collection) => collection.size === 0)).toBe(true)
+  })
+
+  it('challenges a 2025-era request too', async () => {
+    const token = await connect(BASELINE)
+    refuseOAuth()
+    const response = await exports.default.fetch(
+      new Request(MCP_URL, {
+        method: 'POST',
+        headers: {
+          Host: 'mcp.cloudflare.com',
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream'
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'events/subscribe', params })
+      })
+    )
+    expectChallenge(response, [...BASELINE, ...WRITE_SCOPES])
+  })
+
+  it('puts the challenge in the error data with scopeChallenge=tool', async () => {
+    const token = await connect(BASELINE)
+    refuseOAuth()
+    const response = await exports.default.fetch(
+      modernMcpRequest(token, 'events/subscribe', params, {
+        url: `${MCP_URL}?scopeChallenge=tool`
+      })
+    )
+    expect(response.status).toBe(200)
+    const { error } = (await response.json()) as RpcResponse
+    expect(error).toMatchObject({ code: -32024, data: { reason: expect.any(String) } })
+    const [challenge] = error?.data?.['mcp/www_authenticate'] as Array<string>
+    expect(challenge).toContain('error="insufficient_scope"')
+    expect(challenge).toContain(`scope="${[...BASELINE, ...WRITE_SCOPES].join(' ')}"`)
+  })
+
+  it("puts the challenge in ChatGPT's error data with the draft's code", async () => {
+    const token = await connect(BASELINE, 'https://chatgpt.com/connector_platform_oauth_redirect')
+    refuseOAuth()
+    const response = await exports.default.fetch(
+      modernMcpRequest(token, 'events/subscribe', params)
+    )
+    expect(response.status).toBe(200)
+    const { error } = (await response.json()) as RpcResponse
+    expect(error?.code).toBe(-32012)
+    expect(error?.data?.['mcp/www_authenticate']).toEqual([
+      expect.stringContaining('error="insufficient_scope"')
+    ])
+  })
+
+  it('does not challenge a connection that holds the scopes Cloudflare still refuses', async () => {
+    const token = await connect([...BASELINE, ...WRITE_SCOPES])
+    refuseOAuth()
+    const response = await exports.default.fetch(
+      modernMcpRequest(token, 'events/subscribe', params)
+    )
+    expect(response.status).toBe(200)
+    const { error } = (await response.json()) as RpcResponse
+    expect(error?.code).toBe(-32024)
+    expect(error?.data).not.toHaveProperty('mcp/www_authenticate')
+  })
+
+  it('never challenges a direct credential', async () => {
+    await rpc('events/subscribe', params)
+    const response = await exports.default.fetch(
+      modernMcpRequest(readOnlyToken, 'events/unsubscribe', unsubscribeParams)
+    )
+    expect(response.status).toBe(200)
+    const { error } = (await response.json()) as RpcResponse
+    expect(error?.code).toBe(-32024)
+    expect(error?.data).not.toHaveProperty('mcp/www_authenticate')
   })
 })
