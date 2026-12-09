@@ -183,6 +183,22 @@ describe('execute', () => {
     }
   })
 
+  it('tells the code a request outside the API base was not sent, naming only its host', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+
+    const result = await callTool(API_TOKEN, 'execute', {
+      code: `async () => { const r = await fetch("https://my-app.example.workers.dev/health?secret=1"); return { status: r.status, body: await r.json() } }`
+    })
+
+    const { status, body } = JSON.parse(toolText(result))
+    expect(status).toBe(403)
+    expect(body).toMatchObject({ success: false, result: null })
+    const [{ message }] = body.errors
+    expect(message).toContain('my-app.example.workers.dev')
+    expect(message).toContain(API_BASE)
+    expect(message).not.toContain('secret=1')
+  })
+
   it('records a path the spec does not list as (unmatched), with its failure kind', async () => {
     mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
     server.use(
