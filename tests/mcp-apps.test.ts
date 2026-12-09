@@ -533,6 +533,25 @@ describe('apiReader', () => {
     expect(text).toContain('workers-scripts.read')
   })
 
+  it('leaves the response body out of an error, keeping the explanation, when asked', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () =>
+        HttpResponse.json(cfError([{ code: 10000, message: 'secret-error-body' }]), {
+          status: 403
+        })
+      )
+    )
+    const error = await apiReader(context({ kind: 'oauth', scopes: [] }), signal, 'test', {
+      withoutErrorBody: true
+    })
+      .get(`/accounts/${ACCOUNT_ID}/workers/scripts`, z.unknown())
+      .catch((e: unknown) => e)
+    const text = (error as ApiReadError).text
+    expect(text).toMatch(/^Cloudflare API error: GET \S+ returned HTTP 403\.\n\n/)
+    expect(text).toContain('workers-scripts.read')
+    expect(text).not.toContain('secret-error-body')
+  })
+
   describe('applies the spec corrections every tool surface uses', () => {
     const ZONE_ID = '0123456789abcdef0123456789abcdef'
     const POLICIES = `/accounts/${ACCOUNT_ID}/billing/spend-policies`
@@ -687,6 +706,28 @@ describe('apiReader', () => {
       }
     )
 
+    it('leaves the body out of an error with withoutErrorBody, keeping the wait', async () => {
+      // sandmich's review: postRead ignored the reader's withoutErrorBody.
+      server.use(
+        http.post(`${API_BASE}${path}`, () =>
+          HttpResponse.json(cfError([{ code: 1, message: 'secret-error-body' }]), {
+            status: 429,
+            headers: { 'retry-after': '30' }
+          })
+        )
+      )
+      const reader = apiReader(
+        { ...context(), readPosts: [{ template: RAW, answers: [400] }] },
+        signal,
+        'test',
+        { withoutErrorBody: true }
+      )
+      const error = await reader.postRead(path, { sql: 'SELECT 1' }).catch((e: unknown) => e)
+      const text = (error as ApiReadError).text
+      expect(text).toContain('asks to wait 30 seconds')
+      expect(text).not.toContain('secret-error-body')
+    })
+
     it('throws a 400 the App did not declare', async () => {
       server.use(
         http.post(`${API_BASE}${path}`, () =>
@@ -833,6 +874,26 @@ describe('apiReader', () => {
       .catch((e: unknown) => e)
     expect(error).toBeInstanceOf(ApiReadError)
     expect((error as ApiReadError).text).toContain('account-analytics.read')
+  })
+
+  it('leaves GraphQL messages out with withoutErrorBody, keeping the explanation', async () => {
+    // sandmich's review: graphql ignored the reader's withoutErrorBody.
+    server.use(
+      http.post(`${API_BASE}/graphql`, () =>
+        HttpResponse.json({
+          data: null,
+          errors: [{ message: 'authorization denied' }, { message: 'secret-error-body' }]
+        })
+      )
+    )
+    const error = await apiReader(context({ kind: 'oauth', scopes: [] }), signal, 'test', {
+      withoutErrorBody: true
+    })
+      .graphql('{ viewer { ok } }', {}, 'account', z.unknown())
+      .catch((e: unknown) => e)
+    const text = (error as ApiReadError).text
+    expect(text).toContain('account-analytics.read')
+    expect(text).not.toMatch(/secret-error-body|authorization denied/)
   })
 
   it('does not call a GraphQL quota error a refusal', async () => {

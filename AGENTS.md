@@ -23,6 +23,7 @@ cloudflare-mcp/
 │   ├── server.ts                  # MCP server setup & tool registration
 │   ├── events/                    # Stateless MCP Events mapping to ANS policies and Vega automations
 │   ├── mcp-apps/                  # Shared MCP Apps: defineMcpApp, read-only apiReader, registry, app-shell
+│   ├── worker-diagram/            # The workers_diagram MCP App: collector, tool and React/Kumo view
 │   ├── threshold-alert/           # Shared threshold alert Apps: presets, units, model, collector, form, policy writes and their guard
 │   ├── usage-alert/               # usage_alert: one App over every usage metric, by `metric`
 │   ├── workers-usage-alert/       # usage_alert's Workers request variants, and the view every threshold App shares
@@ -228,6 +229,10 @@ Apps are served only to a client that declares them (`src/mcp-apps/capability.ts
 - `resources/list` leaves out the `ui://` pages; `resources/read` still serves them, since they are static.
 
 The server declares `io.modelcontextprotocol/ui` in its capabilities to every client. A 1% sample of 2026-07-28 `tools/list` and `tools/call` requests logs `mcp_apps <method>: declared=<bool> client="<clientInfo.name>"` (plus `tool=` for calls), to check that the hosts that render Apps declare them on both, including the view's own write calls.
+
+### Worker diagram App
+
+`src/worker-diagram/` is the `workers_diagram` MCP App, registered in `MCP_APPS`. The read-only collector maps one Worker's configured bindings, triggers and connections, with per-category coverage. See `docs/worker-diagram.md`.
 
 ### Worker Loader API
 
