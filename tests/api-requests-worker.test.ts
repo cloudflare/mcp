@@ -199,6 +199,34 @@ describe('execute', () => {
     expect(message).not.toContain('secret=1')
   })
 
+  it('says a request to the API host outside the API base is outside it by path, without the path', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+
+    const result = await callTool(API_TOKEN, 'execute', {
+      code: `async () => { const r = await fetch("https://api.cloudflare.com/client/v3/zones/secret-zone"); return { status: r.status, body: await r.json() } }`
+    })
+
+    const { status, body } = JSON.parse(toolText(result))
+    expect(status).toBe(403)
+    const [{ message }] = body.errors
+    expect(message).toContain(API_BASE)
+    expect(message).toContain('path')
+    expect(message).not.toContain('api.cloudflare.com is outside')
+    expect(message).not.toContain('secret-zone')
+  })
+
+  it('names the scheme when a request reaches the API host over another scheme', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+
+    const result = await callTool(API_TOKEN, 'execute', {
+      code: `async () => { const r = await fetch("http://api.cloudflare.com/client/v4/zones"); return { status: r.status, body: await r.json() } }`
+    })
+
+    const [{ message }] = JSON.parse(toolText(result)).body.errors
+    expect(message).toContain('http://api.cloudflare.com')
+    expect(message).toContain(API_BASE)
+  })
+
   it('records a path the spec does not list as (unmatched), with its failure kind', async () => {
     mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
     server.use(
