@@ -184,10 +184,12 @@ export class GlobalOutbound extends WorkerEntrypoint<Env, GlobalOutboundProps> {
   /** @param path - The request's path below the API base, or `undefined` outside it. */
   private async forward(request: Request, path: string | undefined): Promise<Response> {
     if (path === undefined) {
-      return new Response('Forbidden: request is outside the Cloudflare API base URL.', {
-        status: 403,
-        headers: { [NOT_SENT_HEADER]: '1', [ERROR_KIND_HEADER]: 'policy_refused' }
-      })
+      // The host only: the path and query can hold the caller's values.
+      const message = `Not sent: code in execute reaches only the Cloudflare API at ${this.env.CLOUDFLARE_API_BASE}, and ${new URL(request.url).host} is outside it.`
+      return Response.json(
+        { success: false, errors: [{ message }], messages: [], result: null },
+        { status: 403, headers: { [NOT_SENT_HEADER]: '1', [ERROR_KIND_HEADER]: 'policy_refused' } }
+      )
     }
     const policyHint = await policyRefusalHint(request, this.ctx.props.confirmedSubscription)
     if (policyHint) {
@@ -794,7 +796,7 @@ account_id selects the account when the session has access to more than one. ${A
 
 An account subscription turns on a product for an account, such as R2: POST /accounts/{account_id}/subscriptions with body { rate_plan: { id } }. Rate plan IDs include r2_paid (R2 Storage) and teams_free (Zero Trust). Plans with a base charge can't be created this way.
 
-A failed request throws an Error with the method, path, HTTP status and Cloudflare's errors. For HTTP 401/403 on a request using the MCP connection, it also names the permission the endpoint needs. Requests are paced near a rate limit. After HTTP 429 the error gives how long Cloudflare asks to wait, and until then requests under the same limit throw without being sent.
+A failed request throws an Error with the method, path, HTTP status and Cloudflare's errors. For HTTP 401/403 on a request using the MCP connection, it also names the permission the endpoint needs. Requests are paced near a rate limit. After HTTP 429 the error gives how long Cloudflare asks to wait, and until then requests under the same limit throw without being sent. fetch() reaches only the Cloudflare API. A request to any other host gets HTTP 403 and is not sent.
 
 Static asset uploads use an upload JWT from the Pages project's GET upload-token or the Worker's POST assets-upload-session endpoint. The Pages asset POSTs (check-missing, upload, upsert-hashes) and the Workers assets/upload POST (multipart FormData with query: { base64: true }) take it in headers: { Authorization: "Bearer <upload JWT>" }. Deployments and Worker versions use the session's authorization, and the Workers upload completion JWT goes in version metadata at assets.jwt.
 
