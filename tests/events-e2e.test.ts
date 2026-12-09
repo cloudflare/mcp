@@ -1015,7 +1015,7 @@ describe('sweeping expired subscriptions', () => {
     const log = vi.spyOn(console, 'log')
     const seeded = await seedSubscription(1, { expiresAt: 1 })
     rejectVerification = true
-    expect((await rpc('events/subscribe', params)).error?.code).toBe(-32015)
+    expect((await rpc('events/subscribe', params)).error?.code).toBe(-32027)
     failNext = `GET ${POLICIES}`
     expect((await rpc('events/unsubscribe', unsubscribeParams(callbackUrl))).error).toBeDefined()
     await new Promise((resolve) => setTimeout(resolve, 200))
