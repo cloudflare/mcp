@@ -5,6 +5,7 @@ import { createAuthHandlers, handleTokenExchangeCallback } from './auth/oauth-ha
 import { ALL_SCOPES, REQUIRED_SCOPES } from './auth/scopes'
 import { resolveExternalToken } from './auth/api-token-mode'
 import { logRefusedRegistration } from './auth/registration-log'
+import { workloadAuthorizationGrant } from './auth/workload-agents'
 import {
   MCP_ROUTE,
   handleMcpPreflight,
@@ -40,6 +41,8 @@ const oauthProvider = new OAuthProvider<Env>({
   clientRegistrationEndpoint: '/register',
   clientIdMetadataDocumentEnabled: true,
   resolveExternalToken,
+  // Agents sign in with a Workload Authorization Grant, in a deployment that links any.
+  ...(workerEnv.WORKLOAD_AGENT_LINKS && { workloadAuthorizationGrant }),
   // An upstream invalid_grant thrown here revokes the grant (workers-oauth-provider 1.x).
   tokenExchangeCallback: (options) =>
     handleTokenExchangeCallback(

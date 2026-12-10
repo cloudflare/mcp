@@ -86,6 +86,13 @@ export const DIRECT_TOOLS_INSTRUCTIONS = `${SERVER_SCOPE} One tool per API opera
 export const USER_AGENT = 'cloudflare-mcp (+https://github.com/cloudflare/mcp)'
 
 /**
+ * The client ID workers-oauth-provider records on every token it issues for a
+ * Workload Authorization Grant (`src/auth/workload-agents.ts`). The grant has
+ * no client, so this reserved value stands in for one.
+ */
+export const WORKLOAD_AGENT_CLIENT_ID = 'urn:ietf:params:oauth:grant-profile:wag'
+
+/**
  * TypeScript declarations describing the `cloudflare` helper and `accountId`
  * binding available to the `execute` tool's sandboxed code. Inlined into the
  * execute tool description.

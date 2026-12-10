@@ -65,6 +65,7 @@ cloudflare-mcp/
 │   ├── auth/
 │   │   ├── types.ts               # Auth props schemas (Zod discriminated union)
 │   │   ├── api-token-mode.ts      # Prefix classification & external resolver
+│   │   ├── workload-agents.ts     # Agents signing in with a Workload Authorization Grant
 │   │   ├── cloudflare-identity.ts # Owner-aware Cloudflare API identity probes
 │   │   ├── cloudflare-auth.ts     # PKCE & OAuth utilities
 │   │   ├── oauth-handler.ts       # OAuth authorization flow
@@ -240,9 +241,10 @@ Code execution uses Cloudflare's Worker Loader API to dynamically create isolate
 
 ### Authentication
 
-Two credential paths produce the same Zod-validated `AuthProps` union:
+Three credential paths produce the same Zod-validated `AuthProps` union:
 
 - **OAuth mode** (default): `@cloudflare/workers-oauth-provider` validates its own access tokens and restores encrypted Cloudflare OAuth props. The upstream authorization-code and refresh flows use PKCE and remain separate from direct credential resolution.
+- **Workload agent mode** (off unless `WORKLOAD_AGENT_LINKS` is set): an agent posts a Workload Authorization Grant to `/token` and gets a five-minute MCP token holding an account API token minted for it. See Workload agents below.
 - **Direct Cloudflare credential mode**: after the provider's internal lookup misses, `resolveExternalToken` validates the bearer against the Cloudflare API and returns request-local props. Prefixes are owner hints: `cfat_` account tokens query only `/accounts`; `cfut_` user API tokens and `cfoat_` Cloudflare OAuth credentials query `/user` and `/accounts`; unprefixed legacy tokens retain response-based inference. Expected failures use the provider's `ExternalTokenError`, which generates RFC 6750/9728 `401`/`403` challenges and preserves retry guidance. Cloudflare refuses an expired or unknown credential with `403 9109: Invalid access token`, the same status and code as a missing permission, so the identity probe reads the message: a rejected credential becomes `401 invalid_token`, as the MCP authorization spec requires, and only a valid token that lacks access gets `403 insufficient_scope`.
 
 Validated direct-credential identity is cached by token hash in `OAUTH_KV`. A valid provider-issued MCP token never reaches the external resolver. One that has expired or been revoked does, after the provider's lookup misses, and the resolver refuses it by shape (`userId:grantId:secret`, which no Cloudflare credential has) with `401 invalid_token`, without probing Cloudflare. Direct-credential identity probes don't retry a 429: the client gets `429 temporarily_unavailable` with Cloudflare's `Retry-After` at once, since retrying spent up to four calls per probe on a token Cloudflare had already rate-limited. The credential is then held by token hash in `OAUTH_KV` until that wait is over, and requests with it are refused without probing again. A credential Cloudflare doesn't recognise is held the same way for a minute, and a `429 10502: Too many authentication failures` is read as `401 invalid_token`, not as a rate limit (see Rate limits of the Cloudflare API). The OAuth callback probe, which a person waits on while signing in, still retries.
@@ -250,6 +252,26 @@ Validated direct-credential identity is cached by token hash in `OAUTH_KV`. A va
 Downstream refreshes pass through a best-effort per-grant admission gate. An isolate-local block deterministically rejects same-isolate competitors; an owner-verified KV claim reduces cross-isolate races. A successful callback retains a short 10-second tombstone so the concurrent request burst receives structured `429 temporarily_unavailable` responses instead of independently rotating downstream refresh tokens, while preserving most of Cloudflare OAuth's 90-second upstream retry grace for provider persistence failures. Callback errors release admission. KV is eventually consistent, so this is load shedding and race reduction rather than a linearizable mutex.
 
 The consent page offers minimal, read-only and full-access templates. Minimal is only the required identity, account and offline-access scopes: clients that step up on `insufficient_scope` then ask for each further scope when a refused call needs it (see Step-up). Minimal is the default, including when a client requests only the required scopes. A request for more preselects those scopes only when they stay within read-only (`preselectableScopes`): clients are unverified, so a request that includes write access is offered, but the page opens with nothing chosen and Continue waits for the user to pick. Read-only and full access are built from the production catalog returned by `GET /oauth/scopes` in every deployment. The internal billing scopes (`billing:read`, `billing:write`, `INTERNAL_OAUTH_SCOPES`) are outside that catalog and in no template: a connection gets one only by stepping up. The page has no per-scope picker. A collapsed "Advanced" section shows the selected template's scopes as editable text, one per line; editing them replaces the template (the cards grey out) so users can request a short list, e.g. when a corporate proxy rejects the long Cloudflare authorization URL that full access produces. Scopes outside the catalog block Continue because the provider only approves `scopesSupported`. Cloudflare's authorization screen can only narrow the requested scopes, so the template or edited list is the most a user can grant there. Templates saved in the browser by the old picker still appear and can be removed, but new ones can't be created. Staging may register additional scopes, but the templates include them only after they reach production. Only the user, account, and offline-access OAuth bootstrap scopes sit outside the API catalog. Terraform registration must land before deploying template additions, and removals go the other way round. Merging to `main` deploys, so follow the [scope runbook](https://wiki.cfdata.org/spaces/EW/pages/1489255719) for the order. The app does not impose a scope-count cap.
+
+### Workload agents
+
+An AI agent can sign in as itself, with no person and no stored secret, using a Workload Authorization Grant ([draft-carleton-workload-authz-grant](https://datatracker.ietf.org/doc/draft-carleton-workload-authz-grant/)): its platform signs a short-lived JWT naming the agent, and the agent posts it to `/token` with the JWT bearer grant and no client registration. Claude Managed Agents and Claude Tag send these. workers-oauth-provider's experimental `workloadAuthorizationGrant` option checks the grant (signature against the platform's published keys, audience `https://mcp.cloudflare.com` or its `/token` URL, lifetime, replay); `src/auth/workload-agents.ts` supplies the two decisions it leaves open.
+
+- **Who is trusted** (`trustedIssuers`): only the platforms named in `WORKLOAD_AGENT_LINKS`, a Worker secret holding a JSON array. Each link names an `issuer` (and a `tenant` claim for an issuer many organizations share, or exact `subjects` to let in only some agents), the Cloudflare `account` its agents act on, a `mintingToken` and the `policies` an agent's credential gets. The provider accepts grants at all only when the secret is set, so other deployments don't advertise the grant. Links that don't parse link nothing, and the log names the failing field, never a value.
+- **What an agent gets** (`mapClaims`): a grant carries no Cloudflare credential, so each exchange mints an account API token (`POST /accounts/{account_id}/tokens` with the link's minting token) named `mcp-agent <issuer host> <subject>`, limited to the link's policies, and expiring a minute after the five-minute MCP token that holds it. The props are a plain `account_token`, so nothing downstream knows an agent from an account token. There is no refresh token: the platform signs a new grant.
+- **Audit:** Cloudflare's audit log records an account token's actions under the account, with the token's ID and name. The minted token's name is what ties an action to an agent.
+- **Cleanup:** an expired token stops working but stays listed on the account until deleted. After each mint, `trackMintedToken` (in `waitUntil`) deletes the agent's earlier tokens that have expired, from IDs kept in `OAUTH_KV` (`agent-tokens:v1:<agent id>`, never token values, for a day). It is best effort: an agent that stops leaves its last token listed.
+- **Connection kind:** `connectionFromAuth` reports an agent's token as `direct`, although the provider issued it. Its permissions are the minted token's, not OAuth scopes, and no person is there to grant more, so a refused call explains which permission the token lacks and never sends a step-up challenge.
+- **Failures:** Cloudflare being rate-limited or down while minting answers `temporarily_unavailable` with its `Retry-After`. Any other refusal of the mint is this deployment's configuration and answers `server_error`, never `invalid_grant`, which would tell the platform its grant is bad.
+
+Limits:
+
+- **The minting token is worth an account administrator.** Measured in December 2026: a token with Account API Tokens Write can create a token holding permissions it lacks itself (bounded by its creator's access), though never one that can mint. So a link's policies, not the minting token's own permissions, are what limits an agent, and the secret must be guarded accordingly.
+- **Links are deployment configuration.** An account owner can't link their own agents, and nothing proves that whoever controls the issuer agreed to the link.
+- **One account per agent.** A link names one account, and an agent matching two links gets the first.
+- **A shared issuer scales by link.** `trustedIssuers` is given only the issuer, so it returns one registration per linked tenant.
+- **Rate.** Minting counts against the minting token's ordinary API limit (`"default";q=1200;w=300`), and a sign-in is one create and usually one delete, so one link serves about two sign-ins a second.
+- **MCP Events** subscriptions end a minute before the credential that made them, so an agent's last under four minutes.
 
 ### OpenAPI spec processing
 
@@ -424,6 +446,7 @@ Tool usage is tracked via the `MCP_METRICS` Analytics Engine binding into the sh
 ## Security considerations
 
 - API tokens never enter user code isolates — passed via worker props
+- `WORKLOAD_AGENT_LINKS` holds minting tokens, each worth an account administrator: a Worker secret (`wrangler secret put WORKLOAD_AGENT_LINKS`), never config, and never logged
 - `globalOutbound` service restricts execute tool to Cloudflare API URLs only
 - Search tool runs with no network access
 - Skill content comes from `cloudflare/skills` only. The tar reader keeps regular files and drops symlinks, links and paths with `.`/`..` segments, and `resources/read` serves only URIs in the synced manifest

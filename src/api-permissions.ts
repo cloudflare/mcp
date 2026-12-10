@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { DERIVED_OAUTH_SCOPES, INTERNAL_OAUTH_SCOPES } from './auth/derived-oauth-scopes'
+import { WORKLOAD_AGENT_CLIENT_ID } from './constants'
 import { isolate } from './lib/isolate'
 
 /**
@@ -36,12 +37,18 @@ const IssuedTokenAuth = z.object({ clientId: z.string().min(1), scope: z.array(z
 /**
  * Parse the provider's `ctx.auth` into a {@link Connection}.
  *
+ * An agent's token is one the provider issued, but its permissions are those
+ * of the Cloudflare token minted for it, not OAuth scopes, and no person is
+ * there to grant more. So it is `direct`, like any other API token.
+ *
  * @param auth - `ctx.auth` from workers-oauth-provider, or nothing.
- * @returns `oauth` with the granted scopes for a provider-issued token, else `direct`.
+ * @returns `oauth` with the granted scopes for a person's provider-issued token, else `direct`.
  */
 export function connectionFromAuth(auth: unknown): Connection {
   const issued = IssuedTokenAuth.safeParse(auth)
-  return issued.success ? { kind: 'oauth', scopes: issued.data.scope } : DIRECT_CONNECTION
+  return issued.success && issued.data.clientId !== WORKLOAD_AGENT_CLIENT_ID
+    ? { kind: 'oauth', scopes: issued.data.scope }
+    : DIRECT_CONNECTION
 }
 
 const PermissionLabels = z.array(z.string().min(1)).min(1)
