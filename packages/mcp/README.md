@@ -97,7 +97,10 @@ as `Source`.
 - **Tools.** `handle` returns a `CallToolResult`. A thrown error becomes an
   error result with its message. Invalid arguments
   are an error result that names the problem and, for an argument passed at
-  the top level that belongs in an object property, where it goes.
+  the top level that belongs in an object property, where it goes. With an
+  `outputSchema`, a result whose `structuredContent` is missing or doesn't
+  match becomes an error result that keeps the tool's `content` and adds the
+  reason.
 - **Resources.** `handle` returns a `ReadResourceResult`. A template matches
   RFC 6570 URIs such as `notes://{id}`, passes `handle` the variables, and can
   `list` the resources it currently names.

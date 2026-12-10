@@ -85,6 +85,7 @@ interface ToolEntry {
   readonly definition: Tool
   readonly tool: SdkTool
   readonly validate: (value: unknown) => Promise<Validation>
+  readonly validateOutput?: (value: unknown) => Promise<Validation>
 }
 
 interface PromptEntry {
@@ -164,7 +165,8 @@ function toolEntry(definition: Tool): ToolEntry {
   if (annotations) {
     tool.annotations = annotations
   }
-  return { definition, tool, validate: lazyValidator(input) }
+  const entry: ToolEntry = { definition, tool, validate: lazyValidator(input) }
+  return outputSchema ? { ...entry, validateOutput: lazyValidator(outputSchema) } : entry
 }
 
 /** Each property of a prompt's argument schema as a prompt argument. */
@@ -262,6 +264,40 @@ async function serveLegacyAsJson(request: Request, server: McpServer): Promise<R
 
 function errorResult(text: string): CallToolResult {
   return { content: [{ type: 'text', text }], isError: true }
+}
+
+/**
+ * A tool's result, checked against its output schema. A result without
+ * `structuredContent`, or with one that doesn't match, becomes an error result
+ * that keeps the handler's `content` and adds the reason, since MCP requires
+ * matching `structuredContent` from a tool with an output schema unless the
+ * result is an error. Error results are returned as they are.
+ */
+async function checkedOutput(
+  name: string,
+  result: CallToolResult,
+  validateOutput: (value: unknown) => Promise<Validation>
+): Promise<CallToolResult> {
+  if (result.isError) {
+    return result
+  }
+  let reason: string
+  if (result.structuredContent === undefined) {
+    reason = `Tool ${name} has an output schema but returned no structured content.`
+  } else {
+    const validation = await validateOutput(result.structuredContent)
+    if (!('issues' in validation)) {
+      return result
+    }
+    reason = `Tool ${name} returned structured content that doesn't match its output schema: ${validation.issues.join(', ')}`
+  }
+  const flagged: CallToolResult = {
+    ...result,
+    content: [...result.content, { type: 'text', text: reason }],
+    isError: true
+  }
+  delete flagged.structuredContent
+  return flagged
 }
 
 /**
@@ -382,7 +418,8 @@ export function createServer(options: ServerOptions): Server {
       )
     }
     try {
-      return await entry.definition.handle(validation.value, context)
+      const result = await entry.definition.handle(validation.value, context)
+      return entry.validateOutput ? await checkedOutput(name, result, entry.validateOutput) : result
     } catch (error) {
       // oxlint-disable-next-line @nkzw/no-instanceof -- A thrown Response answers the HTTP request, and only its class identifies it.
       if (context.signal.aborted || ProtocolError.isInstance(error) || error instanceof Response) {

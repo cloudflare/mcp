@@ -139,6 +139,75 @@ describe('tools', () => {
       message: expect.stringContaining('Unknown tool: nope')
     })
   })
+
+  describe('with an output schema', () => {
+    /** A tool with an output schema whose handler returns `result`. */
+    function count(result: CallToolResult) {
+      return tool({
+        name: 'count',
+        outputSchema: z.object({ n: z.number() }),
+        handle: () => result
+      })
+    }
+
+    async function callCount(result: CallToolResult) {
+      const client = await connect(
+        createServer({ name: 't', version: '1', tools: [count(result)] })
+      )
+      return client.callTool({ name: 'count', arguments: {} })
+    }
+
+    it('lists the output schema and returns matching structured content', async () => {
+      const client = await connect(
+        createServer({
+          name: 't',
+          version: '1',
+          tools: [count({ ...text('{"n":1}'), structuredContent: { n: 1 } })]
+        })
+      )
+      expect((await client.listTools()).tools[0]?.outputSchema).toMatchObject({
+        type: 'object',
+        properties: { n: { type: 'number' } }
+      })
+      expect(await client.callTool({ name: 'count', arguments: {} })).toEqual({
+        ...text('{"n":1}'),
+        structuredContent: { n: 1 }
+      })
+    })
+
+    it('turns structured content that does not match into an error result that keeps the content', async () => {
+      expect(await callCount({ ...text('{"n":"one"}'), structuredContent: { n: 'one' } })).toEqual({
+        content: [
+          { type: 'text', text: '{"n":"one"}' },
+          {
+            type: 'text',
+            text: expect.stringMatching(
+              /^Tool count returned structured content that doesn't match its output schema: n: /
+            )
+          }
+        ],
+        isError: true
+      })
+    })
+
+    it('turns a result without structured content into an error result', async () => {
+      expect(await callCount(text('one'))).toEqual({
+        content: [
+          { type: 'text', text: 'one' },
+          {
+            type: 'text',
+            text: 'Tool count has an output schema but returned no structured content.'
+          }
+        ],
+        isError: true
+      })
+    })
+
+    it('returns an error result as it is', async () => {
+      const failed = { ...text('it broke'), isError: true }
+      expect(await callCount(failed)).toEqual(failed)
+    })
+  })
 })
 
 describe('resources', () => {

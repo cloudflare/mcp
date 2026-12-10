@@ -22,7 +22,11 @@ export interface Tool<
    * the model as an error result. Without it, the tool takes any object.
    */
   readonly inputSchema?: Input
-  /** The shape of the `structuredContent` the tool returns, as an object schema. */
+  /**
+   * The shape of the `structuredContent` the tool returns, as an object schema.
+   * If a result has no `structuredContent`, or one that doesn't match, the
+   * model gets an error result with the tool's `content` and the reason.
+   */
   readonly outputSchema?: Output
   /**
    * Runs the tool with validated arguments. If it throws an error, the model
