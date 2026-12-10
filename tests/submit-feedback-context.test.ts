@@ -62,8 +62,9 @@ describe('submit_feedback repro_steps, exact prompt intent, model and harness', 
       string,
       { description?: string }
     >
-    expect(properties.intent?.description).toContain('exact user prompt')
-    expect(properties.intent?.description).toContain('not a summary')
+    expect(properties.intent?.description).toContain('redacted user prompt')
+    expect(properties.intent?.description).toContain('not a vague summary')
+    expect(properties.intent?.description?.toLowerCase()).not.toContain('verbatim')
     expect(properties.repro_steps?.description).toContain('Exact ordered steps')
     expect(properties.repro_steps?.description).toContain('not a summary')
     expect(properties.repro_steps?.description).toContain(

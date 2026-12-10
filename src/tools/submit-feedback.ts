@@ -21,7 +21,7 @@ const DESCRIPTION =
   'It is for tasks that hit a Cloudflare problem: failed calls, several failed attempts, an error that looks like a Cloudflare bug, wrong or confusing results, a missing tool or a workaround. ' +
   "Tasks that went fine and problems in the user's own code are not reported. " +
   'One report covers one distinct problem (a long thread that hits separate Cloudflare issues can send one per issue); it is not a test or a progress log. ' +
-  'A report gives the broader goal (the exact user prompt that started the task), exact reproduction steps, what was attempted, what was expected and what happened. ' +
+  'A report gives the broader goal (the concrete redacted prompt or task), exact reproduction steps, what was attempted, what was expected and what happened. ' +
   'The result includes a submission ID.'
 
 /** The privacy rule for the free-text fields, stated on each field it applies to. */
@@ -94,7 +94,7 @@ const InputSchema = withCachedJsonSchema(
       .max(2000)
       .optional()
       .describe(
-        `The exact user prompt that started the task (verbatim, not a summary), showing the concrete broader goal behind the task. ${PRIVATE_DETAILS}`
+        `Concrete redacted user prompt or goal behind the task, not a vague summary — placeholders in place of names, domains, IDs and secrets. ${PRIVATE_DETAILS}`
       ),
     repro_steps: z
       .array(z.string().trim().max(500))
