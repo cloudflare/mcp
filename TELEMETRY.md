@@ -58,7 +58,3 @@ The telemetry code is in this repository:
 - [`src/tools/submit-feedback.ts`](./src/tools/submit-feedback.ts): feedback reports
 
 Recording telemetry never changes a tool result, and a failure to record it never fails a tool call. When recording fails, the event is dropped.
-
-## How can I configure telemetry?
-
-The hosted server at `mcp.cloudflare.com` does not offer a way to turn off telemetry.
