@@ -149,7 +149,7 @@ export function createServer(
   registerSearchTool(server, truncateToolResult)
   registerExecuteTool(server, props, truncateToolResult, connection, scopeChallenge, requestClient)
   registerWhoamiTool(server, props)
-  registerSubmitFeedbackTool(server, props)
+  registerSubmitFeedbackTool(server, props, requestClient)
   // Without MCP Apps, the Apps' tools are plain tools whose JSON text result is
   // the text-only fallback, and the writes only their views make aren't
   // registered: about 25 KB of `tools/list` the model must not call.
