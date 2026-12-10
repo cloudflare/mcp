@@ -11,18 +11,57 @@ const BROWSER_NAV_HEADERS = {
 }
 
 describe('worker: browser docs redirect', () => {
-  it('redirects GET / and HEAD / to the MCP docs', async () => {
-    for (const method of ['GET', 'HEAD'] as const) {
-      const response = await exports.default.fetch(
-        new Request('https://mcp.cloudflare.com/', {
-          method,
-          headers: { Host: MCP_HOST },
-          redirect: 'manual'
-        })
-      )
-      expect(response.status).toBe(302)
-      expect(response.headers.get('Location')).toBe(MCP_DOCS_URL)
-      expect(response.headers.get('Cache-Control')).toBe('no-store')
+  it('redirects unauthenticated browser document navigations on GET / to the MCP docs', async () => {
+    const response = await exports.default.fetch(
+      new Request('https://mcp.cloudflare.com/', {
+        method: 'GET',
+        headers: BROWSER_NAV_HEADERS,
+        redirect: 'manual'
+      })
+    )
+    expect(response.status).toBe(302)
+    expect(response.headers.get('Location')).toBe(MCP_DOCS_URL)
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(response.headers.get('Vary')).toBeNull()
+  })
+
+  it('keeps 404 on POST /, HEAD /, and non-browser or authenticated GET / requests', async () => {
+    const revokedToken = ['user', 'grant', 'revoked'].join(':')
+    const requests = [
+      new Request('https://mcp.cloudflare.com/', {
+        method: 'POST',
+        headers: BROWSER_NAV_HEADERS,
+        redirect: 'manual'
+      }),
+      new Request('https://mcp.cloudflare.com/', {
+        method: 'HEAD',
+        headers: BROWSER_NAV_HEADERS,
+        redirect: 'manual'
+      }),
+      new Request('https://mcp.cloudflare.com/', {
+        method: 'GET',
+        headers: { Host: MCP_HOST },
+        redirect: 'manual'
+      }),
+      new Request('https://mcp.cloudflare.com/', {
+        method: 'GET',
+        headers: { Host: MCP_HOST, Accept: 'text/event-stream' },
+        redirect: 'manual'
+      }),
+      new Request('https://mcp.cloudflare.com/', {
+        method: 'GET',
+        headers: {
+          ...BROWSER_NAV_HEADERS,
+          Authorization: `Bearer ${revokedToken}`
+        },
+        redirect: 'manual'
+      })
+    ]
+
+    for (const request of requests) {
+      const response = await exports.default.fetch(request)
+      expect(response.status).toBe(404)
+      expect(response.headers.get('Location')).toBeNull()
     }
   })
 
@@ -41,7 +80,7 @@ describe('worker: browser docs redirect', () => {
       expect(response.status).toBe(302)
       expect(response.headers.get('Location')).toBe(MCP_DOCS_URL)
       expect(response.headers.get('Cache-Control')).toBe('no-store')
-      expect(response.headers.get('Vary')).toBe('Accept, Sec-Fetch-Mode, Sec-Fetch-Dest')
+      expect(response.headers.get('Vary')).toBeNull()
     }
   })
 

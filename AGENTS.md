@@ -19,6 +19,7 @@ When modifying MCP or OAuth functionality, **always check the latest published M
 cloudflare-mcp/
 ├── src/
 │   ├── index.ts                   # Worker entry point & OAuth routing
+│   ├── browser-redirect.ts        # Redirects unauthenticated browser page loads on / and /mcp to the MCP docs
 │   ├── mcp-handler.ts             # Stateless MCP HTTP handler & deployment guards
 │   ├── server.ts                  # MCP server setup & tool registration
 │   ├── events/                    # Stateless MCP Events mapping to ANS policies and Vega automations
@@ -175,6 +176,7 @@ The core innovation: instead of 2,500 MCP tools (~244K tokens), two tools handle
 - The server's `instructions` (`CODE_MODE_INSTRUCTIONS` and `DIRECT_TOOLS_INSTRUCTIONS` in `src/constants.ts`, one per tool mode, static) go in both the `initialize` and the `server/discover` result. Hosts that defer tools show them as the server's description (Codex uses them for the tool namespace), so they say what the server is for and name only the mode's tools. Never mention MCP Apps there.
 - 2026-07-28 `tools/list` and `server/discover` results carry `ttlMs: 5 min, cacheScope: "private"` (`CACHE_HINTS` in `src/server.ts`, the SDK's `cacheHints`): both depend on the tool mode, and `tools/list` on whether the client declared MCP Apps, so they aren't shared. Each deploy can change them and hosts honour the TTL, so it is short, like the Apps' HTML. `resources/list` is `private` for the same reason, with the same five minutes, since a deploy can add or remove an App's `ui://` page; the skills' other results are `public`. 2025-era results carry no cache fields.
 - Deployment-static Host and browser Origin allowlists cover localhost, staging, and production. Do not derive either trust list from the incoming request URL or headers.
+- Unauthenticated top-level browser document navigations (`GET` with Fetch Metadata `navigate`/`document`, `Accept: text/html`, and no `Authorization` or `MCP-Protocol-Version`) on `/` and `/mcp` redirect to the MCP docs (`src/browser-redirect.ts`) with `302` and `Cache-Control: no-store` rather than `301`, so browsers never cache a redirect that would break in-browser MCP clients on `/mcp`.
 
 ### MCP Events
 

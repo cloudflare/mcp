@@ -31,13 +31,9 @@ export function isBrowserDocumentNavigation(request: Request): boolean {
   return acceptsHtmlDocument(request.headers.get('Accept'))
 }
 
-export function mcpDocsRedirectResponse(options?: { varyByNavigationHeaders?: boolean }): Response {
-  const headers = new Headers({
-    Location: MCP_DOCS_URL,
-    'Cache-Control': 'no-store'
+export function mcpDocsRedirectResponse(): Response {
+  return new Response(null, {
+    status: 302,
+    headers: { Location: MCP_DOCS_URL, 'Cache-Control': 'no-store' }
   })
-  if (options?.varyByNavigationHeaders) {
-    headers.set('Vary', 'Accept, Sec-Fetch-Mode, Sec-Fetch-Dest')
-  }
-  return new Response(null, { status: 302, headers })
 }

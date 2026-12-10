@@ -79,7 +79,7 @@ export default {
       })
     }
 
-    if (url.pathname === '/' && (request.method === 'GET' || request.method === 'HEAD')) {
+    if (url.pathname === '/' && isBrowserDocumentNavigation(request)) {
       return mcpDocsRedirectResponse()
     }
 
@@ -98,7 +98,7 @@ export default {
         return handleMcpPreflight(request)
       }
       if (isBrowserDocumentNavigation(request)) {
-        return mcpDocsRedirectResponse({ varyByNavigationHeaders: true })
+        return mcpDocsRedirectResponse()
       }
     }
 
