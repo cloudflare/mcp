@@ -352,6 +352,26 @@ describe('ANS synchronous delivery bridge', () => {
     expect(deps.webhookFetch).toHaveBeenCalledTimes(2)
   })
 
+  it('matches a dashed account_id from ANS against the compact account ID of the subscription', async () => {
+    const compactId = '3f2a9c1e7b4d4e8f9a0b1c2d3e4f5a6b'
+    const dashedId = '3f2a9c1e-7b4d-4e8f-9a0b-1c2d3e4f5a6b'
+    const deps = dependencies()
+    deps.loadSubscription = vi.fn(async () => ({ ...subscription, accountId: compactId }))
+    expect(
+      await forwardAnsWebhook(request({ ...alert, account_id: dashedId }), subscription.id, deps)
+    ).toMatchObject({ outcome: 'delivered' })
+    expect(deps.webhookFetch).toHaveBeenCalledOnce()
+
+    expect(
+      await forwardAnsWebhook(
+        request({ ...alert, account_id: '3f2a9c1e-7b4d-4e8f-9a0b-1c2d3e4f5a60' }),
+        subscription.id,
+        deps
+      )
+    ).toEqual({ outcome: 'mismatch', detail: 'account_id' })
+    expect(deps.webhookFetch).toHaveBeenCalledOnce()
+  })
+
   it('requires the ANS ingress secret and account/policy/alert-type scope', async () => {
     const deps = dependencies()
     expect(await forwardAnsWebhook(request(alert, 'wrong'), subscription.id, deps)).toEqual({
