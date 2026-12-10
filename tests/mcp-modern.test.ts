@@ -146,7 +146,8 @@ describe('MCP 2026-07-28 stateless handler', () => {
       ({ instructions, tools }) => {
         expect(instructions).toMatch(/Cloudflare resources/)
         expect(instructions).toMatch(tools)
-        expect(instructions).toContain('`docs`')
+        expect(instructions).toContain('`docs` searches the documentation.')
+        expect(instructions).not.toMatch(/\bUse `docs`|\blook here\b/)
         expect(instructions).not.toMatch(/\bapps?\b/i)
         expect(instructions.length).toBeLessThanOrEqual(500)
         // A `missing` refusal tells the agent to reconnect, so the instructions must not
@@ -160,19 +161,19 @@ describe('MCP 2026-07-28 stateless handler', () => {
 
     // Codex shows the model only about the first 250 characters of the description.
     it.each(modes)(
-      'say in the first 200 characters to look here for what is deployed in $mode',
+      'say in the first 200 characters that this is what is deployed in $mode',
       ({ instructions }) => {
         // The routing lead opens the string and ends within 200 characters; how the tools work
         // only follows it.
         expect(instructions.startsWith(SERVER_SCOPE)).toBe(true)
         expect(SERVER_SCOPE.length).toBeLessThanOrEqual(200)
         expect(SERVER_SCOPE).toMatch(/deployed Cloudflare resources/)
-        expect(SERVER_SCOPE).toMatch(
-          /For what is deployed, how it's set up or what it's connected to, look here/
-        )
+        expect(SERVER_SCOPE).toMatch(/what is deployed, how it's set up and what it's connected to/)
         // Local files stay in play: the Worker's repo shows what's intended.
-        expect(SERVER_SCOPE).toMatch(/local files show only what's intended/)
+        expect(SERVER_SCOPE).toMatch(/Local files show what's intended/)
         expect(SERVER_SCOPE).not.toMatch(/not in local files/)
+        // C-26: ChatGPT flags instructions to the model as suspicious, so the lead states facts.
+        expect(SERVER_SCOPE).not.toMatch(/\blook here\b|\buse\b/i)
         expect(SERVER_SCOPE).not.toMatch(/`search`|`execute`|`docs`|one tool per API operation/i)
       }
     )
