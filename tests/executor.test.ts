@@ -135,10 +135,12 @@ describe('execute: REST responses', () => {
       statistics: { elapsed: 0.01, rows_read: 1, bytes_read: 8 }
     }
     mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
-    server.use(http.all(`${API_BASE}/analytics/sql`, () => HttpResponse.json(body)))
+    server.use(
+      http.all(`${API_BASE}/accounts/${ACCOUNT_ID}/analytics/sql`, () => HttpResponse.json(body))
+    )
     const result = await callTool(API_TOKEN, 'execute', {
       code: `async () => cloudflare.request({
-        method: ${JSON.stringify(method)}, path: "/analytics/sql",
+        method: ${JSON.stringify(method)}, path: "/accounts/${ACCOUNT_ID}/analytics/sql",
         ${method === 'POST' ? 'body' : 'query'}: { query: "SELECT 1 AS value" }
       })`
     })
@@ -220,7 +222,7 @@ describe('execute: REST responses', () => {
 
   it('preserves the JSONEachRow workaround as text', async () => {
     const body = '{"value":"1"}\n'
-    const text = await runExecute('/analytics/sql', body, {
+    const text = await runExecute(`/accounts/${ACCOUNT_ID}/analytics/sql`, body, {
       headers: { 'Content-Type': 'text/plain; charset=utf-8' }
     })
     expect(text).toBe(body)

@@ -111,6 +111,7 @@ try {
   }
   const rawSpec = JSON.parse(text) as Record<string, unknown>
   inheritAccountOrZonePermissions(rawSpec)
+  omitDeprecatedSQLAPIPaths(rawSpec)
 
   // Forge reads only its native x-forge-* extensions; the spec also has the Fern ones.
   const normalized = join(tmp, 'openapi.normalized.json')
@@ -177,6 +178,20 @@ async function latestCommit(): Promise<string> {
     throw new Error(`${SPEC_REPOSITORY} has no commit that changed ${SPEC_FILE}`)
   }
   return latest.sha
+}
+
+/**
+ * Removes the account-less Analytics SQL routes from the spec, so forge
+ * generates no tools for them and Code Mode's `search` spec omits them and
+ * their permissions. They are being deprecated in favor of
+ * `/accounts/{account_id}/analytics/sql…`, which need no `accountTag`
+ * predicate, so this server neither lists nor sends them. Once the spec drops
+ * these routes this is a no-op and can go.
+ */
+function omitDeprecatedSQLAPIPaths(spec: Record<string, unknown>): void {
+  const accountlessPaths = ['/analytics/sql', '/analytics/sql/introspection']
+  const paths = (spec.paths ?? {}) as Record<string, unknown>
+  for (const path of accountlessPaths) delete paths[path]
 }
 
 /**
