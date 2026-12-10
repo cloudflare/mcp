@@ -186,6 +186,8 @@ In Code Mode, mint the upload JWT with the MCP connection's credentials, then pa
 
 The proxy does not substitute the MCP credential for a missing or unusable upload JWT, follow upload redirects, or retry ambiguous network failures. Cloudflare validates the JWT and its upload scope. An upload authentication error does not prompt an MCP OAuth reconnect; use a fresh JWT for the intended project or Worker instead. Do not return JWTs in tool output or logs.
 
+In direct tools mode (`?codemode=false`), pass the Workers upload JWT as `upload_token` on `workers_assets_upload_create`. It is sent as the bearer in place of the session token, and a value that is not an unexpired upload JWT is refused before anything is sent. Without `upload_token`, the call goes out with the session token, which this endpoint rejects.
+
 ### GraphQL Analytics API
 
 The server automatically detects and handles Cloudflare's GraphQL Analytics API endpoints. GraphQL queries work seamlessly through the same `execute` tool:
