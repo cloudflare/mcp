@@ -222,6 +222,10 @@ execute({
 });
 ```
 
+## Telemetry
+
+The hosted server records telemetry about tool calls and the Cloudflare API requests they send. Refer to [TELEMETRY.md](./TELEMETRY.md) for what is and isn't recorded.
+
 ## Build a Code Mode MCP Server
 
 Code execution uses Cloudflare's [Dynamic Worker Loader API](https://developers.cloudflare.com/workers/runtime-apis/bindings/worker-loader/) to run generated code in isolated Workers, following the [Code Mode pattern](https://github.com/cloudflare/agents/tree/main/packages/codemode).
