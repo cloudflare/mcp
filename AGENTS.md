@@ -397,6 +397,8 @@ The direct tools (`?codemode=false`) check every JSON response, success or error
 
 ### Usage metrics (Analytics Engine)
 
+`TELEMETRY.md` tells users what the server records and what it doesn't, and the public docs link to it. Update it in the same change whenever an Analytics Engine event, an `api_request` field or what `submit_feedback` sends is added, changed or removed.
+
 Tool usage is tracked via the `MCP_METRICS` Analytics Engine binding into the shared `mcp-metrics-{dev,staging,production}` dataset — the same dataset used by the per-product Cloudflare MCP servers (`cloudflare/mcp-server-cloudflare`), so this server shows up alongside them under server name `cloudflare-api`.
 
 - `src/metrics.ts` mirrors the upstream `@repo/mcp-observability` schema. The blob/double layout is **positional and must not change**: `index1` = event type, `blob1`/`blob2` = server name/version (reserved), `blob3` = userId, `blob4` = toolName/errorMessage, `double1` = errorCode.
