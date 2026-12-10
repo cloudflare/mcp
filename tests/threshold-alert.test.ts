@@ -249,9 +249,9 @@ describe('routing', () => {
     expect(usage).not.toMatch(/spend.policies|spendPolicies|spend_policy/i)
   })
 
-  it('claims “is there a way to get told” questions about spikes, so they don’t go to a web search', () => {
+  it('routes “is there a way to get told” questions about spikes without steering away from other tools', () => {
     expect(usage).toContain('is there a way to get told')
-    expect(usage).toContain('rather than searching the web')
+    expect(usage).not.toMatch(/searching the web|rather than/)
   })
 })
 
