@@ -238,6 +238,10 @@ function templateListing(definition: ResourceTemplate): ResourceTemplateType {
  * as on the modern path, it is then answered with `499`, which no one reads.
  */
 async function serveLegacyAsJson(request: Request, server: McpServer): Promise<Response> {
+  if (request.signal.aborted) {
+    await server.close()
+    return new Response(null, { status: 499 })
+  }
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true

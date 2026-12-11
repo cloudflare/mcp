@@ -478,4 +478,32 @@ describe('over Streamable HTTP', () => {
     await pending
     await vi.waitFor(() => expect(signal?.aborted).toBe(true))
   })
+
+  it('returns 499 immediately for a legacy request whose signal is already aborted', async () => {
+    const called = vi.fn(() => text('should not run'))
+    const slow = tool({ name: 'slow', handle: called })
+    const served = createServer({ name: 't', version: '1', tools: [slow] })
+
+    const controller = new AbortController()
+    controller.abort()
+    const request = new Request('https://example.com/mcp', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        'mcp-protocol-version': '2025-11-25'
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'slow', arguments: {} }
+      }),
+      signal: controller.signal
+    })
+
+    const response = await served.fetch(request)
+    expect(response.status).toBe(499)
+    expect(called).not.toHaveBeenCalled()
+  })
 })
