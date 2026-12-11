@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
 import { DiagramInputSchema, WorkerDiagramSchema } from '../../src/worker-diagram/contract'
 
 describe('Worker diagram contract', () => {
@@ -12,6 +13,23 @@ describe('Worker diagram contract', () => {
       account_id: '00000000000000000000000000000001',
       script_name: 'diagram-target'
     })
+  })
+
+  it('rejects `.` and `..` as the Worker name and accepts other dotted names', () => {
+    for (const script_name of ['.', '..']) {
+      expect(DiagramInputSchema.safeParse({ script_name }).success).toBe(false)
+    }
+    for (const script_name of ['a', '.a', 'a.', '...', '..a', '.\n', 'my.worker']) {
+      expect(DiagramInputSchema.safeParse({ script_name }).success).toBe(true)
+    }
+  })
+
+  it('lists script_name patterns without lookaround, which RE2 clients cannot compile (#497)', () => {
+    const patterns = JSON.stringify(z.toJSONSchema(DiagramInputSchema)).match(/"pattern":"[^"]*"/g)
+    expect(patterns).not.toBeNull()
+    for (const pattern of patterns ?? []) {
+      expect(pattern).not.toMatch(/\(\?<?[=!]/)
+    }
   })
 
   it('rejects mismatched relationship endpoints and unprojected fields', () => {

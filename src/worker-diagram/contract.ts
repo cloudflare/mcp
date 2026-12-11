@@ -12,7 +12,8 @@ export const DiagramInputSchema = z.strictObject({
     'Cloudflare account ID containing the selected Worker. Omit it when you do not already know it: the tool finds the account that has this Worker, so no account lookup is needed first. Never pass an account name.'
   ),
   // `.` and `..` would name no Worker: in a path they normalize away (/scripts/./settings).
-  script_name: Label.regex(/^(?!\.\.?$)/).describe(
+  // No lookahead: clients that check the listed schema with RE2 (Go) reject `(?!` (#497).
+  script_name: Label.regex(/^(?:[^.]|\.[^.]|\.\.[\s\S])/).describe(
     'Exact name of the deployed Worker (the `name` in its wrangler config) whose architecture, connections, triggers and bindings you want to inspect. Select one Worker, not a search query.'
   )
 })
