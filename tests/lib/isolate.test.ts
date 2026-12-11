@@ -88,6 +88,63 @@ describe('isolate.value', () => {
     expect(load).toHaveBeenCalledTimes(2)
   })
 
+  it('takes over again when the takeover load is also orphaned by its request ending', async () => {
+    let endFirst!: (reason: Error) => void
+    let endSecond!: (reason: Error) => void
+    const firstDead = new Promise<string>((_, reject) => {
+      endFirst = reject
+    })
+    const secondDead = new Promise<string>((_, reject) => {
+      endSecond = reject
+    })
+    const load = vi
+      .fn<() => Promise<string>>()
+      .mockReturnValueOnce(firstDead)
+      .mockReturnValueOnce(secondDead)
+      .mockResolvedValueOnce('recovered')
+    const cache = isolate.value(load)
+
+    const r1 = cache.get()
+    r1.catch(() => {})
+    const r2 = cache.get()
+    r2.catch(() => {})
+    const r3 = cache.get()
+
+    endFirst(new Error('This promise was created by a request that has since ended'))
+    // Let r2 start load 2 and r3 attach to load 2 before r2 ends too.
+    await Promise.resolve()
+    await Promise.resolve()
+    endSecond(new Error('This promise was created by a request that has since ended'))
+
+    await expect(r3).resolves.toBe('recovered')
+    expect(load).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not start a zombie load after a timed-out caller already settled', async () => {
+    let rejectFirst!: (reason: Error) => void
+    const slowFirst = new Promise<string>((_, reject) => {
+      rejectFirst = reject
+    })
+    const load = vi
+      .fn<() => Promise<string>>()
+      .mockReturnValueOnce(slowFirst)
+      .mockRejectedValueOnce(new Error('second failed'))
+      .mockResolvedValueOnce('zombie')
+    const cache = isolate.value(load, { sharedLoadWaitMs: 10 })
+
+    const r1 = cache.get()
+    r1.catch(() => {})
+    const r2 = cache.get()
+
+    await expect(r2).rejects.toThrow('second failed')
+    expect(load).toHaveBeenCalledTimes(2)
+
+    // r1's original load rejects after r2 already settled: r2 must not trigger a 3rd load.
+    rejectFirst(new Error('first finally failed'))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
   it('reloads after reset', async () => {
     let version = 0
     const cache = isolate.value(async () => ++version)
