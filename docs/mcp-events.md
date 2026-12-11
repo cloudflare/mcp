@@ -232,8 +232,8 @@ WHERE blob1 = 'cloudflare-api'
 GROUP BY outcome, status
 ```
 
-A healthy deployment is mostly `delivered`. `stale_destination` and `no_subscription` also
-come from ANS's creation probes. `no_subscription` also comes from subscriptions that
+A healthy deployment is mostly `delivered`. `destination_check`, `stale_destination` and
+`no_subscription` also come from ANS's creation probes. `no_subscription` also comes from subscriptions that
 expired without an unsubscribe: their ANS policy stays enabled and keeps calling. Any
 `mismatch`, `unauthorized` or `unreachable` needs a look.
 
