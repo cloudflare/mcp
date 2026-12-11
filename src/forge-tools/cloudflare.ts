@@ -1,4 +1,5 @@
 import type { JSONObject } from '@modelcontextprotocol/server'
+import { WORKERS_ASSET_UPLOAD_TOOL } from '../asset-upload-token'
 import { operation } from '../generated/forge-mcp/_/tool'
 import type { Tool } from '../generated/forge-mcp/_/tool'
 import {
@@ -28,8 +29,48 @@ const OPTIONAL_PATH_PARAMS: Readonly<Record<string, string>> = {
  *
  * When that leaves no path parameter required, `path` itself is optional.
  * The tool's operation is kept, so calls build the same requests.
+ *
+ * The tool that uploads Workers assets also takes `upload_token`: the endpoint
+ * accepts only the upload JWT as its bearer, never the session's token.
  */
 export function cloudflareTool(tool: Tool): Tool {
+  return takesUploadToken({ method: operation(tool).method, template: operation(tool).path })
+    ? withUploadToken(accountPolicy(tool))
+    : accountPolicy(tool)
+}
+
+/** Whether a request is the Workers asset upload, whose bearer is the upload JWT. */
+export function takesUploadToken({
+  method,
+  template
+}: {
+  method: string
+  template: string
+}): boolean {
+  return (
+    method === WORKERS_ASSET_UPLOAD_TOOL.method && template === WORKERS_ASSET_UPLOAD_TOOL.template
+  )
+}
+
+/** `tool` with the optional `upload_token` argument, which {@link takesUploadToken} calls send as the bearer. */
+function withUploadToken(tool: Tool): Tool {
+  return {
+    ...tool,
+    inputSchema: {
+      ...tool.inputSchema,
+      properties: {
+        ...tool.inputSchema.properties,
+        [WORKERS_ASSET_UPLOAD_TOOL.argument]: {
+          type: 'string',
+          description:
+            'The upload JWT from workers_assets_upload_createSession (`result.jwt`). It is sent as the bearer instead of the session token, which this endpoint refuses.'
+        }
+      }
+    }
+  }
+}
+
+function accountPolicy(tool: Tool): Tool {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Forge emits this shape for the generated path schema.
   const path = tool.inputSchema.properties?.path as PathSchema | undefined
   const params = path?.properties

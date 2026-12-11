@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { assetUploadAuthorization, isAssetUploadPath } from '../src/asset-upload-token'
+import {
+  assetUploadAuthorization,
+  isAssetUploadPath,
+  usableUploadToken
+} from '../src/asset-upload-token'
 
 const NOW = 1_800_000_000
 const SESSION = 'session-token'
@@ -118,5 +122,20 @@ describe('assetUploadAuthorization', () => {
     expect(assetUploadAuthorization(post(undefined), '/pages/assets/upload', SESSION, NOW)).toEqual(
       {}
     )
+  })
+})
+
+describe('usableUploadToken', () => {
+  const valid = jwt({ exp: NOW + 300 })
+
+  it('keeps an unexpired upload JWT, with or without the cfwau_ prefix', () => {
+    expect(usableUploadToken(valid, SESSION, NOW)).toBe(valid)
+    expect(usableUploadToken(`cfwau_${valid}`, SESSION, NOW)).toBe(`cfwau_${valid}`)
+  })
+
+  it('refuses an expired JWT, a non-JWT and the session token', () => {
+    expect(usableUploadToken(jwt({ exp: NOW - 120 }), SESSION, NOW)).toBeUndefined()
+    expect(usableUploadToken('someone-else', SESSION, NOW)).toBeUndefined()
+    expect(usableUploadToken(valid, valid, NOW)).toBeUndefined()
   })
 })
