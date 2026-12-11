@@ -425,6 +425,19 @@ async function callForgeTool(
     )
   }
 
+  // The asset upload refused the session token: it wants the upload JWT, which reconnecting won't give.
+  if (
+    !uploadToken &&
+    takesUploadToken(plan) &&
+    (response.status === 401 || response.status === 403)
+  ) {
+    return toolError(
+      `Cloudflare did not accept this connection's token for the asset upload (HTTP ${response.status}). This endpoint takes the upload JWT instead: get one from workers_assets_upload_createSession (\`result.jwt\`) for this Worker and pass it as upload_token.`,
+      'refused_other',
+      response.status
+    )
+  }
+
   // Background check against the spec's response schema; never affects the result.
   if (body.kind === 'json') {
     checkResponse({

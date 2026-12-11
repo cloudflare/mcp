@@ -767,6 +767,23 @@ describe('workers_assets_upload_create', () => {
     expect(toolText(result)).not.toContain('Reconnect')
   })
 
+  it('points a refused session token at upload_token, not a reconnect', async () => {
+    server.use(
+      http.post(UPLOAD_URL, () =>
+        HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+          status: 401
+        })
+      )
+    )
+
+    const result = await callForgeTool(ACCOUNT_TOKEN, 'workers_assets_upload_create', upload)
+
+    expect(result.result?.isError).toBe(true)
+    expect(toolText(result)).toContain('upload_token')
+    expect(toolText(result)).toContain('workers_assets_upload_createSession')
+    expect(toolText(result)).not.toContain('Reconnect')
+  })
+
   it('does not take upload_token on other tools', async () => {
     const result = await callForgeTool(ACCOUNT_TOKEN, 'd1_list', {
       upload_token: uploadJwt(now() + 300)
