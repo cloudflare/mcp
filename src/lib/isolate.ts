@@ -210,13 +210,14 @@ function map<K, V>(options: IsolateMapOptions<V> = {}): IsolateMap<K, V> {
     get: (key) => entries.get(key),
     set(key, value) {
       const valueSize = sizeOf(value)
-      if (valueSize > maxSize) {
-        return value
-      }
-      const previous = entries.get(key)
-      if (previous !== undefined) {
+      if (entries.has(key)) {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Map.has confirms the key is present, even when its cached value is undefined.
+        const previous = entries.get(key) as V
         entries.delete(key)
         size -= sizeOf(previous)
+      }
+      if (valueSize > maxSize) {
+        return value
       }
       if (entries.size + 1 > maxEntries || size + valueSize > maxSize) {
         entries = new Map()

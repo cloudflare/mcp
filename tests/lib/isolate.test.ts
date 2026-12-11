@@ -191,6 +191,34 @@ describe('isolate.map', () => {
 
     expect(cache.size).toBe(2)
   })
+
+  it('removes a stale entry when overwritten with a value larger than maxSize', () => {
+    const cache = isolate.map<string, Uint8Array>({
+      maxSize: 10,
+      sizeOf: (bytes) => bytes.byteLength
+    })
+
+    cache.set('a', new Uint8Array(4))
+    const huge = new Uint8Array(11)
+    expect(cache.set('a', huge)).toBe(huge)
+    expect(cache.get('a')).toBeUndefined()
+    expect(cache.size).toBe(0)
+  })
+
+  it('accounts for size when overwriting a cached undefined value', () => {
+    const cache = isolate.map<string, string | undefined>({
+      maxEntries: 2,
+      maxSize: 2
+    })
+
+    cache.getOrSet('a', () => undefined)
+    cache.set('a', 'v1')
+    cache.set('b', 'v2')
+
+    expect(cache.size).toBe(2)
+    expect(cache.get('a')).toBe('v1')
+    expect(cache.get('b')).toBe('v2')
+  })
 })
 
 describe('isolate.derived', () => {
