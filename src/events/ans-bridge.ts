@@ -481,10 +481,10 @@ const DASHED_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 const COMPACT_UUID = /^[0-9a-f]{32}$/i
 
 /**
- * Alerting API responses return 32-char compact hex policy IDs while ANS
- * webhook payloads deliver the same UUID in dashed 8-4-4-4-12 form.
+ * The alerting API returns account and policy IDs as 32-char compact hex, while
+ * ANS webhook payloads deliver the same UUIDs in dashed 8-4-4-4-12 form.
  */
-function normalizePolicyId(value: string): string {
+function normalizeUuid(value: string): string {
   if (DASHED_UUID.test(value)) {
     return value.replaceAll('-', '').toLowerCase()
   }
@@ -498,10 +498,13 @@ function mismatchedField(
   subscription: Subscription,
   alert: { account_id?: string; policy_id: string; alert_type: string }
 ): MismatchField | undefined {
-  if (alert.account_id !== undefined && alert.account_id !== subscription.accountId) {
+  if (
+    alert.account_id !== undefined &&
+    normalizeUuid(alert.account_id) !== normalizeUuid(subscription.accountId)
+  ) {
     return 'account_id'
   }
-  if (normalizePolicyId(alert.policy_id) !== normalizePolicyId(subscription.policyId)) {
+  if (normalizeUuid(alert.policy_id) !== normalizeUuid(subscription.policyId)) {
     return 'policy_id'
   }
   if (

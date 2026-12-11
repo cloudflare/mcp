@@ -68,15 +68,18 @@ export const SERVER_INFO: ServerInfo = {
  * The lead decides routing and stays within 200 characters: Codex shows the model only about
  * the first 250, and an agent that doesn't see these are the user's deployed resources reads only
  * local files, which show what's intended, not what is deployed. How the tools work comes after it.
+ *
+ * Both state facts and never address the model ("look here", "use"): ChatGPT's permission prompt
+ * flags instructions to the model as suspicious (C-26).
  */
 export const SERVER_SCOPE =
-  "The user's deployed Cloudflare resources (Workers, D1, R2, KV, DNS). For what is deployed, how it's set up or what it's connected to, look here; local files show only what's intended."
+  "The user's deployed Cloudflare resources (Workers, D1, R2, KV, DNS): what is deployed, how it's set up and what it's connected to. Local files show what's intended."
 
 const REFUSALS = 'A refused call explains why and names the scope or permission to grant.'
 
-export const CODE_MODE_INSTRUCTIONS = `${SERVER_SCOPE} \`search\` the OpenAPI spec for an endpoint, then \`execute\` JavaScript that calls it. Use \`docs\` for how a product works. ${REFUSALS}`
+export const CODE_MODE_INSTRUCTIONS = `${SERVER_SCOPE} \`search\` finds endpoints in the OpenAPI spec, and \`execute\` runs JavaScript that calls them. \`docs\` searches the documentation. ${REFUSALS}`
 
-export const DIRECT_TOOLS_INSTRUCTIONS = `${SERVER_SCOPE} One tool per API operation, named by product and operation, with arguments in \`path\`, \`query\`, \`headers\` and \`body\`. Use \`docs\` for how a product works. ${REFUSALS}`
+export const DIRECT_TOOLS_INSTRUCTIONS = `${SERVER_SCOPE} One tool per API operation, named by product and operation, with arguments in \`path\`, \`query\`, \`headers\` and \`body\`. \`docs\` searches the documentation. ${REFUSALS}`
 
 /**
  * User-Agent sent on every outbound request to Cloudflare: the product name and, in an RFC 9110

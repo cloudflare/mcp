@@ -43,16 +43,11 @@ type DocsSearchOutput = {
   results: Array<DocsSearchResult>
 }
 
-export const docsToolDescription = `Search the Cloudflare documentation.
-
-		This tool should be used to answer any question about Cloudflare products or features, including:
-		- Workers, Pages, R2, Images, Stream, D1, Durable Objects, KV, Workflows, Hyperdrive, Queues
-		- AI Search, Workers AI, Vectorize, AI Gateway, Browser Rendering
-		- Zero Trust, Access, Tunnel, Gateway, Browser Isolation, WARP, DDOS, Magic Transit, Magic WAN
-		- CDN, Cache, DNS, Zaraz, Argo, Rulesets, Terraform, Account and Billing
-
-		Results are returned as semantically similar chunks to the query.
-		`
+export const docsToolDescription = `Searches the Cloudflare documentation and returns the chunks most similar to the query. It covers Cloudflare products and features, including:
+- Workers, Pages, R2, Images, Stream, D1, Durable Objects, KV, Workflows, Hyperdrive, Queues
+- AI Search, Workers AI, Vectorize, AI Gateway, Browser Rendering
+- Zero Trust, Access, Tunnel, Gateway, Browser Isolation, WARP, DDOS, Magic Transit, Magic WAN
+- CDN, Cache, DNS, Zaraz, Argo, Rulesets, Terraform, Account and Billing`
 
 /** Wire-format definition used by the precomputed non-Code-Mode tools/list. */
 export const DOCS_TOOL: Tool = {

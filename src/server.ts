@@ -130,7 +130,7 @@ export function createServer(
   // static and the same for everyone.
   registerSkills(server, MCP_APP_RESOURCES, { listStatic: mcpApps })
   if (events) {
-    registerEventMethods(server, events, props, requestClient)
+    registerEventMethods(server, events, props, requestClient, { connection, scopeChallenge })
   }
   if (!codemode) {
     const formatResult = truncateToolResult ? truncateResponse : stringifyResponse
