@@ -175,9 +175,11 @@ There is no background delivery or second retry scheduler. Event IDs are built f
 ANS's `event_id` and the subscription ID. ANS gives every alert its own `event_id`, so
 an alert's START and END get different event IDs, even though they share
 `alert_correlation_id`. The same `event_id` always gives the same event ID and body,
-with a fresh signature. We expect ANS to keep `event_id` when it retries, since the
-event ID is sent as the Standard Webhooks `webhook-id`, which is reused on retries, but
-ANS hasn't confirmed it. If it doesn't, a subscriber can't drop duplicates by event ID.
+with a fresh signature. ANS sets `event_id` once per alert and keeps it when it retries
+a delivery, so a retry reaches the subscriber with the same event ID. In rare cases ANS
+can still send the same alert again under a new `event_id`, for example when it falls
+back to a second delivery path after a partial failure, so a subscriber may see it twice
+under different event IDs.
 An alert without an `event_id` can't be given an event ID, and a retry
 won't add one, so it is acknowledged with a `204` and dropped, and its shape (key
 names and value types, no values) is logged as `mcp_events_alert_dropped`.

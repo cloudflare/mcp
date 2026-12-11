@@ -597,11 +597,8 @@ export async function forwardAnsWebhook(
   if (!Number.isFinite(occurrenceTime.getTime())) {
     return { outcome: 'invalid_payload' }
   }
-  // ANS gives every alert its own event_id. We expect a retry to keep it, as
-  // the event ID becomes the `webhook-id` that Standard Webhooks reuses on
-  // retries, but ANS hasn't confirmed that; if it doesn't, subscribers can't
-  // drop duplicates by event ID. A retry won't add a missing event_id, so such
-  // an alert is acknowledged and dropped.
+  // ANS sets event_id once per alert and keeps it when it retries. A retry
+  // won't add a missing one, so such an alert is acknowledged and dropped.
   if (!alert.event_id) {
     // Shape only: alert values can hold customer data.
     console.log(
