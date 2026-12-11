@@ -38,6 +38,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
+    "@alloykit/vite": "^0.1.0",
     "@cloudflare/forge": "0.2.0",
     "@cloudflare/oxlint-config": "0.2.0",
     "@cloudflare/vitest-plugin": "^1.4.9",

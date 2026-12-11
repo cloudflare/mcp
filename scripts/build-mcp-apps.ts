@@ -1,4 +1,5 @@
 import { build, type Plugin, type Rollup } from 'vite'
+import { alloykit } from '@alloykit/vite'
 import tailwindcss from '@tailwindcss/vite'
 import { viteSingleFile } from 'vite-plugin-singlefile'
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -77,7 +78,7 @@ for (const name of apps) {
     configFile: false,
     logLevel: 'error',
     root,
-    plugins: [withoutButtonTooltip(), tailwindcss()],
+    plugins: [withoutButtonTooltip(), tailwindcss(), alloykit()],
     build: { write: false, minify: false }
   })
   const chunks = output(scan).filter((o): o is Rollup.OutputChunk => o.type === 'chunk')
@@ -88,7 +89,7 @@ for (const name of apps) {
     configFile: false,
     logLevel: 'error',
     root,
-    plugins: [withoutButtonTooltip(), tailwindcss(), viteSingleFile()],
+    plugins: [withoutButtonTooltip(), tailwindcss(), alloykit(), viteSingleFile()],
     build: { outDir, emptyOutDir: true, minify: true }
   })
   const html = await readFile(path.join(outDir, 'index.html'), 'utf8')
