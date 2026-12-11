@@ -217,7 +217,6 @@ export interface Subscription {
 /** What `forwardAnsWebhook` needs from its caller. */
 export interface BridgeDependencies {
   loadSubscription(id: string): Promise<Subscription | null>
-  eventIdentity(subscription: Subscription, alert: NotificationPayload): Promise<string>
   webhookFetch: typeof fetch
   now(): number
 }
@@ -596,11 +595,20 @@ export async function forwardAnsWebhook(
   if (!Number.isFinite(occurrenceTime.getTime())) {
     return { outcome: 'invalid_payload' }
   }
-  const identity = await dependencies.eventIdentity(subscription, alert)
-  if (!identity) {
+  // ANS gives every alert its own event_id and keeps it on redelivery. A retry
+  // won't add a missing one, so such an alert is acknowledged and dropped.
+  if (!alert.event_id) {
+    // Shape only: alert values can hold customer data.
+    console.log(
+      JSON.stringify({
+        event: 'mcp_events_alert_dropped',
+        subscription: subscription.id,
+        shape: payloadShape(raw)
+      })
+    )
     return { outcome: 'missing_event_id' }
   }
-  const eventId = `evt_${await digest(JSON.stringify([subscription.id, identity]))}`
+  const eventId = `evt_${await digest(JSON.stringify([subscription.id, alert.event_id]))}`
   const body = JSON.stringify({
     eventId,
     name: `cloudflare.alert.${subscription.alertType}`,

@@ -104,7 +104,6 @@ async function receiveCallback(request: Request, env: EventEnvironment): Promise
       ingressSecret: presented,
       expiresAt: record.expiresAt
     }),
-    eventIdentity: async (_subscription, payload) => payload.alert_correlation_id ?? '',
     now: Date.now,
     webhookFetch: (input, init) => publicWebhookFetch(input, { ...init, signal: deadline })
   })

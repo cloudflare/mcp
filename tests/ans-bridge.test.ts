@@ -39,6 +39,7 @@ const alert = {
   policy_id: 'policy-1',
   alert_type: 'workers_observability_real_time_issue',
   alert_correlation_id: 'persisted-vega-run-id',
+  event_id: '6f1c2a7e-3b8d-4e5f-9a01-2c3d4e5f6a7b',
   ts: 100,
   data: {
     issue: { id: 'issue-1', services: [{ name: 'my-worker' }], title: 'Untrusted issue text' }
@@ -53,10 +54,15 @@ function request(value: unknown = alert, token = subscription.ingressSecret) {
   })
 }
 
+function deliveredEventIds(deps: BridgeDependencies): Array<string> {
+  return vi
+    .mocked(deps.webhookFetch)
+    .mock.calls.map(([, init]) => JSON.parse(String(init?.body)).eventId as string)
+}
+
 function dependencies(status = 204): BridgeDependencies {
   return {
     loadSubscription: vi.fn(async () => ({ ...subscription })),
-    eventIdentity: vi.fn(async (_subscription, payload) => payload.alert_correlation_id ?? ''),
     webhookFetch: vi.fn(async () => new Response(null, { status })) as unknown as typeof fetch,
     now: () => 100_000
   }
@@ -389,17 +395,65 @@ describe('ANS synchronous delivery bridge', () => {
     expect(deps.webhookFetch).not.toHaveBeenCalled()
   })
 
-  it('never uses the resource ID as the delivery identity', async () => {
+  it("gives an alert's START and END, which share a correlation ID, different event IDs", async () => {
     const deps = dependencies()
-    const result = await forwardAnsWebhook(
-      request({ ...alert, alert_correlation_id: '' }),
-      subscription.id,
-      deps
-    )
-    expect(result).toEqual({ outcome: 'missing_event_id' })
-    expect(callbackStatus(result)).toBe(503)
-    expect(deps.webhookFetch).not.toHaveBeenCalled()
+    const correlated = { ...alert, alert_correlation_id: '0b9e8d7c-6a5f-4e3d-8c2b-1a0f9e8d7c6b' }
+    for (const [alertEvent, eventId] of [
+      ['ALERT_STATE_EVENT_START', '11111111-2222-4333-8444-555555555555'],
+      ['ALERT_STATE_EVENT_END', '66666666-7777-4888-9999-aaaaaaaaaaaa']
+    ]) {
+      const result = await forwardAnsWebhook(
+        request({ ...correlated, alert_event: alertEvent, event_id: eventId }),
+        subscription.id,
+        deps
+      )
+      expect(result).toMatchObject({ outcome: 'delivered' })
+    }
+    const [start, end] = deliveredEventIds(deps)
+    expect(start).toMatch(/^evt_[a-f0-9]{64}$/)
+    expect(end).toMatch(/^evt_[a-f0-9]{64}$/)
+    expect(start).not.toBe(end)
   })
+
+  it('delivers an alert that has an event_id and no correlation ID', async () => {
+    const { alert_correlation_id: _correlation, ...uncorrelated } = alert
+    const deps = dependencies()
+    expect(await forwardAnsWebhook(request(uncorrelated), subscription.id, deps)).toMatchObject({
+      outcome: 'delivered'
+    })
+    expect(deps.webhookFetch).toHaveBeenCalledOnce()
+  })
+
+  it('gives a redelivered event_id the same event ID, so the subscriber can drop the duplicate', async () => {
+    const { alert_correlation_id: _correlation, ...uncorrelated } = alert
+    const deps = dependencies()
+    await forwardAnsWebhook(request(uncorrelated), subscription.id, deps)
+    await forwardAnsWebhook(request(uncorrelated), subscription.id, deps)
+    const [first, second] = deliveredEventIds(deps)
+    expect(first).toMatch(/^evt_[a-f0-9]{64}$/)
+    expect(second).toBe(first)
+  })
+
+  it.each([
+    ['no event_id', (({ event_id: _eventId, ...rest }) => rest)(alert)],
+    ['an empty event_id', { ...alert, event_id: '' }]
+  ])(
+    'drops an alert with %s, logging its shape only, and tells ANS not to retry',
+    async (_case, payload) => {
+      const deps = dependencies()
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const result = await forwardAnsWebhook(request(payload), subscription.id, deps)
+      const logged = log.mock.calls.map(([line]) => String(line)).join('\n')
+      log.mockRestore()
+      expect(result).toEqual({ outcome: 'missing_event_id' })
+      expect(callbackStatus(result)).toBe(204)
+      expect(deps.webhookFetch).not.toHaveBeenCalled()
+      expect(logged).toContain('mcp_events_alert_dropped')
+      expect(logged).toContain('"text":"string"')
+      expect(logged).not.toContain('Untrusted')
+      expect(logged).not.toContain(accountId)
+    }
+  )
 
   it('rejects notifications that do not match the issue payload contract', async () => {
     const deps = dependencies()
