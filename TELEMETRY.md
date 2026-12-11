@@ -29,6 +29,8 @@ Telemetry lets us find bugs and see how the server's tools are used across all c
 - For each MCP Events delivery: the outcome, the alert type, the subscription ID (a hash), and the HTTP status and response time of your callback endpoint
 - When a direct tool's response doesn't match its OpenAPI response schema: the tool, the HTTP method and path template, the status, the number of mismatches, and the first one's location in the schema and the response (e.g. `/result/*/id`), never its value, and your user ID as for a tool call
 
+- For the interactive cards (MCP Apps) a client like ChatGPT or Claude draws, when usage events are on: an anonymous event when a card shows a result (and whether it was a result, an error or a malformed result), and when you press Try again, open a link (never which link), send a message to the chat (never its text), ask for another display mode, or the card calls a server tool (which tool and whether it worked, never its arguments). Each event also carries the App's tool name, the host's family (`chatgpt`, `claude`, `vscode`, `cursor` or `other`), the theme, a width range, the language (e.g. `en`, never the region) and a random ID for the card, made when it opens and kept only in memory. The card posts its events to this server, which checks each one against a fixed list and forwards it to Cloudflare's event gateway, so the gateway never sees your IP address or browser.
+
 Cloudflare will receive the IP address associated with the MCP client's connection and such information is handled in accordance with Cloudflare's [Privacy Policy](https://www.cloudflare.com/privacypolicy/).
 
 **Note**: This list is updated with every change to what the server records.
@@ -42,6 +44,7 @@ The telemetry above does not include:
 - Account, zone or resource IDs, or raw request paths
 - Error messages from tool calls or the Cloudflare API requests they send
 - The OAuth client ID
+- Any user, account or conversation data in the cards' usage events: they have no user or account ID, and the cards use no cookies or storage
 - API tokens, OAuth tokens, MCP Events signing secrets or callback URLs
 
 ## Feedback you send
@@ -56,5 +59,6 @@ The telemetry code is in this repository:
 - [`src/api-requests.ts`](./src/api-requests.ts): Cloudflare API requests, with the row schema in [`src/api-requests.schema.json`](./src/api-requests.schema.json)
 - [`src/tool-errors.ts`](./src/tool-errors.ts): the fixed labels for why a call failed
 - [`src/tools/submit-feedback.ts`](./src/tools/submit-feedback.ts): feedback reports
+- [`src/mcp-apps/app-shell/usage-event-fields.ts`](./src/mcp-apps/app-shell/usage-event-fields.ts): every field a card's usage event may carry, and [`src/mcp-apps/usage-events.ts`](./src/mcp-apps/usage-events.ts): how the server checks and forwards them
 
 Recording telemetry never changes a tool result, and a failure to record it never fails a tool call. When recording fails, the event is dropped.
