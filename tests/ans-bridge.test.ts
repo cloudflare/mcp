@@ -14,6 +14,7 @@ import {
   type Subscription
 } from '../src/events/ans-bridge'
 import { callbackStatus } from '../src/events/callback-outcome'
+import genericCatalog from './fixtures/available-alerts-generic.json'
 
 const accountId = 'a'.repeat(32)
 const secret = `whsec_${btoa('a'.repeat(32))}`
@@ -232,6 +233,47 @@ describe('ANS synchronous delivery bridge', () => {
         ]
       })
     ).toEqual([])
+  })
+
+  it('lists the supported event from the generic destination catalog', () => {
+    expect(alertEventDefinitions(genericCatalog.result).map((event) => event.name)).toEqual([
+      'cloudflare.alert.workers_observability_real_time_issue'
+    ])
+  })
+
+  it.each([
+    ['missing type', { display_name: 'Broken', description: 'No type', filter_options: [] }],
+    ['missing description', { type: 'broken_alert', display_name: 'Broken', filter_options: [] }],
+    [
+      'uppercase type',
+      { type: 'Broken_Alert', display_name: 'Broken', description: 'Bad', filter_options: [] }
+    ]
+  ])('skips a malformed catalog entry (%s) and logs it', (_name, entry) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const events = alertEventDefinitions({
+        ...genericCatalog.result,
+        Broken: [entry]
+      })
+      expect(events.map((event) => event.name)).toEqual([
+        'cloudflare.alert.workers_observability_real_time_issue'
+      ])
+      expect(warn).toHaveBeenCalledTimes(1)
+      const logged = JSON.parse(String(warn.mock.calls[0][0]))
+      expect(logged).toMatchObject({
+        event: 'mcp_events_catalog_entry_skipped',
+        product: 'Broken'
+      })
+      expect(logged.issues).toHaveLength(1)
+      expect(Object.keys(logged.issues[0]).sort()).toEqual(['code', 'path'])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('still rejects a catalog that is not a map of products to lists', () => {
+    expect(() => alertEventDefinitions([])).toThrow()
+    expect(() => alertEventDefinitions({ Workers: { type: 'x' } })).toThrow()
   })
 
   it('does not accept subscriptions to events without an implemented contract', async () => {
