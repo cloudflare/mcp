@@ -636,6 +636,48 @@ describe('execute explains a GraphQL query refused for a missing analytics permi
     expect(text).toContain('GraphQL error: unknown field "zonez"')
     expect(text).not.toContain('permission')
   })
+
+  it('does not treat a mutating write to a REST path ending in /graphql as replay-safe', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read'])
+    server.use(
+      http.delete(
+        `${API_BASE}/accounts/${ACCOUNT_ID}/storage/kv/namespaces/ns1/values/graphql`,
+        () => HttpResponse.json({ success: true, errors: [], messages: [], result: null })
+      ),
+      http.get(`${API_BASE}/zones/${ZONE_ID}/dns_records`, () =>
+        HttpResponse.json(AUTHENTICATION_ERROR, { status: 403 })
+      )
+    )
+
+    const { text, meta } = await executeResult(
+      token,
+      `async () => {
+        await cloudflare.request({ method: "DELETE", path: "/accounts/${ACCOUNT_ID}/storage/kv/namespaces/ns1/values/graphql" });
+        return cloudflare.request({ method: "GET", path: "/zones/${ZONE_ID}/dns_records" });
+      }`
+    )
+
+    expect(text).toContain('not offered for an automatic retry')
+    expect(meta).not.toHaveProperty('mcp/www_authenticate')
+  })
+
+  it('does not treat a REST response on a path ending in /graphql as a GraphQL response', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/storage/kv/namespaces/ns1/values/graphql`, () =>
+        HttpResponse.json({ errors: [{ message: 'user data error' }], custom: true })
+      )
+    )
+
+    const text = toolText(
+      await callTool('cfat_refused', 'execute', {
+        code: `async () => cloudflare.request({ method: "GET", path: "/accounts/${ACCOUNT_ID}/storage/kv/namespaces/ns1/values/graphql" })`
+      })
+    )
+
+    expect(text).not.toContain('GraphQL error:')
+    expect(text).toContain('"custom": true')
+  })
 })
 
 describe('execute names an account in the path the session cannot use', () => {
