@@ -240,6 +240,7 @@ function ansRequest(destination = [...records(WEBHOOKS).values()][0], overrides 
       alert_type: 'workers_observability_real_time_issue',
       alert_event: 'ALERT_STATE_EVENT_START',
       alert_correlation_id: 'vega-persisted-run-1',
+      event_id: '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a',
       data: {
         issue: {
           id: 'issue-1',
@@ -640,6 +641,8 @@ describe('MCP Events through the real Worker', () => {
         })
       )
     expect((await send({ policy_id: 'f'.repeat(32) })).status).toBe(403)
+    expect((await send({ event_id: '' })).status).toBe(204)
+    expect(deliveries).toEqual([])
     callbackStatus = 500
     expect((await send({})).status).toBe(503)
     const outcomes = dataPoints(write, 'mcp_events_callback').map(({ blobs, doubles }) => ({
@@ -650,6 +653,7 @@ describe('MCP Events through the real Worker', () => {
     }))
     expect(outcomes).toEqual([
       { outcome: 'mismatch', detail: 'policy_id', status: 403, subscriberStatus: 0 },
+      { outcome: 'missing_event_id', detail: null, status: 204, subscriberStatus: 0 },
       { outcome: 'subscriber_error', detail: null, status: 503, subscriberStatus: 500 }
     ])
   })

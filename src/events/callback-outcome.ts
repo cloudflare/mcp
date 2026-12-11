@@ -12,7 +12,7 @@ const OUTCOME_STATUS = {
   invalid_payload: 400,
   too_large: 413,
   mismatch: 403,
-  missing_event_id: 503,
+  missing_event_id: 204,
   delivered: 204,
   dropped: 204,
   subscriber_error: 503,
