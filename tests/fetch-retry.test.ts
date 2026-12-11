@@ -565,25 +565,8 @@ describe('fetchWithRetry', () => {
   })
 
   it('cancels the discarded 429 response body before retrying', async () => {
-    let cancelled = false
-    let attempts = 0
-    server.use(
-      http.get(TEST_URL, () => {
-        attempts++
-        if (attempts === 1) {
-          const stream = new ReadableStream<Uint8Array>({
-            start(controller) {
-              controller.enqueue(new TextEncoder().encode('rate limited'))
-            },
-            cancel() {
-              cancelled = true
-            }
-          })
-          return new Response(stream, { status: 429 })
-        }
-        return new Response('ok', { status: 200 })
-      })
-    )
+    respondInSequence(TEST_URL, 429, 200)
+    const cancelSpy = vi.spyOn(ReadableStream.prototype, 'cancel')
 
     const result = await fetchWithRetry(TEST_URL, undefined, {
       maxRetries: 2,
@@ -592,7 +575,7 @@ describe('fetchWithRetry', () => {
     })
 
     expect(result.status).toBe(200)
-    expect(cancelled).toBe(true)
+    expect(cancelSpy).toHaveBeenCalledTimes(1)
   })
 
   it('preserves tuple-array init.headers and overrides lowercase user-agent', async () => {
