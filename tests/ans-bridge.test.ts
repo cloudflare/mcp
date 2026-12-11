@@ -240,6 +240,20 @@ describe('ANS synchronous delivery bridge', () => {
     ).toEqual([])
   })
 
+  it('advertises event_id as a string, though a null one is dropped', () => {
+    const [event] = alertEventDefinitions({
+      Workers: [
+        {
+          type: 'workers_observability_real_time_issue',
+          display_name: 'Worker Issue',
+          description: 'An issue',
+          filter_options: []
+        }
+      ]
+    })
+    expect(event?.payloadSchema).toMatchObject({ properties: { event_id: { type: 'string' } } })
+  })
+
   it('does not accept subscriptions to events without an implemented contract', async () => {
     const deps = dependencies()
     deps.loadSubscription = vi.fn(async () => ({

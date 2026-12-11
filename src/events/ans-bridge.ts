@@ -149,7 +149,9 @@ export const AlertPayload = z.object({
   alert_type: z.string(),
   alert_correlation_id: z.string().optional(),
   alert_event: z.string().optional(),
-  event_id: z.string().nullish(),
+  // A null event_id is dropped like a missing one, but deliveries never carry
+  // it, so the advertised schema keeps event_id a string.
+  event_id: z.preprocess((value) => value ?? undefined, z.string().optional()),
   severity: z.string().optional(),
   ts: z.number().int().nonnegative(),
   data: z.record(z.string(), z.unknown()).optional()
