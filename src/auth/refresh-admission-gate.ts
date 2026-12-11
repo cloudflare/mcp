@@ -9,34 +9,6 @@ const ADMISSION_PREFIX = 'oauth:refresh-admission:v1'
 const ADMISSION_WINDOW_MS = 10_000
 const ADMISSION_TTL_SECONDS = 60
 const CLAIM_SETTLE_MS = 100
-const MAX_LOCAL_BLOCKS = 10_000
-
-interface LocalBlock {
-  readonly owner?: string
-  readonly blockedUntil: number
-}
-
-const localBlocks = new Map<string, LocalBlock>()
-
-function setLocalBlock(key: string, block: LocalBlock, now: number): void {
-  if (!localBlocks.has(key) && localBlocks.size >= MAX_LOCAL_BLOCKS) {
-    for (const [entryKey, entry] of localBlocks) {
-      if (entry.blockedUntil <= now) {
-        localBlocks.delete(entryKey)
-      }
-    }
-    if (localBlocks.size >= MAX_LOCAL_BLOCKS) {
-      localBlocks.clear()
-    }
-  }
-  localBlocks.set(key, block)
-}
-
-function releaseLocalBlock(key: string, owner: string): void {
-  if (localBlocks.get(key)?.owner === owner) {
-    localBlocks.delete(key)
-  }
-}
 
 const AdmissionRecord = z.object({
   owner: z.string().min(1),
@@ -44,6 +16,14 @@ const AdmissionRecord = z.object({
 })
 
 type AdmissionRecord = z.infer<typeof AdmissionRecord>
+
+const localBlocks = new Map<string, AdmissionRecord>()
+
+function releaseLocalBlock(key: string, owner: string): void {
+  if (localBlocks.get(key)?.owner === owner) {
+    localBlocks.delete(key)
+  }
+}
 
 function admissionKey(userId: string, grantId: string): string {
   return `${ADMISSION_PREFIX}:${userId}:${grantId}`
@@ -113,11 +93,11 @@ export async function withRefreshAdmission<T>(
   // cannot all pass the initial KV read.
   const owner = crypto.randomUUID()
   const blockedUntil = now + ADMISSION_WINDOW_MS
-  setLocalBlock(key, { owner, blockedUntil }, now)
+  localBlocks.set(key, { owner, blockedUntil })
 
   const existing = await readAdmission(kv, key)
   if (existing && existing.blockedUntil > Date.now()) {
-    setLocalBlock(key, { owner: existing.owner, blockedUntil: existing.blockedUntil }, Date.now())
+    localBlocks.set(key, existing)
     rejectAdmission(existing.blockedUntil)
   }
 
@@ -142,7 +122,7 @@ export async function withRefreshAdmission<T>(
     rejectAdmission(blockedUntil)
   }
   if (settled.owner !== owner || settled.blockedUntil <= Date.now()) {
-    setLocalBlock(key, { owner: settled.owner, blockedUntil: settled.blockedUntil }, Date.now())
+    localBlocks.set(key, settled)
     rejectAdmission(settled.blockedUntil)
   }
 
