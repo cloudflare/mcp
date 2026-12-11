@@ -23,7 +23,8 @@
 		"CLOUDFLARE_API_BASE": "https://api.cloudflare.com/client/v4",
 		"CLOUDFLARE_OAUTH_DOMAIN": "https://dash.cloudflare.com",
 		"MCP_RESOURCE": "http://localhost:2529/mcp",
-		"RESPONSE_VALIDATION_SAMPLE_RATE": "1"
+		"RESPONSE_VALIDATION_SAMPLE_RATE": "1",
+		"SPARROW_API_URL": "https://staging.sparrow.cloudflare.com"
 	},
 	"worker_loaders": [
 		{
@@ -57,6 +58,11 @@
 			"name": "FEEDBACK_LIMITER",
 			"namespace_id": "1141101",
 			"simple": { "limit": 5, "period": 60 }
+		},
+		{
+			"name": "APP_EVENTS_LIMITER",
+			"namespace_id": "1141102",
+			"simple": { "limit": 60, "period": 60 }
 		}
 	],
 	"analytics_engine_datasets": [
@@ -119,6 +125,11 @@
 					"name": "FEEDBACK_LIMITER",
 					"namespace_id": "1141111",
 					"simple": { "limit": 5, "period": 60 }
+				},
+				{
+					"name": "APP_EVENTS_LIMITER",
+					"namespace_id": "1141112",
+					"simple": { "limit": 60, "period": 60 }
 				}
 			],
 			"analytics_engine_datasets": [
@@ -135,7 +146,8 @@
 				"CLOUDFLARE_API_BASE": "https://api.staging.cloudflare.com/client/v4",
 				"CLOUDFLARE_OAUTH_DOMAIN": "https://dash.staging.cloudflare.com",
 				"MCP_RESOURCE": "https://staging.mcp.cloudflare.com/mcp",
-				"RESPONSE_VALIDATION_SAMPLE_RATE": "1"
+				"RESPONSE_VALIDATION_SAMPLE_RATE": "1",
+				"SPARROW_API_URL": "https://staging.sparrow.cloudflare.com"
 			}
 		},
 		"production": {
@@ -182,6 +194,11 @@
 					"name": "FEEDBACK_LIMITER",
 					"namespace_id": "1141121",
 					"simple": { "limit": 5, "period": 60 }
+				},
+				{
+					"name": "APP_EVENTS_LIMITER",
+					"namespace_id": "1141122",
+					"simple": { "limit": 60, "period": 60 }
 				}
 			],
 			"analytics_engine_datasets": [
@@ -198,7 +215,8 @@
 				"CLOUDFLARE_API_BASE": "https://api.cloudflare.com/client/v4",
 				"CLOUDFLARE_OAUTH_DOMAIN": "https://dash.cloudflare.com",
 				"MCP_RESOURCE": "https://mcp.cloudflare.com/mcp",
-				"RESPONSE_VALIDATION_SAMPLE_RATE": "1"
+				"RESPONSE_VALIDATION_SAMPLE_RATE": "1",
+				"SPARROW_API_URL": "https://sparrow.cloudflare.com"
 			}
 		}
 	}

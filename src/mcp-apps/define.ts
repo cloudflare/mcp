@@ -14,6 +14,12 @@ import type { FormatToolResult } from '../truncate'
 import type { ApiReader } from './api-read'
 import { withCachedJsonSchema } from '../lib/isolate-json-schema'
 import type { Tool as GeneratedTool } from '../generated/forge-mcp/_/tool'
+import {
+  usageEventsConfig,
+  usageEventsMeta,
+  withUsageEventsTag,
+  workerOrigin
+} from './usage-events-config'
 
 /** The MIME type MCP Apps hosts render as an App. */
 export const MCP_APP_MIME = 'text/html;profile=mcp-app'
@@ -284,8 +290,10 @@ export function toolSignal(ctx: ServerContext): AbortSignal {
  * `structuredContent`.
  *
  * Call it once at module scope. The App's HTML holds no account data or
- * credentials and makes no network requests (its CSP allows none); everything
- * it shows comes from the tool result.
+ * credentials, and everything it shows comes from the tool result. When usage
+ * events are on, its CSP allows one connection, to this Worker, for them, which the
+ * Worker turns on with a `<meta>` tag in the HTML it serves and a result's
+ * `_meta` (`./usage-events-config.ts`).
  *
  * @param definition - The tool's contract, its HTML and its collector.
  * @returns The App, for `MCP_APPS` in `src/mcp-apps/registry.ts`.
@@ -310,14 +318,21 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
   const textTool: Tool = { ...plain, description: definition.descriptionWithoutView }
   const resource: StaticResource = {
     descriptor: { uri, name: resourceName, mimeType: MCP_APP_MIME },
-    content: {
-      uri,
-      mimeType: MCP_APP_MIME,
-      text: html,
-      _meta: {
-        ui: {
-          csp: { connectDomains: [], resourceDomains: [] },
-          ...(prefersBorder !== undefined && { prefersBorder })
+    // Read per request: the usage events tag follows the Worker's configuration.
+    get content() {
+      return {
+        uri,
+        mimeType: MCP_APP_MIME,
+        text: withUsageEventsTag(html, definition.name),
+        _meta: {
+          ui: {
+            // A connection only when usage events are on, the view's only requests.
+            csp: {
+              connectDomains: usageEventsConfig() ? [workerOrigin()] : [],
+              resourceDomains: []
+            },
+            ...(prefersBorder !== undefined && { prefersBorder })
+          }
         }
       }
     }
@@ -352,7 +367,10 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
         { ...context, readPosts: definition.readPosts ?? [] },
         toolSignal(ctx)
       )
-      const meta = outcome.meta ? { _meta: outcome.meta } : {}
+      // A view that renders the result may send anonymous usage events, when they are on.
+      const events = context.view ? usageEventsMeta(definition.name) : undefined
+      const merged = outcome.meta || events ? { ...outcome.meta, ...events } : undefined
+      const meta = merged ? { _meta: merged } : {}
       if (!outcome.ok) {
         return { isError: true, content: [{ type: 'text', text: outcome.text }], ...meta }
       }
