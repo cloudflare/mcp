@@ -9,8 +9,34 @@ const ADMISSION_PREFIX = 'oauth:refresh-admission:v1'
 const ADMISSION_WINDOW_MS = 10_000
 const ADMISSION_TTL_SECONDS = 60
 const CLAIM_SETTLE_MS = 100
+const MAX_LOCAL_BLOCKS = 10_000
 
-const localBlocks = new Map<string, number>()
+interface LocalBlock {
+  readonly owner?: string
+  readonly blockedUntil: number
+}
+
+const localBlocks = new Map<string, LocalBlock>()
+
+function setLocalBlock(key: string, block: LocalBlock, now: number): void {
+  if (!localBlocks.has(key) && localBlocks.size >= MAX_LOCAL_BLOCKS) {
+    for (const [entryKey, entry] of localBlocks) {
+      if (entry.blockedUntil <= now) {
+        localBlocks.delete(entryKey)
+      }
+    }
+    if (localBlocks.size >= MAX_LOCAL_BLOCKS) {
+      localBlocks.clear()
+    }
+  }
+  localBlocks.set(key, block)
+}
+
+function releaseLocalBlock(key: string, owner: string): void {
+  if (localBlocks.get(key)?.owner === owner) {
+    localBlocks.delete(key)
+  }
+}
 
 const AdmissionRecord = z.object({
   owner: z.string().min(1),
@@ -47,7 +73,7 @@ async function readAdmission(kv: KVNamespace, key: string): Promise<AdmissionRec
 }
 
 async function releaseAdmission(kv: KVNamespace, key: string, owner: string): Promise<void> {
-  localBlocks.delete(key)
+  releaseLocalBlock(key, owner)
   const current = await readAdmission(kv, key)
   if (current?.owner !== owner) {
     return
@@ -75,23 +101,23 @@ export async function withRefreshAdmission<T>(
 ): Promise<T> {
   const key = admissionKey(grant.userId, grant.grantId)
   const now = Date.now()
-  const localBlockedUntil = localBlocks.get(key)
-  if (localBlockedUntil && localBlockedUntil > now) {
-    rejectAdmission(localBlockedUntil)
+  const localBlock = localBlocks.get(key)
+  if (localBlock && localBlock.blockedUntil > now) {
+    rejectAdmission(localBlock.blockedUntil)
   }
-  if (localBlockedUntil) {
+  if (localBlock) {
     localBlocks.delete(key)
   }
 
   // Claim locally before the first await so concurrent requests in this isolate
   // cannot all pass the initial KV read.
-  const blockedUntil = now + ADMISSION_WINDOW_MS
-  localBlocks.set(key, blockedUntil)
-
   const owner = crypto.randomUUID()
+  const blockedUntil = now + ADMISSION_WINDOW_MS
+  setLocalBlock(key, { owner, blockedUntil }, now)
+
   const existing = await readAdmission(kv, key)
   if (existing && existing.blockedUntil > Date.now()) {
-    localBlocks.set(key, existing.blockedUntil)
+    setLocalBlock(key, { owner: existing.owner, blockedUntil: existing.blockedUntil }, Date.now())
     rejectAdmission(existing.blockedUntil)
   }
 
@@ -100,7 +126,7 @@ export async function withRefreshAdmission<T>(
       expirationTtl: ADMISSION_TTL_SECONDS
     })
   } catch (error) {
-    localBlocks.delete(key)
+    releaseLocalBlock(key, owner)
     console.warn('Refresh admission: failed to write KV claim', error)
     rejectAdmission(Date.now() + 30_000)
   }
@@ -109,9 +135,15 @@ export async function withRefreshAdmission<T>(
     setTimeout(resolve, CLAIM_SETTLE_MS)
   })
   const settled = await readAdmission(kv, key)
-  if (settled?.owner !== owner || settled.blockedUntil <= Date.now()) {
-    localBlocks.set(key, settled?.blockedUntil ?? blockedUntil)
-    rejectAdmission(settled?.blockedUntil ?? blockedUntil)
+  if (!settled) {
+    // Could not confirm our claim after writing it; clean up so we do not leave
+    // an unowned tombstone blocking retries when no refresh ran.
+    await releaseAdmission(kv, key, owner)
+    rejectAdmission(blockedUntil)
+  }
+  if (settled.owner !== owner || settled.blockedUntil <= Date.now()) {
+    setLocalBlock(key, { owner: settled.owner, blockedUntil: settled.blockedUntil }, Date.now())
+    rejectAdmission(settled.blockedUntil)
   }
 
   try {
