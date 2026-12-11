@@ -149,7 +149,7 @@ export const AlertPayload = z.object({
   alert_type: z.string(),
   alert_correlation_id: z.string().optional(),
   alert_event: z.string().optional(),
-  event_id: z.string().optional(),
+  event_id: z.string().nullish(),
   severity: z.string().optional(),
   ts: z.number().int().nonnegative(),
   data: z.record(z.string(), z.unknown()).optional()
@@ -595,8 +595,11 @@ export async function forwardAnsWebhook(
   if (!Number.isFinite(occurrenceTime.getTime())) {
     return { outcome: 'invalid_payload' }
   }
-  // ANS gives every alert its own event_id and keeps it on redelivery. A retry
-  // won't add a missing one, so such an alert is acknowledged and dropped.
+  // ANS gives every alert its own event_id. We expect a retry to keep it, as
+  // the event ID becomes the `webhook-id` that Standard Webhooks reuses on
+  // retries, but ANS hasn't confirmed that; if it doesn't, subscribers can't
+  // drop duplicates by event ID. A retry won't add a missing event_id, so such
+  // an alert is acknowledged and dropped.
   if (!alert.event_id) {
     // Shape only: alert values can hold customer data.
     console.log(

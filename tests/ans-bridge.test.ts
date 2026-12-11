@@ -424,7 +424,7 @@ describe('ANS synchronous delivery bridge', () => {
     expect(deps.webhookFetch).toHaveBeenCalledOnce()
   })
 
-  it('gives a redelivered event_id the same event ID, so the subscriber can drop the duplicate', async () => {
+  it('gives the same event_id the same event ID', async () => {
     const { alert_correlation_id: _correlation, ...uncorrelated } = alert
     const deps = dependencies()
     await forwardAnsWebhook(request(uncorrelated), subscription.id, deps)
@@ -434,9 +434,21 @@ describe('ANS synchronous delivery bridge', () => {
     expect(second).toBe(first)
   })
 
+  it('gives the same event_id on two subscriptions different event IDs', async () => {
+    const deps = dependencies()
+    await forwardAnsWebhook(request(), subscription.id, deps)
+    deps.loadSubscription = vi.fn(async () => ({ ...subscription, id: 'sub_other' }))
+    await forwardAnsWebhook(request(), 'sub_other', deps)
+    const [first, second] = deliveredEventIds(deps)
+    expect(first).toMatch(/^evt_[a-f0-9]{64}$/)
+    expect(second).toMatch(/^evt_[a-f0-9]{64}$/)
+    expect(second).not.toBe(first)
+  })
+
   it.each([
     ['no event_id', (({ event_id: _eventId, ...rest }) => rest)(alert)],
-    ['an empty event_id', { ...alert, event_id: '' }]
+    ['an empty event_id', { ...alert, event_id: '' }],
+    ['a null event_id', { ...alert, event_id: null }]
   ])(
     'drops an alert with %s, logging its shape only, and tells ANS not to retry',
     async (_case, payload) => {

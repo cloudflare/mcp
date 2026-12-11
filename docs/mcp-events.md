@@ -174,8 +174,11 @@ The entire callback path has a four-second deadline, below ANS's five-second def
 There is no background delivery or second retry scheduler. Event IDs are built from
 ANS's `event_id` and the subscription ID. ANS gives every alert its own `event_id`, so
 an alert's START and END get different event IDs, even though they share
-`alert_correlation_id`. Redeliveries keep the event ID/body and receive fresh
-signatures. An alert without an `event_id` can't be given an event ID, and a retry
+`alert_correlation_id`. The same `event_id` always gives the same event ID and body,
+with a fresh signature. We expect ANS to keep `event_id` when it retries, since the
+event ID is sent as the Standard Webhooks `webhook-id`, which is reused on retries, but
+ANS hasn't confirmed it. If it doesn't, a subscriber can't drop duplicates by event ID.
+An alert without an `event_id` can't be given an event ID, and a retry
 won't add one, so it is acknowledged with a `204` and dropped, and its shape (key
 names and value types, no values) is logged as `mcp_events_alert_dropped`.
 
@@ -213,11 +216,15 @@ say what happens to MCP Events. Their column layout is in `src/metrics.ts`.
 | `invalid_payload` | 400 | The body is not JSON, fails the payload schema, or has a bad `ts`. |
 | `too_large` | 413 | The inbound body or the outgoing event is over 256 KiB. |
 | `mismatch` | 403 | The alert's account, policy or alert type differs from the subscription's. `blob5` names the field: `account_id`, `policy_id` or `alert_type`. |
-| `missing_event_id` | 204 | The alert has no `event_id` and is dropped. Rows with status 503 are older and mean it had no `alert_correlation_id`. |
+| `missing_event_id` | 204 | The alert has no `event_id` (missing, empty or `null`) and is dropped. Rows with status 503 are older and mean it had no `alert_correlation_id`. |
 | `delivered` | 204 | The subscriber answered 2xx. |
 | `dropped` | 204 | The subscriber answered 410 or 413. |
 | `subscriber_error` | 503 | The subscriber answered any other status, redirects included. |
 | `unreachable` | 503 | The fetch threw. `blob5` is `timeout`, `connection_refused` or `tls_error`, or `other` when the throw isn't a network failure, such as a callback URL that no longer parses. |
+
+Event IDs were built from `alert_correlation_id` before they were built from `event_id`,
+so an alert ANS was still retrying after a `503` when that change deployed may reach a
+subscriber once more under a new event ID.
 
 Delivery outcomes over the last day:
 
@@ -273,7 +280,8 @@ and arguments for cleanup.
 6. Trigger a new issue in the selected Worker. The receiver verifies the signature
    and prints the event. To exercise ANS retries, restart the receiver with
    `MCP_EVENT_RESPONSE_STATUS=503`, trigger an issue, then restart with its default
-   status. ANS redelivers with the same event ID.
+   status. The redelivery should carry the same event ID, if ANS keeps `event_id` on
+   retries as we expect (not yet confirmed).
 7. Run `node scripts/mcp-events-client.mjs unsubscribe` with the same account,
    Worker, callback URL and identity. Confirm removal in ANS. Unsubscribe even if
    an earlier provisioning request failed.
