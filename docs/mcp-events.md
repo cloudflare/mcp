@@ -198,6 +198,11 @@ say what happens to MCP Events. Their column layout is in `src/metrics.ts`.
   `double2` the subscriber's status and `double3` the milliseconds its fetch took.
   Each callback also writes one `mcp_events_callback` log line with the same fields.
 
+Before ANS creates a webhook destination, it POSTs one check message to the URL with the
+new destination's secret, and refuses the create unless it gets a 2xx. A check message
+for a live subscription, such as a refresh that recreates a destination deleted outside
+MCP Events, is `destination_check`.
+
 | Outcome | Status to ANS | When |
 | --- | --- | --- |
 | `method_not_allowed` | 405 | The request is not a POST. |
@@ -206,6 +211,7 @@ say what happens to MCP Events. Their column layout is in `src/metrics.ts`.
 | `no_subscription` | 204 | No record: ANS probing a new destination, or the subscription ended. |
 | `expired` | 204 | The record has expired. |
 | `stale_destination` | 204 | The destination's signing secret is not the record's. |
+| `destination_check` | 204 | ANS's check message: exactly `name`, `text`, `ts` and `severity: "INFO"`, which no alert matches, since every alert has `policy_id` and `alert_type`. |
 | `invalid_payload` | 400 | The body is not JSON, fails the payload schema, or has a bad `ts`. |
 | `too_large` | 413 | The inbound body or the outgoing event is over 256 KiB. |
 | `mismatch` | 403 | The alert's account, policy or alert type differs from the subscription's. `blob5` names the field: `account_id`, `policy_id` or `alert_type`. |

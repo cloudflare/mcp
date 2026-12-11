@@ -297,8 +297,8 @@ export class EventService {
       // so a new signing secret (or a half-finished subscribe) gets a new
       // destination; the old ones are
       // deleted once the policy points at the new one. ANS probes a new
-      // destination on creation; the callback acknowledges the probe because
-      // the KV record does not match it yet.
+      // destination on creation; the callback acknowledges the probe, because
+      // the KV record does not match it yet or as a `destination_check`.
       const record = await readSubscriptionRecord(this.env, id)
       const destinations = await api.findAll(WEBHOOKS, name)
       const reusable =

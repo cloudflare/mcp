@@ -368,12 +368,19 @@ beforeEach(async () => {
       }
       const input = (await request.json()) as Record<string, unknown>
       if (collection === WEBHOOKS && request.method === 'POST') {
+        // ANS's check message: one attempt, and the create fails unless it gets a 2xx.
         const probe = await exports.default.fetch(
           new Request(input.url as string, {
             method: 'POST',
-            headers: { 'cf-webhook-auth': input.secret as string },
+            headers: {
+              'Content-Type': 'application/json',
+              'cf-webhook-auth': input.secret as string
+            },
             body: JSON.stringify({
-              text: 'Hello World! This is a test message sent from https://cloudflare.com.'
+              name: input.name,
+              text: 'Hello World! This is a test message sent from https://cloudflare.com. If you can see this, your webhook is configured correctly.',
+              ts: Math.floor(Date.now() / 1000),
+              severity: 'INFO'
             })
           })
         )
@@ -700,6 +707,30 @@ describe('MCP Events through the real Worker', () => {
     await rpc('events/subscribe', params)
     expect([...records(WEBHOOKS).values()].map(({ id }) => id)).toEqual([before.id])
     expect(bootstrapCount).toBe(0)
+  })
+
+  it('recreates a destination deleted outside MCP Events when a refresh keeps the signing secret', async () => {
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    const subscribed = await rpc('events/subscribe', params)
+    const [deleted] = [...records(WEBHOOKS).values()]
+    records(WEBHOOKS).delete(deleted.id)
+    write.mockClear()
+    const refreshed = await rpc('events/subscribe', params)
+    expect(refreshed.error).toBeUndefined()
+    expect(refreshed.result?.id).toBe(subscribed.result?.id)
+    const [created] = [...records(WEBHOOKS).values()]
+    expect(created.id).not.toBe(deleted.id)
+    expect([...records(POLICIES).values()][0].mechanisms).toEqual({
+      webhooks: [{ id: created.id }]
+    })
+    expect(
+      dataPoints(write, 'mcp_events_callback').map(({ blobs, doubles }) => [
+        blobs?.[3],
+        doubles?.[0]
+      ])
+    ).toEqual([['destination_check', 204]])
+    expect((await exports.default.fetch(ansRequest(created))).status).toBe(204)
+    expect(deliveries).toHaveLength(1)
   })
 
   it('returns transient failures to ANS and preserves event identity on redelivery', async () => {
