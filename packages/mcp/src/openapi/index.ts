@@ -16,10 +16,11 @@ import { RequestBuildError, encodeBody, fillPath, queryString, requestHeaders } 
 import { toolResult } from './response.js'
 
 export { byOperationId } from './naming.js'
-export type { Endpoint, HttpMethod, OperationObject } from './document.js'
+export type { Endpoint, HttpMethod, JsonObject, JsonValue, OperationObject } from './document.js'
 export type { MediaType, ParameterLocation } from './operations.js'
 export type { SchemaDirectionMode } from './schema.js'
 export type {
+  ContentParamKind,
   FormEncoding,
   SelectedMediaType,
   Serialization,
@@ -111,6 +112,13 @@ export interface OpenApiSource extends Source {
  */
 // oxlint-disable-next-line quality/no-object-parameters -- A parsed document of any static type, read as JSON.
 export function fromOpenApi(document: string | object, options: OpenApiOptions): OpenApiSource {
+  if (
+    typeof options.baseUrl !== 'string' ||
+    options.baseUrl !== options.baseUrl.trim() ||
+    /[\t\r\n]/.test(options.baseUrl)
+  ) {
+    throw new Error(`The baseUrl ${JSON.stringify(options.baseUrl)} is not an absolute URL`)
+  }
   let parsedBase: URL
   try {
     parsedBase = new URL(options.baseUrl)
@@ -120,21 +128,25 @@ export function fromOpenApi(document: string | object, options: OpenApiOptions):
   if (
     (parsedBase.protocol !== 'http:' && parsedBase.protocol !== 'https:') ||
     parsedBase.search !== '' ||
-    parsedBase.hash !== ''
+    parsedBase.hash !== '' ||
+    options.baseUrl.includes('?') ||
+    options.baseUrl.includes('#')
   ) {
     throw new Error(
       `The baseUrl ${JSON.stringify(options.baseUrl)} must be an http(s) URL without a query or fragment`
     )
   }
+  const normalizedBaseUrl = parsedBase.href.replace(/\/+$/, '')
   const spec = loadDocument(document)
   const references = new References(spec)
   const library = new SchemaLibrary(references, options.schemaDirection ?? 'strip')
-  const send = options.fetch ?? fetch
+  const send = options.fetch ?? ((request: Request) => globalThis.fetch(request))
   const names = new ToolNames(options.toolName)
+  const compileOptions = { ...options, baseUrl: normalizedBaseUrl }
   const tools: Array<Tool> = []
   for (const operation of readOperations(spec, references)) {
     tools.push(
-      openApiTool(compileOperation(operation, names.name(operation), library, options), send)
+      openApiTool(compileOperation(operation, names.name(operation), library, compileOptions), send)
     )
   }
   return { tools }

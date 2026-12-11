@@ -109,6 +109,9 @@ function readContent(endpoint: string, where: string, content: JsonValue): Array
   }
   const media: Array<MediaType> = []
   for (const [mediaType, value] of Object.entries(content)) {
+    if (mediaType.trim() === '') {
+      throw new Error(`${endpoint}: ${where} media type must be a non-empty string`)
+    }
     if (!isObject(value)) {
       throw new Error(`${endpoint}: ${where} media type '${mediaType}' must be an object`)
     }
@@ -198,9 +201,16 @@ function readParameter(
     }
     ;[content] = entries
   }
+  if (
+    parameter.style !== undefined &&
+    (typeof parameter.style !== 'string' || parameter.style === '')
+  ) {
+    throw new Error(
+      `${endpoint}: ${location} parameter '${parameter.name}' has invalid style ${JSON.stringify(parameter.style)}`
+    )
+  }
   const style =
-    optionalString(parameter.style) ??
-    (location === 'query' || location === 'cookie' ? 'form' : 'simple')
+    parameter.style ?? (location === 'query' || location === 'cookie' ? 'form' : 'simple')
   const description = optionalString(parameter.description)
   return {
     name: parameter.name,
@@ -373,6 +383,11 @@ export function* readOperations(
     }
     if (!path.startsWith('/')) {
       throw new Error(`Invalid path ${JSON.stringify(path)}: OpenAPI paths must start with '/'`)
+    }
+    if (path.includes('?') || path.includes('#')) {
+      throw new Error(
+        `Invalid path ${JSON.stringify(path)}: OpenAPI paths must not contain a query string or fragment`
+      )
     }
     const templateParams = pathTemplateParams(path)
     const item = references.resolvePathItem(path, entry)

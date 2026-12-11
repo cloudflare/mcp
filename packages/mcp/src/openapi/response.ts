@@ -9,7 +9,7 @@ export type ResponseBody =
   | { readonly kind: 'json'; readonly value: unknown; readonly text: string }
   | { readonly kind: 'text'; readonly text: string }
   | { readonly kind: 'binary'; readonly bytes: Uint8Array; readonly mediaType: string }
-  | { readonly kind: 'decode-error'; readonly message: string }
+  | { readonly kind: 'decode-error'; readonly message: string; readonly text?: string }
 
 function decodeText(
   bytes: Uint8Array,
@@ -61,7 +61,8 @@ export async function readBody(response: Response): Promise<ResponseBody> {
       const reason = error instanceof Error ? error.message : String(error)
       return {
         kind: 'decode-error',
-        message: `Invalid JSON in ${mediaType} response: ${reason}`
+        message: `Invalid JSON in ${mediaType} response: ${reason}`,
+        text: decoded.text
       }
     }
   }
@@ -113,7 +114,11 @@ function describeBody(body: ResponseBody): string {
     case 'empty':
       return 'an empty body'
     case 'json':
-      return Array.isArray(body.value) ? 'a JSON array' : `a JSON ${typeof body.value}`
+      return body.value === null
+        ? 'JSON null'
+        : Array.isArray(body.value)
+          ? 'a JSON array'
+          : `a JSON ${typeof body.value}`
     case 'text':
       return 'a text body'
     case 'binary':
@@ -140,11 +145,9 @@ export async function toolResult(
   if (!response.ok) {
     const location =
       response.status >= 300 && response.status < 400 ? response.headers.get('location') : null
-    const text = [
-      statusLine(response),
-      location ? `Location: ${location}` : undefined,
-      bodyText(body)
-    ]
+    const errorBody =
+      body.kind === 'decode-error' && body.text !== undefined ? body.text : bodyText(body)
+    const text = [statusLine(response), location ? `Location: ${location}` : undefined, errorBody]
       .filter(Boolean)
       .join('\n\n')
     return { content: [{ type: 'text', text }], isError: true }

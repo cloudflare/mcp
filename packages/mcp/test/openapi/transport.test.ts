@@ -206,4 +206,23 @@ describe('real HTTP transport (default global fetch)', () => {
       new RegExp(`^GET http://127\\.0\\.0\\.1:${port}/v1/me failed: `)
     )
   })
+
+  it('invokes global fetch bound to globalThis with only the Request argument', async () => {
+    const originalFetch = globalThis.fetch
+    let boundToGlobal = false
+    let callArgCount = -1
+    globalThis.fetch = function (this: unknown, ...args: Parameters<typeof fetch>) {
+      boundToGlobal = this === globalThis
+      callArgCount = args.length
+      return Promise.resolve(Response.json({ ok: true }))
+    }
+    try {
+      const { mcp } = await openApi(TRANSPORT_DOC, { baseUrl, useRealFetch: true })
+      await mcp.send('getMe')
+      expect(boundToGlobal).toBe(true)
+      expect(callArgCount).toBe(1)
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
 })

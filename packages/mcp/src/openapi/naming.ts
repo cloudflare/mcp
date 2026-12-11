@@ -83,7 +83,7 @@ export class ToolNames {
         { cause: error }
       )
     }
-    if (!TOOL_NAME.test(name)) {
+    if (typeof name !== 'string' || !TOOL_NAME.test(name)) {
       throw new Error(
         `${endpoint} is named ${JSON.stringify(name)}, but a tool name is 1 to 128 of A-Z a-z 0-9 _ - .`
       )

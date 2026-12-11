@@ -2,7 +2,7 @@
 /* oxlint-disable oxc/bad-bitwise-operator */
 import { isArray, isObject } from './document.js'
 import type { JsonObject, JsonValue } from './document.js'
-import { isJson } from './media-type.js'
+import { isJson, parseMediaTypeList } from './media-type.js'
 import type { ParameterLocation } from './operations.js'
 import type { ConvertedSchema, SchemaConverter } from './schema.js'
 
@@ -10,13 +10,15 @@ import type { ConvertedSchema, SchemaConverter } from './schema.js'
 // flat when its members are strings, numbers or booleans, and nested when
 // one is an object, an array or null.
 const NULL = 1
-const PRIMITIVE = 2
-const EMPTY_ARRAY = 4
-const FLAT_ARRAY = 8
-const NESTED_ARRAY = 16
-const EMPTY_OBJECT = 32
-const FLAT_OBJECT = 64
-const NESTED_OBJECT = 128
+const STRING = 2
+const OTHER_PRIMITIVE = 4
+const PRIMITIVE = STRING | OTHER_PRIMITIVE
+const EMPTY_ARRAY = 8
+const FLAT_ARRAY = 16
+const NESTED_ARRAY = 32
+const EMPTY_OBJECT = 64
+const FLAT_OBJECT = 128
+const NESTED_OBJECT = 256
 const ARRAYS = EMPTY_ARRAY | FLAT_ARRAY | NESTED_ARRAY
 const OBJECTS = EMPTY_OBJECT | FLAT_OBJECT | NESTED_OBJECT
 const ANY = NULL | PRIMITIVE | ARRAYS | OBJECTS
@@ -147,7 +149,7 @@ export function contentShape(
   if (contentType === undefined) {
     return formObjects === 'form' ? DEFAULT_CONTENT_FORM : DEFAULT_CONTENT
   }
-  return contentType.split(',').some(isJson) ? undefined : TEXT_CONTENT
+  return parseMediaTypeList(contentType).some(isJson) ? undefined : TEXT_CONTENT
 }
 
 function valueKinds(value: JsonValue | undefined): number {
@@ -169,7 +171,7 @@ function valueKinds(value: JsonValue | undefined): number {
     }
     return flat
   }
-  return PRIMITIVE
+  return typeof value === 'string' ? STRING : OTHER_PRIMITIVE
 }
 
 function typeKinds(type: JsonValue): number {
@@ -181,6 +183,10 @@ function typeKinds(type: JsonValue): number {
       kinds |= ARRAYS
     } else if (name === 'object') {
       kinds |= OBJECTS
+    } else if (name === 'string') {
+      kinds |= STRING
+    } else if (name === 'number' || name === 'integer' || name === 'boolean') {
+      kinds |= OTHER_PRIMITIVE
     } else if (typeof name === 'string') {
       kinds |= PRIMITIVE
     } else {
@@ -301,26 +307,7 @@ export function acceptsObjects(converter: SchemaConverter, schema: ConvertedSche
 
 /** Returns `true` if `schema` can accept a string value. */
 export function acceptsStrings(converter: SchemaConverter, schema: ConvertedSchema): boolean {
-  const resolved = converter.resolved(schema)
-  if (resolved === false) {
-    return false
-  }
-  if (!isObject(resolved)) {
-    return true
-  }
-  if (resolved.type !== undefined) {
-    const types = isArray(resolved.type) ? resolved.type : [resolved.type]
-    if (!types.includes('string')) {
-      return false
-    }
-  }
-  if ('const' in resolved && typeof resolved.const !== 'string') {
-    return false
-  }
-  if (isArray(resolved.enum) && !resolved.enum.some((item) => typeof item === 'string')) {
-    return false
-  }
-  return (kindsOf(converter, schema) & PRIMITIVE) !== 0
+  return (kindsOf(converter, schema) & STRING) !== 0
 }
 
 /** Wraps `schema` in an `allOf` with `shape.schema` if `schema` allows values outside `shape`. */
@@ -354,10 +341,15 @@ export function constrainForm(
     isObject(resolved) && resolved.additionalProperties !== undefined
       ? resolved.additionalProperties
       : true
+  const hasPatternProperties = isObject(resolved) && isObject(resolved.patternProperties)
   const properties: JsonObject = {}
   let restricted = (kindsOf(converter, schema) & ~OBJECTS) !== 0
   for (const [name, shape] of shapes) {
-    const property = Object.hasOwn(declared, name) ? declared[name] : additional
+    const property = Object.hasOwn(declared, name)
+      ? declared[name]
+      : hasPatternProperties
+        ? true
+        : additional
     if (shape && (kindsOf(converter, property) & ~shape.kinds) !== 0) {
       properties[name] = shape.schema
       restricted = true
@@ -365,10 +357,7 @@ export function constrainForm(
       properties[name] = true
     }
   }
-  let rest =
-    isObject(resolved) && isObject(resolved.patternProperties)
-      ? ANY
-      : kindsOf(converter, additional)
+  let rest = hasPatternProperties ? ANY : kindsOf(converter, additional)
   for (const [name, property] of Object.entries(declared)) {
     if (!shapes.has(name)) {
       rest |= kindsOf(converter, property)

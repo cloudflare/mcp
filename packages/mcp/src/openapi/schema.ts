@@ -110,7 +110,7 @@ function combineWithSiblings(
     return target
   }
   for (const key of Object.keys(siblings)) {
-    if (!ANNOTATIONS.has(key) && Object.hasOwn(target, key)) {
+    if (!ANNOTATIONS.has(key)) {
       return { allOf: [target, siblings] }
     }
   }
@@ -263,7 +263,7 @@ export class SchemaConverter {
     this.#uses.add(name)
     // OpenAPI 3.1 allows sibling keywords (such as `description`) alongside `$ref`.
     const { $ref: _ref, ...siblings } = schema
-    return { $ref: DEFS + name, ...this.#body(siblings) }
+    return { $ref: DEFS + name, ...this.#body(siblings, schema.$ref) }
   }
 
   /** Returns the `$defs` map for all definitions used by schemas converted with this instance. */
@@ -309,26 +309,30 @@ export class SchemaConverter {
   }
 
   /**
-   * Returns `true` if `schema` (directly or via `$ref`) is `readOnly` on input
-   * or `writeOnly` on output, respecting explicit `false` overrides along the
-   * `$ref` chain.
+   * Returns `true` if `schema` (directly, via `$ref`, or via `allOf`) is
+   * `readOnly` on input or `writeOnly` on output, respecting explicit `false`
+   * overrides on outer schemas.
    */
-  #isHidden(schema: JsonValue): boolean {
-    if (this.#mode === 'keep') {
+  #isHidden(schema: JsonValue, seen = new Set<JsonValue>()): boolean {
+    if (this.#mode === 'keep' || !isObject(schema) || seen.has(schema)) {
       return false
     }
+    seen.add(schema)
     const keyword = this.#direction === 'input' ? 'readOnly' : 'writeOnly'
-    const seen = new Set<string>()
-    let current: JsonValue | undefined = schema
-    while (isObject(current)) {
-      if (typeof current[keyword] === 'boolean') {
-        return current[keyword]
+    if (typeof schema[keyword] === 'boolean') {
+      return schema[keyword]
+    }
+    if (typeof schema.$ref === 'string') {
+      if (this.#isHidden(this.#references.target(schema.$ref), seen)) {
+        return true
       }
-      if (typeof current.$ref !== 'string' || seen.has(current.$ref)) {
-        break
+    }
+    if (isArray(schema.allOf)) {
+      for (const branch of schema.allOf) {
+        if (this.#isHidden(branch, seen)) {
+          return true
+        }
       }
-      seen.add(current.$ref)
-      current = this.#references.target(current.$ref)
     }
     return false
   }
@@ -379,7 +383,7 @@ export class SchemaConverter {
     return { hidden, kept, required }
   }
 
-  #body(schema: JsonObject): JsonObject {
+  #body(schema: JsonObject, siblingRef?: string): JsonObject {
     const out: JsonObject = {}
     for (const [key, value] of Object.entries(schema)) {
       if (UNSUPPORTED.has(key)) {
@@ -414,8 +418,17 @@ export class SchemaConverter {
       }
     }
 
-    const allOfInfo =
-      this.#mode === 'strip' && isArray(schema.allOf) ? this.#inspectAllOf(schema.allOf) : undefined
+    const inheritedBranches: Array<JsonValue> = []
+    if (this.#mode === 'strip') {
+      if (siblingRef !== undefined) {
+        inheritedBranches.push(this.#references.target(siblingRef))
+      }
+      if (isArray(schema.allOf)) {
+        inheritedBranches.push(...schema.allOf)
+      }
+    }
+    const inheritedInfo =
+      inheritedBranches.length > 0 ? this.#inspectAllOf(inheritedBranches) : undefined
 
     if (this.#mode === 'strip' && isArray(schema.required)) {
       const keptLocal = isObject(out.properties) ? out.properties : {}
@@ -431,8 +444,8 @@ export class SchemaConverter {
           }
           continue
         }
-        // Not declared locally: drop if hidden in an allOf branch and not kept in any branch.
-        if (allOfInfo?.hidden.has(name) && !allOfInfo.kept.has(name)) {
+        // Not declared locally: drop if hidden in a referenced target or allOf branch and not kept in any branch.
+        if (inheritedInfo?.hidden.has(name) && !inheritedInfo.kept.has(name)) {
           continue
         }
         required.push(name)
@@ -444,13 +457,14 @@ export class SchemaConverter {
       }
     }
 
-    if (allOfInfo) {
+    if (inheritedInfo) {
       const keptLocal = isObject(out.properties) ? out.properties : {}
+      const declaredLocal = isObject(schema.properties) ? schema.properties : {}
       const keyword = this.#direction === 'input' ? 'readOnly' : 'writeOnly'
-      for (const name of allOfInfo.required) {
+      for (const name of inheritedInfo.required) {
+        const hiddenLocally = Object.hasOwn(declaredLocal, name) && !Object.hasOwn(keptLocal, name)
         if (
-          allOfInfo.hidden.has(name) &&
-          !allOfInfo.kept.has(name) &&
+          (hiddenLocally || (inheritedInfo.hidden.has(name) && !inheritedInfo.kept.has(name))) &&
           !Object.hasOwn(keptLocal, name)
         ) {
           throw new Error(
@@ -466,6 +480,11 @@ export class SchemaConverter {
   #map(key: string, value: JsonObject): JsonObject {
     const out: JsonObject = {}
     for (const [name, schema] of Object.entries(value)) {
+      if (key === 'patternProperties' && !isValidPattern(name)) {
+        throw new Error(
+          `Invalid JSON Schema patternProperties regex ${JSON.stringify(name)} (fails JavaScript RegExp compilation with 'u' flag)`
+        )
+      }
       if (key === 'properties' && this.#isHidden(schema)) {
         continue
       }

@@ -53,6 +53,8 @@ export interface FileFieldPlan {
   readonly mediaType: string
   /** True when `mediaType` is a wildcard or list and callers must pass a concrete `contentType`. */
   readonly requiresContentType: boolean
+  /** True when the field's schema also allows non-file values (such as a union of file and string). */
+  readonly mixed?: boolean
 }
 
 export interface BodyPlan {
@@ -423,6 +425,9 @@ const READ_ONLY_METHODS: ReadonlySet<string> = new Set(['get', 'head', 'options'
 /** Classifies a request body media type into its concrete wire encoding kind. */
 function classifyBodyKind(endpoint: string, mediaType: string): BodyKind {
   const essence = essenceOf(mediaType)
+  if (essence === '' || !essence.includes('/')) {
+    throw new Error(`${endpoint}: invalid request body media type ${JSON.stringify(mediaType)}`)
+  }
   if (essence === '*/*') {
     return 'wildcard-any'
   }
@@ -479,13 +484,13 @@ function mediaTypePriority(mediaType: string): number {
   if (!isWildcard(essence) && !essence.startsWith('multipart/')) {
     return 6
   }
-  if (essence.startsWith('multipart/')) {
+  if (essence.startsWith('text/')) {
     return 7
   }
-  if (essence.startsWith('text/')) {
+  if (essence !== '*/*' && !essence.startsWith('multipart/')) {
     return 8
   }
-  if (essence !== '*/*') {
+  if (essence === '*/*') {
     return 9
   }
   return 10
@@ -528,31 +533,64 @@ function objectSchema(properties: JsonObject, required: ReadonlyArray<string>): 
   }
 }
 
-/** Returns the declared binary media type if `schema` represents a raw/base64 file upload, else `undefined`. */
-function binaryMediaTypeOf(converter: SchemaConverter, schema: JsonValue): string | undefined {
+/** Returns the declared binary media type (and nullability) if `schema` represents a raw/base64 file upload. */
+function binaryInfoOf(
+  converter: SchemaConverter,
+  schema: JsonValue,
+  seen = new Set<JsonValue>()
+): { readonly mediaType: string; readonly nullable: boolean } | undefined {
   const resolved = converter.resolved(schema)
-  if (!isObject(resolved)) {
+  if (!isObject(resolved) || seen.has(resolved)) {
     return undefined
   }
+  seen.add(resolved)
+  const types = isArray(resolved.type)
+    ? resolved.type
+    : resolved.type !== undefined
+      ? [resolved.type]
+      : undefined
+  const nullable = types !== undefined && types.includes('null')
+  const stringOnly =
+    types !== undefined &&
+    types.includes('string') &&
+    types.every((type) => type === 'string' || type === 'null')
   if (typeof resolved.contentMediaType === 'string') {
     if (resolved.type === undefined && resolved.contentEncoding === undefined) {
-      return resolved.contentMediaType
+      return { mediaType: resolved.contentMediaType, nullable: false }
     }
     if (resolved.contentEncoding === 'base64') {
-      return resolved.contentMediaType
+      return { mediaType: resolved.contentMediaType, nullable }
     }
-    if (
-      resolved.type === 'string' &&
-      !isJson(resolved.contentMediaType) &&
-      !isText(resolved.contentMediaType)
-    ) {
-      return resolved.contentMediaType
+    if (stringOnly && !isJson(resolved.contentMediaType) && !isText(resolved.contentMediaType)) {
+      return { mediaType: resolved.contentMediaType, nullable }
     }
   }
-  if (resolved.type === 'string' && resolved.format === 'binary') {
-    return 'application/octet-stream'
+  if (stringOnly && resolved.format === 'binary') {
+    return { mediaType: 'application/octet-stream', nullable }
+  }
+  if (isArray(resolved.allOf)) {
+    for (const branch of resolved.allOf) {
+      const found = binaryInfoOf(converter, branch, seen)
+      if (found) {
+        return found
+      }
+    }
   }
   return undefined
+}
+
+function isNullOnlySchema(converter: SchemaConverter, schema: JsonValue): boolean {
+  const resolved = converter.resolved(schema)
+  if (!isObject(resolved)) {
+    return false
+  }
+  if (resolved.type === 'null') {
+    return true
+  }
+  if (isArray(resolved.type) && resolved.type.length === 1 && resolved.type[0] === 'null') {
+    return true
+  }
+  return 'const' in resolved && resolved.const === null
 }
 
 /** Builds the uniform `{ data, filename?, contentType? }` JSON Schema for a multipart file field. */
@@ -614,6 +652,7 @@ function rewriteMultipartSchema(
   partContentTypes: ReadonlyMap<string, string> | undefined
 ): RewrittenMultipart {
   const files = new Map<string, FileFieldPlan>()
+  const nonFileProps = new Set<string>()
 
   const registerFile = (name: string, schemaMediaType: string): FileFieldPlan => {
     const mediaType = partContentTypes?.get(name) ?? schemaMediaType
@@ -630,44 +669,101 @@ function rewriteMultipartSchema(
     return plan
   }
 
-  const rewritePropertyValue = (name: string, prop: JsonValue): JsonValue => {
-    const directMedia = binaryMediaTypeOf(converter, prop)
-    if (directMedia !== undefined) {
+  interface RewritePropertyResult {
+    readonly schema: JsonValue
+    readonly hasFile: boolean
+    readonly hasNonFile: boolean
+  }
+
+  const rewritePropertyValue = (name: string, prop: JsonValue): RewritePropertyResult => {
+    const direct = binaryInfoOf(converter, prop)
+    if (direct !== undefined) {
       const resolved = converter.resolved(prop)
       const desc =
         isObject(resolved) && typeof resolved.description === 'string'
           ? resolved.description
           : undefined
-      const plan = registerFile(name, directMedia)
-      return fileObjectSchema(name, plan.mediaType, plan.requiresContentType, desc)
+      const plan = registerFile(name, direct.mediaType)
+      const fileSchema = fileObjectSchema(
+        name,
+        plan.mediaType,
+        plan.requiresContentType,
+        direct.nullable ? undefined : desc
+      )
+      if (direct.nullable) {
+        return {
+          schema: {
+            anyOf: [fileSchema, { type: 'null' }],
+            ...(desc !== undefined && { description: desc })
+          },
+          hasFile: true,
+          hasNonFile: false
+        }
+      }
+      return { schema: fileSchema, hasFile: true, hasNonFile: false }
     }
     const resolved = converter.resolved(prop)
     if (!isObject(resolved)) {
-      return prop
+      return { schema: prop, hasFile: false, hasNonFile: prop !== false }
     }
-    if (resolved.type === 'array' && resolved.items !== undefined) {
-      const rewrittenItems = rewritePropertyValue(name, resolved.items)
-      if (rewrittenItems !== resolved.items) {
-        return { ...resolved, items: rewrittenItems }
+    const types = isArray(resolved.type)
+      ? resolved.type
+      : resolved.type !== undefined
+        ? [resolved.type]
+        : undefined
+    const acceptsArray = types === undefined || types.includes('array')
+    if (acceptsArray && resolved.items !== undefined) {
+      const itemResult = rewritePropertyValue(name, resolved.items)
+      if (itemResult.hasFile) {
+        const otherTypes =
+          types === undefined || types.some((type) => type !== 'array' && type !== 'null')
+        return {
+          schema: { ...resolved, items: itemResult.schema },
+          hasFile: true,
+          hasNonFile: itemResult.hasNonFile || otherTypes
+        }
       }
     }
     for (const key of ['anyOf', 'oneOf'] as const) {
       const branches = resolved[key]
       if (isArray(branches)) {
-        let changed = false
+        let hasFile = false
+        let hasNonFile = false
         const nextBranches = branches.map((branch) => {
-          const rewritten = rewritePropertyValue(name, branch)
-          if (rewritten !== branch) {
-            changed = true
+          const result = rewritePropertyValue(name, branch)
+          if (result.hasFile) {
+            hasFile = true
+            if (result.hasNonFile) {
+              hasNonFile = true
+            }
+          } else if (!isNullOnlySchema(converter, branch)) {
+            hasNonFile = true
           }
-          return rewritten
+          return result.schema
         })
-        if (changed) {
-          return { ...resolved, [key]: nextBranches }
+        if (hasFile) {
+          return { schema: { ...resolved, [key]: nextBranches }, hasFile: true, hasNonFile }
         }
       }
     }
-    return prop
+    if (isArray(resolved.allOf)) {
+      let hasFile = false
+      let hasNonFile = false
+      const nextBranches = resolved.allOf.map((branch) => {
+        const result = rewritePropertyValue(name, branch)
+        if (result.hasFile) {
+          hasFile = true
+          if (result.hasNonFile) {
+            hasNonFile = true
+          }
+        }
+        return result.schema
+      })
+      if (hasFile) {
+        return { schema: { ...resolved, allOf: nextBranches }, hasFile: true, hasNonFile }
+      }
+    }
+    return { schema: prop, hasFile: false, hasNonFile: !isNullOnlySchema(converter, prop) }
   }
 
   const rewriteContainer = (node: ConvertedSchema, depth = 0): ConvertedSchema => {
@@ -684,11 +780,14 @@ function rewriteMultipartSchema(
       const nextProps: JsonObject = {}
       let propsChanged = false
       for (const [name, prop] of Object.entries(resolved.properties)) {
-        const rewritten = rewritePropertyValue(name, prop)
-        if (rewritten !== prop) {
+        const result = rewritePropertyValue(name, prop)
+        if (result.hasNonFile) {
+          nonFileProps.add(name)
+        }
+        if (result.schema !== prop) {
           propsChanged = true
         }
-        nextProps[name] = rewritten
+        nextProps[name] = result.schema
       }
       if (propsChanged) {
         copy.properties = nextProps
@@ -719,6 +818,11 @@ function rewriteMultipartSchema(
   }
 
   const rewrittenSchema = rewriteContainer(schema)
+  for (const [name, plan] of files) {
+    if (nonFileProps.has(name)) {
+      files.set(name, { ...plan, mixed: true })
+    }
+  }
 
   let nonFilePartTypes: Map<string, string> | undefined
   for (const [name, contentType] of partContentTypes ?? []) {
@@ -1039,7 +1143,7 @@ function outputSchema(operation: Operation, converter: SchemaConverter): JsonObj
         return undefined
       }
       const normalized: JsonObject =
-        schema.type === 'object' ? schema : { type: 'object', ...schema }
+        schema.type === 'object' ? schema : { ...schema, type: 'object' }
       const key = JSON.stringify(normalized)
       if (!seen.has(key)) {
         seen.add(key)
@@ -1124,6 +1228,11 @@ export function compileOperation(
       const selected = options.selectRequestBody(operation.requestBody.content, endpoint)
       if (!selected) {
         throw new Error(`${endpointLabel}: selectRequestBody returned no media type`)
+      }
+      if (typeof selected.mediaType !== 'string') {
+        throw new Error(
+          `${endpointLabel}: selectRequestBody returned invalid mediaType ${JSON.stringify(selected.mediaType)}`
+        )
       }
       media = {
         mediaType: selected.mediaType,

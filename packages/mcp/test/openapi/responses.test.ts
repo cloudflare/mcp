@@ -536,6 +536,100 @@ describe('output schemas and structuredContent', () => {
       'Expected a JSON object response to match outputSchema, got an empty body'
     )
   })
+
+  it('normalizes type: ["object"] outputSchema, reports JSON null accurately, and preserves non-annotation $ref sibling semantics', async () => {
+    const spec = doc(
+      {
+        '/typed': {
+          get: {
+            operationId: 'getTyped',
+            responses: {
+              '200': {
+                description: 'OK',
+                content: {
+                  'application/json': {
+                    schema: { type: ['object'], properties: { ok: { type: 'boolean' } } }
+                  }
+                }
+              }
+            }
+          }
+        },
+        '/unsatisfiable': {
+          get: {
+            operationId: 'getUnsatisfiable',
+            responses: {
+              '200': {
+                description: 'OK',
+                content: {
+                  'application/json': {
+                    schema: {
+                      $ref: '#/components/schemas/StrictBase',
+                      additionalProperties: false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        components: {
+          schemas: {
+            StrictBase: {
+              type: 'object',
+              required: ['a'],
+              properties: { a: { type: 'string' } }
+            }
+          }
+        }
+      }
+    )
+    let sendNull = false
+    const { mcp } = await openApi(spec, {
+      outputSchema: true,
+      respond: () =>
+        sendNull
+          ? new Response('null', { headers: { 'content-type': 'application/json' } })
+          : Response.json({ ok: true })
+    })
+    expect((await mcp.tool('getTyped')).outputSchema).toMatchObject({ type: 'object' })
+    expect((await mcp.send('getTyped')).structuredContent).toEqual({ ok: true })
+
+    sendNull = true
+    expect(errorOf(await mcp.call('getTyped'))).toBe(
+      'Expected a JSON object response to match outputSchema, got JSON null'
+    )
+
+    // In JSON Schema 2020-12, additionalProperties: false next to $ref rejects StrictBase's required 'a',
+    // so the combined schema is unsatisfiable and outputSchema is omitted instead of merging flat.
+    expect((await mcp.tool('getUnsatisfiable')).outputSchema).toBeUndefined()
+  })
+
+  it('preserves upstream error text when a non-2xx JSON response is invalid JSON and parses quoted Content-Type params', async () => {
+    const { mcp: badGateway } = await openApi(CALL_DOC, {
+      respond: () =>
+        new Response('<html>502 Bad Gateway</html>', {
+          status: 502,
+          statusText: 'Bad Gateway',
+          headers: { 'content-type': 'application/json' }
+        })
+    })
+    expect(errorOf(await badGateway.call('getItem'))).toBe(
+      'HTTP 502 Bad Gateway\n\n<html>502 Bad Gateway</html>'
+    )
+
+    const { mcp: quotedCharset } = await openApi(CALL_DOC, {
+      respond: () =>
+        new Response(new TextEncoder().encode('café'), {
+          headers: { 'content-type': 'text/plain; name="a;charset=iso-8859-1"; charset=utf-8' }
+        })
+    })
+    expect(await quotedCharset.send('getItem')).toEqual({
+      content: [{ type: 'text', text: 'café' }]
+    })
+  })
 })
 
 describe('Accept header', () => {

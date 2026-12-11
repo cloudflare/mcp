@@ -1,7 +1,7 @@
 import { decodeBase64 } from './bytes.js'
 import { isObject } from './document.js'
 import type { Endpoint, JsonObject } from './document.js'
-import { isJson, matchesMediaTypeRange } from './media-type.js'
+import { isJson, matchesMediaTypeRange, parseMediaTypeList } from './media-type.js'
 import { DEFAULT_SERIALIZATIONS } from './compile.js'
 import type {
   BodyPlan,
@@ -20,10 +20,11 @@ export class RequestBuildError extends Error {
 
 /**
  * Percent-encoded RFC 3986 reserved characters left unencoded when
- * `allowReserved` is enabled. Excludes `#`, `[`, `]` (invalid in queries) and
- * `&`, `=`, `+` (query/form delimiters).
+ * `allowReserved` is enabled (`encodeURIComponent` already leaves `!`, `'`,
+ * `(`, `)`, and `*` unencoded). Excludes `#`, `[`, `]` (invalid in queries)
+ * and `&`, `=`, `+` (query/form delimiters).
  */
-const RESERVED = /%(3A|2F|3F|40|21|24|27|28|29|2A|2C|3B)/gi
+const RESERVED = /%(3A|2F|3F|40|24|2C|3B)/gi
 
 /**
  * Percent-encodes a string. When `allowReserved` is `true`, safe RFC 3986
@@ -121,19 +122,20 @@ function pathValue(
     return encode(serializeContentParam(field, serialization, value, options, endpoint))
   }
   const { style, explode } = serialization
+  const encodedName = encode(name)
   if (value === '') {
     if (style === 'matrix') {
-      return `;${name}`
+      return `;${encodedName}`
     }
     throw new RequestBuildError(`Missing path parameter ${name}: pass it as path.${name}`)
   }
-  const prefix = style === 'label' ? '.' : style === 'matrix' ? `;${name}=` : ''
+  const prefix = style === 'label' ? '.' : style === 'matrix' ? `;${encodedName}=` : ''
   const compound = compoundMembers(field, value)
   if (value === null || compound?.length === 0) {
     if (style !== 'matrix') {
       throw new RequestBuildError(`Missing path parameter ${name}: pass it as path.${name}`)
     }
-    return `;${name}`
+    return `;${encodedName}`
   }
   if (!compound) {
     return prefix + encode(text(value))
@@ -141,7 +143,7 @@ function pathValue(
   const parts: Array<string> = []
   for (const [member, item] of compound) {
     if (Array.isArray(value)) {
-      parts.push(style === 'matrix' && explode ? `;${name}=${encode(item)}` : encode(item))
+      parts.push(style === 'matrix' && explode ? `;${encodedName}=${encode(item)}` : encode(item))
     } else if (explode) {
       parts.push(`${encode(member)}=${encode(item)}`)
     } else {
@@ -613,7 +615,7 @@ function formContent(
   value: unknown,
   contentType: string | undefined
 ): string | undefined {
-  const types = contentType === undefined ? [] : contentType.split(',')
+  const types = contentType === undefined ? [] : parseMediaTypeList(contentType)
   let json = false
   let other = types.length === 0
   for (const type of types) {
@@ -679,7 +681,7 @@ function formBody(
           endpoint
         )
       }
-      if (contentType !== undefined && contentType.split(',').some(isJson)) {
+      if (contentType !== undefined && parseMediaTypeList(contentType).some(isJson)) {
         const content = formContent(field, value, contentType)
         return content !== undefined ? [`${formComponent(name)}=${formComponent(content)}`] : []
       }
@@ -757,6 +759,15 @@ function appendFilePart(form: FormData, key: string, item: unknown, filePlan: Fi
   form.append(key, new Blob([bytes], { type: mime }), filename)
 }
 
+const FILE_OBJECT_KEYS: ReadonlySet<string> = new Set(['data', 'filename', 'contentType'])
+
+function isFileObject(value: unknown): boolean {
+  if (!isObject(value) || typeof value.data !== 'string') {
+    return false
+  }
+  return Object.keys(value).every((key) => FILE_OBJECT_KEYS.has(key))
+}
+
 function multipartBody(
   body: unknown,
   files: ReadonlyMap<string, FileFieldPlan>,
@@ -773,8 +784,12 @@ function multipartBody(
     const filePlan = files.get(key)
     const partType = partContentTypes?.get(key)
     for (const item of Array.isArray(value) ? value : [value]) {
-      if (filePlan !== undefined) {
+      if (filePlan !== undefined && (!filePlan.mixed || item === null || isFileObject(item))) {
         appendFilePart(form, key, item, filePlan)
+      } else if (item === null) {
+        if (partType !== undefined && isJson(partType)) {
+          form.append(key, new Blob(['null'], { type: partType }))
+        }
       } else if (partType !== undefined) {
         const serialized =
           isJson(partType) || isObject(item) || Array.isArray(item)

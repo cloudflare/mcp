@@ -607,4 +607,51 @@ describe('schema conversion', () => {
     const keptBody = objectOf((await keptMcp.tool('createRecord')).inputSchema.properties?.body)
     expect(keptBody.required).toEqual(['id', 'custom_ts', 'name'])
   })
+
+  it('prunes sibling required on $ref and strips allOf-wrapped readOnly properties', async () => {
+    const spec = doc(
+      {
+        '/items': {
+          post: {
+            operationId: 'createItem',
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: {
+                    $ref: '#/components/schemas/ItemBase',
+                    required: ['id', 'created_at', 'title']
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        components: {
+          schemas: {
+            ReadOnlyTimestamp: { type: 'string', readOnly: true },
+            ItemBase: {
+              type: 'object',
+              properties: {
+                id: { type: 'integer', readOnly: true },
+                created_at: {
+                  allOf: [{ $ref: '#/components/schemas/ReadOnlyTimestamp' }],
+                  description: 'Creation timestamp'
+                },
+                title: { type: 'string' }
+              }
+            }
+          }
+        }
+      }
+    )
+    const { mcp } = await openApi(spec)
+    const tool = await mcp.tool('createItem')
+    const body = objectOf(tool.inputSchema.properties?.body)
+    const baseDef = objectOf(objectOf(tool.inputSchema.$defs).ItemBase)
+    expect(body.required).toEqual(['title'])
+    expect(Object.keys(objectOf(baseDef.properties))).toEqual(['title'])
+  })
 })

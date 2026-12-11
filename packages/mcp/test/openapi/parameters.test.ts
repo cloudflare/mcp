@@ -631,4 +631,27 @@ describe('query, header, cookie, and content-described parameters', () => {
     })
     expect(lastCustom().query).toBe('filter%5Bstatus%5D=open&pipes=x;y')
   })
+
+  it('percent-encodes parameter names in matrix path serialization', async () => {
+    const spec = doc({
+      '/items/{my key}': {
+        get: {
+          operationId: 'getByKey',
+          parameters: [
+            {
+              name: 'my key',
+              in: 'path',
+              required: true,
+              style: 'matrix',
+              explode: true,
+              schema: { type: 'array', items: { type: 'string' } }
+            }
+          ]
+        }
+      }
+    })
+    const { mcp, lastRequest } = await openApi(spec)
+    await mcp.send('getByKey', { path: { 'my key': ['a', 'b'] } })
+    expect(lastRequest().path).toBe('/items/;my%20key=a;my%20key=b')
+  })
 })

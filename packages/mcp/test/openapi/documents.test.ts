@@ -176,8 +176,8 @@ describe('baseUrl', () => {
     }
   })
 
-  it('rejects non-absolute URLs', () => {
-    for (const baseUrl of ['/v1', 'api.example.test', '']) {
+  it('rejects non-absolute URLs and surrounding whitespace', () => {
+    for (const baseUrl of ['/v1', 'api.example.test', '', ' https://api.example.test/v1 ']) {
       expect(serving(STATUS_DOC, { baseUrl })).toThrow(
         `The baseUrl ${JSON.stringify(baseUrl)} is not an absolute URL`
       )
@@ -188,7 +188,9 @@ describe('baseUrl', () => {
     for (const baseUrl of [
       'ftp://api.example.test/v1',
       'https://api.example.test/v1?x=1',
-      'https://api.example.test/v1#frag'
+      'https://api.example.test/v1?',
+      'https://api.example.test/v1#frag',
+      'https://api.example.test/v1#'
     ]) {
       expect(serving(STATUS_DOC, { baseUrl })).toThrow(
         `The baseUrl ${JSON.stringify(baseUrl)} must be an http(s) URL without a query or fragment`
@@ -198,14 +200,21 @@ describe('baseUrl', () => {
 })
 
 describe('invalid documents', () => {
-  it('refuse inputs that are not OpenAPI documents', () => {
+  it('refuse inputs that are not OpenAPI documents or use unsupported versions', () => {
     expect(serving('not json or yaml')).toThrow(
       'Not an OpenAPI document: expected a JSON or YAML object'
     )
     expect(serving('[1, 2]')).toThrow('Not an OpenAPI document: expected a JSON or YAML object')
-    expect(serving({ asyncapi: '3.0.0', info: { title: 't', version: '1' } })).toThrow(
-      'Not an OpenAPI document: no supported `openapi` or `swagger` version'
-    )
+    for (const invalid of [
+      { asyncapi: '3.0.0', info: { title: 't', version: '1' } },
+      { openapi: '4.0.0', info: { title: 't', version: '1' }, paths: {} },
+      { openapi: 'bogus', info: { title: 't', version: '1' }, paths: {} },
+      { openapi: '', info: { title: 't', version: '1' }, paths: {} }
+    ]) {
+      expect(serving(invalid)).toThrow(
+        'Not an OpenAPI document: no supported `openapi` or `swagger` version'
+      )
+    }
   })
 
   it.each<[string, string | OpenApiDocument, string]>([
@@ -868,9 +877,85 @@ describe('invalid documents', () => {
         }
       }),
       "uses unsupported content media type 'application/octet-stream'"
+    ],
+    [
+      'a path containing a query string',
+      rawDoc({ '/items?active=true': { get: { operationId: 'list' } } }),
+      'OpenAPI paths must not contain a query string or fragment'
+    ],
+    [
+      'a path containing a fragment',
+      rawDoc({ '/items#top': { get: { operationId: 'list' } } }),
+      'OpenAPI paths must not contain a query string or fragment'
+    ],
+    [
+      'a parameter with empty or non-string style',
+      rawDoc({
+        '/items': {
+          get: {
+            operationId: 'list',
+            parameters: [{ name: 'q', in: 'query', style: '', schema: { type: 'string' } }]
+          }
+        }
+      }),
+      'has invalid style ""'
+    ],
+    [
+      'an invalid regex key in patternProperties',
+      doc({
+        '/items': {
+          post: {
+            operationId: 'create',
+            requestBody: {
+              content: {
+                'application/json': {
+                  schema: { type: 'object', patternProperties: { '[unclosed': { type: 'string' } } }
+                }
+              }
+            }
+          }
+        }
+      }),
+      'Invalid JSON Schema patternProperties regex'
+    ],
+    [
+      'a text/plain body whose primitive union excludes strings',
+      doc({
+        '/note': {
+          post: {
+            operationId: 'note',
+            requestBody: {
+              content: {
+                'text/plain': {
+                  schema: { oneOf: [{ type: 'number' }, { type: 'boolean' }] }
+                }
+              }
+            }
+          }
+        }
+      }),
+      'text/plain request body schema does not accept a string'
     ]
   ])('strictly refuse %s', (_label, document, message) => {
     expect(serving(document)).toThrow(message)
+  })
+
+  it('refuses non-string toolName returns and empty selectRequestBody mediaType', () => {
+    expect(
+      // @ts-expect-error -- Verifies JS callers returning a non-string tool name.
+      serving(STATUS_DOC, { toolName: () => undefined })
+    ).toThrow('a tool name is 1 to 128 of A-Z a-z 0-9 _ - .')
+    const bodyDoc = doc({
+      '/items': {
+        post: {
+          operationId: 'create',
+          requestBody: { content: { 'application/json': { schema: { type: 'object' } } } }
+        }
+      }
+    })
+    expect(serving(bodyDoc, { selectRequestBody: () => ({ mediaType: '', schema: {} }) })).toThrow(
+      'invalid request body media type ""'
+    )
   })
 })
 

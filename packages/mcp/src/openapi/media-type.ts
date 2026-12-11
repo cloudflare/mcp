@@ -1,11 +1,58 @@
 /** RFC 9110 HTTP token characters excluding `*` (so wildcards never match concrete types). */
 const CONCRETE_TOKEN = "[!#$%&'+.^_`|~0-9A-Za-z-]+"
 
+/** Printable ASCII parameter suffix matching what HTTP headers and WHATWG `Blob.type` accept. */
+const MEDIA_TYPE_PARAMS = String.raw`(?: *;[\x20-\x7e]*)?`
+
 /** Matches a concrete `type/subtype` media type (with optional parameters, no `*`). */
-const CONCRETE_MEDIA_TYPE = new RegExp(`^${CONCRETE_TOKEN}/${CONCRETE_TOKEN}(?:\\s*;.*)?$`)
+const CONCRETE_MEDIA_TYPE = new RegExp(`^${CONCRETE_TOKEN}/${CONCRETE_TOKEN}${MEDIA_TYPE_PARAMS}$`)
 
 function escapeRegex(value: string): string {
   return value.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)
+}
+
+/** Escapes `value` for a regex while matching ASCII letters case-insensitively (JSON Schema has no `i` flag). */
+function escapeCaseInsensitive(value: string): string {
+  let out = ''
+  for (const ch of value) {
+    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
+      out += `[${ch.toLowerCase()}${ch.toUpperCase()}]`
+    } else {
+      out += escapeRegex(ch)
+    }
+  }
+  return out
+}
+
+/** Splits `;`-separated media type parameters while ignoring semicolons inside quoted strings. */
+function splitMediaTypeParams(params: string): Array<string> {
+  const parts: Array<string> = []
+  let start = 0
+  let inQuotes = false
+  let escaped = false
+  for (let i = 0; i < params.length; i++) {
+    const ch = params[i]
+    if (escaped) {
+      escaped = false
+      continue
+    }
+    if (inQuotes) {
+      if (ch === '\\') {
+        escaped = true
+      } else if (ch === '"') {
+        inQuotes = false
+      }
+      continue
+    }
+    if (ch === '"') {
+      inQuotes = true
+    } else if (ch === ';') {
+      parts.push(params.slice(start, i))
+      start = i + 1
+    }
+  }
+  parts.push(params.slice(start))
+  return parts
 }
 
 /** Returns a lowercased media type without parameters (for example, `application/json; charset=utf-8` -> `application/json`). */
@@ -20,7 +67,7 @@ export function charsetOf(mediaType: string): string | undefined {
   if (semi === -1) {
     return undefined
   }
-  for (const part of mediaType.slice(semi + 1).split(';')) {
+  for (const part of splitMediaTypeParams(mediaType.slice(semi + 1))) {
     const eq = part.indexOf('=')
     if (eq === -1) {
       continue
@@ -75,14 +122,14 @@ export function parseMediaTypeList(mediaTypes: string): Array<string> {
 export function mediaTypePattern(range: string): string {
   const essence = essenceOf(range)
   if (essence === '*/*') {
-    return `^${CONCRETE_TOKEN}/${CONCRETE_TOKEN}(?:\\s*;.*)?$`
+    return `^${CONCRETE_TOKEN}/${CONCRETE_TOKEN}${MEDIA_TYPE_PARAMS}$`
   }
   const slash = essence.indexOf('/')
   if (slash !== -1 && essence.slice(slash + 1) === '*') {
     const type = essence.slice(0, slash)
-    return `^${escapeRegex(type)}/${CONCRETE_TOKEN}(?:\\s*;.*)?$`
+    return `^${escapeCaseInsensitive(type)}/${CONCRETE_TOKEN}${MEDIA_TYPE_PARAMS}$`
   }
-  return `^${escapeRegex(essence)}(?:\\s*;.*)?$`
+  return `^${escapeCaseInsensitive(essence)}${MEDIA_TYPE_PARAMS}$`
 }
 
 /**

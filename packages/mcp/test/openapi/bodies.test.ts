@@ -354,6 +354,51 @@ describe('URL-encoded form bodies', () => {
     await custom.send('submitForm', { body: { note: null, title: 'hi' } })
     expect(lastCustom().text).toBe('note=&title=hi')
   })
+
+  it('constrains patternProperties form fields with encoding and ignores trailing commas in contentType', async () => {
+    const spec = doc({
+      '/form': {
+        post: {
+          operationId: 'submitPatternForm',
+          requestBody: {
+            required: true,
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: {
+                  type: 'object',
+                  patternProperties: { '^f_': {} },
+                  properties: { payload: {} },
+                  additionalProperties: false
+                },
+                encoding: {
+                  f_filter: { style: 'deepObject', explode: true },
+                  payload: { contentType: 'application/json,' }
+                }
+              }
+            }
+          }
+        }
+      }
+    })
+    const { mcp, requests, lastRequest, clear } = await openApi(spec)
+
+    // Trailing comma in application/json, still encodes null/strings as JSON.
+    await mcp.send('submitPatternForm', {
+      body: { f_filter: { status: 'open' }, payload: null }
+    })
+    expect(lastRequest().text).toBe('f_filter%5Bstatus%5D=open&payload=null')
+
+    // patternProperties field with deepObject encoding still rejects nested objects at schema validation.
+    clear()
+    expect(
+      errorOf(
+        await mcp.call('submitPatternForm', {
+          body: { f_filter: { nested: { bad: true } } }
+        })
+      )
+    ).toMatch(INVALID_TOOL_ARGS)
+    expect(requests).toHaveLength(0)
+  })
 })
 
 describe('multipart bodies', () => {
@@ -634,6 +679,121 @@ describe('text, binary, wildcard, and empty request bodies', () => {
     expect(
       errorOf(await mcp.call('sendAny', { body: { contentType: '*/*', data: base64('x') } }))
     ).toMatch(INVALID_TOOL_ARGS)
+    expect(
+      errorOf(
+        await mcp.call('setAvatar', {
+          body: { contentType: 'image/png; a=\u0000', data: base64('x') }
+        })
+      )
+    ).toMatch(INVALID_TOOL_ARGS)
     expect(requests).toHaveLength(0)
+
+    // Case-insensitive concrete media type passes both JSON Schema pattern and runtime check.
+    await mcp.send('setAvatar', { body: { contentType: 'IMAGE/PNG', data: base64('PNG') } })
+    expect(lastRequest().headers.get('content-type')).toBe('IMAGE/PNG')
+    expect(lastRequest().text).toBe('PNG')
+  })
+
+  it('prefers supported wildcards over unsupported multipart/* media types', async () => {
+    const spec = doc({
+      '/upload': {
+        post: {
+          operationId: 'uploadMixed',
+          requestBody: {
+            required: true,
+            content: {
+              'multipart/related': { schema: { type: 'object' } },
+              'image/*': {}
+            }
+          }
+        }
+      }
+    })
+    const { mcp, lastRequest } = await openApi(spec)
+    await mcp.send('uploadMixed', { body: { contentType: 'image/webp', data: base64('WEBP') } })
+    expect(lastRequest().headers.get('content-type')).toBe('image/webp')
+    expect(lastRequest().text).toBe('WEBP')
+  })
+
+  it('handles multipart mixed file/non-file unions, nullable file arrays, allOf file refs, and null non-file parts', async () => {
+    const spec = doc(
+      {
+        '/profile': {
+          post: {
+            operationId: 'updateProfile',
+            requestBody: {
+              required: true,
+              content: {
+                'multipart/form-data': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      avatar: {
+                        anyOf: [
+                          { type: 'string', format: 'binary' },
+                          { type: 'string', format: 'uri' }
+                        ]
+                      },
+                      attachments: {
+                        type: ['array', 'null'],
+                        items: { type: 'string', format: 'binary' }
+                      },
+                      wrapped: {
+                        allOf: [{ $ref: '#/components/schemas/BinFile' }],
+                        description: 'Wrapped binary file'
+                      },
+                      note: { type: ['string', 'null'] },
+                      meta: { type: ['object', 'null'] }
+                    }
+                  },
+                  encoding: {
+                    meta: { contentType: 'application/json' }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        components: {
+          schemas: {
+            BinFile: { type: 'string', format: 'binary' }
+          }
+        }
+      }
+    )
+    const { mcp, lastRequest } = await openApi(spec)
+
+    // Non-file branch of mixed union + nullable file array + allOf file + null non-file parts.
+    await mcp.send('updateProfile', {
+      body: {
+        avatar: 'https://cdn.example/a.png',
+        attachments: [{ data: base64('att1'), filename: 'a.bin' }],
+        wrapped: { data: base64('wrap'), filename: 'w.bin' },
+        note: null,
+        meta: null
+      }
+    })
+    let form = await lastRequest().formData()
+    expect(form.get('avatar')).toBe('https://cdn.example/a.png')
+    expect(await fileOf(form.get('attachments')).text()).toBe('att1')
+    expect(await fileOf(form.get('wrapped')).text()).toBe('wrap')
+    expect(form.get('note')).toBeNull()
+    expect(await fileOf(form.get('meta')).text()).toBe('null')
+
+    // File branch of mixed union + null file array.
+    await mcp.send('updateProfile', {
+      body: {
+        avatar: { data: base64('img'), filename: 'me.png', contentType: 'image/png' },
+        attachments: null
+      }
+    })
+    form = await lastRequest().formData()
+    const avatarFile = fileOf(form.get('avatar'))
+    expect(avatarFile.name).toBe('me.png')
+    expect(avatarFile.type).toBe('image/png')
+    expect(await avatarFile.text()).toBe('img')
+    expect(form.get('attachments')).toBeNull()
   })
 })

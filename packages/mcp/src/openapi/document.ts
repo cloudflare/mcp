@@ -66,7 +66,11 @@ export function loadDocument(input: string | object): JsonObject {
   }
   // `upgrade` preserves 3.2 documents even though its type signature says 3.1.
   const { specification } = upgrade(parsed)
-  if (!isObject(specification) || typeof specification.openapi !== 'string') {
+  if (
+    !isObject(specification) ||
+    typeof specification.openapi !== 'string' ||
+    !/^3\.[12]\.\d+(?:[-+].*)?$/.test(specification.openapi)
+  ) {
     throw new Error('Not an OpenAPI document: no supported `openapi` or `swagger` version')
   }
   return specification
