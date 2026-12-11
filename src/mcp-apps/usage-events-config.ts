@@ -16,7 +16,7 @@ import type { UsageEventsTag } from './app-shell/usage-event-fields'
  * events" in `docs/mcp-apps.md`.
  */
 const UsageEventsEnv = z.object({
-  /** The MCP Apps server source's key in Sparrow (cloudflare/onb/workers). */
+  /** The MCP Apps server source's key in Sparrow. */
   SPARROW_SOURCE_KEY: z.string().min(1),
   /** `https://staging.sparrow.cloudflare.com` or `https://sparrow.cloudflare.com`. */
   SPARROW_API_URL: z.url(),
