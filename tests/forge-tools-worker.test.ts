@@ -1,4 +1,5 @@
 import { env, exports } from 'cloudflare:workers'
+import { fromJsonSchema } from '@modelcontextprotocol/server'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { operation, tools as generatedTools } from '../src/generated/forge-mcp'
@@ -33,6 +34,7 @@ const FORGE_URL = `${MCP_URL}?codemode=false`
 type ListedTool = {
   name: string
   inputSchema: { properties?: Record<string, unknown>; required?: string[] }
+  outputSchema?: Record<string, unknown>
   [key: string]: unknown
 }
 
@@ -488,6 +490,22 @@ describe('generated direct tools (?codemode=false)', () => {
     })
   })
 
+  describe('Analytics SQL', () => {
+    it('advertises query POSTs as read-only', async () => {
+      const tools = await listForgeTools(ACCOUNT_TOKEN)
+      expect(
+        tools.find((tool) => tool.name === 'analytics_sql_accounts_post')?.annotations
+      ).toMatchObject({ readOnlyHint: true, idempotentHint: true })
+    })
+
+    it('lists no account-less SQL tools', async () => {
+      const names = (await listForgeTools(ACCOUNT_TOKEN)).map((tool) => tool.name)
+      for (const name of ['analytics_sql_get', 'sql_query', 'sql_datasets']) {
+        expect(names).not.toContain(name)
+      }
+    })
+  })
+
   it('reports an unknown tool', async () => {
     const result = await callForgeTool(ACCOUNT_TOKEN, 'nope', {})
 
@@ -624,6 +642,21 @@ describe('generated direct tools (?codemode=false)', () => {
         expect(JSON.parse(toolText(result))).toEqual(subdomain)
         const tool = generatedTools.find((t) => t.name === 'workers_subdomains_get')!
         expect(JSON.stringify(tool.outputSchema)).toContain('"result"')
+      })
+
+      it('lists a SQL output schema that accepts overlapping result shapes', async () => {
+        const schema = (await listModern(OUTPUT_URL)).find(
+          (tool) => tool.name === 'analytics_sql_accounts_post'
+        )?.outputSchema
+        if (!schema) throw new Error('SQL output schema not listed')
+        // Matches both the { data, rows } and the statistics variant, which a strict oneOf refuses.
+        const rows = {
+          data: [{ requests: 42 }],
+          rows: 1,
+          statistics: { elapsed_ms: 1, rows_read: 42, bytes_read: 128 }
+        }
+        const validated = await fromJsonSchema(schema)['~standard'].validate(rows)
+        expect(validated.issues).toBeUndefined()
       })
 
       it('leaves structuredContent out of an error', async () => {

@@ -4,15 +4,17 @@
 import { OPERATION, type Tool, encodePath } from "../../../../_/tool.js";
 import {
   analytics$$sql_ApiErrorResponse,
+  analytics$$sql_GatewayApiErrorResponse,
+} from "../outputs.js";
+import {
   analytics$$sql_Attribute,
   analytics$$sql_CustomAttribute,
   analytics$$sql_DatasetAvailability,
-  analytics$$sql_GatewayApiErrorResponse,
   analytics$$sql_IntrospectionColumn,
   analytics$$sql_IntrospectionDataset,
   analytics$$sql_IntrospectionDatasetKind,
   analytics$$sql_IntrospectionResponse,
-} from "../../../../outputs.js";
+} from "./outputs.js";
 
 /**
  * The tools of `analytics.sql.accounts.introspection`.

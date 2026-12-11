@@ -63,6 +63,13 @@ beforeEach(async () => {
           'x-api-token-group': ['API Tokens Write', 'API Tokens Read'],
           parameters: [{ name: 'account_id', in: 'path', required: true }]
         }
+      },
+      '/accounts/{account_id}/analytics/sql': {
+        post: {
+          summary: 'Query Analytics SQL for an account',
+          'x-api-token-group': ['Account Analytics Read'],
+          parameters: [{ name: 'account_id', in: 'path', required: true }]
+        }
       }
     },
     ['dns']
@@ -225,6 +232,55 @@ describe('execute explains a refused request', () => {
     expect(text).toContain(`GET ${DNS_PATH} returned HTTP 404.`)
     expect(text).toContain('"code": 7003')
     expect(text).not.toContain('permission')
+  })
+})
+
+describe('execute replays Analytics SQL reads after OAuth step-up', () => {
+  it.each([
+    [`/accounts/${ACCOUNT_ID}/analytics/sql`, true],
+    [`/accounts/${ACCOUNT_ID}/analytics/sql/other`, false]
+  ] as const)('classifies a successful POST to %s for replay', async (path, replaySafe) => {
+    const token = await connectWithOAuth(['user:read', 'account:read', 'account-analytics.read'])
+    const query = {
+      query:
+        "SELECT COUNT(*) AS requests FROM events.httpRequests WHERE edgeResponseStatus = $status AND timestamp >= NOW() - INTERVAL '1' HOUR",
+      params: { status: 404 }
+    }
+    const sent: unknown[] = []
+    server.use(
+      http.post(`${API_BASE}${path}`, async ({ request }) => {
+        sent.push(await request.json())
+        return HttpResponse.json({ data: [{ requests: 42 }], rows: 1 })
+      })
+    )
+    refuseDnsRecords()
+
+    const code = `async () => {
+      const rows = await cloudflare.request({ method: 'POST', path: ${JSON.stringify(path)}, body: ${JSON.stringify(query)} });
+      if (rows.data[0].requests !== 42) throw new Error('Wrong SQL result');
+      return (${GET_DNS})();
+    }`
+    const body = await parseMcpResult(
+      await exports.default.fetch(
+        modernMcpRequest(
+          token,
+          'tools/call',
+          { name: 'execute', arguments: { code } },
+          {
+            url: `${MCP_URL}?scopeChallenge=tool`
+          }
+        )
+      )
+    )
+
+    expect(sent).toEqual([query])
+    expect(toolText(body)).toContain(`GET ${DNS_PATH} returned HTTP 403.`)
+    if (replaySafe) {
+      expect(body.result?._meta?.['mcp/www_authenticate']).toHaveLength(1)
+    } else {
+      expect(body.result?._meta).not.toHaveProperty('mcp/www_authenticate')
+      expect(toolText(body)).toContain('not offered for an automatic retry')
+    }
   })
 })
 

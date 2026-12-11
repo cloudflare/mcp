@@ -186,6 +186,28 @@ In Code Mode, mint the upload JWT with the MCP connection's credentials, then pa
 
 The proxy does not substitute the MCP credential for a missing or unusable upload JWT, follow upload redirects, or retry ambiguous network failures. Cloudflare validates the JWT and its upload scope. An upload authentication error does not prompt an MCP OAuth reconnect; use a fresh JWT for the intended project or Worker instead. Do not return JWTs in tool output or logs.
 
+### Analytics SQL API
+
+Use the [Analytics SQL API](https://developers.cloudflare.com/analytics/sql-api/) to run read-only `SELECT` queries. Queries are scoped to the account in the path, so they need no `accountTag` predicate; the API marks these routes alpha. In Code Mode, discover datasets and columns with `GET /accounts/{account_id}/analytics/sql/introspection` (`dataset_name`, `include_columns`), then send a JSON query with `POST /accounts/{account_id}/analytics/sql`:
+
+```javascript
+execute({
+  code: `async () => cloudflare.request({
+    method: "POST",
+    path: \`/accounts/\${accountId}/analytics/sql\`,
+    body: {
+      query: "SELECT COUNT(*) AS requests FROM events.httpRequests WHERE edgeResponseStatus = $status AND timestamp >= NOW() - INTERVAL '1' HOUR",
+      params: { status: 404 }
+    }
+  })`,
+  account_id: "your-account-id",
+});
+```
+
+For a GET, or a raw `text/plain` POST, bind placeholders with `param_<name>` or `param_<n>` entries in the request's `query` option, for example `query: { query: "SELECT … WHERE edgeResponseStatus = $status", param_status: 404 }`; JSON bodies use `params` instead.
+
+In direct mode, use `analytics_sql_accounts_introspection_get`, `analytics_sql_accounts_post` and `analytics_sql_accounts_get`. Each fills in the session's account when it has exactly one. In direct mode, bind placeholders with a JSON `analytics_sql_accounts_post` body, `{ query, params }`. Queries and dataset discovery require **Account Analytics Read**; individual datasets or fields may require additional permissions.
+
 ### GraphQL Analytics API
 
 The server automatically detects and handles Cloudflare's GraphQL Analytics API endpoints. GraphQL queries work seamlessly through the same `execute` tool:
