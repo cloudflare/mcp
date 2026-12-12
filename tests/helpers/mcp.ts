@@ -8,7 +8,11 @@ export const MODERN_MCP_VERSION = '2026-07-28'
 export interface McpToolResult {
   result?: {
     resultType?: string
-    inputRequests?: Record<string, { method: string; params: { message: string } }>
+    inputRequests?: Record<
+      string,
+      { method: string; params: { message: string; requestedSchema?: unknown } }
+    >
+    requestState?: string
     supportedVersions?: string[]
     _meta?: Record<string, unknown>
     content?: Array<{ type: string; text: string }>

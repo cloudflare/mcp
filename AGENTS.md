@@ -57,6 +57,7 @@ cloudflare-mcp/
 │   ├── rate-limit.ts              # The API's rate limits: reads them from responses, holds requests back, hints
 │   ├── scope-challenge.ts         # Per-request insufficient_scope step-up challenge
 │   ├── policy-guards.ts           # Requests that are never sent: spending money, media generation
+│   ├── ask-user.ts                # canAskUser(), and the signed requestState that carries answers into a later round of a call
 │   ├── charge-confirmation.ts     # Asks the user to confirm an account subscription before it is created
 │   ├── clients.ts                 # Known MCP clients that deviate from the spec, and their behavior
 │   ├── generated/spec/            # The pinned spec's artifacts as text modules, written with the tools; never edit by hand
@@ -65,6 +66,7 @@ cloudflare-mcp/
 │   ├── auth/
 │   │   ├── types.ts               # Auth props schemas (Zod discriminated union)
 │   │   ├── api-token-mode.ts      # Prefix classification & external resolver
+│   │   ├── account-choice.ts      # Asks the user which account a call runs on, when the session has several
 │   │   ├── cloudflare-identity.ts # Owner-aware Cloudflare API identity probes
 │   │   ├── cloudflare-auth.ts     # PKCE & OAuth utilities
 │   │   ├── oauth-handler.ts       # OAuth authorization flow
@@ -189,6 +191,15 @@ The core innovation: instead of 2,500 MCP tools (~244K tokens), two tools handle
 ### Asset upload tokens
 
 `GlobalOutbound` checks the configured API origin and base path before selecting credentials for any `execute` request. The four asset upload POSTs (`/pages/assets/check-missing`, `/pages/assets/upload`, `/pages/assets/upsert-hashes`, `/accounts/{account_id}/workers/assets/upload`) require the upload JWT rather than the MCP session token. `src/asset-upload-token.ts` checks shape and expiry; the upload API owns signature and upload-scope validation. The proxy rejects missing or unusable JWTs without sending the request, does not follow redirects or retry network failures, and skips MCP scope refusal review for these requests. All other requests keep session authentication and policy checks.
+
+### Asking the user
+
+The server asks the user a question only as an MCP multi-round-trip (MRTR) elicitation: an `input_required` result the client shows, then retries the same call with the answer in `inputResponses`. It needs no session, KV or Durable Object. `canAskUser` (`src/ask-user.ts`) is true only for a 2026-07-28 request whose envelope declares form elicitation (`elicitation: {}` counts); every other client, 2025-era requests included, keeps the error or block each question replaces. Two questions exist, and a call can ask both:
+
+- **Subscription confirmation** (`src/charge-confirmation.ts`): creating an account subscription is the one request that spends money and is still sent, so the user confirms it first (Software Directory Policy §4.A). The question states the price from the rate plan catalog, and its key holds the account, rate plan and a digest of the request body, so an answer confirms only the exact subscription shown. `execute` learns of the subscription from the sandbox and asks only if every request so far was a read; otherwise it says it did not rerun the program.
+- **Account choice** (`src/auth/account-choice.ts`): a call that needs an account, with none passed and several in the session, asks the user to pick one (key `account`, a titled single select of `name (id)` over the session's accounts) instead of failing with `needs_account`. `askForAccount` returns `undefined`, and the error stays, for a client that can't be asked, an account list that isn't known (`knownAccounts`: omitted as too long, or a legacy list probably cut at the first page) and a session with one account. The answer is untrusted: `accountChoice` counts an accepted answer only if it names an account the question offered; decline and cancel are a declined pick (the call sends nothing and says so, with metrics kind `needs_account`), and anything else is read as unasked. The direct tools (`callGeneratedTool`, which also serves App views) plan with the chosen account as the session's. `execute` learns it needs an account only by running: code that reads `accountId` with none resolved throws, and when every request it sent was a read the tool asks and the retry reruns the code with the answer as `accountId`. A run that had already changed something is not rerun, and the error says to pass `account_id`. An explicit `account_id` argument is never asked about.
+
+A call that asks the account and then the subscription must not ask the account again. The account round's answer comes back only in that round's retry, so the subscription question carries it in `requestState` (`carryAccount`, `mintCarriedAnswers`): an HMAC-signed, not encrypted, `{ subject, tool, accountId }` from `createRequestStateCodec` keyed by `MCP_COOKIE_ENCRYPTION_KEY`, valid ten minutes. `createServer` gives `McpServer` its `requestState.verify`, so the SDK rejects a tampered or expired one with `-32602` before any handler runs. `carriedAnswers` also ignores state minted for another credential subject (`credentialSubject`) or another tool, so it can't move an account between users or tools. The state holds no secret and nothing is kept on the server.
 
 ### Threshold alert Apps
 

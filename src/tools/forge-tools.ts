@@ -18,6 +18,13 @@ import {
   missingAccountMessage,
   unknownAccountHint
 } from '../auth/account-access'
+import {
+  ACCOUNT_DECLINED_HINT,
+  accountChoice,
+  askForAccount,
+  carryAccount
+} from '../auth/account-choice'
+import type { AccountChoice } from '../auth/account-choice'
 import { recordToolCall, toolCallClient } from '../metrics'
 import type { RequestClient } from '../metrics'
 import { apiRequestRow, outcomeOf, recordApiRequest, startApiRun } from '../api-requests'
@@ -51,7 +58,8 @@ import type { ScopeChallenge } from '../scope-challenge'
 import type { CallPlan } from '../forge-tools/plan'
 import { FORGE_ACCOUNT_DISCOVERY_GUIDANCE, PERMISSIONS_EXTENSION } from '../forge-tools/policy'
 import { policyRefusalHint, subscriptionCreate } from '../policy-guards'
-import { DECLINED_HINT, askToConfirm, canConfirm, confirmationOf } from '../charge-confirmation'
+import { canAskUser } from '../ask-user'
+import { DECLINED_HINT, askToConfirm, confirmationOf } from '../charge-confirmation'
 
 /** The generated tools an App's view writes with, which are never resent after a network error. */
 const APP_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set(
@@ -88,9 +96,11 @@ function forgeTools() {
  * for the tools; `tools/call` asks it for the request a call makes, then sends
  * that request with the session's token, which never leaves this Worker. A
  * refused call is explained, and asks for a step-up when a missing OAuth scope
- * would let it through, as the other direct tools do. A call that creates an
- * account subscription asks the user to confirm it first, when the client can
- * ask (`src/charge-confirmation.ts`).
+ * would let it through, as the other direct tools do. A call that needs an
+ * account none was passed for asks the user to choose one of the session's, and
+ * one that creates an account subscription asks the user to confirm it first,
+ * when the client can ask (`src/auth/account-choice.ts`,
+ * `src/charge-confirmation.ts`).
  *
  * With `outputSchema` (`&experimentalOutputSchema=true`), a 2026-07-28 request
  * lists each tool with its generated output schema, and a successful call
@@ -192,12 +202,14 @@ export async function callGeneratedTool(
     answers?: ReadonlyArray<ReadPost>
   }
 ): Promise<CallToolResult | InputRequiredResult> {
-  const sessionAccountId = autoResolvedAccountId(props)
+  const choice = accountChoice(ctx, props, name)
+  const sessionAccountId =
+    choice.kind === 'chosen' ? choice.accountId : autoResolvedAccountId(props)
   const plan = await forgeTools().plan(name, args, {
     baseUrl: env.CLOUDFLARE_API_BASE,
     ...(sessionAccountId && { sessionAccountId })
   })
-  return callForgeTool(name, plan, props, formatResult, ctx, options)
+  return callForgeTool(name, plan, props, formatResult, ctx, { ...options, choice })
 }
 
 /**
@@ -301,12 +313,14 @@ async function callForgeTool(
     run,
     maxBytes,
     bodyAsStructuredContent,
-    answers
+    answers,
+    choice
   }: {
     connection: Connection
     scopeChallenge: ScopeChallenge
     structured: boolean
     run: ApiRun | undefined
+    choice: AccountChoice
     /** The most of the response read; past it the call is an error. An App's own tools cap it (MAX_READ_BYTES). */
     maxBytes?: number
     /**
@@ -323,22 +337,25 @@ async function callForgeTool(
       return toolError(`Tool ${name} not found`, 'unknown_tool')
     case 'invalid':
       return notSentError(plan.message, 'invalid_arguments')
-    case 'needs_account':
-      return notSentError(
-        missingAccountMessage(props, FORGE_ACCOUNT_DISCOVERY_GUIDANCE, plan.argument),
-        'needs_account'
-      )
+    case 'needs_account': {
+      const missing = missingAccountMessage(props, FORGE_ACCOUNT_DISCOVERY_GUIDANCE, plan.argument)
+      if (choice.kind === 'declined') {
+        return notSentError(`${missing}\n\n${ACCOUNT_DECLINED_HINT}`, 'needs_account')
+      }
+      const asked = await askForAccount(ctx, props, `Which Cloudflare account should ${name} use?`)
+      return asked ?? notSentError(missing, 'needs_account')
+    }
     case 'request':
       break
   }
 
   const request = new Request(plan.url, { method: plan.method, body: plan.body })
   // Creating a subscription spends money: the user confirms it, or it isn't sent.
-  const subscription = canConfirm(ctx) ? await subscriptionCreate(request) : undefined
+  const subscription = canAskUser(ctx) ? await subscriptionCreate(request) : undefined
   if (subscription) {
     const confirmation = confirmationOf(ctx, subscription)
     if (confirmation === 'unasked') {
-      return await askToConfirm(subscription)
+      return await askToConfirm(subscription, await carryAccount(choice, props, name))
     }
     if (confirmation === 'declined') {
       return notSentError(DECLINED_HINT, 'declined')

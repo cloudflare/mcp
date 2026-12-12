@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { withCachedJsonSchema } from '../lib/isolate-json-schema'
 import { env, exports, WorkerEntrypoint } from 'cloudflare:workers'
-import type { McpServer } from '@modelcontextprotocol/server'
+import type { InputRequiredResult, McpServer, ServerContext } from '@modelcontextprotocol/server'
 import { CLOUDFLARE_TYPES } from '../constants'
 import { formatterFor, TRUNCATE_ARGUMENT_DESCRIPTION } from '../truncate'
 import { fetchWithRetry } from '../utils/fetch-retry'
@@ -14,6 +14,14 @@ import {
   unknownAccountHint,
   unknownPathAccountHint
 } from '../auth/account-access'
+import {
+  ACCOUNT_DECLINED_HINT,
+  UNSAFE_TO_ASK_ACCOUNT,
+  accountChoice,
+  askForAccount,
+  carryAccount
+} from '../auth/account-choice'
+import type { AccountChoice } from '../auth/account-choice'
 import type { AuthProps } from '../auth/types'
 import type { Connection } from '../api-permissions'
 import {
@@ -32,13 +40,13 @@ import {
 import { policyRefusalHint, sameSubscription, subscriptionCreate } from '../policy-guards'
 import type { SubscriptionKey } from '../policy-guards'
 import { assetUploadAuthorization } from '../asset-upload-token'
+import { canAskUser } from '../ask-user'
 import {
   DECLINED_HINT,
   NEEDS_CONFIRMATION_HEADER,
   UNSAFE_TO_CONFIRM,
   answeredSubscription,
   askToConfirm,
-  canConfirm,
   reportSubscription,
   reportedSubscription
 } from '../charge-confirmation'
@@ -816,6 +824,38 @@ const ACCOUNT_ID_PARAM_DESCRIPTION =
   'Cloudflare account ID to run against. Optional when the session is authorized for exactly one account, and for account-independent calls such as GET /accounts.'
 
 // Built once per isolate rather than for every request's server.
+/**
+ * What `execute` answers when its code read `accountId` with none resolved:
+ * the account question, whose answer reruns the code, or the failure saying
+ * why it wasn't asked. `undefined` leaves the failure as it is, for a client
+ * that can't be asked.
+ */
+async function answerNeedsAccount(
+  ctx: ServerContext,
+  props: AuthProps,
+  choice: AccountChoice,
+  execution: { replaySafe: boolean },
+  failure: ReturnType<typeof formatError>
+): Promise<ReturnType<typeof formatError> | InputRequiredResult | undefined> {
+  if (choice.kind === 'declined') {
+    failure.content[0].text += `\n\n${ACCOUNT_DECLINED_HINT}`
+    return failure
+  }
+  const asked = await askForAccount(
+    ctx,
+    props,
+    'Which Cloudflare account should this code run against?'
+  )
+  if (!asked) {
+    return undefined
+  }
+  if (execution.replaySafe) {
+    return asked
+  }
+  failure.content[0].text += `\n\n${UNSAFE_TO_ASK_ACCOUNT}`
+  return failure
+}
+
 const ExecuteInputSchema = withCachedJsonSchema(
   z.object({
     code: z.string().describe('JavaScript async arrow function to execute'),
@@ -831,7 +871,10 @@ const ExecuteInputSchema = withCachedJsonSchema(
  * The metadata is identical for every token (see `EXECUTE_TOOL_DESCRIPTION`);
  * only the handler looks at the session. An explicit `account_id` wins,
  * otherwise the account is auto-resolved for account tokens and single-account
- * user tokens. An account token given another account's id is rejected by the
+ * user tokens. When code reads `accountId` with none resolved, a client that
+ * can be asked is asked to choose one of the session's accounts, and the code
+ * reruns with the answer, unless it already changed something
+ * (`src/auth/account-choice.ts`). An account token given another account's id is rejected by the
  * Cloudflare API, the same as any other account it can't access.
  *
  * The result is capped unless the call's `truncate` argument, or the
@@ -869,10 +912,15 @@ export function registerExecuteTool(
         }
         const confirmed = answered?.confirmation === 'confirmed' ? answered.subscription : undefined
 
+        const choice: AccountChoice = account_id
+          ? { kind: 'unasked' }
+          : accountChoice(ctx, props, 'execute')
+
         // Undefined accountId lets account-independent requests such as
-        // GET /accounts run before the caller has selected an account; any
-        // code that reads `accountId` then fails fast with a clear message.
-        const effectiveAccountId = account_id || autoResolvedAccountId(props)
+        // GET /accounts run before the caller has selected an account; code
+        // that reads `accountId` then fails, and `answerNeedsAccount` asks.
+        const effectiveAccountId =
+          account_id || (choice.kind === 'chosen' ? choice.accountId : autoResolvedAccountId(props))
 
         const execution = await runExecute(
           code,
@@ -884,7 +932,7 @@ export function registerExecuteTool(
           confirmed
         )
         const caughtSubscription =
-          execution.ok && canConfirm(ctx)
+          execution.ok && canAskUser(ctx)
             ? await reportedSubscription(execution.needsConfirmation)
             : undefined
         if (
@@ -892,7 +940,10 @@ export function registerExecuteTool(
           execution.replaySafe &&
           !sameSubscription(caughtSubscription, confirmed)
         ) {
-          return await askToConfirm(caughtSubscription)
+          return await askToConfirm(
+            caughtSubscription,
+            await carryAccount(choice, props, 'execute')
+          )
         }
         if (execution.ok) {
           const text = formatterFor(truncate, truncateByDefault)(execution.result)
@@ -901,6 +952,12 @@ export function registerExecuteTool(
 
         const kind = executionErrorKind(execution, connection)
         const failure = formatError(execution.message, kind, execution.apiStatus)
+        if (execution.needsAccount && !effectiveAccountId) {
+          const answered = await answerNeedsAccount(ctx, props, choice, execution, failure)
+          if (answered) {
+            return answered
+          }
+        }
         const pathAccount = account_id ? undefined : refusedAccountId(execution.message)
         const hint = account_id
           ? unknownAccountHint(props, account_id)
@@ -911,12 +968,12 @@ export function registerExecuteTool(
           failure.content[0].text += `\n\n${hint}`
         }
         // Creating a subscription spends money: ask the user, then rerun with their answer.
-        const subscription = canConfirm(ctx)
+        const subscription = canAskUser(ctx)
           ? await reportedSubscription(execution.needsConfirmation)
           : undefined
         if (subscription && !sameSubscription(subscription, confirmed)) {
           if (execution.replaySafe) {
-            return await askToConfirm(subscription)
+            return await askToConfirm(subscription, await carryAccount(choice, props, 'execute'))
           }
           failure.content[0].text += `\n\n${UNSAFE_TO_CONFIRM}`
           return failure
