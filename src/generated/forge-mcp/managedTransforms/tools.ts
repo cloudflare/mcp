@@ -80,7 +80,6 @@ export const tools: readonly Tool[] = [
           "Zone WAF Write",
           "Account WAF Write",
           "Account Rulesets Write",
-          "Logs Write",
           "Logs Write"
         ],
         "x-cfPlanAvailability": {
@@ -263,8 +262,6 @@ export const tools: readonly Tool[] = [
           "Account WAF Read",
           "Account Rulesets Read",
           "Account Rulesets Write",
-          "Logs Write",
-          "Logs Read",
           "Logs Write",
           "Logs Read"
         ],
@@ -482,7 +479,6 @@ export const tools: readonly Tool[] = [
           "Zone WAF Write",
           "Account WAF Write",
           "Account Rulesets Write",
-          "Logs Write",
           "Logs Write"
         ],
         "x-cfPlanAvailability": {

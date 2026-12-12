@@ -184,7 +184,7 @@ export const tools: readonly Tool[] = [
     },
   },
   {
-    name: "firewall_payloadLogging_update",
+    name: "firewall_payloadLogging_replace",
     title: "Set the payload logging key",
     description: "Creates or replaces the public key that payload logging uses to encrypt matched payloads for the account or zone. It applies to every zone in the account or zone that has no zone key. Requires a plan that includes payload logging (Enterprise); otherwise it returns 403.\n\nThis method is beta.\n\nPUT /{account_or_zone}/{account_or_zone_id}/firewall/payload_logging/key",
     inputSchema: {

@@ -116,7 +116,7 @@ export const tools: readonly Tool[] = [
     },
   },
   {
-    name: "r2_buckets_localUploads_update",
+    name: "r2_buckets_localUploads_replace",
     title: "Set Local Uploads Configuration",
     description: "Enables or disables Local Uploads for an R2 bucket in the default jurisdiction. When enabled, object data is written near the client before being asynchronously copied to the bucket's primary region. Disabling Local Uploads allows existing replication to finish.\n\nThis method is beta.\n\nPUT /accounts/{account_id}/r2/buckets/{bucket_name}/local-uploads",
     inputSchema: {

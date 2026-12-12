@@ -501,7 +501,7 @@ export const tools: readonly Tool[] = [
     },
   },
   {
-    name: "queues_consumers_update",
+    name: "queues_consumers_replace",
     title: "Update Queue Consumer",
     description: "Replaces a Queue consumer, or creates it if it does not exist.\n\nPUT /accounts/{account_id}/queues/{queue_id}/consumers/{consumer_id}",
     inputSchema: {

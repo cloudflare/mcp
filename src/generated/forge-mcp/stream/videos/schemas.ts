@@ -62,8 +62,15 @@ export const stream_videoClipStandard: JSONObject = {
     },
     "scheduledDeletion": {
       "description": "Indicates the date and time at which the video will be deleted. Omit the field to indicate no change, or include with a `null` value to remove an existing scheduled deletion. If specified, must be at least 30 days from upload time.",
-      "format": "date-time",
-      "type": "string"
+      "oneOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "startTimeSeconds": {
       "description": "Specifies the start time for the video clip in seconds.",
@@ -132,8 +139,15 @@ export const stream_video_copy_request: JSONObject = {
     },
     "scheduledDeletion": {
       "description": "Indicates the date and time at which the video will be deleted. Omit the field to indicate no change, or include with a `null` value to remove an existing scheduled deletion. If specified, must be at least 30 days from upload time.",
-      "format": "date-time",
-      "type": "string"
+      "oneOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "thumbnailTimestampPct": {
       "default": 0,
@@ -225,8 +239,15 @@ export const stream_video_update: JSONObject = {
     },
     "scheduledDeletion": {
       "description": "Indicates the date and time at which the video will be deleted. Omit the field to indicate no change, or include with a `null` value to remove an existing scheduled deletion. If specified, must be at least 30 days from upload time.",
-      "format": "date-time",
-      "type": "string"
+      "oneOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "thumbnailTimestampPct": {
       "default": 0,

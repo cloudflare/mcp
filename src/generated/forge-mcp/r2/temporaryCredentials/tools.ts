@@ -18,12 +18,30 @@ export const tools: readonly Tool[] = [
   {
     name: "r2_temporaryCredentials_create",
     title: "Create Temporary Access Credentials",
-    description: "Creates temporary access credentials on a bucket that can be optionally scoped to prefixes or objects. The credentials grant either a permission level or an explicit list of S3 actions.\n\nPOST /accounts/{account_id}/r2/temp-access-credentials",
+    description: "Creates temporary access credentials on a bucket that can be optionally scoped to prefixes or objects. The credentials grant either a permission level or an explicit list of S3 actions. Set `cf-r2-jurisdiction` to the bucket's jurisdiction; without the header the default jurisdiction is used. Credentials created for a non-default jurisdiction only work on that jurisdiction's S3 endpoint.\n\nPOST /accounts/{account_id}/r2/temp-access-credentials",
     inputSchema: {
       type: "object",
       properties: {
         "body": {
           "$ref": "#/$defs/r2_temp_access_creds_request"
+        },
+        "headers": {
+          "additionalProperties": false,
+          "properties": {
+            "cf-r2-jurisdiction": {
+              "default": "default",
+              "description": "Jurisdiction where objects in this bucket are guaranteed to be stored.",
+              "enum": [
+                "default",
+                "eu",
+                "us",
+                "fedramp",
+                "fedramp-high"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
         },
         "path": {
           "additionalProperties": false,
@@ -80,6 +98,7 @@ export const tools: readonly Tool[] = [
       method: "POST",
       path: "/accounts/{account_id}/r2/temp-access-credentials",
       pathOf: encodePath`/accounts/${"account_id"}/r2/temp-access-credentials`,
+      headers: ["cf-r2-jurisdiction"],
       body: { mediaTypes: ["application/json"] },
       responses: {
         schemas: {

@@ -281,6 +281,139 @@ export const tools: readonly Tool[] = [
     },
   },
   {
+    name: "r2_buckets_domains_custom_edit",
+    title: "Configure Custom Domain Settings",
+    description: "Edit the configuration for a custom domain on an existing R2 bucket.\n\nPUT /accounts/{account_id}/r2/buckets/{bucket_name}/domains/custom/{domain}",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "body": {
+          "$ref": "#/$defs/r2_edit_custom_domain_request"
+        },
+        "headers": {
+          "additionalProperties": false,
+          "properties": {
+            "cf-r2-jurisdiction": {
+              "default": "default",
+              "description": "Jurisdiction where objects in this bucket are guaranteed to be stored.",
+              "enum": [
+                "default",
+                "eu",
+                "us",
+                "fedramp",
+                "fedramp-high"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Cloudflare account ID that owns the R2 resource.",
+              "type": "string"
+            },
+            "bucket_name": {
+              "description": "Name of the bucket.",
+              "type": "string"
+            },
+            "domain": {
+              "description": "Name of the custom domain.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "bucket_name",
+            "domain"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path",
+        "body"
+      ],
+      additionalProperties: false,
+      $defs: {
+        "r2_edit_custom_domain_request": r2_edit_custom_domain_request,
+      },
+    },
+    outputSchema: {
+      "allOf": [
+        {
+          "$ref": "#/$defs/r2_v4_response"
+        },
+        {
+          "properties": {
+            "result": {
+              "$ref": "#/$defs/r2_edit_custom_domain_response"
+            }
+          },
+          "type": "object"
+        }
+      ],
+      $defs: {
+        "r2_edit_custom_domain_response": r2_edit_custom_domain_response,
+        "r2_errors": r2_errors,
+        "r2_messages": r2_messages,
+        "r2_v4_response": r2_v4_response,
+      },
+    },
+    annotations: {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Configure Custom Domain Settings"
+    },
+    [OPERATION]: {
+      method: "PUT",
+      path: "/accounts/{account_id}/r2/buckets/{bucket_name}/domains/custom/{domain}",
+      pathOf: encodePath`/accounts/${"account_id"}/r2/buckets/${"bucket_name"}/domains/custom/${"domain"}`,
+      headers: ["cf-r2-jurisdiction"],
+      body: { mediaTypes: ["application/json"] },
+      extensions: {
+        "x-cfPermissionsRequired": {
+          "enum": [
+            "com.cloudflare.edge.r2.bucket.write"
+          ]
+        }
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/r2_v4_response"
+              },
+              {
+                "properties": {
+                  "result": {
+                    "$ref": "#/$defs/r2_edit_custom_domain_response"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "4XX": {
+            "$ref": "#/$defs/r2_v4_response_failure"
+          }
+        },
+        $defs: {
+          "r2_edit_custom_domain_response": r2_edit_custom_domain_response,
+          "r2_errors": r2_errors,
+          "r2_messages": r2_messages,
+          "r2_v4_response": r2_v4_response,
+          "r2_v4_response_failure": r2_v4_response_failure,
+        },
+      },
+    },
+  },
+  {
     name: "r2_buckets_domains_custom_get",
     title: "Get Custom Domain Settings",
     description: "Get the configuration for a custom domain on an existing R2 bucket.\n\nGET /accounts/{account_id}/r2/buckets/{bucket_name}/domains/custom/{domain}",
@@ -527,139 +660,6 @@ export const tools: readonly Tool[] = [
         $defs: {
           "r2_errors": r2_errors,
           "r2_list_custom_domains_response": r2_list_custom_domains_response,
-          "r2_messages": r2_messages,
-          "r2_v4_response": r2_v4_response,
-          "r2_v4_response_failure": r2_v4_response_failure,
-        },
-      },
-    },
-  },
-  {
-    name: "r2_buckets_domains_custom_update",
-    title: "Configure Custom Domain Settings",
-    description: "Edit the configuration for a custom domain on an existing R2 bucket.\n\nPUT /accounts/{account_id}/r2/buckets/{bucket_name}/domains/custom/{domain}",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "body": {
-          "$ref": "#/$defs/r2_edit_custom_domain_request"
-        },
-        "headers": {
-          "additionalProperties": false,
-          "properties": {
-            "cf-r2-jurisdiction": {
-              "default": "default",
-              "description": "Jurisdiction where objects in this bucket are guaranteed to be stored.",
-              "enum": [
-                "default",
-                "eu",
-                "us",
-                "fedramp",
-                "fedramp-high"
-              ],
-              "type": "string"
-            }
-          },
-          "type": "object"
-        },
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "description": "Cloudflare account ID that owns the R2 resource.",
-              "type": "string"
-            },
-            "bucket_name": {
-              "description": "Name of the bucket.",
-              "type": "string"
-            },
-            "domain": {
-              "description": "Name of the custom domain.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id",
-            "bucket_name",
-            "domain"
-          ],
-          "type": "object"
-        }
-      },
-      required: [
-        "path",
-        "body"
-      ],
-      additionalProperties: false,
-      $defs: {
-        "r2_edit_custom_domain_request": r2_edit_custom_domain_request,
-      },
-    },
-    outputSchema: {
-      "allOf": [
-        {
-          "$ref": "#/$defs/r2_v4_response"
-        },
-        {
-          "properties": {
-            "result": {
-              "$ref": "#/$defs/r2_edit_custom_domain_response"
-            }
-          },
-          "type": "object"
-        }
-      ],
-      $defs: {
-        "r2_edit_custom_domain_response": r2_edit_custom_domain_response,
-        "r2_errors": r2_errors,
-        "r2_messages": r2_messages,
-        "r2_v4_response": r2_v4_response,
-      },
-    },
-    annotations: {
-      "destructiveHint": true,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Configure Custom Domain Settings"
-    },
-    [OPERATION]: {
-      method: "PUT",
-      path: "/accounts/{account_id}/r2/buckets/{bucket_name}/domains/custom/{domain}",
-      pathOf: encodePath`/accounts/${"account_id"}/r2/buckets/${"bucket_name"}/domains/custom/${"domain"}`,
-      headers: ["cf-r2-jurisdiction"],
-      body: { mediaTypes: ["application/json"] },
-      extensions: {
-        "x-cfPermissionsRequired": {
-          "enum": [
-            "com.cloudflare.edge.r2.bucket.write"
-          ]
-        }
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/r2_v4_response"
-              },
-              {
-                "properties": {
-                  "result": {
-                    "$ref": "#/$defs/r2_edit_custom_domain_response"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          },
-          "4XX": {
-            "$ref": "#/$defs/r2_v4_response_failure"
-          }
-        },
-        $defs: {
-          "r2_edit_custom_domain_response": r2_edit_custom_domain_response,
-          "r2_errors": r2_errors,
           "r2_messages": r2_messages,
           "r2_v4_response": r2_v4_response,
           "r2_v4_response_failure": r2_v4_response_failure,
