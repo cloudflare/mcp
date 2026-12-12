@@ -31,7 +31,7 @@
   },
   "dependencies": {
     "@cfworker/json-schema": "^4.1.1",
-    "@cloudflare/workers-oauth-provider": "^1.4.2",
+    "@cloudflare/workers-oauth-provider": "https://pkg.pr.new/cloudflare/workers-oauth-provider/@cloudflare/workers-oauth-provider@94c26b2",
     "@modelcontextprotocol/server": "2.3.1",
     "hono": "^4.13.11",
     "yaml": "^2.9.1",

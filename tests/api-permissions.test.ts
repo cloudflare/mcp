@@ -23,6 +23,17 @@ describe('connectionFromAuth', () => {
     expect(connectionFromAuth({ token: 't', audience: 'a', scope: [] })).toBe(DIRECT_CONNECTION)
     expect(connectionFromAuth(undefined)).toBe(DIRECT_CONNECTION)
   })
+
+  it('treats an agent’s token as direct: its permissions are its minted credential’s', () => {
+    expect(
+      connectionFromAuth({
+        token: 't',
+        audience: 'a',
+        scope: [],
+        clientId: 'urn:ietf:params:oauth:grant-profile:wag'
+      })
+    ).toBe(DIRECT_CONNECTION)
+  })
 })
 
 describe('acceptedPermissions', () => {
