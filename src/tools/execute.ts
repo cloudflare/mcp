@@ -5,6 +5,7 @@ import type { McpServer } from '@modelcontextprotocol/server'
 import { CLOUDFLARE_TYPES } from '../constants'
 import { formatterFor, TRUNCATE_ARGUMENT_DESCRIPTION } from '../truncate'
 import { fetchWithRetry } from '../utils/fetch-retry'
+import { fetchSingleAttempt, sanitizeSingleAttemptResponse } from '../utils/fetch-single-attempt'
 import { formatError } from '../utils/errors'
 import {
   ACCOUNT_DISCOVERY_DESCRIPTION,
@@ -152,6 +153,7 @@ type GlobalOutboundProps = {
   apiToken: string
   fetchWithRetryCaller: string
   connection: Connection
+  maxRetries?: 0
   run: ApiRun
   /** The subscription the user confirmed for this run, the one chargeable write it may send. */
   confirmedSubscription?: SubscriptionKey
@@ -234,12 +236,19 @@ export class GlobalOutbound extends WorkerEntrypoint<Env, GlobalOutboundProps> {
     })
     // No 429 is retried here: the sandbox waits out rate limits, where the wait
     // holds back the run's other requests and counts against its wait budget.
-    const response = await fetchWithRetry(authedRequest, undefined, {
-      caller: this.ctx.props.fetchWithRetryCaller,
-      retryRateLimited: false,
-      ...(upload && { maxRetries: 0 })
-    })
-    if (upload && [301, 302, 303, 307, 308].includes(response.status)) {
+    const response =
+      this.ctx.props.maxRetries === 0
+        ? await fetchSingleAttempt(authedRequest)
+        : await fetchWithRetry(authedRequest, undefined, {
+            caller: this.ctx.props.fetchWithRetryCaller,
+            retryRateLimited: false,
+            ...(upload && { maxRetries: 0 })
+          })
+    if (
+      this.ctx.props.maxRetries !== 0 &&
+      upload &&
+      [301, 302, 303, 307, 308].includes(response.status)
+    ) {
       const redirectHeaders = new Headers(response.headers)
       redirectHeaders.delete('Location')
       return new Response(response.body, { status: response.status, headers: redirectHeaders })
@@ -248,14 +257,14 @@ export class GlobalOutbound extends WorkerEntrypoint<Env, GlobalOutboundProps> {
     // What the response's rate limits ask of the run: the sandbox holds its
     // next requests back for it, and tells the agent about a 429.
     const noticed = await withRateLimitNotice(response, request.method, path)
-    if (upload) {
-      return noticed
-    }
 
     // Cloudflare's 401/403 bodies don't say why, and some lists come back empty
     // instead of refused. Report both as refusals with an explanation the
     // sandbox puts in the error it throws, so it survives the code catching it.
-    return reviewResponse(noticed, this.ctx.props.connection, request.method, path)
+    const reviewed = upload
+      ? noticed
+      : await reviewResponse(noticed, this.ctx.props.connection, request.method, path)
+    return this.ctx.props.maxRetries === 0 ? sanitizeSingleAttemptResponse(reviewed) : reviewed
   }
 }
 
@@ -274,7 +283,8 @@ async function runExecute(
   unresolvedAccountMessage: string,
   connection: Connection,
   run: ApiRun,
-  confirmedSubscription?: SubscriptionKey
+  confirmedSubscription?: SubscriptionKey,
+  maxRetries?: 0
 ): Promise<Execution> {
   const apiBase = env.CLOUDFLARE_API_BASE
   const workerId = `cloudflare-api-${crypto.randomUUID()}`
@@ -298,6 +308,7 @@ async function runExecute(
         apiToken,
         fetchWithRetryCaller: 'codemode_execute_tool_call',
         connection,
+        maxRetries,
         run,
         ...(confirmedSubscription && { confirmedSubscription })
       }
@@ -470,7 +481,7 @@ globalThis.fetch = async (input, init) => {
       freeSlot();
     }
     if (!sent) sentRequests.push(sent = { read, status: undefined });
-    const lastAttempt = attempt >= ${MOST_RETRIES};
+    const lastAttempt = attempt >= ${maxRetries ?? MOST_RETRIES};
     let response;
     try {
       // Sending a request uses up its body, so an attempt that may be repeated sends a copy.
@@ -499,14 +510,29 @@ globalThis.fetch = async (input, init) => {
 function apiError(method, path, response, body) {
   const hint = response.headers.get(${JSON.stringify(REFUSAL_HINT_HEADER)});
   const rateLimit = response.headers.get(${JSON.stringify(RATE_LIMIT_HEADER)});
-  const ray = response.headers.get("cf-ray");
-  const request = String(method).toUpperCase() + " " + path.split("?")[0];
   const notice = rateLimit ? JSON.parse(decodeURIComponent(rateLimit)) : {};
-  const error = new Error([response.headers.has(${JSON.stringify(NOT_SENT_HEADER)})
-      ? "Cloudflare API request not sent: " + request + "."
-      : "Cloudflare API error: " + request + " returned HTTP " + response.status + (ray ? " (Ray ID " + ray + ")" : "") + ".",
-    body, hint ? decodeURIComponent(hint) : "",
-    notice.hint || ""].filter(Boolean).join("\\n\\n"));
+  let error;
+  if (${maxRetries === 0} && !(response.headers.has(${JSON.stringify(NOT_SENT_HEADER)}) && response.headers.has(${JSON.stringify(ERROR_KIND_HEADER)}))) {
+    let codes = [];
+    try {
+      const data = JSON.parse(body);
+      codes = Array.isArray(data?.errors)
+        ? data.errors.flatMap(error => Number.isSafeInteger(error?.code) ? [error.code] : [])
+        : [];
+    } catch {}
+    const attempts = response.headers.has(${JSON.stringify(NOT_SENT_HEADER)}) ? 0 : 1;
+    error = new Error(["Cloudflare API returned HTTP " + response.status +
+      "; outboundAttempts: " + attempts + "; provider error codes: " + JSON.stringify(codes) + ".",
+      hint ? decodeURIComponent(hint) : "", notice.hint || ""].filter(Boolean).join("\\n\\n"));
+  } else {
+    const ray = response.headers.get("cf-ray");
+    const request = String(method).toUpperCase() + " " + path.split("?")[0];
+    error = new Error([response.headers.has(${JSON.stringify(NOT_SENT_HEADER)})
+        ? "Cloudflare API request not sent: " + request + "."
+        : "Cloudflare API error: " + request + " returned HTTP " + response.status + (ray ? " (Ray ID " + ray + ")" : "") + ".",
+      body, hint ? decodeURIComponent(hint) : "",
+      notice.hint || ""].filter(Boolean).join("\\n\\n"));
+  }
   const missingScope = response.headers.get(${JSON.stringify(MISSING_SCOPE_HEADER)});
   if (missingScope) error.missingScope = missingScope;
   // Why it failed, for metrics: the status, and the kind GlobalOutbound named.
@@ -820,6 +846,12 @@ const ExecuteInputSchema = withCachedJsonSchema(
   z.object({
     code: z.string().describe('JavaScript async arrow function to execute'),
     account_id: z.string().optional().describe(ACCOUNT_ID_PARAM_DESCRIPTION),
+    maxRetries: z
+      .literal(0)
+      .optional()
+      .describe(
+        'Disable automatic retries, redirects and OAuth scope challenges for this execution. Each outbound request is attempted at most once. This does not prevent retries written in your code or separate tool calls.'
+      ),
     truncate: z.boolean().optional().describe(TRUNCATE_ARGUMENT_DESCRIPTION)
   })
 )
@@ -860,7 +892,7 @@ export function registerExecuteTool(
         destructiveHint: true
       }
     },
-    async ({ code, account_id, truncate }, ctx) => {
+    async ({ code, account_id, truncate, maxRetries }, ctx) => {
       try {
         // A retry carries the user's answer about the subscription the code creates.
         const answered = answeredSubscription(ctx)
@@ -881,7 +913,8 @@ export function registerExecuteTool(
           missingAccountMessage(props, ACCOUNT_DISCOVERY_GUIDANCE),
           connection,
           await startApiRun('execute', toolCallClient(requestClient, ctx), props),
-          confirmed
+          confirmed,
+          maxRetries
         )
         const caughtSubscription =
           execution.ok && canConfirm(ctx)
@@ -926,6 +959,11 @@ export function registerExecuteTool(
           : undefined
         if (graphql) {
           failure.content[0].text += `\n\n${explainRefusal(403, graphql)}`
+        }
+        if (maxRetries === 0) {
+          failure.content[0].text +=
+            '\n\nAutomatic retries and permission challenges are disabled for this execution. Check the outcome and permissions before deciding whether to submit another call.'
+          return failure
         }
         const scope = challengeableScope(
           execution.missingScope ?? (graphql?.kind === 'missing' ? graphql.scope : undefined),
