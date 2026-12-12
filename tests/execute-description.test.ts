@@ -70,6 +70,11 @@ describe('execute description', () => {
     ['the upload JWT header', 'headers: { Authorization: "Bearer <upload JWT>" }'],
     ['what uses the session', "Deployments and Worker versions use the session's authorization"],
     ['where the completion JWT goes', 'version metadata at assets.jwt'],
+    [
+      'streaming opt-in',
+      'With as: "response", cloudflare.request() returns the native HTTP Response'
+    ],
+    ['Worker download endpoint', '/accounts/{account_id}/workers/scripts/{script_name}/content/v2'],
     ['the Worker upload example', 'path: `/accounts/${accountId}/workers/scripts/my-worker`']
   ])('keeps %s', (_fact, text) => {
     expect(description).toContain(text)
