@@ -142,7 +142,7 @@ export function registerForgeTools(
               'invalid_arguments'
             )
       } else if (name === SUBMIT_FEEDBACK_TOOL.name && feedbackTools().length > 0) {
-        result = await runSubmitFeedbackTool(args, 'direct', props)
+        result = await runSubmitFeedbackTool(args, 'direct', props, callClient)
       } else if (app) {
         result = await app.call(
           args,

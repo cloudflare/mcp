@@ -5,6 +5,8 @@ import { credentialSubject } from '../auth/types'
 import type { AuthProps } from '../auth/types'
 import { USER_AGENT } from '../constants'
 import { withCachedJsonSchema } from '../lib/isolate-json-schema'
+import { toolCallClient } from '../metrics'
+import type { RequestClient, ToolCallClient } from '../metrics'
 import { apiFailureKind } from '../tool-errors'
 import { toolError } from './tool-error'
 
@@ -19,7 +21,7 @@ const DESCRIPTION =
   'It is for tasks that hit a Cloudflare problem: failed calls, several failed attempts, an error that looks like a Cloudflare bug, wrong or confusing results, a missing tool or a workaround. ' +
   "Tasks that went fine and problems in the user's own code are not reported. " +
   'One report covers one distinct problem (a long thread that hits separate Cloudflare issues can send one per issue); it is not a test or a progress log. ' +
-  'A report gives the broader goal in general terms, what was attempted, what was expected and what happened. ' +
+  'A report gives the broader goal (the concrete redacted prompt or task), exact reproduction steps, what was attempted, what was expected and what happened. ' +
   'The result includes a submission ID.'
 
 /** The privacy rule for the free-text fields, stated on each field it applies to. */
@@ -92,7 +94,22 @@ const InputSchema = withCachedJsonSchema(
       .max(2000)
       .optional()
       .describe(
-        `The broader outcome or goal behind the task, in general terms (the "why", not just the failing step or workaround). ${PRIVATE_DETAILS}`
+        `Concrete redacted user prompt or goal behind the task, not a vague summary — placeholders in place of names, domains, IDs and secrets. ${PRIVATE_DETAILS}`
+      ),
+    repro_steps: z
+      .array(z.string().trim().max(500))
+      .max(30)
+      .optional()
+      .describe(
+        `Exact ordered steps that happened, not a summary — one step per entry in chronological order: tool called, HTTP method and path, key arguments, and exact status or error returned. ${PRIVATE_DETAILS}`
+      ),
+    model: z
+      .string()
+      .trim()
+      .max(128)
+      .optional()
+      .describe(
+        'Exact model ID handling the task when known, e.g. "claude-sonnet-4-6", "gpt-5.4".'
       ),
     expected: z
       .string()
@@ -126,10 +143,19 @@ export function feedbackUrl(): string | undefined {
 }
 
 export function feedbackSubmission(
-  { tool, other_type: otherType, intent, ...report }: FeedbackInput,
+  { tool, other_type: otherType, intent, repro_steps: reproSteps, model, ...report }: FeedbackInput,
   mode: ToolMode,
-  submissionId: string
+  submissionId: string,
+  client?: Pick<ToolCallClient, 'name' | 'version'>
 ) {
+  const cleanedSteps = reproSteps?.map((step) => step.trim()).filter((step) => step.length > 0)
+  const trimmedModel = model?.trim()
+  const agent = {
+    ...(client?.name && { name: client.name }),
+    ...(client?.version && { version: client.version.slice(0, 64) }),
+    ...(trimmedModel && { model: trimmedModel }),
+    ...(cleanedSteps && cleanedSteps.length > 0 && { repro_steps: cleanedSteps })
+  }
   return {
     schema_version: 1,
     submission_id: submissionId,
@@ -139,7 +165,8 @@ export function feedbackSubmission(
       ...(tool && { mcp_tool: tool }),
       ...(otherType && report.type === 'other' && { other_type: otherType }),
       ...(intent && { intent })
-    }
+    },
+    ...(Object.keys(agent).length > 0 && { agent })
   }
 }
 
@@ -230,7 +257,8 @@ async function send(
   input: FeedbackInput,
   mode: ToolMode,
   url: string,
-  props: AuthProps
+  props: AuthProps,
+  client?: Pick<ToolCallClient, 'name' | 'version'>
 ): Promise<CallToolResult> {
   if (isPlaceholderMessage(input.message)) {
     return toolError(
@@ -247,7 +275,7 @@ async function send(
     response = await fetch(url, {
       method: 'POST',
       headers: await feedbackHeaders(props),
-      body: JSON.stringify(feedbackSubmission(input, mode, submissionId)),
+      body: JSON.stringify(feedbackSubmission(input, mode, submissionId, client)),
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       redirect: 'manual'
     })
@@ -273,7 +301,8 @@ async function send(
 export async function runSubmitFeedbackTool(
   args: unknown,
   mode: ToolMode,
-  props: AuthProps
+  props: AuthProps,
+  client?: Pick<ToolCallClient, 'name' | 'version'>
 ): Promise<CallToolResult> {
   const url = feedbackUrl()
   if (!url) {
@@ -286,7 +315,7 @@ export async function runSubmitFeedbackTool(
       'invalid_arguments'
     )
   }
-  return send(parsed.data, mode, url, props)
+  return send(parsed.data, mode, url, props, client)
 }
 
 const ListedInputSchema = z.looseObject({ type: z.literal('object') })
@@ -307,7 +336,11 @@ export function feedbackTools(): Array<Tool> {
   return feedbackUrl() ? [SUBMIT_FEEDBACK_TOOL] : []
 }
 
-export function registerSubmitFeedbackTool(server: McpServer, props: AuthProps): void {
+export function registerSubmitFeedbackTool(
+  server: McpServer,
+  props: AuthProps,
+  requestClient?: RequestClient
+): void {
   const url = feedbackUrl()
   if (!url) {
     return
@@ -320,6 +353,7 @@ export function registerSubmitFeedbackTool(server: McpServer, props: AuthProps):
       inputSchema: InputSchema,
       annotations: { ...ANNOTATIONS }
     },
-    (input) => send(input, 'codemode', url, props)
+    (input, ctx) =>
+      send(input, 'codemode', url, props, requestClient && toolCallClient(requestClient, ctx))
   )
 }
