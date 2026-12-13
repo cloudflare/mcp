@@ -215,6 +215,7 @@
 				"CLOUDFLARE_API_BASE": "https://api.cloudflare.com/client/v4",
 				"CLOUDFLARE_OAUTH_DOMAIN": "https://dash.cloudflare.com",
 				"MCP_RESOURCE": "https://mcp.cloudflare.com/mcp",
+				"APP_EVENTS_SAMPLE_RATE": "0.1",
 				"RESPONSE_VALIDATION_SAMPLE_RATE": "1",
 				"SPARROW_API_URL": "https://sparrow.cloudflare.com"
 			}

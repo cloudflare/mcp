@@ -150,11 +150,37 @@ export function checkedUsageEvents(
   })
 }
 
+/** The prefix of every MCP App event's name in Sparrow. */
+export const SPARROW_EVENT_PREFIX = 'mcp app:'
+
+/**
+ * The event's name in Sparrow: `mcp app: <app> <action> <detail> <outcome> <host>`,
+ * one word each, `-` when absent. `<detail>` is the tool for `call_tool` and the
+ * mode asked for with `display_mode`. For example
+ * `mcp app: d1_studio call_tool d1_raw ok chatgpt`.
+ *
+ * The warehouse masks the `properties` column for every source (other sources
+ * put emails there), so what a reader needs most goes in the name, which it
+ * doesn't mask. Every word comes from a fixed list the event was checked
+ * against, so the name can't carry anything else; `properties` keeps the rest.
+ */
+export function sparrowEventName(event: CheckedUsageEvent): string {
+  const detail =
+    event.action === 'call_tool'
+      ? event.tool
+      : event.action === 'display_mode'
+        ? event.to
+        : undefined
+  const words = [event.app, event.action, detail, event.outcome, event.host]
+  return `${SPARROW_EVENT_PREFIX} ${words.map((word) => word ?? '-').join(' ')}`
+}
+
 /** One event as Sparrow's `/api/v1/batch` takes it. */
 export interface SparrowBatchEvent {
   readonly eventType: 'event'
   readonly deviceId: string
-  readonly event: 'view mcp app' | 'use mcp app'
+  /** {@link sparrowEventName}. */
+  readonly event: string
   readonly properties: CheckedUsageEvent
   readonly userAgent: string
 }
@@ -170,7 +196,7 @@ export function sparrowBatches(
       events: events.slice(i, i + SPARROW_BATCH_SIZE).map((properties) => ({
         eventType: 'event' as const,
         deviceId: view,
-        event: properties.action === 'view' ? ('view mcp app' as const) : ('use mcp app' as const),
+        event: sparrowEventName(properties),
         properties,
         userAgent: SPARROW_USER_AGENT
       }))

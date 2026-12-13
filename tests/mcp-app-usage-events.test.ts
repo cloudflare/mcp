@@ -29,6 +29,7 @@ import {
   handleUsageEvents,
   knownNames,
   sparrowBatches,
+  sparrowEventName,
   type KnownNames
 } from '../src/mcp-apps/usage-events'
 import {
@@ -409,12 +410,46 @@ describe('sparrowBatches', () => {
     expect(batches[0]!.events[0]).toEqual({
       eventType: 'event',
       deviceId: VIEW,
-      event: 'view mcp app',
+      event: 'mcp app: workers_diagram view - - claude',
       properties: { ...EVENT, action: 'view' },
       userAgent: 'cloudflare-mcp-apps'
     })
-    expect(batches[0]!.events[1]!.event).toBe('use mcp app')
+    expect(batches[0]!.events[1]!.event).toBe('mcp app: workers_diagram open_link - - claude')
     expect(JSON.stringify(batches)).not.toContain('userId')
+  })
+})
+
+describe('sparrowEventName', () => {
+  // The warehouse masks `properties`, so the name carries what a reader needs, in fixed places.
+  it.each([
+    [{ action: 'view', outcome: 'result' }, 'mcp app: workers_diagram view - result claude'],
+    [{ action: 'view', outcome: 'malformed' }, 'mcp app: workers_diagram view - malformed claude'],
+    [{ action: 'retry' }, 'mcp app: workers_diagram retry - - claude'],
+    [{ action: 'send_message' }, 'mcp app: workers_diagram send_message - - claude'],
+    [
+      { action: 'display_mode', to: 'fullscreen' },
+      'mcp app: workers_diagram display_mode fullscreen - claude'
+    ],
+    [
+      { action: 'call_tool', tool: 'alerting_policies_create', outcome: 'error' },
+      'mcp app: workers_diagram call_tool alerting_policies_create error claude'
+    ]
+  ] as const)('names %o as %s', (fields, name) => {
+    const [event] = checkedUsageEvents([{ ...EVENT, ...fields }], KNOWN)
+    expect(sparrowEventName(event!)).toBe(name)
+  })
+
+  it('names a dropped field as absent, so the places stay fixed', () => {
+    const [event] = checkedUsageEvents(
+      [{ ...EVENT, action: 'call_tool', tool: 'not_ours', outcome: 'ok' }],
+      KNOWN
+    )
+    expect(sparrowEventName(event!)).toBe('mcp app: workers_diagram call_tool - ok claude')
+  })
+
+  it('always has seven words, each from a fixed list', () => {
+    const [event] = checkedUsageEvents([{ ...EVENT, action: 'display_mode', to: 'nope' }], KNOWN)
+    expect(sparrowEventName(event!).split(' ')).toHaveLength(7)
   })
 })
 
@@ -474,7 +509,7 @@ describe('handleUsageEvents', () => {
             {
               eventType: 'event',
               deviceId: VIEW,
-              event: 'use mcp app',
+              event: 'mcp app: workers_diagram open_link - - claude',
               properties: EVENT,
               userAgent: 'cloudflare-mcp-apps'
             }
