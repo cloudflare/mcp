@@ -12,6 +12,8 @@ import {
   rejectInvalidMcpRequest
 } from './mcp-handler'
 import { syncSkills } from './skills/sync'
+import { handleUsageEvents } from './mcp-apps/usage-events'
+import { USAGE_EVENTS_PATH } from './mcp-apps/app-shell/usage-event-fields'
 
 const OPENAI_APPS_CHALLENGE_PATH = '/.well-known/openai-apps-challenge'
 const OPENAI_APPS_CHALLENGE_TOKEN = 'dQ0VUqjILNASTqFl73Rc8kt2ttMpEMmpqEZWsRhlpfc'
@@ -66,6 +68,9 @@ export default {
     const url = new URL(request.url)
     if (url.pathname.startsWith('/events/ans/')) {
       return handleAnsCallback(request, env)
+    }
+    if (url.pathname === USAGE_EVENTS_PATH) {
+      return handleUsageEvents(request, env, ctx)
     }
     if (url.pathname === OPENAI_APPS_CHALLENGE_PATH) {
       return new Response(OPENAI_APPS_CHALLENGE_TOKEN, {
