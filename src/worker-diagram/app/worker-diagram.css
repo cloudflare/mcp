@@ -789,8 +789,8 @@ body {
 /* Bindings subgrid table (Type | NAME → target) */
 .wd-bind-list {
   display: grid;
-  grid-template-columns: max-content max-content auto minmax(0, 1fr);
-  row-gap: 1px;
+  grid-template-columns: fit-content(25%) minmax(0, 1fr);
+  row-gap: 5px;
   column-gap: 6px;
 }
 
@@ -802,7 +802,8 @@ body {
   min-height: 17px;
 }
 
-.wd-b-target-cell {
+/* Move the arrow and destination together when the pair doesn't fit on one line. */
+.wd-b-pair {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -810,30 +811,29 @@ body {
   min-width: 0;
 }
 
-.wd-b-target-cell > .wd-b-target {
-  max-width: 100%;
+.wd-b-target-cell {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 6px;
+  min-width: 0;
 }
 
 .wd-b-type {
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
   color: var(--muted);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   padding-right: 6px;
 }
 
 .wd-b-name {
-  /* A long binding name is cut (its title has it whole), so the arrow and target stay on the card. */
-  min-width: 0;
-  max-width: 40cqi;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 4ch;
   font-family: var(--wd-mono);
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
   font-weight: var(--wd-w-em);
   color: var(--wd-fg);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .wd-b-arrow {
@@ -843,17 +843,14 @@ body {
 }
 
 .wd-b-target {
-  min-width: 0;
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
   color: var(--wd-fg);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .wd-b-unk {
-  flex: none;
+  grid-column: 2;
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
   font-weight: var(--wd-w-em);
@@ -957,10 +954,17 @@ body {
 }
 
 /* ── Fullscreen Workbench (Full Stratus Diagram + Docked Collapsible Inspector Sidebar) ── */
+/* Size through the frame, not 100vh. If the host resizes after accepting fullscreen,
+ * Chrome can otherwise give the reopened inspector a zero-sized box. */
+html[data-display='fullscreen'],
+html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
+  height: 100%;
+}
+
 .wd-fs-root {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  min-height: 100%;
 }
 
 .wd-fs-layout {
@@ -1546,22 +1550,6 @@ body {
     padding: 1px 5px;
   }
 
-  /* Inspector open: each per-type header sits left of its rows, so a binding stays one line. */
-  .wd-fs-bsec-bind {
-    display: grid;
-    grid-template-columns: 90px minmax(0, 1fr);
-    align-items: baseline;
-    column-gap: 4px;
-  }
-
-  .wd-fs-bsec-bind > .wd-sec-label {
-    padding-top: 2px;
-  }
-
-  .wd-fs-bsec-bind + .wd-fs-bsec-bind {
-    padding-top: 2px;
-  }
-
   /* Nodes size to their content instead of stretching to the tallest neighbour. */
   .wd-fs-col-in {
     align-items: start;
@@ -1646,7 +1634,7 @@ body {
   max-width: 40%;
 }
 
-@container wd (width < 440px) {
+@container wd (width < 520px) {
   .wd-skel-flow {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: 'urls' 'triggers' 'worker' 'bindings';
@@ -1753,8 +1741,8 @@ body {
   }
 }
 
-/* ── Narrow container (< 440px — S3 at 352px, >= 44pt real tap targets, zero overflow) ── */
-@container wd (width < 440px) {
+/* Match the inline receipt breakpoint in Diagram. */
+@container wd (width < 520px) {
   .wd:not(.wd-state) .wd-count {
     display: none;
   }
@@ -1798,8 +1786,13 @@ body {
     white-space: normal;
   }
 
-  .wd-footer-acts {
-    margin-left: auto;
+  .wd-sec-head,
+  .wd-deploy-line {
+    flex-wrap: wrap;
+  }
+
+  .wd-shelled .wd-disc-btn {
+    margin-block: 0;
   }
 
   .wd-wide-only {
@@ -1810,26 +1803,24 @@ body {
     display: inline;
   }
 
-  .wd-footer-acts {
-    gap: 6px;
-  }
-
   .wd-tap-target {
     min-height: 44px;
     min-width: 44px;
     padding: 0 10px;
     border-radius: var(--wd-r-md);
   }
-}
 
-/* Narrow: both actions share one row, each half of it. */
-@container wd (width < 440px) {
+  /* Stack only when both labels can't fit together in the host's font. */
   .wd-footer-acts {
     flex-basis: 100%;
+    flex-wrap: wrap;
+    min-width: 0;
   }
 
   .wd-footer-acts > .wd-tap-target {
-    flex: 1 1 0;
+    flex: 1 1 auto;
+    height: auto;
+    white-space: normal;
   }
 
   /* The inline card's corner button sits 6 px in from its 12 px corner, so it takes 6 px (H7-02). */
@@ -2171,8 +2162,30 @@ body {
   text-overflow: ellipsis;
 }
 
-/* One line per binding, both sides truncated as in the dashboard, so the arrows stay in a column. */
-:is(.wd-fl-bname, .wd-fl-btarget, .wd-fs-bname, .wd-fs-btarget) {
+/* Fullscreen is where a touch user can read the complete binding, without hover titles.
+ * The node can be narrow in either a single-column phone or a three-column tablet map. */
+.wd-fs-bsec-bind {
+  container: wd-binding-group / inline-size;
+}
+
+.wd-fs-bname,
+.wd-fs-btarget {
+  overflow-wrap: anywhere;
+}
+
+@container wd-binding-group (width < 340px) {
+  .wd-fs-brow {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 0;
+  }
+
+  .wd-fs-bname {
+    grid-column: 1 / -1;
+  }
+}
+
+/* The wide inline flow keeps one line per binding. */
+:is(.wd-fl-bname, .wd-fl-btarget) {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -2244,7 +2257,7 @@ body {
 }
 
 .wd-shelled .wd-sec-head {
-  min-height: 28px;
+  min-height: 32px;
   padding: 2px 4px 2px 8px;
   border-radius: var(--wd-node-inner-r);
   background: var(--bg);
@@ -2272,16 +2285,14 @@ body {
   color: var(--wd-fg);
 }
 
-/* A long name is cut, never the Worker glyph beside it. */
+/* A long name wraps without shrinking the Worker glyph. */
 .wd-shelled .wd-health-mark > svg {
   flex: none;
 }
 
 .wd-health-name {
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   font-weight: var(--wd-w-em);
 }
 
@@ -2305,14 +2316,6 @@ body {
   border-right: 1.35px solid var(--wire);
   border-bottom: 1.35px solid var(--wire);
   rotate: 45deg;
-}
-
-.wd-shelled .wd-receipt-body {
-  gap: 13px;
-}
-
-.wd-shelled .wd-sec-head {
-  min-height: 24px;
 }
 
 .wd-shelled .wd-health-strip {

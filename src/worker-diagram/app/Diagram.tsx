@@ -315,7 +315,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
                 incomplete={trafficIncomplete}
               />
             </div>
-            {hiddenTraffic > 0 ? (
+            {trafficOpen || hiddenTraffic > 0 ? (
               <DisclosureButton
                 id="traffic"
                 open={trafficOpen}
@@ -522,21 +522,17 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
               {visibleBindings.map((item) => (
                 <li key={item.id} className="wd-bind-item">
                   <span className="wd-b-type">{item.typeShort}</span>
-                  <span className="wd-b-name" title={item.bindingName}>
-                    {item.bindingName}
-                  </span>
-                  <span className="wd-b-arrow" aria-hidden="true">
-                    →
-                  </span>
-                  {/* "name unread" wraps under its own target, so it never narrows the others. */}
-                  <span className="wd-b-target-cell">
-                    <span
-                      className={item.unresolvedName ? 'wd-b-target wd-mono' : 'wd-b-target'}
-                      title={item.primaryText}
-                    >
-                      {item.primaryText}
+                  <span className="wd-b-pair">
+                    <span className="wd-b-name">{item.bindingName}</span>
+                    <span className="wd-b-target-cell">
+                      <span className="wd-b-arrow" aria-hidden="true">
+                        →
+                      </span>
+                      <span className={item.unresolvedName ? 'wd-b-target wd-mono' : 'wd-b-target'}>
+                        {item.primaryText}
+                      </span>
+                      {item.unresolvedName ? <span className="wd-b-unk">name unread</span> : null}
                     </span>
-                    {item.unresolvedName ? <span className="wd-b-unk">name unread</span> : null}
                   </span>
                 </li>
               ))}
@@ -670,9 +666,15 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
     if (focusTick === 0) {
       return
     }
-    const heading = sidebarRef.current?.querySelector<HTMLElement>('[data-insp-heading]')
-    heading?.focus({ preventScroll: true })
-    heading?.scrollIntoView({ block: 'nearest' })
+    const sidebar = sidebarRef.current
+    sidebar?.querySelector<HTMLElement>('[data-insp-heading]')?.focus({ preventScroll: true })
+    // Reveal the panel, not just its heading at the fold. Leave an already visible
+    // docked inspector in place, even when the map beside it is taller than the screen.
+    if (sidebar) {
+      sidebar.scrollIntoView({
+        block: sidebar.getBoundingClientRect().top < 0 ? 'start' : 'nearest'
+      })
+    }
   }, [focusTick])
 
   const runAction = useCallback(
@@ -1115,7 +1117,17 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
             className="wd-ghost"
             data-disclosure="toggle-inspector"
             aria-expanded={inspectorOpen}
-            onClick={() => setInspectorOpen((v) => !v)}
+            onClick={(event) => {
+              const sidebar = sidebarRef.current
+              if (sidebar && sidebar.getBoundingClientRect().top < window.innerHeight) {
+                setInspectorOpen(false)
+              } else {
+                // An open but offscreen inspector needs revealing, not closing.
+                returnFocusRef.current = event.currentTarget
+                setInspectorOpen(true)
+                setFocusTick((n) => n + 1)
+              }
+            }}
           >
             <SidebarSimpleIcon size={13} weight="bold" aria-hidden="true" />
             <span>Inspector</span>
@@ -1591,10 +1603,13 @@ export function Diagram({
     if (!el) {
       return
     }
-    setNarrow(el.getBoundingClientRect().width < 440)
+    // The wide flow reserves 232px for the Worker plus a 26px wire and node padding.
+    // Leave at least 200px for the binding columns. Keep the skeleton breakpoint in sync.
+    const flowMinWidth = 520
+    setNarrow(el.getBoundingClientRect().width < flowMinWidth)
     const ro = new ResizeObserver(([entry]) => {
       if (entry) {
-        setNarrow(entry.contentRect.width < 440)
+        setNarrow(entry.contentRect.width < flowMinWidth)
       }
     })
     ro.observe(el)
