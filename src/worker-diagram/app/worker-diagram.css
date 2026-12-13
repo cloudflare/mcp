@@ -587,7 +587,7 @@ body {
   display: grid;
   grid-template-columns: minmax(44px, max-content) minmax(0, 1fr);
   column-gap: 8px;
-  row-gap: 1px;
+  row-gap: 5px;
 }
 
 /* One grid for the list, rows on its subgrid: the label column fits its longest label. */
@@ -632,74 +632,28 @@ body {
 }
 
 .wd-rx-val {
+  text-wrap: pretty;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.wd-rx-trig {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  margin-top: 1px;
-  padding-top: 2px;
-  border-top: var(--wd-bw) solid var(--wd-line);
+.wd-rx:empty {
+  display: none;
 }
 
-.wd-rx-line {
-  font-size: var(--wd-t-body);
-  line-height: var(--wd-lh-body);
-  color: var(--wd-fg);
+.wd-rx-empty {
+  grid-column: 1 / -1;
+  color: var(--muted);
   overflow-wrap: anywhere;
 }
 
-.wd-rx-line.wd-warn-inline {
+.wd-rx-empty.wd-warn-inline {
   color: var(--warn-ink);
-  font-weight: var(--wd-w-em);
-}
-
-.wd-rx-tgroup {
-  display: inline-block;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-
-.wd-rx-tk {
-  font-size: var(--wd-t-body);
-  color: var(--muted);
-}
-
-/* Bindings overflow (in-place disclosure) and outbound line */
-.wd-bind-more {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-  margin-top: 1px;
-}
-
-.wd-bind-more .wd-disc-btn {
-  flex: none;
-  margin-left: -6px;
-}
-
-.wd-bind-more-sum {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: var(--wd-t-body);
-  line-height: var(--wd-lh-body);
-  color: var(--muted);
 }
 
 .wd-bind-out {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  column-gap: 12px;
-  align-items: baseline;
-  margin-top: 1px;
-  padding-top: 2px;
+  padding-top: 8px;
   border-top: var(--wd-bw) solid var(--wd-line);
-  font-size: var(--wd-t-body);
-  line-height: var(--wd-lh-body);
 }
 
 /* Health strip: Logs + Traces + Deployment rollout */
@@ -790,7 +744,7 @@ body {
 .wd-bind-list {
   display: grid;
   grid-template-columns: fit-content(40%) minmax(0, 1fr);
-  row-gap: 5px;
+  row-gap: 8px;
   column-gap: 6px;
 }
 
@@ -819,7 +773,7 @@ body {
 }
 
 .wd-b-type {
-  font-size: var(--wd-t-body);
+  font-size: max(12px, var(--wd-t-cap));
   line-height: var(--wd-lh-body);
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -827,7 +781,7 @@ body {
 }
 
 .wd-b-name {
-  min-width: 4ch;
+  min-width: 7ch;
   font-family: var(--wd-mono);
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
@@ -862,13 +816,6 @@ body {
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
   color: var(--muted);
-}
-
-/* Outbound (a line inside Bindings) */
-.wd-outbound-text {
-  min-width: 0;
-  color: var(--wd-fg);
-  overflow-wrap: anywhere;
 }
 
 /* Coverage list (inline disclosure + fullscreen sidebar) */
@@ -1138,11 +1085,7 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
 
 .wd-fs-brow {
   box-sizing: border-box;
-  display: grid;
-  /* Stratus BindingsGroup: the same 2fr / arrow / 3fr on every row, so the arrows line up. */
-  grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr);
-  align-items: baseline;
-  gap: 5px;
+  text-align: left;
   width: 100%;
   min-height: 23px;
   padding: 2px 5px;
@@ -1512,12 +1455,84 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   color: var(--wd-danger);
 }
 
+/* Keep all the input controls mounted across resizes. The compact overview toggles
+ * the same groups on phones; a wider map always shows the groups directly. */
+.wd-input-summary,
+.wd-map-connector {
+  display: none;
+}
+
 /* Fullscreen stage responsive reflow (when sidebar opens at 820px, or in Claude's ~320px side panel) */
 @container fsstage (width < 640px) {
   .wd-fs-canvas {
     grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.25fr);
     gap: 8px;
     padding: 8px 10px 10px;
+  }
+
+  /* The single-column map uses the two in-flow arrows, not horizontal SVG wires. */
+  .wd-fs-wires {
+    display: none;
+  }
+
+  .wd-input-summary {
+    grid-column: 1 / -1;
+    display: grid;
+    gap: 6px;
+    min-height: 44px;
+    padding: 10px 12px;
+    border-radius: var(--wd-node-r);
+    background: var(--tray);
+    box-shadow: inset 0 0 0 1px var(--wd-node-line);
+    color: var(--wd-fg);
+    font-size: var(--wd-t-body);
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+
+  .wd-input-summary[aria-expanded='false'] + .wd-fs-col-in {
+    display: none;
+  }
+
+  .wd-summary-row {
+    display: grid;
+    grid-template-columns: 5em minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .wd-map-connector {
+    display: block;
+    grid-column: 1 / -1;
+    justify-self: center;
+    color: var(--wire);
+  }
+
+  .wd-fs-col .wd-fs-head {
+    background: transparent;
+    box-shadow: none;
+    padding-block: 0;
+  }
+
+  .wd-fs-col .wd-fs-title {
+    font-weight: 600;
+  }
+
+  .wd-fs-col-mid .wd-service-shell {
+    padding: 0;
+  }
+
+  .wd-fs-col-mid .wd-service-card {
+    border-radius: var(--wd-node-r);
+    box-shadow: inset 0 0 0 1px var(--wd-accent2);
+  }
+
+  .wd-fs-col-mid .wd-service-head {
+    background: color-mix(in srgb, var(--wd-accent) 7%, transparent);
+  }
+
+  .wd-fs-col-mid .wd-service-name {
+    font-size: max(16px, var(--wd-t-body));
+    font-weight: 600;
   }
 
   .wd-fs-col {
@@ -1543,8 +1558,7 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
 
   .wd-fs-row-flat,
   .wd-fs-brow {
-    min-height: 20px;
-    padding: 1px 5px;
+    padding: 7px 9px;
   }
 
   /* Nodes size to their content instead of stretching to the tallest neighbour. */
@@ -1747,7 +1761,19 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   /* Inset at least the frame's 11 px corner, so no nested corner sits in its curve (H7-02). */
   .wd-receipt-body {
     padding: 12px 12px 8px;
-    gap: 6px;
+    gap: 4px;
+  }
+
+  /* Keep Full map beside the Worker, before a potentially long list of bindings. */
+  .wd-health-strip .wd-full-map {
+    flex: 1 0 auto;
+    margin-left: auto;
+    padding-inline: 10px;
+    font-size: max(12px, var(--wd-t-cap));
+  }
+
+  .wd-health-obs {
+    flex-grow: 10;
   }
 
   .wd-health-deploy {
@@ -1802,7 +1828,7 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
     border-radius: var(--wd-r-md);
   }
 
-  /* Stack only when both labels can't fit together in the host's font. */
+  /* The dashboard action can wrap when the host enlarges its font. */
   .wd-footer-acts {
     flex-basis: 100%;
     flex-wrap: wrap;
@@ -1857,13 +1883,8 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
     min-height: 44px;
   }
 
-  /* A taller row keeps its text and arrow on one centred line. */
   .wd-fs-root .wd-fs-row-flat {
     align-items: center;
-  }
-
-  .wd-fs-root .wd-fs-brow {
-    align-content: center;
   }
 
   .wd-fs-root .wd-sb-actions {
@@ -2014,7 +2035,8 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
 
 .wd-fl-brow {
   display: grid;
-  grid-template-columns: 62px max-content auto minmax(0, 1fr);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: baseline;
   column-gap: 6px;
   min-height: 23px;
@@ -2099,72 +2121,14 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   padding: 1px 5px;
 }
 
-/*
- * One grid for the whole list, rows on its subgrid: the name column is as wide as the longest
- * name (up to 40%), so every arrow sits in one column, as in the dashboard's Bindings node.
- */
-.wd-fl-binds {
+.wd-fl .wd-fl-binds {
   display: grid;
-  grid-template-columns: max-content fit-content(40%) auto minmax(0, 1fr);
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  row-gap: 4px;
 }
 
-.wd-fl .wd-fl-binds > .wd-fl-brow {
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-}
-
-.wd-fl-node[data-fl='bindings'] > .wd-fs-body {
-  container: wd-binds / inline-size;
-}
-
-/* With the map beside the Worker the binding node can be much narrower than the frame.
- * Keep the type on the left and give the name and destination separate lines. */
-@container wd-binds (width < 320px) {
-  .wd-fl .wd-fl-binds {
-    grid-template-columns: fit-content(40%) auto minmax(0, 1fr);
-    row-gap: 4px;
-  }
-
-  .wd-fl-btype {
-    grid-row: span 2;
-    overflow-wrap: anywhere;
-  }
-
-  .wd-fl-bname {
-    grid-column: 2 / -1;
-  }
-}
-
-/* Fullscreen is where a touch user can read the complete binding, without hover titles.
- * The node can be narrow in either a single-column phone or a three-column tablet map. */
-.wd-fs-bsec-bind {
-  container: wd-binding-group / inline-size;
-}
-
-.wd-fs-bname,
-.wd-fs-btarget {
+.wd-fl-btype {
   overflow-wrap: anywhere;
-}
-
-@container wd-binding-group (width < 340px) {
-  .wd-fs-brow {
-    grid-template-columns: auto minmax(0, 1fr);
-    row-gap: 0;
-  }
-
-  .wd-fs-bname {
-    grid-column: 1 / -1;
-  }
-}
-
-.wd-fl-bname,
-.wd-fl-btarget {
-  overflow-wrap: anywhere;
-}
-
-.wd-fl-brow > svg,
-.wd-fs-brow > svg {
-  align-self: center;
 }
 
 .wd-fl .wd-fs-head {
@@ -2185,12 +2149,6 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   font-size: var(--wd-t-body);
 }
 
-.wd-fl-unk {
-  font-family: inherit;
-  font-size: var(--wd-t-body);
-  color: var(--warn-ink);
-}
-
 .wd-fl-wire[data-empty] {
   stroke-dasharray: 2 3;
   opacity: 0.6;
@@ -2202,43 +2160,36 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   color: var(--wire);
 }
 
-/* The Worker node is one face, with the shells' 12 px outline so the column matches. */
-.wd-shelled .wd-health-strip {
-  border-radius: var(--wd-node-r);
-}
-
-/* The narrow list's shells are the wide diagram's: 12 px around a concentric 8 px face (H7-02). */
 .wd-shelled .wd-section {
-  padding: var(--wd-node-pad);
+  padding: 6px 12px 12px;
+  gap: 8px;
   border-radius: var(--wd-node-r);
-}
-
-.wd-shelled .wd-section > :not(.wd-sec-head) {
-  margin-inline: calc(9px - var(--wd-node-pad));
 }
 
 .wd-shelled .wd-sec-head {
   min-height: 32px;
-  padding: 2px 4px 2px 8px;
-  border-radius: var(--wd-node-inner-r);
-  background: var(--bg);
-  box-shadow:
-    inset 0 0 0 var(--wd-bw) var(--wd-line2),
-    var(--face-shadow);
+}
+
+.wd-sec-title {
+  font-weight: 600;
+}
+
+.wd-shelled
+  :is(.wd-footer-note, .wd-rx-k, .wd-rx-empty, .wd-disc-btn, .wd-health-lbl, .wd-deploy-vers) {
+  font-size: max(12px, var(--wd-t-cap));
 }
 
 .wd-shelled .wd-health-strip {
-  box-shadow:
-    inset 0 0 0 var(--wd-bw) var(--wd-line2),
-    var(--face-shadow);
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--wd-node-r);
+  background: color-mix(in srgb, var(--wd-accent) 5%, var(--bg));
+  box-shadow: inset 0 0 0 1px var(--wd-accent2);
 }
 
 .wd-health-mark {
-  display: none;
-}
-
-.wd-shelled .wd-health-mark {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
   flex-basis: 100%;
@@ -2254,15 +2205,8 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
 .wd-health-name {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-weight: var(--wd-w-em);
-}
-
-.wd-shelled .wd-health-strip {
-  justify-content: flex-start;
-}
-
-.wd-shelled .wd-section {
-  padding-bottom: var(--wd-node-pad);
+  font-size: max(16px, var(--wd-t-body));
+  font-weight: 600;
 }
 
 /*

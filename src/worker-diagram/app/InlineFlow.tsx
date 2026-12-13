@@ -1,5 +1,5 @@
 import { Fragment, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowRightIcon, CaretDownIcon, CornersOutIcon } from '@phosphor-icons/react'
+import { CaretDownIcon, CornersOutIcon } from '@phosphor-icons/react'
 import { CountBadge, GapIcon, OpenInCloudflare, StatusPill, WorkerDot, WorkerIcon } from './badges'
 import { formatBadgeCount } from './model'
 import { WIRE_INSET } from './wires'
@@ -12,20 +12,32 @@ import type { HostBridge } from './Diagram'
  * Nodes are pictures, not controls: only the disclosures and the two footer actions are interactive.
  */
 
-function Host({ text }: { text: string }) {
+/** Prefer breaks at identifier boundaries. Long unbroken segments can still wrap in CSS. */
+export function BreakableText({ text }: { text: string }) {
+  return text.split(/(?<=[./_-])/).map((part, index) => (
+    <Fragment key={index}>
+      {index > 0 ? <wbr /> : null}
+      {part}
+    </Fragment>
+  ))
+}
+
+export function BindingPair({ item }: { item: CompactItem }) {
   return (
-    <>
-      {text.split(/([./])/).map((part, idx) =>
-        part === '.' || part === '/' ? (
-          <Fragment key={idx}>
-            {part}
-            <wbr />
-          </Fragment>
-        ) : (
-          <Fragment key={idx}>{part}</Fragment>
-        )
-      )}
-    </>
+    <span className="wd-b-pair">
+      <span className="wd-b-name">
+        <BreakableText text={item.bindingName ?? ''} />
+      </span>
+      <span className="wd-b-target-cell">
+        <span className="wd-b-arrow" aria-hidden="true">
+          →
+        </span>
+        <span className={item.unresolvedName ? 'wd-b-target wd-mono' : 'wd-b-target'}>
+          <BreakableText text={item.primaryText} />
+        </span>
+        {item.unresolvedName ? <span className="wd-b-unk">name unread</span> : null}
+      </span>
+    </span>
   )
 }
 
@@ -335,7 +347,6 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
   ].filter((x): x is string => Boolean(x))
 
   const visibleBindings = bindOpen ? bindings.items : bindings.inlineItems
-  const hasUnk = visibleBindings.some((b) => b.unresolvedName)
   const hasOutputs = outputs.count > 0 || outputs.incomplete
 
   // ── Nodes ──
@@ -347,7 +358,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
             className="wd-fs-val wd-mono wd-fl-host"
             data-off={item.status === 'disabled' ? '' : undefined}
           >
-            <Host text={item.primaryText} />
+            <BreakableText text={item.primaryText} />
           </span>
           <StatusPill state={item.status ?? 'unknown'} onLabel="On" offLabel="Off" />
         </li>
@@ -355,7 +366,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
       {shownRoutes.map((item) => (
         <li key={item.id} className="wd-fs-row-flat wd-fl-row">
           <span className="wd-fs-val wd-mono wd-fl-route">
-            <Host text={item.primaryText} />
+            <BreakableText text={item.primaryText} />
           </span>
           <span className="wd-fl-tag">Route</span>
         </li>
@@ -364,7 +375,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
         ? previews.map((p) => (
             <li key={p.url} className="wd-fs-row-flat wd-fl-row">
               <span className="wd-fs-val wd-mono">
-                <Host text={p.hostPath} />
+                <BreakableText text={p.hostPath} />
               </span>
               <span className="wd-fl-tag">Preview</span>
             </li>
@@ -591,25 +602,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
             {visibleBindings.map((item) => (
               <li key={item.id} className="wd-fl-brow">
                 <span className="wd-fl-btype">{item.typeShort}</span>
-                <span className="wd-mono wd-strong wd-fl-bname" title={item.bindingName}>
-                  {item.bindingName}
-                </span>
-                <ArrowRightIcon size={12} className="wd-muted" aria-hidden="true" />
-                <span
-                  className="wd-fs-val wd-fl-btarget"
-                  title={
-                    hasUnk && item.unresolvedName
-                      ? `${item.primaryText} (name unread)`
-                      : item.primaryText
-                  }
-                >
-                  <span className={item.unresolvedName ? 'wd-mono' : undefined}>
-                    {item.primaryText}
-                  </span>
-                  {hasUnk && item.unresolvedName ? (
-                    <span className="wd-fl-unk"> name unread</span>
-                  ) : null}
-                </span>
+                <BindingPair item={item} />
               </li>
             ))}
           </ul>
