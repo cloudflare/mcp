@@ -11,6 +11,7 @@ import { appToolAnswers } from '../src/mcp-apps/registry'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, modernMcpRequest, parseMcpResult } from './helpers/mcp'
+import { connectWithOAuth } from './helpers/oauth'
 import { clearSpec, seedSpec } from './helpers/spec'
 import released from './fixtures/d1-studio-output-schema.json'
 import { server } from './setup/msw'
@@ -49,9 +50,12 @@ function mockD1(answer: (sql: string) => Response) {
   )
 }
 
-async function call(args: Record<string, unknown>, { mcpApps = false, url = MCP_URL } = {}) {
+async function call(
+  args: Record<string, unknown>,
+  { mcpApps = false, url = MCP_URL, token = TOKEN } = {}
+) {
   const response = await exports.default.fetch(
-    modernMcpRequest(TOKEN, 'tools/call', { name: 'd1_studio', arguments: args }, { url, mcpApps })
+    modernMcpRequest(token, 'tools/call', { name: 'd1_studio', arguments: args }, { url, mcpApps })
   )
   return (
     (await parseMcpResult(response)) as {
@@ -283,6 +287,69 @@ describe('d1_studio', () => {
     expect(result.isError).toBe(true)
     expect(result.content![0]!.text).toContain(`GET /accounts/${ACCOUNT}/d1/database/${DB}`)
     expect(result.content![0]!.text).toContain('D1 Read')
+  })
+
+  describe('feedback: D1 Studio refused with D1 read scopes', () => {
+    // What the pinned spec lists for /raw, and how D1 refuses a credential holding only D1 Metadata Read
+    // (measured December 2026 with API tokens: D1 Read runs the SELECT, Metadata Read gets this).
+    const SPEC_LIST = {
+      'x-api-token-group': ['D1 Metadata Read', 'AI Search Index Engine', 'D1 Read', 'D1 Write']
+    }
+    const METADATA_ONLY = cfError([
+      {
+        code: 7403,
+        message: 'The given account is not valid or is not authorized to access this service'
+      }
+    ])
+
+    beforeEach(async () => {
+      await seedSpec(
+        {
+          '/accounts/{account_id}/d1/database/{database_id}': { get: SPEC_LIST },
+          '/accounts/{account_id}/d1/database/{database_id}/raw': { post: SPEC_LIST }
+        },
+        ['d1']
+      )
+      server.use(
+        http.get(DATABASE, () =>
+          HttpResponse.json(cfSuccess({ uuid: DB, name: 'partner_scheduling' }))
+        ),
+        http.post(`${DATABASE}/raw`, () => HttpResponse.json(METADATA_ONLY, { status: 403 }))
+      )
+    })
+
+    it('steps a connection holding only d1.metadata_read up to d1.read, instead of saying it has a read scope', async () => {
+      const token = await connectWithOAuth(['user:read', 'account:read', 'd1.metadata_read'], {
+        id: ACCOUNT,
+        name: 'D1 Co'
+      })
+      const result = await call(
+        { account_id: ACCOUNT, database_id: DB, sql: 'SELECT 1' },
+        { token, url: `${MCP_URL}?scopeChallenge=tool` }
+      )
+      expect(result.isError).toBe(true)
+      const text = result.content![0]!.text
+      expect(text).toContain(`POST /accounts/${ACCOUNT}/d1/database/${DB}/raw returned HTTP 403`)
+      expect(text).toContain('was not granted a scope this endpoint accepts')
+      expect(text).not.toContain('already has')
+      const challenges = result._meta?.['mcp/www_authenticate'] as string[]
+      expect(challenges).toHaveLength(1)
+      expect(challenges[0]).toContain('d1.read')
+      expect(challenges[0]).not.toContain('d1.write')
+    })
+  })
+
+  it('states the step limit the schema enforces', () => {
+    expect(d1StudioApp.tool.description).toContain('steps (at most 7)')
+    expect(d1StudioApp.textTool.description).toContain('steps (at most 7)')
+    const steps = (
+      d1StudioApp.tool.inputSchema.properties as Record<
+        string,
+        { maxItems?: number; description?: string }
+      >
+    ).steps!
+    expect(steps.maxItems).toBe(7)
+    expect(steps.description).toMatch(/^At most 7 /)
   })
 
   it('gives the model at most 20 rows when the view shows the rest', async () => {
@@ -517,7 +584,11 @@ describe('re-runs from the view (Code Mode)', () => {
 
     it('answers only for the Apps that declare the status: D1 Studio’s 400 on /raw, no write tool', () => {
       expect(appToolAnswers('d1_raw')).toEqual([
-        { template: '/accounts/{account_id}/d1/database/{database_id}/raw', answers: [400] }
+        {
+          template: '/accounts/{account_id}/d1/database/{database_id}/raw',
+          answers: [400],
+          askFor: ['D1 Read']
+        }
       ])
       expect(appToolAnswers('alerting_policies_create')).toEqual([])
       expect(appToolAnswers('alerting_policies_update')).toEqual([])

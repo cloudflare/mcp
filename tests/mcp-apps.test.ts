@@ -815,6 +815,80 @@ describe('apiReader', () => {
       await expect(reader.postRead(path, { sql: 'SELECT 1' })).rejects.toBeInstanceOf(ApiReadError)
     })
 
+    describe('a refused D1 query (feedback: D1 Studio 401/403 despite D1 read scopes)', () => {
+      // As the pinned spec lists /raw, and as D1 refuses a credential holding only D1 Metadata Read.
+      const SPEC_LIST = ['D1 Metadata Read', 'AI Search Index Engine', 'D1 Read', 'D1 Write']
+      const METADATA_ONLY = () =>
+        HttpResponse.json(
+          cfError([
+            {
+              code: 7403,
+              message: 'The given account is not valid or is not authorized to access this service'
+            }
+          ]),
+          { status: 403 }
+        )
+
+      class RecordingChallenge extends ScopeChallenge {
+        readonly required: Array<string> = []
+        override require(scope: string): string {
+          this.required.push(scope)
+          return `Bearer error="insufficient_scope", scope="${scope}"`
+        }
+      }
+
+      function d1Reader(scopes: Array<string>, challenge: ScopeChallenge, readPost: ReadPost) {
+        return apiReader(
+          {
+            props,
+            connection: { kind: 'oauth', scopes },
+            scopeChallenge: challenge,
+            readPosts: [readPost]
+          },
+          signal,
+          'test'
+        )
+      }
+
+      beforeEach(async () => {
+        await seedSpec({ [RAW]: { post: { 'x-api-token-group': SPEC_LIST } } })
+        server.use(http.post(`${API_BASE}${path}`, METADATA_ONLY))
+      })
+
+      it('steps a connection holding only d1.metadata_read up to d1.read', async () => {
+        const challenge = new RecordingChallenge(undefined)
+        const error = await d1Reader(['d1.metadata_read'], challenge, {
+          template: RAW,
+          answers: [400],
+          askFor: ['D1 Read']
+        })
+          .postRead(path, { sql: 'SELECT 1' })
+          .catch((e: unknown) => e)
+        expect(error).toBeInstanceOf(ApiReadError)
+        const text = (error as ApiReadError).text
+        expect(text).toContain('was not granted a scope this endpoint accepts')
+        expect(text).not.toContain('already has')
+        expect(challenge.required).toEqual(['d1.read'])
+        expect((error as ApiReadError).result._meta).toBeDefined()
+      })
+
+      it('steps a minimal connection up to the read scope the App declared', async () => {
+        const challenge = new RecordingChallenge(undefined)
+        await d1Reader([], challenge, { template: RAW, answers: [400], askFor: ['D1 Read'] })
+          .postRead(path, { sql: 'SELECT 1' })
+          .catch((e: unknown) => e)
+        expect(challenge.required).toEqual(['d1.read'])
+      })
+
+      it('asks for d1.write without askFor, since a POST is read as a write', async () => {
+        const challenge = new RecordingChallenge(undefined)
+        await d1Reader([], challenge, { template: RAW, answers: [400] })
+          .postRead(path, { sql: 'SELECT 1' })
+          .catch((e: unknown) => e)
+        expect(challenge.required).toEqual(['d1.write'])
+      })
+    })
+
     it("gives an App's collector its own declared reads, and none by default", async () => {
       const seen: Array<ReadonlyArray<ReadPost> | undefined> = []
       const recording = (readPosts?: ReadonlyArray<ReadPost>) =>

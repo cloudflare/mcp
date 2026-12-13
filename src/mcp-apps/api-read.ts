@@ -336,7 +336,8 @@ export function apiReader(
         requestPath,
         acceptedPermissions(match.operation)
       )
-      const call = { method: 'POST', path: requestPath, askFor }
+      // The App knows it only reads: its step-up asks for what it declared, not what a write needs.
+      const call = { method: 'POST', path: requestPath, askFor: declared.askFor ?? askFor }
       const authorization = authorize(context.connection, call, permissions)
       const refused = refusalFor(response.status, body, 'POST', authorization, permissions)
       if (!refused && declared.answers?.includes(response.status)) {
