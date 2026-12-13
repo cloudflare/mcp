@@ -339,6 +339,76 @@ describe('d1_studio', () => {
     })
   })
 
+  it('says an OAuth connection was not given the database’s account, instead of a vague 401', async () => {
+    // Measured December 2026 with an OAuth token holding d1.read, authorized for one account: a
+    // database in another account answers 401 10000 to its GET and 403 7403 to SQL, while /user works.
+    const OTHER = '9f0e2d1c4b3a29180716253443526170'
+    const OTHER_DATABASE = `${API_BASE}/accounts/${OTHER}/d1/database/${DB}`
+    await seedSpec(
+      {
+        '/accounts/{account_id}/d1/database/{database_id}': { get: D1_PERMISSIONS },
+        '/accounts/{account_id}/d1/database/{database_id}/raw': { post: D1_PERMISSIONS }
+      },
+      ['d1']
+    )
+    server.use(
+      http.get(OTHER_DATABASE, () =>
+        HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+          status: 401
+        })
+      ),
+      http.post(`${OTHER_DATABASE}/raw`, () =>
+        HttpResponse.json(
+          cfError([
+            {
+              code: 7403,
+              message: 'The given account is not valid or is not authorized to access this service'
+            }
+          ]),
+          { status: 403 }
+        )
+      )
+    )
+    const token = await connectWithOAuth(['user:read', 'account:read', 'd1.read'], {
+      id: ACCOUNT,
+      name: 'D1 Co'
+    })
+
+    const result = await call(
+      { account_id: OTHER, database_id: DB, sql: 'SELECT 1' },
+      { token, url: `${MCP_URL}?scopeChallenge=tool` }
+    )
+
+    expect(result.isError).toBe(true)
+    const text = result.content![0]!.text
+    expect(text).toContain(`account_id ${OTHER} is not one of this session's accounts`)
+    expect(text).toContain(`${ACCOUNT} (D1 Co)`)
+    expect(text).toContain('reconnect and select it on Cloudflare')
+    // It already holds d1.read: no step-up, which would change nothing.
+    expect(result._meta?.['mcp/www_authenticate']).toBeUndefined()
+  })
+
+  it('adds no account note when the account is one of the session’s', async () => {
+    server.use(
+      http.get(DATABASE, () =>
+        HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+          status: 401
+        })
+      ),
+      http.post(`${DATABASE}/raw`, () => HttpResponse.json(raw([], [])))
+    )
+    const token = await connectWithOAuth(['user:read', 'account:read', 'd1.read'], {
+      id: ACCOUNT,
+      name: 'D1 Co'
+    })
+    const result = await call(
+      { account_id: ACCOUNT, database_id: DB, sql: 'SELECT 1' },
+      { token, url: `${MCP_URL}?scopeChallenge=tool` }
+    )
+    expect(result.isError).toBe(true)
+    expect(result.content![0]!.text).not.toContain("is not one of this session's accounts")
+  })
+
   it('states the step limit the schema enforces', () => {
     expect(d1StudioApp.tool.description).toContain('steps (at most 7)')
     expect(d1StudioApp.textTool.description).toContain('steps (at most 7)')
