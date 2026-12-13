@@ -133,7 +133,7 @@ body {
   --ok-ink: var(--wd-ok);
   --ok-bg: color-mix(in srgb, var(--wd-ok) 8%, var(--wd-bg));
   --ok-border: color-mix(in srgb, var(--wd-ok) 32%, var(--wd-line2));
-  --wire: var(--wd-line2);
+  --wire: var(--wd-fg3);
   --face-shadow: var(--shadow-hairline, 0 0 #0000);
 
   container: wd / inline-size;
@@ -754,7 +754,7 @@ body {
 
 .wd-deploy-vers {
   font-size: var(--wd-t-body);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .wd-rollout-label {
@@ -789,7 +789,7 @@ body {
 /* Bindings subgrid table (Type | NAME → target) */
 .wd-bind-list {
   display: grid;
-  grid-template-columns: fit-content(25%) minmax(0, 1fr);
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
   row-gap: 5px;
   column-gap: 6px;
 }
@@ -1108,6 +1108,7 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
 }
 
 .wd-fs-row-flat {
+  box-sizing: border-box;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -1128,13 +1129,9 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
 }
 
 .wd-fs-meta {
-  /* The binding name beside a calling Worker: cut (title has it), never squeezing the Worker. */
-  flex: 0 1 auto;
   min-width: 0;
   max-width: 50%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   font-size: var(--wd-t-body);
   color: var(--muted);
 }
@@ -1766,11 +1763,10 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  /* Real >= 44px touch targets on mobile (measured directly on button bounding rect) */
+  /* The entire touch target participates in layout, clear of the rows above and below. */
   .wd-disc-btn {
     min-height: 44px;
     min-width: 44px;
-    margin-block: -12px;
     padding-inline: 8px;
   }
 
@@ -1789,10 +1785,6 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   .wd-sec-head,
   .wd-deploy-line {
     flex-wrap: wrap;
-  }
-
-  .wd-shelled .wd-disc-btn {
-    margin-block: 0;
   }
 
   .wd-wide-only {
@@ -1834,7 +1826,6 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   .wd-disc-btn {
     min-height: 44px;
     min-width: 44px;
-    margin-block: -12px;
     padding-inline: 8px;
   }
 
@@ -1860,8 +1851,6 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   .wd-fs-root .wd-mini-add {
     width: 44px;
     height: 44px;
-    margin-block: -9px;
-    margin-inline-end: -8px;
   }
 
   .wd-fs-root :is(.wd-fs-row-flat, .wd-fs-brow, .wd-fs-title, .wd-service-head) {
@@ -2119,47 +2108,31 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   grid-template-columns: max-content fit-content(40%) auto minmax(0, 1fr);
 }
 
-.wd-fl[data-narrow] .wd-fl-binds {
-  grid-template-columns: max-content fit-content(40%) auto minmax(0, 1fr);
-}
-
 .wd-fl .wd-fl-binds > .wd-fl-brow {
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
 }
 
-/*
- * A narrow Bindings node (a ~560 px card in a chat column): the target is what a row says, so its
- * column takes its natural width first, up to half the node, and the name truncates instead; a
- * one-letter target ("→ p.") says nothing. Too narrow even for that, the target goes and both stay
- * in the titles.
- */
 .wd-fl-node[data-fl='bindings'] > .wd-fs-body {
   container: wd-binds / inline-size;
 }
 
+/* With the map beside the Worker the binding node can be much narrower than the frame.
+ * Keep the type on the left and give the name and destination separate lines. */
 @container wd-binds (width < 320px) {
   .wd-fl .wd-fl-binds {
-    grid-template-columns: max-content minmax(4ch, 1fr) auto fit-content(50%);
-  }
-}
-
-@container wd-binds (width < 160px) {
-  .wd-fl .wd-fl-binds {
-    grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-columns: fit-content(40%) auto minmax(0, 1fr);
+    row-gap: 4px;
   }
 
-  .wd-fl .wd-fl-brow > :is(svg, .wd-fl-btarget) {
-    display: none;
+  .wd-fl-btype {
+    grid-row: span 2;
+    overflow-wrap: anywhere;
   }
-}
 
-/* Triggers and Tails & DLQ rows stay one line too. */
-.wd-fl-trow > .wd-fs-val {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  .wd-fl-bname {
+    grid-column: 2 / -1;
+  }
 }
 
 /* Fullscreen is where a touch user can read the complete binding, without hover titles.
@@ -2184,12 +2157,9 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   }
 }
 
-/* The wide inline flow keeps one line per binding. */
-:is(.wd-fl-bname, .wd-fl-btarget) {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.wd-fl-bname,
+.wd-fl-btarget {
+  overflow-wrap: anywhere;
 }
 
 .wd-fl-brow > svg,
@@ -2211,12 +2181,6 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   padding: 6px 10px;
 }
 
-.wd-fl-wname {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .wd-fl-host {
   font-size: var(--wd-t-body);
 }
@@ -2232,13 +2196,10 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   opacity: 0.6;
 }
 
-/* Narrow receipt in dashboard node shells, joined by short down-arrows. */
-.wd-shelled .wd-receipt-body {
-  gap: 16px;
-}
-
-.wd-shelled :is(.wd-section, .wd-health-strip) {
-  position: relative;
+/* A connector occupies its own row so neither end can overlap a node. */
+.wd-connector {
+  align-self: center;
+  color: var(--wire);
 }
 
 /* The Worker node is one face, with the shells' 12 px outline so the column matches. */
@@ -2296,39 +2257,8 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   font-weight: var(--wd-w-em);
 }
 
-.wd-shelled .wd-receipt-body > :is(.wd-health-strip, [data-section='bindings'])::before {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: -15px;
-  width: 1.35px;
-  height: 12px;
-  background: var(--wire);
-}
-
-.wd-shelled .wd-receipt-body > :is(.wd-health-strip, [data-section='bindings'])::after {
-  content: '';
-  position: absolute;
-  left: calc(50% - 3px);
-  top: -8px;
-  width: 6px;
-  height: 6px;
-  border-right: 1.35px solid var(--wire);
-  border-bottom: 1.35px solid var(--wire);
-  rotate: 45deg;
-}
-
 .wd-shelled .wd-health-strip {
   justify-content: flex-start;
-}
-
-.wd-shelled .wd-receipt-body > :is(.wd-health-strip, [data-section='bindings'])::before {
-  top: -12px;
-  height: 10px;
-}
-
-.wd-shelled .wd-receipt-body > :is(.wd-health-strip, [data-section='bindings'])::after {
-  top: -7px;
 }
 
 .wd-shelled .wd-section {

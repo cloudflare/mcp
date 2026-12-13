@@ -63,6 +63,127 @@ function diagram(dense) {
   }
 }
 
+function scenario(name) {
+  const data = diagram(false)
+  data.relationships = []
+  const resource = (resourceType, bindingName, endpoint) => ({
+    kind: 'resourceBinding',
+    bindingName,
+    endpoint: { kind: 'resource', resourceType, ...endpoint }
+  })
+  const queue = { kind: 'queue', id: 'q1', name: 'image-ingest-production' }
+  switch (name) {
+    case 'empty':
+      data.worker = { name: 'new-worker' }
+      break
+    case 'events':
+      data.worker.name = 'image-processor'
+      data.worker.logs = 'enabled'
+      data.relationships = [
+        { kind: 'queue', direction: 'incoming', endpoint: queue },
+        {
+          kind: 'queue',
+          direction: 'outgoing',
+          bindingName: 'RESIZE',
+          endpoint: { ...queue, id: 'q2', name: 'resize-jobs' }
+        },
+        {
+          kind: 'deadLetter',
+          source: { id: queue.id, name: queue.name },
+          endpoint: { ...queue, id: 'q3', name: 'failed-image-jobs' }
+        },
+        { kind: 'tail', direction: 'outgoing', endpoint: { kind: 'worker', name: 'log-drain' } },
+        { kind: 'tail', direction: 'incoming', endpoint: { kind: 'worker', name: 'upload-edge' } },
+        {
+          kind: 'serviceBinding',
+          direction: 'incoming',
+          bindingName: 'TRANSFORM',
+          endpoint: { kind: 'worker', name: 'media-api' }
+        },
+        { kind: 'schedule', endpoint: { kind: 'schedule', cron: '*/15 * * * *' } },
+        resource('r2', 'ORIGINALS', { name: 'image-archive' })
+      ]
+      break
+    case 'canary': {
+      const versions = [90, 10].map((percentage, i) => ({
+        percentage,
+        id: `${i + 1}${id.slice(1)}`
+      }))
+      data.worker.deployment.versions = versions
+      data.worker.traces = 'enabled'
+      data.relationships = [
+        {
+          kind: 'workersDev',
+          endpoint: { kind: 'workersDev', hostname: 'checkout.example.workers.dev' },
+          enabled: false
+        },
+        ...['shop.example.com/api/*', 'shop.example.com/cart/*'].map((pattern) => ({
+          kind: 'route',
+          endpoint: { kind: 'route', zoneId: 'zone', pattern }
+        })),
+        {
+          kind: 'preview',
+          endpoint: { kind: 'preview', url: 'https://canary-checkout.example.workers.dev/' },
+          enabled: 'enabled',
+          deployedVersion: versions[1]
+        },
+        {
+          ...resource('workflow', 'ORDERS', { name: 'fulfil-order' }),
+          deployedVersion: versions[1]
+        }
+      ]
+      break
+    }
+    case 'resources':
+      data.worker.name = 'search-indexer'
+      data.relationships = [
+        resource('durableObject', 'SHARDS', { className: 'IndexShard', name: 'shards' }),
+        resource('vectorize', 'INDEX', { name: 'product-embeddings' }),
+        resource('analyticsEngine', 'EVENTS', { name: 'query_events' }),
+        resource('hyperdrive', 'ORIGIN', { name: 'catalog-primary' }),
+        resource('ai', 'AI', {}),
+        resource('browser', 'BROWSER', {}),
+        resource('assets', 'ASSETS', {}),
+        resource('email', 'NOTIFY', {}),
+        resource('other', 'LOADER', { bindingType: 'worker_loader' })
+      ]
+      break
+    case 'unresolved':
+      data.coverage.kvNames = { state: 'failed', reads: 1 }
+      data.coverage.incomingServices = { state: 'failed', reads: 1 }
+      data.relationships = [
+        resource('kv', 'CACHE', { id: 'abcd'.repeat(8) }),
+        resource('d1', 'ORDERS', { name: 'orders' })
+      ]
+      break
+    case 'long':
+      data.worker.name = 'production-international-checkout-routing-and-settlement-service'
+      data.relationships = [
+        {
+          kind: 'route',
+          endpoint: {
+            kind: 'route',
+            pattern: `international.example.com/${'a'.repeat(60)}/*`,
+            zoneId: 'zone'
+          }
+        },
+        resource('r2', 'INTERNATIONAL_CHECKOUT_SETTLEMENT_DOCUMENTS', {
+          name: 'internationalcheckoutsettlementarchiveprimary'
+        }),
+        {
+          kind: 'serviceBinding',
+          direction: 'incoming',
+          bindingName: 'ORDERS',
+          endpoint: { kind: 'worker', name: 'internationalcheckoutsettlementgatewayprimary' }
+        }
+      ]
+      break
+    default:
+      throw new Error(name)
+  }
+  return data
+}
+
 // Exercise the real bridge, including the transition from an auto-sized card to a fixed viewport.
 function mount({ html, structuredContent, theme, fontSize, resizeAfterAck }) {
   const frame = document.querySelector('iframe')
@@ -95,12 +216,67 @@ function mount({ html, structuredContent, theme, fontSize, resizeAfterAck }) {
   frame.srcdoc = html
 }
 
-async function check(page, width, theme, dense = true, fontSize = 14) {
+// Run inside the frame. Check actual layout boxes, not CSS declarations or screenshots.
+function layoutProblems() {
+  const problems = new Set()
+  for (const el of document.querySelectorAll('.wd, .wd *')) {
+    if (!el.clientWidth || el.closest('svg')) continue
+    if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)
+      problems.add(`clipped: ${el.className}`)
+    if (el.matches('button') && (el.offsetWidth < 44 || el.offsetHeight < 44))
+      problems.add(`small tap target: ${el.className}`)
+  }
+  if (document.querySelector('.wd-shelled')) {
+    const arrows = document.querySelectorAll('.wd-connector')
+    if (arrows.length !== 2) problems.add('missing connector')
+    for (const arrow of arrows) {
+      const box = arrow.getBoundingClientRect()
+      const from = arrow.previousElementSibling.getBoundingClientRect()
+      const to = arrow.nextElementSibling.getBoundingClientRect()
+      if (!box.height || box.top - from.bottom < 4 || to.top - box.bottom < 4)
+        problems.add('connector touches node')
+    }
+  }
+  // Each SVG path may contain several wires and arrowheads. Sample the stroke against
+  // every shell, including intermediate nodes, in the same coordinate system.
+  const boxes = Array.from(
+    document.querySelectorAll('[data-fl], [data-fs-in], [data-fs-worker], [data-fs-out]'),
+    (el) => el.getBoundingClientRect()
+  )
+  const paths = document.querySelectorAll('.wd-fl-wire, .wd-fs-wire-path')
+  const stage = document.querySelector('.wd-fs-stage')
+  if ((document.querySelector('.wd-fl') || stage?.clientWidth >= 640) && !paths.length)
+    problems.add('missing wires')
+  for (const path of paths) {
+    const transform = path.getScreenCTM()
+    const length = path.getTotalLength()
+    const margin = 4 + parseFloat(getComputedStyle(path).strokeWidth) / 2
+    for (let i = 0; i <= Math.ceil(length); i++) {
+      const { x, y } = path.getPointAtLength(Math.min(i, length)).matrixTransform(transform)
+      if (
+        boxes.some(
+          (b) =>
+            x > b.left - margin &&
+            x < b.right + margin &&
+            y > b.top - margin &&
+            y < b.bottom + margin
+        )
+      ) {
+        problems.add(`wire touches node at ${x},${y}`)
+        break
+      }
+    }
+  }
+  return [...problems]
+}
+
+async function check(page, width, theme, dense = true, fontSize = 14, name) {
   await page.setViewportSize({ width, height })
   await page.setContent(
     `<meta name="viewport" content="width=device-width"><style>body{margin:0}iframe{border:none;width:100%;height:${height}px;display:block}</style><iframe></iframe>`
   )
-  const structuredContent = diagram(dense)
+  const structuredContent = name ? scenario(name) : diagram(dense)
+  const label = name ? `${name}-${width}` : width
   if (width === 375) {
     structuredContent.coverage.routes = { state: 'failed', reads: 1 }
     structuredContent.worker.name = 'checkout-production-north-america-secondary-worker'
@@ -117,29 +293,42 @@ async function check(page, width, theme, dense = true, fontSize = 14) {
       await page.locator('iframe').evaluate((el, h) => (el.style.height = `${h}px`), size)
     }
     if (!baseline) {
-      const clipped = await frame
-        .locator(
-          '.wd, button, .wd-health-name, .wd-b-name, .wd-b-target, .wd-fs-bname, .wd-fs-btarget'
-        )
-        .evaluateAll((nodes) =>
-          nodes.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className)
-        )
-      assert.deepEqual(clipped, [], `${width} ${state}: clipped ${clipped}`)
+      const problems = await frame.evaluate(layoutProblems)
+      assert.deepEqual(problems, [], `${label} ${state}: ${problems}`)
     }
     if (output) {
       // Let Chrome's transient blue tap highlight fade before taking the comparison.
       await page.waitForTimeout(350)
-      const path = join(output, `${width}-${state}.png`)
+      const path = join(output, `${label}-${state}.png`)
       if (inline) await card.screenshot({ path })
       else await page.screenshot({ path })
     }
   }
   await frame.locator('.wd-footer-acts').waitFor()
   await capture('card', true)
+  if (!baseline && name === 'events' && width === 390) {
+    // Change the same card in place, rather than remounting it at the new width.
+    for (const next of [520, 519, width]) {
+      await page.setViewportSize({ width: next, height })
+      await frame
+        .locator(next < 520 ? '.wd-shelled' : '.wd-fl-wire')
+        .first()
+        .waitFor()
+      await capture(`resized-${next}`, true)
+    }
+  }
   if (width === 375) {
     await button('coverage').tap()
     await capture('partial', true)
     await button('coverage').tap()
+  }
+  if (name && width < (baseline ? 440 : 520)) {
+    for (const action of ['traffic', 'bindings', 'coverage']) {
+      if (await button(action).isVisible()) {
+        await button(action).tap()
+        await capture(action + '-open', true)
+      }
+    }
   }
   if (width < (baseline ? 440 : 520) && dense) {
     await button('traffic').tap()
@@ -160,6 +349,16 @@ async function check(page, width, theme, dense = true, fontSize = 14) {
   await frame.locator('.wd-fs-root').waitFor()
   if (resizeAfterAck) await page.locator('iframe').evaluate((el) => (el.style.height = ''))
   await capture('map')
+  if (name) {
+    const binding = frame.locator('.wd-fs-brow').first()
+    if (await binding.isVisible()) {
+      await binding.tap()
+      await frame.waitForFunction(() => document.activeElement.hasAttribute('data-insp-heading'))
+      await capture('selected')
+    }
+    console.log(label, theme, fontSize)
+    return
+  }
   if (width < 904) {
     await frame
       .locator('.wd-fs-brow')
@@ -199,10 +398,23 @@ try {
     timezoneId: 'UTC'
   })
   page.setDefaultTimeout(4000)
+  for (const name of ['empty', 'events', 'canary', 'resources', 'unresolved', 'long']) {
+    for (const width of [280, 360, 390, 519, 520, 640]) {
+      await check(
+        page,
+        width,
+        width === 390 ? 'dark' : 'light',
+        false,
+        width === 280 ? 16 : 14,
+        name
+      )
+    }
+  }
   for (const example of [
     [280, 'light'],
     [320, 'light', true, 16],
     [352, 'dark', false],
+    [360, 'light', false],
     [375, 'light'],
     [390, 'dark'],
     [439, 'light'],

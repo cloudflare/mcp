@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
+  ArrowDownIcon,
   ArrowRightIcon,
   ArrowSquareOutIcon,
   CaretDownIcon,
@@ -447,6 +448,8 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
           </div>
         </div>
 
+        <ArrowDownIcon className="wd-connector" size={16} aria-hidden="true" />
+
         {/* Logs, Traces and rollout */}
         <div className="wd-health-strip" data-section="health">
           <span className="wd-health-mark">
@@ -496,6 +499,8 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
             <span className="wd-warn-inline">Deployment not read</span>
           )}
         </div>
+
+        <ArrowDownIcon className="wd-connector" size={16} aria-hidden="true" />
 
         {/* Bindings: type · NAME → resource, then outbound tails and DLQs */}
         <div
@@ -1016,7 +1021,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                 {activeItem.bindingName ? (
                   <div className="wd-detail-kv">
                     <dt>Binding</dt>
-                    <dd className="wd-mono wd-strong">{activeItem.bindingName}</dd>
+                    <dd className="wd-mono wd-strong wd-break">{activeItem.bindingName}</dd>
                   </div>
                 ) : null}
                 {activeItem.status ? (

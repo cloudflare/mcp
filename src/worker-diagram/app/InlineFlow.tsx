@@ -2,6 +2,7 @@ import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowRightIcon, CaretDownIcon, CornersOutIcon } from '@phosphor-icons/react'
 import { CountBadge, GapIcon, OpenInCloudflare, StatusPill, WorkerDot, WorkerIcon } from './badges'
 import { formatBadgeCount } from './model'
+import { WIRE_INSET } from './wires'
 import type { CompactItem, CompactWorkerModel } from './model'
 import type { HostBridge } from './Diagram'
 
@@ -97,7 +98,8 @@ const TRIGGER_LABEL: Record<(typeof TRIGGER_KINDS)[number], string> = {
 type Edge = { from: string; to: string; side: 'down' | 'right'; empty?: boolean }
 type Wire = { id: string; d: string; arrow: string; empty: boolean }
 
-const R = 6
+// Leave a straight run into the arrowhead in a 26px gutter with two 5px insets.
+const R = 3
 const snap = (v: number) => Math.round(v * 2) / 2
 
 function rect(root: HTMLElement, id: string) {
@@ -171,19 +173,19 @@ function computeWires(root: HTMLElement, edges: ReadonlyArray<Edge>): Array<Wire
     if (e.side === 'down') {
       const x1 = a.cx
       const x2 = Math.min(Math.max(b.cx, b.left + 24), b.right - 24)
-      const y2 = b.top - 2
+      const y2 = b.top - WIRE_INSET
       wires.push({
         id: `${e.from}-${e.to}`,
         empty: Boolean(e.empty),
-        d: elbowDown(x1, a.bottom, x2, y2, ((busY.get(e.to) ?? a.bottom) + b.top) / 2),
+        d: elbowDown(x1, a.bottom + WIRE_INSET, x2, y2, ((busY.get(e.to) ?? a.bottom) + b.top) / 2),
         arrow: `M${snap(x2 - 3.5)} ${snap(y2 - 6)}L${snap(x2)} ${snap(y2)}L${snap(x2 + 3.5)} ${snap(y2 - 6)}`
       })
     } else {
-      const x2 = b.left - 2
+      const x2 = b.left - WIRE_INSET
       wires.push({
         id: `${e.from}-${e.to}`,
         empty: Boolean(e.empty),
-        d: elbowRight(a.right, a.my, x2, b.my),
+        d: elbowRight(a.right + WIRE_INSET, a.my, x2, b.my),
         arrow: `M${snap(x2 - 6)} ${snap(b.my - 3.5)}L${snap(x2)} ${snap(b.my)}L${snap(x2 - 6)} ${snap(b.my + 3.5)}`
       })
     }
@@ -495,7 +497,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
       <div className="wd-service-card">
         <div className="wd-service-head wd-fl-whead" data-fl-anchor="">
           <WorkerIcon className="wd-code-ico" />
-          <span className="wd-service-name wd-fl-wname" title={model.workerName}>
+          <span className="wd-service-name" title={model.workerName}>
             {model.workerName}
           </span>
           <WorkerDot />
