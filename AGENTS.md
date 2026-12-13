@@ -233,7 +233,7 @@ The server declares `io.modelcontextprotocol/ui` in its capabilities to every cl
 
 ### Worker diagram App
 
-`src/worker-diagram/` is the `workers_diagram` MCP App, registered in `MCP_APPS`. The read-only collector maps one Worker's configured bindings, triggers and connections, with per-category coverage. See `docs/worker-diagram.md` for the view and the standalone mobile browser regression check (`tests/worker-diagram/mobile.mjs`). Rebuild the App before capturing screenshots; use only synthetic results.
+`src/worker-diagram/` is the `workers_diagram` MCP App, registered in `MCP_APPS`. The read-only collector maps one Worker's configured bindings, triggers and connections, with per-category coverage. See `docs/worker-diagram.md`.
 
 ### Worker Loader API
 
