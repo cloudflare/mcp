@@ -9,7 +9,7 @@ import type { HostBridge } from './Diagram'
 /*
  * Inline card drawn as the dashboard's Worker flow diagram (Stratus ServiceArchitecture):
  * traffic in → the Worker → bindings, with the dashboard's node shells and connectors.
- * Nodes are pictures, not controls: only the disclosures and the two footer actions are interactive.
+ * Nodes are pictures, not controls: only the disclosures and the two card actions are interactive.
  */
 
 /** Prefer breaks at identifier boundaries. Long unbroken segments can still wrap in CSS. */
@@ -665,6 +665,38 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
         ...(hasOutputs ? [{ from: 'worker', to: 'outputs', side: 'down' as const }] : [])
       ]
 
+  // A host can size the inline frame to the whole diagram, so its height doesn't tell
+  // us how much of the card fits on a phone. Keep visual and tab order together.
+  const actionsFirst = host.canFullscreen && window.matchMedia('(pointer: coarse)').matches
+  const Bar = actionsFirst ? 'header' : 'footer'
+  const actions = (
+    <Bar className="wd-footer">
+      <span className="wd-footer-note">
+        <span className="wd-wide-only">{coverage.footerPrimary}</span>
+        <span className="wd-narrow-only">{coverage.footerNarrow}</span>
+      </span>
+      <div className="wd-footer-acts">
+        {host.canFullscreen ? (
+          <button
+            type="button"
+            className="wd-btn wd-btn-ghost wd-tap-target"
+            data-action="displayMode"
+            onClick={() => void host.requestDisplayMode('fullscreen').catch(() => undefined)}
+          >
+            <CornersOutIcon size={12} weight="bold" aria-hidden="true" />
+            Full map
+          </button>
+        ) : null}
+        {host.canOpenLinks ? (
+          <OpenInCloudflare
+            workerName={model.workerName}
+            onOpen={() => void host.openLink(model.workerUrls.overview).catch(() => undefined)}
+          />
+        ) : null}
+      </div>
+    </Bar>
+  )
+
   return (
     <section
       ref={rootRef}
@@ -674,7 +706,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
       data-gap-tone={coverage.tone ?? undefined}
       aria-label={`Worker architecture: ${model.workerName}`}
     >
-      {/* Kumo LayerCard: the diagram is the Primary layer, the footer the Secondary one below it. */}
+      {actionsFirst && actions}
       <div className="wd-layer">
         {coverage.hasGaps ? (
           <div className="wd-warn-block wd-fl-warn" data-coverage-banner="">
@@ -726,31 +758,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
         </div>
       </div>
 
-      <footer className="wd-footer">
-        <span className="wd-footer-note">
-          <span className="wd-wide-only">{coverage.footerPrimary}</span>
-          <span className="wd-narrow-only">{coverage.footerNarrow}</span>
-        </span>
-        <div className="wd-footer-acts">
-          {host.canFullscreen ? (
-            <button
-              type="button"
-              className="wd-btn wd-btn-ghost wd-tap-target"
-              data-action="displayMode"
-              onClick={() => void host.requestDisplayMode('fullscreen').catch(() => undefined)}
-            >
-              <CornersOutIcon size={12} weight="bold" aria-hidden="true" />
-              Full map
-            </button>
-          ) : null}
-          {host.canOpenLinks ? (
-            <OpenInCloudflare
-              workerName={model.workerName}
-              onOpen={() => void host.openLink(model.workerUrls.overview).catch(() => undefined)}
-            />
-          ) : null}
-        </div>
-      </footer>
+      {!actionsFirst && actions}
     </section>
   )
 }

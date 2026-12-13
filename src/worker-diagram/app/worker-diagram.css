@@ -968,6 +968,13 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   align-self: center;
 }
 
+/* Centering against a tall binding list can put the Worker entirely below the fold. */
+@media (height < 480px) {
+  .wd-fs-col-mid {
+    align-self: start;
+  }
+}
+
 .wd-fs-shell,
 .wd-service-shell {
   padding: var(--wd-node-pad);
@@ -2249,6 +2256,11 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   border-radius: calc(var(--wd-card-r) - 1px) calc(var(--wd-card-r) - 1px) var(--wd-r-md)
     var(--wd-r-md);
   box-shadow: inset 0 -1px 0 var(--wd-frame-line);
+}
+
+.wd-fl-card > header.wd-footer + .wd-layer {
+  border-radius: var(--wd-r-md) var(--wd-r-md) 0 0;
+  box-shadow: inset 0 1px 0 var(--wd-frame-line);
 }
 
 .wd:not(.wd-fs-root) > .wd-footer {

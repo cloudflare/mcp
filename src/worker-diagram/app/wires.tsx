@@ -114,11 +114,14 @@ export function FullscreenWires({ depKey }: { depKey: string }) {
     setLayout(computeFullscreenWires(root))
     const ro = new ResizeObserver(measure)
     ro.observe(root)
+    // A height-only resize can change the Worker's alignment without resizing any node.
+    window.addEventListener('resize', measure)
     root
       .querySelectorAll('[data-fs-in], [data-fs-worker], [data-fs-out]')
       .forEach((el) => ro.observe(el))
     return () => {
       cancelAnimationFrame(raf)
+      window.removeEventListener('resize', measure)
       ro.disconnect()
     }
   }, [depKey])
