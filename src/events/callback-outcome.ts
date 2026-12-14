@@ -9,6 +9,7 @@ const OUTCOME_STATUS = {
   no_subscription: 204,
   expired: 204,
   stale_destination: 204,
+  destination_check: 204,
   invalid_payload: 400,
   too_large: 413,
   mismatch: 403,
