@@ -66,9 +66,9 @@ export interface ReadPost {
   readonly answers?: ReadonlyArray<number>
   /**
    * The permissions a refused read steps up to, when narrower than every one the endpoint accepts.
-   * The step-up otherwise picks for a POST as for a write: D1's `/raw` accepts D1 Read, D1 Write and
-   * AI Search Index Engine, and with two non-read scopes it asked for none. An App that only reads
-   * names the read permission here. Defaults to the endpoint's own choice.
+   * The step-up otherwise picks for a POST as for a write: on D1's `/raw` it asks for `d1.write`,
+   * which a read-only App doesn't need. An App that only reads names the read permission here.
+   * Defaults to the endpoint's own choice.
    */
   readonly askFor?: ReadonlyArray<string>
 }
