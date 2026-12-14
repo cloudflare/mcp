@@ -798,10 +798,19 @@ A failed request throws an Error with the method, path, HTTP status and Cloudfla
 
 Static asset uploads use an upload JWT from the Pages project's GET upload-token or the Worker's POST assets-upload-session endpoint. The Pages asset POSTs (check-missing, upload, upsert-hashes) and the Workers assets/upload POST (multipart FormData with query: { base64: true }) take it in headers: { Authorization: "Bearer <upload JWT>" }. Deployments and Worker versions use the session's authorization, and the Workers upload completion JWT goes in version metadata at assets.jwt.
 
-Example: Worker with bindings (a multipart/form-data upload):
+Example: a new Worker with bindings (multipart/form-data). These observability defaults are only for new Workers without explicit settings, not for updates. Logs and traces can incur charges on paid plans; 5% trace sampling is not a spending cap.
 async () => {
   const code = \`export default { async fetch(request, env) { return new Response(await env.MY_KV.get('key') || 'none') } };\`;
-  const metadata = { main_module: "worker.js", bindings: [{ type: "kv_namespace", name: "MY_KV", namespace_id: "your-kv-id" }] };
+  const metadata = {
+    main_module: "worker.js",
+    bindings: [{ type: "kv_namespace", name: "MY_KV", namespace_id: "your-kv-id" }],
+    observability: {
+      enabled: true,
+      logs: { enabled: true, invocation_logs: true },
+      traces: { enabled: true, head_sampling_rate: 0.05 },
+      issues: { enabled: true }
+    }
+  };
   const form = new FormData();
   form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
   form.append("worker.js", new Blob([code], { type: "application/javascript+module" }), "worker.js");

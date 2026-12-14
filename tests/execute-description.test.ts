@@ -70,6 +70,9 @@ describe('execute description', () => {
     ['the upload JWT header', 'headers: { Authorization: "Bearer <upload JWT>" }'],
     ['what uses the session', "Deployments and Worker versions use the session's authorization"],
     ['where the completion JWT goes', 'version metadata at assets.jwt'],
+    ['when the observability defaults apply', 'only for new Workers without explicit settings'],
+    ['the cost of observability', 'Logs and traces can incur charges on paid plans'],
+    ['what trace sampling means', '5% trace sampling is not a spending cap'],
     ['the Worker upload example', 'path: `/accounts/${accountId}/workers/scripts/my-worker`']
   ])('keeps %s', (_fact, text) => {
     expect(description).toContain(text)

@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CLOUDFLARE_TYPES } from '../src/constants'
+import { EXECUTE_TOOL_DESCRIPTION } from '../src/tools/execute'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { clearSpec } from './helpers/spec'
@@ -686,6 +687,23 @@ describe('execute: request bodies, by the media types the spec declares', () => 
       'application/x-www-form-urlencoded;charset=UTF-8'
     )
     expect(received.text).toBe('tag=logo&match_type=image+%26+text')
+  })
+
+  it('sends observability defaults in the new Worker upload example', async () => {
+    const code = EXECUTE_TOOL_DESCRIPTION.slice(
+      EXECUTE_TOOL_DESCRIPTION.lastIndexOf('async () => {')
+    )
+    const { received, text, isError } = await run(code)
+    expect(isError, text).toBe(false)
+    expect(received).toHaveLength(1)
+    const form = await formOf(received[0])
+    const metadata = JSON.parse(await (form.get('metadata') as File).text())
+    expect(metadata.observability).toEqual({
+      enabled: true,
+      logs: { enabled: true, invocation_logs: true },
+      traces: { enabled: true, head_sampling_rate: 0.05 },
+      issues: { enabled: true }
+    })
   })
 
   const WORKER_FORM = `(() => {
