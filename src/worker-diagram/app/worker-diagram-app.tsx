@@ -2,6 +2,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App, applyHostFonts, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps'
 import type { McpUiHostContext } from '@modelcontextprotocol/ext-apps'
+import type { CallToolResult } from '@modelcontextprotocol/client'
+import { pageUsageEvents } from '../../mcp-apps/app-shell/page-usage-events'
+import { RecordControlContext } from '../../mcp-apps/app-shell/record-control'
+import type { RecordControl } from '../../mcp-apps/app-shell/record-control'
+import { recordHostCalls, viewOutcome } from '../../mcp-apps/app-shell/usage-events'
 import { isChatGptHost } from '../../mcp-apps/app-shell/host-name'
 import { DIAGRAM_TOOL_NAME } from '../contract'
 import type { WorkerDiagram } from '../contract'
@@ -73,8 +78,26 @@ function applyDisplay(mode: string | undefined): 'inline' | 'fullscreen' {
   return next
 }
 
+const app = new App({ name: 'Worker diagram', version: '1.0.0' }, {})
+/**
+ * Anonymous usage events, as `mountMcpApp` records them for the other Apps:
+ * off unless the HTML's tag or a result turns them on. The host calls the
+ * view makes are recorded on the bridge (`recordHostCalls`), each drawn
+ * result as `view`, Try again as `retry`, and the diagram's own controls
+ * through `useRecordControl` (`./controls.ts`).
+ */
+const events = pageUsageEvents(app, () => app.getHostContext()?.toolInfo?.tool.name)
+/** Unwrapped, for Try again, which is recorded as itself and not as one of the view's own tool calls. */
+const callServerTool = recordHostCalls(app, events)
+const recordControl: RecordControl<string> = (control) => events.record('control', { control })
+
+/** Record a drawn result, as `mountMcpApp` does. */
+function recordView(result: CallToolResult, ready: boolean) {
+  events.enable(result)
+  events.record('view', { outcome: viewOutcome(result, ready) })
+}
+
 function WorkerDiagramApp() {
-  const app = useMemo(() => new App({ name: 'Worker diagram', version: '1.0.0' }, {}), [])
   const [state, setState] = useState<ViewState>({ kind: 'pending' })
   const [displayMode, setDisplayMode] = useState<'inline' | 'fullscreen'>('inline')
   const [canFullscreen, setCanFullscreen] = useState(false)
@@ -95,16 +118,12 @@ function WorkerDiagramApp() {
       setAbilities(hostAbilities(app.getHostCapabilities()))
     }
 
-    const handleResult = (result: {
-      isError?: boolean
-      structuredContent?: unknown
-      content?: Array<{ type: string; text?: string }>
-      _meta?: object
-    }) => {
+    const handleResult = (result: CallToolResult) => {
       settled = true
       syncHost()
       const view = resultView(result)
       setState(view.kind === 'ready' ? view : { ...view, scriptName: currentScript })
+      recordView(result, view.kind === 'ready')
     }
 
     app.onhostcontextchanged = (ctx) => {
@@ -167,7 +186,7 @@ function WorkerDiagramApp() {
           })
         }
       })
-  }, [app])
+  }, [])
 
   const host = useMemo<HostBridge>(
     () => ({
@@ -196,7 +215,7 @@ function WorkerDiagramApp() {
         setDisplayMode(applyDisplay(res.mode))
       }
     }),
-    [app, canFullscreen, abilities]
+    [canFullscreen, abilities]
   )
 
   if (state.kind === 'pending') {
@@ -215,16 +234,18 @@ function WorkerDiagramApp() {
         onRetry={
           canRetry
             ? () => {
+                events.record('retry')
                 setState({ kind: 'pending', scriptName: state.scriptName })
-                void app
-                  .callServerTool({ name: DIAGRAM_TOOL_NAME, arguments: lastArgs ?? {} })
+                void callServerTool({ name: DIAGRAM_TOOL_NAME, arguments: lastArgs ?? {} })
                   .then((res) => {
                     const view = resultView(res)
                     setState(
                       view.kind === 'ready' ? view : { ...view, scriptName: state.scriptName }
                     )
+                    recordView(res, view.kind === 'ready')
                   })
                   .catch((error: unknown) => {
+                    recordView({ isError: true, content: [] }, false)
                     setState({
                       kind: 'error',
                       scriptName: state.scriptName,
@@ -250,5 +271,9 @@ function WorkerDiagramApp() {
 
 const rootElement = document.getElementById('root')
 if (rootElement) {
-  createRoot(rootElement).render(<WorkerDiagramApp />)
+  createRoot(rootElement).render(
+    <RecordControlContext value={recordControl}>
+      <WorkerDiagramApp />
+    </RecordControlContext>
+  )
 }

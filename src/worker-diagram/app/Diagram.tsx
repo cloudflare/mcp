@@ -28,6 +28,7 @@ import { shortStateCopy } from './result-view'
 import type { ErrorKind } from './result-view'
 import { actionAvailable } from './host-abilities'
 import type { HostAbilities } from './host-abilities'
+import { expandControl, useDiagramControl } from './controls'
 
 export interface HostBridge extends HostAbilities {
   readonly openLink: (url: string) => Promise<void>
@@ -177,13 +178,20 @@ function DisclosureButton({
   openLabel: string
   onToggle: () => void
 }) {
+  const record = useDiagramControl()
   return (
     <button
       type="button"
       className="wd-disc-btn"
       data-disclosure={id}
       aria-expanded={open}
-      onClick={onToggle}
+      onClick={() => {
+        const control = expandControl(id)
+        if (!open && control) {
+          record(control)
+        }
+        onToggle()
+      }}
     >
       <span>{open ? openLabel : label}</span>
       <CaretDownIcon
@@ -596,6 +604,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
 
 /** Fullscreen Workbench: full Stratus diagram + docked collapsible inspector sidebar (responsive by container width). */
 function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host: HostBridge }) {
+  const record = useDiagramControl()
   // Open on entry with the Worker selected, so the inspector is never empty.
   const [inspectorOpen, setInspectorOpen] = useState(true)
   const [selection, setSelection] = useState<FullscreenSelection>({ kind: 'worker' })
@@ -637,6 +646,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
 
   const selectAndInspect = useCallback(
     (next: FullscreenSelection, contextText: string) => {
+      record(`inspect_${next.kind}`)
       const active = document.querySelector<HTMLElement>(':focus')
       if (active && !sidebarRef.current?.contains(active)) {
         returnFocusRef.current = active
@@ -648,7 +658,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
       setInspectorOpen(true)
       void host.updateModelContext(contextText).catch(() => undefined)
     },
-    [host]
+    [host, record]
   )
 
   // Entering fullscreen from the card's Full map button remounts the view and drops focus to the
@@ -683,6 +693,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
         return
       }
       if (action.kind === 'draft' && action.draft) {
+        record('draft')
         setInspectorOpen(true)
         setDraftState({ draft: action.draft, status: 'preview' })
         setFocusTick((n) => n + 1)
@@ -695,7 +706,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
         })
       }
     },
-    [host]
+    [host, record]
   )
 
   const sendDraft = useCallback(async () => {
@@ -1115,7 +1126,10 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
             className="wd-ghost"
             data-disclosure="toggle-inspector"
             aria-expanded={inspectorOpen}
-            onClick={() => setInspectorOpen((v) => !v)}
+            onClick={() => {
+              record('inspector')
+              setInspectorOpen((v) => !v)
+            }}
           >
             <SidebarSimpleIcon size={13} weight="bold" aria-hidden="true" />
             <span>Inspector</span>
