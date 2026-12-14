@@ -1,0 +1,440 @@
+{
+  "success": true,
+  "errors": [],
+  "messages": [],
+  "result": {
+    "Health Checks": [
+      {
+        "display_name": "Health Checks status notifier",
+        "type": "health_check_status_notification",
+        "description": "Notifications generated on health check status changes",
+        "filter_options": [
+          {
+            "Key": "health_check_id",
+            "ComparisonOperator": "==",
+            "Range": "0-n",
+            "AvailableValues": null
+          },
+          {
+            "Key": "status",
+            "ComparisonOperator": "==",
+            "Range": "1-n",
+            "AvailableValues": null
+          }
+        ],
+        "payload_schema": {
+          "type": "object",
+          "properties": {
+            "account_id": {
+              "type": "string"
+            },
+            "account_name": {
+              "type": "string"
+            },
+            "alert_correlation_id": {
+              "type": "string"
+            },
+            "alert_event": {
+              "enum": [
+                "ALERT_STATE_EVENT_INVALID",
+                "ALERT_STATE_EVENT_START",
+                "ALERT_STATE_EVENT_END",
+                "UNRECOGNIZED"
+              ]
+            },
+            "alert_type": {
+              "enum": ["health_check_status_notification"]
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "actual_code": {
+                  "type": "integer"
+                },
+                "expected_codes": {
+                  "type": "string"
+                },
+                "health_check_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "preview": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "severity": {
+                  "enum": [
+                    "ALERT_SEVERITY_INVALID",
+                    "INFO",
+                    "WARNING",
+                    "ERROR",
+                    "CRITICAL",
+                    "UNRECOGNIZED"
+                  ]
+                },
+                "state_correlation_id": {
+                  "type": "string"
+                },
+                "state_event": {
+                  "enum": [
+                    "ALERT_STATE_EVENT_INVALID",
+                    "ALERT_STATE_EVENT_START",
+                    "ALERT_STATE_EVENT_END",
+                    "UNRECOGNIZED"
+                  ]
+                },
+                "status": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "string"
+                }
+              }
+            },
+            "event_id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "policy_id": {
+              "type": "string"
+            },
+            "policy_name": {
+              "type": "string"
+            },
+            "severity": {
+              "enum": [
+                "ALERT_SEVERITY_INVALID",
+                "INFO",
+                "WARNING",
+                "ERROR",
+                "CRITICAL",
+                "UNRECOGNIZED"
+              ]
+            },
+            "text": {
+              "type": "string"
+            },
+            "ts": {
+              "type": "integer"
+            }
+          },
+          "required": ["name", "text", "ts"]
+        },
+        "payload_schema_version": "e62d17110dea"
+      }
+    ],
+    "Workers Observability": [
+      {
+        "display_name": "Real-Time Issue",
+        "type": "workers_observability_real_time_issue",
+        "description": "Receive a notification when an issue is detected on your service",
+        "filter_options": [],
+        "payload_schema": {
+          "type": "object",
+          "properties": {
+            "account_id": {
+              "type": "string"
+            },
+            "account_name": {
+              "type": "string"
+            },
+            "alert_correlation_id": {
+              "type": "string"
+            },
+            "alert_event": {
+              "enum": [
+                "ALERT_STATE_EVENT_INVALID",
+                "ALERT_STATE_EVENT_START",
+                "ALERT_STATE_EVENT_END",
+                "UNRECOGNIZED"
+              ]
+            },
+            "alert_type": {
+              "enum": ["workers_observability_real_time_issue"]
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "issue": {
+                  "type": ["object", "null"],
+                  "properties": {
+                    "count": {
+                      "type": "string",
+                      "pattern": "^-?[0-9]+$"
+                    },
+                    "fingerprint": {
+                      "type": "string"
+                    },
+                    "first_observed": {
+                      "type": ["string", "null"]
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "last_observed": {
+                      "type": ["string", "null"]
+                    },
+                    "services": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "first_observed": {
+                            "type": ["string", "null"]
+                          },
+                          "last_observed": {
+                            "type": ["string", "null"]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "enum": [
+                              "SERVICE_TYPE_INVALID",
+                              "SERVICE_TYPE_WORKER",
+                              "SERVICE_TYPE_CONTAINER",
+                              "UNRECOGNIZED"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "status": {
+                      "enum": [
+                        "ISSUE_STATUS_INVALID",
+                        "ISSUE_STATUS_ACTIVE",
+                        "ISSUE_STATUS_RESOLVED",
+                        "ISSUE_STATUS_IGNORED",
+                        "UNRECOGNIZED"
+                      ]
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "enum": [
+                        "ISSUE_TYPE_INVALID",
+                        "ISSUE_TYPE_LOG",
+                        "ISSUE_TYPE_EXCEPTION",
+                        "ISSUE_TYPE_PERFORMANCE",
+                        "UNRECOGNIZED"
+                      ]
+                    }
+                  }
+                },
+                "severity": {
+                  "enum": [
+                    "ALERT_SEVERITY_INVALID",
+                    "INFO",
+                    "WARNING",
+                    "ERROR",
+                    "CRITICAL",
+                    "UNRECOGNIZED"
+                  ]
+                },
+                "state_correlation_id": {
+                  "type": "string"
+                },
+                "state_event": {
+                  "enum": [
+                    "ALERT_STATE_EVENT_INVALID",
+                    "ALERT_STATE_EVENT_START",
+                    "ALERT_STATE_EVENT_END",
+                    "UNRECOGNIZED"
+                  ]
+                }
+              }
+            },
+            "event_id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "policy_id": {
+              "type": "string"
+            },
+            "policy_name": {
+              "type": "string"
+            },
+            "severity": {
+              "enum": [
+                "ALERT_SEVERITY_INVALID",
+                "INFO",
+                "WARNING",
+                "ERROR",
+                "CRITICAL",
+                "UNRECOGNIZED"
+              ]
+            },
+            "text": {
+              "type": "string"
+            },
+            "ts": {
+              "type": "integer"
+            }
+          },
+          "required": ["name", "text", "ts"]
+        },
+        "payload_schema_version": "8b4c499de6e9"
+      },
+      {
+        "display_name": "Alert Policy",
+        "type": "workers_observability_alert",
+        "description": "Configure how you want to be notified when your Workers Observability alerts fire",
+        "filter_options": [
+          {
+            "Key": "status",
+            "ComparisonOperator": "==",
+            "Range": "1-n",
+            "AvailableValues": [
+              {
+                "ID": "FIRING_FAILED",
+                "Description": "Alert is actively firing due to a failure"
+              },
+              {
+                "ID": "NORMAL",
+                "Description": "Alert has resolved and returned to normal state"
+              }
+            ]
+          }
+        ],
+        "payload_schema": {
+          "type": "object",
+          "properties": {
+            "account_id": {
+              "type": "string"
+            },
+            "account_name": {
+              "type": "string"
+            },
+            "alert_correlation_id": {
+              "type": "string"
+            },
+            "alert_event": {
+              "enum": [
+                "ALERT_STATE_EVENT_INVALID",
+                "ALERT_STATE_EVENT_START",
+                "ALERT_STATE_EVENT_END",
+                "UNRECOGNIZED"
+              ]
+            },
+            "alert_type": {
+              "enum": ["workers_observability_alert"]
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "type": ["object", "null"],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "config": {
+                  "type": ["object", "null"],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "episode": {
+                  "type": ["object", "null"],
+                  "properties": {
+                    "first_failed": {
+                      "type": ["string", "null"]
+                    },
+                    "first_fired": {
+                      "type": ["string", "null"]
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "last_failed": {
+                      "type": ["string", "null"]
+                    },
+                    "resolved_at": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "severity": {
+                  "enum": [
+                    "ALERT_SEVERITY_INVALID",
+                    "INFO",
+                    "WARNING",
+                    "ERROR",
+                    "CRITICAL",
+                    "UNRECOGNIZED"
+                  ]
+                },
+                "state_correlation_id": {
+                  "type": "string"
+                },
+                "state_event": {
+                  "enum": [
+                    "ALERT_STATE_EVENT_INVALID",
+                    "ALERT_STATE_EVENT_START",
+                    "ALERT_STATE_EVENT_END",
+                    "UNRECOGNIZED"
+                  ]
+                },
+                "status": {
+                  "enum": ["NORMAL", "PENDING", "FIRING_FAILED", "FIRING_COOLDOWN", "UNRECOGNIZED"]
+                }
+              }
+            },
+            "event_id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "policy_id": {
+              "type": "string"
+            },
+            "policy_name": {
+              "type": "string"
+            },
+            "severity": {
+              "enum": [
+                "ALERT_SEVERITY_INVALID",
+                "INFO",
+                "WARNING",
+                "ERROR",
+                "CRITICAL",
+                "UNRECOGNIZED"
+              ]
+            },
+            "text": {
+              "type": "string"
+            },
+            "ts": {
+              "type": "integer"
+            }
+          },
+          "required": ["name", "text", "ts"]
+        },
+        "payload_schema_version": "68b308f3c400"
+      }
+    ]
+  }
+}

@@ -10,6 +10,7 @@ import {
   GRAPHQL_REQUEST
 } from '../api-permissions'
 import { refusalFor } from '../api-refusals'
+import { unknownAccountHint } from '../auth/account-access'
 import { endpointPermissions } from '../endpoint-permissions'
 import { getPermissionPaths } from '../isolate-cache'
 import { rateLimitHint } from '../rate-limit'
@@ -33,10 +34,14 @@ export class ApiReadError extends Error {
    * @param status - The HTTP status the error reports, so a collector can tell
    *   a 404 from a refusal (401, 403, also a list emptied by permission) from
    *   a failure (429, 5xx); 0 when the request failed before Cloudflare answered.
+   * @param codes - The `errors[].code` values Cloudflare sent, so a collector can tell one 404
+   *   from another (`10007` no such Worker, `10222` a Worker with no versions). Codes only, never
+   *   messages, so they survive `withoutErrorBody`.
    */
   constructor(
     readonly result: CallToolResult,
-    readonly status: number
+    readonly status: number,
+    readonly codes: ReadonlyArray<number> = []
   ) {
     super('Cloudflare API read refused or failed')
   }
@@ -45,6 +50,16 @@ export class ApiReadError extends Error {
     const text = this.result.content.find((c) => c.type === 'text')
     return text?.type === 'text' ? text.text : this.message
   }
+}
+
+const ErrorCodes = z.object({ errors: z.array(z.unknown()) })
+const ErrorCode = z.object({ code: z.number() })
+
+/** The `errors[].code` values of a Cloudflare envelope, skipping errors without one. */
+function errorCodes(body: unknown): Array<number> {
+  return (ErrorCodes.safeParse(body).data?.errors ?? []).flatMap(
+    (error) => ErrorCode.safeParse(error).data?.code ?? []
+  )
 }
 
 /** A response larger than {@link MAX_READ_BYTES}, or not JSON. */
@@ -219,6 +234,38 @@ function rateLimitNotes(response: Response): Array<string> {
 }
 
 /**
+ * For a failed read in an account the session wasn't given, which accounts it was, as the direct
+ * tools and `execute` say. An OAuth connection holds only the accounts picked on Cloudflare's consent
+ * screen, and Cloudflare refuses the others with 401 `10000` (D1's database GET) or 403 `7403` (its
+ * SQL), while `/user` still answers: agents read that as a broken D1 read scope (feedback board,
+ * December 2026). Empty when the account is one of the session's, or the list isn't known.
+ */
+function accountNotes(context: AppContext, requestPath: string): Array<string> {
+  const accountId = decodedSegment(/^\/accounts\/([^/]+)/.exec(requestPath)?.[1])
+  const hint = accountId ? unknownAccountHint(context.props, accountId) : ''
+  if (!hint) {
+    return []
+  }
+  return context.connection.kind === 'oauth'
+    ? [
+        `${hint}\nThis connection can use only the accounts picked when it was authorized. To use this one, reconnect and select it on Cloudflare's consent screen.`
+      ]
+    : [hint]
+}
+
+/** A path segment decoded, or undefined when it is missing or its percent-escapes are malformed. */
+function decodedSegment(segment: string | undefined): string | undefined {
+  if (segment === undefined) {
+    return undefined
+  }
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * Create the reader for one App call.
  *
  * @param context - The request's credential, connection and step-up challenge.
@@ -294,14 +341,14 @@ export function apiReader(
         status: response.status,
         body
       },
-      rateLimitNotes(response),
+      [...rateLimitNotes(response), ...accountNotes(context, requestPath)],
       { ...context, formatResult: errorBody }
     )
     if (result.isError) {
       // A list emptied by permission is reported as the refusal it is.
       const authorization = authorize(context.connection, call, permissions)
       const refusal = refusalFor(response.status, body, method, authorization, permissions)
-      throw new ApiReadError(result, refusal?.status ?? response.status)
+      throw new ApiReadError(result, refusal?.status ?? response.status, errorCodes(body))
     }
     return schema.parse(body)
   }
@@ -336,7 +383,8 @@ export function apiReader(
         requestPath,
         acceptedPermissions(match.operation)
       )
-      const call = { method: 'POST', path: requestPath, askFor }
+      // The App knows it only reads: its step-up asks for what it declared, not what a write needs.
+      const call = { method: 'POST', path: requestPath, askFor: declared.askFor ?? askFor }
       const authorization = authorize(context.connection, call, permissions)
       const refused = refusalFor(response.status, body, 'POST', authorization, permissions)
       if (!refused && declared.answers?.includes(response.status)) {
@@ -344,11 +392,11 @@ export function apiReader(
       }
       const result = apiCallResult(
         { ...call, template: match.template, permissions, status: response.status, body },
-        rateLimitNotes(response),
+        [...rateLimitNotes(response), ...accountNotes(context, requestPath)],
         { ...context, formatResult: errorBody }
       )
       if (result.isError) {
-        throw new ApiReadError(result, refused?.status ?? response.status)
+        throw new ApiReadError(result, refused?.status ?? response.status, errorCodes(body))
       }
       return { status: response.status, body }
     },

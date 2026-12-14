@@ -12,7 +12,8 @@ export const DiagramInputSchema = z.strictObject({
     'Cloudflare account ID containing the selected Worker. Omit it when you do not already know it: the tool finds the account that has this Worker, so no account lookup is needed first. Never pass an account name.'
   ),
   // `.` and `..` would name no Worker: in a path they normalize away (/scripts/./settings).
-  script_name: Label.regex(/^(?!\.\.?$)/).describe(
+  // No lookahead: clients that check patterns with Go's regexp (RE2) reject the whole server.
+  script_name: Label.regex(/^(?:[^.]|\.[^.]|\.\.[\s\S])/).describe(
     'Exact name of the deployed Worker (the `name` in its wrangler config) whose architecture, connections, triggers and bindings you want to inspect. Select one Worker, not a search query.'
   )
 })
@@ -244,7 +245,11 @@ export const DIAGRAM_ERRORS = {
   notFoundIn: (accounts: number, closest: ReadonlyArray<string> = []) =>
     `No Worker with that name was found in ${accounts === 1 ? 'the account' : `the ${accounts} accounts`} this sign-in can read. ${
       closest.length ? `${didYouMean(closest)} Otherwise check` : 'Check'
-    } the Worker name, or pass account_id.`,
+    } the Worker name. If the Worker is in another account, this sign-in needs access to that account.`,
+  accountNotConnected: (accountId: string) =>
+    `Account ${accountId} isn’t one this sign-in can read. Sign in with access to that account, or leave account_id out to search the accounts this sign-in can read.`,
+  noVersions: (scriptName: string, accountId: string) =>
+    `Worker "${scriptName}" exists in account ${accountId} but has no versions yet, so it has no code, settings or bindings to map. Upload and deploy a version, then try again.`,
   notFoundInAccount: (scriptName: string, accountId: string, closest: ReadonlyArray<string> = []) =>
     `No Worker named "${scriptName}" in account ${accountId}. ${
       closest.length
@@ -259,6 +264,8 @@ export const DIAGRAM_ERRORS = {
  * What kind of error a `workers_diagram` error result is:
  * - `notFound`: no Worker by that name, and `needsAccount`: the account is missing or wrong.
  *   Asking again gives the same answer.
+ * - `noVersions`: the Worker exists but nothing was uploaded to it. Asking again after a deploy
+ *   gives the diagram.
  * - `refused`: the sign-in lacks a permission. Asking again gives the same answer.
  * - `failed`: Cloudflare didn't answer, which can pass.
  * - `cancelled`: the request was stopped.
@@ -266,6 +273,7 @@ export const DIAGRAM_ERRORS = {
  */
 export type DiagramErrorKind =
   | 'notFound'
+  | 'noVersions'
   | 'needsAccount'
   | 'refused'
   | 'failed'
@@ -279,9 +287,13 @@ export function diagramErrorKind(text: string): DiagramErrorKind {
   if (text.startsWith('No Worker with that name') || text.startsWith('No Worker named "')) {
     return 'notFound'
   }
+  if (/^Worker ".+" exists in account \S+ but has no versions yet/.test(text)) {
+    return 'noVersions'
+  }
   if (
     text === DIAGRAM_ERRORS.tooManyAccounts ||
     text === DIAGRAM_ERRORS.accountMismatch ||
+    /^Account \S+ isn’t one this sign-in can read\./.test(text) ||
     text.startsWith('More than one account has a Worker with that name')
   ) {
     return 'needsAccount'
