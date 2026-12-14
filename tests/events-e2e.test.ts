@@ -22,6 +22,7 @@ import { MCP_URL, modernMcpRequest } from './helpers/mcp'
 import { connectWithOAuth } from './helpers/oauth'
 import { clearSpec, seedSpec } from './helpers/spec'
 import { server } from './setup/msw'
+import genericCatalog from './fixtures/available-alerts-generic.json'
 
 const accountId = 'a'.repeat(32)
 const token = 'cfat_events-local-test-token'
@@ -56,6 +57,7 @@ interface RpcResponse {
 }
 const resources = new Map<string, Map<string, Resource>>()
 const requests: Array<{ method: string; path: string }> = []
+const catalogDestinationTypes: Array<string | null> = []
 const deliveries: Array<{ body: string; headers: Headers }> = []
 let callbackStatus = 204
 let rejectVerification = false
@@ -272,6 +274,7 @@ beforeEach(async () => {
   resources.clear()
   for (const path of [WEBHOOKS, POLICIES, AUTOMATIONS]) resources.set(path, new Map())
   requests.length = 0
+  catalogDestinationTypes.length = 0
   deliveries.length = 0
   callbackStatus = 204
   rejectVerification = false
@@ -283,20 +286,10 @@ beforeEach(async () => {
   await seedSpec({})
   mockIdentityProbe({ accounts: [{ id: accountId, name: 'Events test' }] })
   server.use(
-    http.get(`${API_BASE}/accounts/${accountId}/alerting/v3/available_alerts`, () =>
-      HttpResponse.json(
-        cfSuccess({
-          Workers: [
-            {
-              type: 'workers_observability_real_time_issue',
-              display_name: 'Worker issue',
-              description: 'An issue automation fires',
-              filter_options: []
-            }
-          ]
-        })
-      )
-    ),
+    http.get(`${API_BASE}/accounts/${accountId}/alerting/v3/available_alerts`, ({ request }) => {
+      catalogDestinationTypes.push(new URL(request.url).searchParams.get('destination_type'))
+      return HttpResponse.json(genericCatalog)
+    }),
     http.post(callbackUrl, async ({ request }) => {
       const body = await request.text()
       await checkSignature(request, body)
@@ -500,6 +493,7 @@ describe('MCP Events through the real Worker', () => {
     expect(capabilities?.events).toEqual({ listChanged: false })
     const list = await rpc('events/list')
     expect(list.result?.events).toHaveLength(1)
+    expect(catalogDestinationTypes).toEqual(['generic'])
     expect(requests.every((request) => request.method === 'GET')).toBe(true)
   })
 

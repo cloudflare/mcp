@@ -186,10 +186,31 @@ function descriptorSchema(schema: z.ZodType) {
   return rest
 }
 
+function availableAlerts(catalog: unknown) {
+  const products = z.record(z.string(), z.array(z.unknown())).parse(catalog)
+  return Object.entries(products).flatMap(([product, entries]) =>
+    entries.flatMap((entry) => {
+      const alert = AvailableAlert.safeParse(entry)
+      if (alert.success) {
+        return [alert.data]
+      }
+      console.warn(
+        JSON.stringify({
+          event: 'mcp_events_catalog_entry_skipped',
+          product,
+          issues: alert.error.issues.map((issue) => ({
+            path: issue.path.join('.'),
+            code: issue.code
+          }))
+        })
+      )
+      return []
+    })
+  )
+}
+
 export function alertEventDefinitions(catalog: unknown) {
-  const groups = z.record(z.string(), z.array(AvailableAlert)).parse(catalog)
-  return Object.values(groups)
-    .flat()
+  return availableAlerts(catalog)
     .filter((alert) => SUPPORTED_ALERT_TYPES.has(alert.type))
     .map((alert) => ({
       name: `cloudflare.alert.${alert.type}`,
