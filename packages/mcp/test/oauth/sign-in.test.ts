@@ -1,3 +1,4 @@
+import { consentPage } from '../../src/oauth/pages.js'
 import { describe, expect, it } from 'vitest'
 import {
   CLIENT_REDIRECT,
@@ -36,7 +37,7 @@ describe('signing in', () => {
       const rest = traffic.slice(8)
       expect(rest).toContain('POST /mcp 200')
       expect(rest.filter((entry) => !/^(POST \/mcp 20[02]|GET \/mcp 405)$/.test(entry))).toEqual([])
-      expect(era === 'modern' ? rest : ['POST /mcp 200', 'POST /mcp 200']).toEqual([
+      expect(era === '2026-07-28' ? rest : ['POST /mcp 200', 'POST /mcp 200']).toEqual([
         'POST /mcp 200',
         'POST /mcp 200'
       ])
@@ -279,17 +280,39 @@ describe('the consent page', () => {
     })
     await user.client()
     const [page = ''] = user.consentPages
-    expect(page).toContain(
+    const normalized = page.replaceAll(/\s+/g, ' ')
+    expect(normalized).toContain(
       'Evil &lt;script&gt;alert(1)&lt;/script&gt; wants to use mcp.example.com'
     )
-    expect(page).not.toContain('<script>alert')
-    expect(page).toContain(
+    expect(normalized).not.toContain('<script>alert')
+    expect(normalized).toContain(
       `It will act with your 127.0.0.1:${new URL(deployment.upstream.origin).port} account.`
     )
-    expect(page).toContain('<li><code>read:user</code></li>')
-    expect(page).toContain('The client named itself: its name is not verified.')
-    expect(page).toContain('go back to <strong>client.example.com</strong>')
-    expect(page).not.toContain('on this computer')
+    expect(normalized).toContain('<li><code>read:user</code></li>')
+    expect(normalized).toContain('The client named itself: its name is not verified.')
+    expect(normalized).toContain('go back to <strong>client.example.com</strong>')
+    expect(normalized).not.toContain('on this computer')
+  })
+
+  it('escapes quoted attributes such as the consent form action and handle', () => {
+    const html = consentPage(
+      {
+        clientId: 'c1',
+        clientName: 'App',
+        redirectUri: 'https://app.example.com/cb',
+        redirectHost: 'app.example.com',
+        redirectIsLoopback: false,
+        scope: ['read:user']
+      },
+      'h" onclick="alert(1)',
+      {
+        serverHost: 'mcp.example.com',
+        upstreamHost: 'idp.example.com',
+        authorizePath: '/authorize" onsubmit="alert(1)'
+      }
+    )
+    expect(html).toContain('action="/authorize&quot; onsubmit=&quot;alert(1)"')
+    expect(html).toContain('value="h&quot; onclick=&quot;alert(1)"')
   })
 
   it('warns when the client receives the authorization on this computer', async () => {
@@ -298,7 +321,7 @@ describe('the consent page', () => {
       metadata: { redirect_uris: ['http://127.0.0.1:3000/callback'] }
     })
     await user.client()
-    expect(user.consentPages[0]).toContain(
+    expect((user.consentPages[0] ?? '').replaceAll(/\s+/g, ' ')).toContain(
       'That address is on this computer, so any program running on it could receive the authorization.'
     )
   })

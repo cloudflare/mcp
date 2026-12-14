@@ -199,32 +199,51 @@ describe('refreshing', () => {
     expect(user.consentPages).toHaveLength(2)
   })
 
-  it('reconciles narrowed upstream scopes on refresh so the downstream token reflects them', async () => {
+  it('reconciles narrowed upstream scopes across consecutive refreshes and cached token reuse', async () => {
     const behavior = rotating({ lifetime: 600 })
-    const deployment = await deploy(exampleOptions, behavior)
+    const deployment = await deploy(
+      (upstream) => exampleOptions(upstream, { refresh: { maxAccessTokenTTL: 600 } }),
+      behavior
+    )
     const user = new User(deployment)
     expect(await user.text('write')).toBe('written')
     const first = await user.whoami()
     expect(first.auth.scopes).toEqual(['read:user', 'repo'])
 
-    // Upstream refresh narrows the granted scopes to read:user only.
-    deployment.upstream.behavior.token = (parameters, scopes) =>
-      parameters.get('grant_type') === 'refresh_token'
-        ? {
-            body: {
-              access_token: 'upstream-access-narrowed',
-              refresh_token: 'upstream-refresh-narrowed',
-              token_type: 'bearer',
-              expires_in: 600,
-              scope: 'read:user'
-            }
-          }
-        : behavior.token(parameters, scopes)
+    // First upstream refresh narrows the granted scopes to read:user and issues a long-lived token.
+    let refreshCount = 0
+    deployment.upstream.behavior.token = (parameters, scopes) => {
+      if (parameters.get('grant_type') !== 'refresh_token') {
+        return behavior.token(parameters, scopes)
+      }
+      refreshCount++
+      return {
+        body: {
+          access_token: `upstream-access-narrowed-${refreshCount}`,
+          refresh_token: `upstream-refresh-narrowed-${refreshCount}`,
+          token_type: 'bearer',
+          expires_in: refreshCount === 1 ? 7200 : 600,
+          scope: 'read:user'
+        }
+      }
+    }
 
     later(11 * 60)
     const second = await user.whoami()
-    expect(second.token).toBe('upstream-access-narrowed')
+    expect(second.token).toBe('upstream-access-narrowed-1')
     expect(second.auth.scopes).toEqual(['read:user'])
+
+    // Second downstream refresh reuses the still-valid upstream token; scopes stay narrowed.
+    later(11 * 60)
+    const third = await user.whoami()
+    expect(third.token).toBe('upstream-access-narrowed-1')
+    expect(third.auth.scopes).toEqual(['read:user'])
+
+    // Third downstream refresh hits upstream again with scope: 'read:user'; scopes stay narrowed.
+    later(120 * 60)
+    const fourth = await user.whoami()
+    expect(fourth.token).toBe('upstream-access-narrowed-2')
+    expect(fourth.auth.scopes).toEqual(['read:user'])
   })
 
   it.each([
@@ -283,6 +302,16 @@ describe('refreshing', () => {
     expect(second).not.toBe(first)
     expect(grantsOf(deployment)).toEqual(['authorization_code', 'refresh_token'])
     expect(user.consentPages).toHaveLength(1)
+  })
+
+  it('honors maxAccessTokenTTL even when the upstream provider omits expires_in', async () => {
+    const deployment = await deploy(
+      (upstream) => exampleOptions(upstream, { refresh: { maxAccessTokenTTL: 900 } }),
+      rotating({ lifetime: undefined })
+    )
+    const user = new User(deployment)
+    await user.client()
+    expect(user.tokens()?.expires_in).toBe(900)
   })
 
   it('honors custom marginSeconds and maxAccessTokenTTL on refresh', async () => {

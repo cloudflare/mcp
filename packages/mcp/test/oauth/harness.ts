@@ -264,8 +264,8 @@ export async function deploy(
   }
 }
 
-/** The protocol eras a client can speak: the stateless 2026-07-28 revision, and the 2025 `initialize` handshake. */
-export const ERAS = ['modern', 'legacy'] as const
+/** The protocol modes a client can speak: stateless 2026-07-28, and the 2025 `initialize` handshake. */
+export const ERAS = ['2026-07-28', '2025-initialize'] as const
 
 export type Era = (typeof ERAS)[number]
 
@@ -274,7 +274,7 @@ export interface UserOptions {
   readonly consent?: 'approve' | 'deny'
   /** The client's metadata, which it registers with. */
   readonly metadata?: Partial<OAuthClientMetadata>
-  /** The protocol era the client speaks. Defaults to `modern`. */
+  /** The protocol mode the client speaks. Defaults to `2026-07-28`. */
   readonly era?: Era
   /** The URL the client connects to. Defaults to {@link RESOURCE}. */
   readonly url?: string
@@ -466,9 +466,9 @@ export class User implements OAuthClientProvider {
     this.#transport = transport
     const client = new Client(
       { name: 'oauth-test', version: '1.0.0' },
-      (this.#options.era ?? 'modern') === 'modern'
+      (this.#options.era ?? '2026-07-28') === '2026-07-28'
         ? { versionNegotiation: { mode: { pin: '2026-07-28' } } }
-        : {}
+        : { versionNegotiation: { mode: 'legacy' } }
     )
     return { client, transport }
   }

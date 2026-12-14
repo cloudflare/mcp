@@ -16,12 +16,12 @@ describe('oauth2 client wire protocol', () => {
     const confidential = oauth2({
       authorizationUrl: 'https://idp.example.com/authorize',
       tokenUrl: 'https://idp.example.com/token',
-      clientId: 'my id',
-      clientSecret: 'my:secret',
+      clientId: 'a!b~c d',
+      clientSecret: "(e)'f:g*h",
       fetch: mockFetch
     })
     await confidential.exchange({ code: 'c1', redirectUri: 'https://app/cb', codeVerifier: 'v1' })
-    expect(seen[0]?.authorization).toBe(`Basic ${btoa('my+id:my%3Asecret')}`)
+    expect(seen[0]?.authorization).toBe(`Basic ${btoa('a%21b%7Ec+d:%28e%29%27f%3Ag*h')}`)
     expect(seen[0]?.body.get('client_id')).toBeNull()
     expect(seen[0]?.body.get('client_secret')).toBeNull()
 

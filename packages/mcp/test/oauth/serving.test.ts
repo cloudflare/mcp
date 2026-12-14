@@ -1,5 +1,6 @@
+import { OAuthAuthorizationServer } from '@cloudflare/workers-oauth-provider'
 import { describe, expect, it } from 'vitest'
-import { createOAuth } from '../../src/oauth/index.js'
+import { createOAuth, refreshUpstream } from '../../src/oauth/index.js'
 import type { OAuthOptions } from '../../src/oauth/index.js'
 import { RESOURCE, User, deploy, exampleOptions } from './harness.js'
 import type { TestEnv, Upstream } from './harness.js'
@@ -215,6 +216,52 @@ describe('options', () => {
         '/oauth/token'
       ])
     )
+  })
+
+  it('advertises a custom authorizationServer’s path-based issuer in protected-resource metadata', async () => {
+    const tenantIssuer = 'https://mcp.example.com/tenant'
+    const deployment = await deploy((upstream) => {
+      const base = exampleOptions(upstream)
+      const authServer = new OAuthAuthorizationServer<TestEnv>({
+        issuer: tenantIssuer,
+        resources: [RESOURCE],
+        authorizeEndpoint: '/authorize',
+        tokenEndpoint: '/token',
+        clientRegistrationEndpoint: '/register',
+        clientIdMetadataDocumentEnabled: true,
+        scopesSupported: [...base.scopes],
+        tokenExchangeCallback: (exchangeOptions) =>
+          refreshUpstream(
+            typeof base.upstream === 'function'
+              ? base.upstream(exchangeOptions.env)
+              : base.upstream,
+            exchangeOptions
+          )
+      })
+      return {
+        ...base,
+        issuer: tenantIssuer,
+        authorizationServer: authServer
+      }
+    })
+
+    const prm = await deployment.fetch(
+      new Request('https://mcp.example.com/.well-known/oauth-protected-resource/mcp')
+    )
+    expect(prm.status).toBe(200)
+    expect(await prm.json()).toMatchObject({
+      resource: RESOURCE,
+      authorization_servers: [tenantIssuer]
+    })
+
+    const asMeta = await deployment.fetch(
+      new Request('https://mcp.example.com/.well-known/oauth-authorization-server/tenant')
+    )
+    expect(asMeta.status).toBe(200)
+    expect(await asMeta.json()).toMatchObject({ issuer: tenantIssuer })
+
+    const user = new User(deployment)
+    expect((await user.whoami()).auth.scopes).toEqual(['read:user'])
   })
 })
 

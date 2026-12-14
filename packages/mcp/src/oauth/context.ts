@@ -141,7 +141,12 @@ export function unpackGrantProps<Props = unknown>(value: unknown): UnpackedGrant
   return {}
 }
 
-/** Sanitizes text for an OAuth `error_description` (printable ASCII, without `"` or `\`). */
+/**
+ * Removes characters disallowed in OAuth `error_description` values
+ * (RFC 6749 §5.2 `NQCHAR` and RFC 6750 §3: printable ASCII 0x20-0x7E excluding `"` and `\`).
+ *
+ * Example: `'Bad "scope"\n\\path'` becomes `'Bad scopepath'`.
+ */
 export function sanitizeErrorDescription(text: string): string {
   return text.replaceAll(/[^\u0020\u0021\u0023-\u005B\u005D-\u007E]/g, '')
 }

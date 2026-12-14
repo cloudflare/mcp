@@ -309,12 +309,35 @@ export async function handleUpstream<Props = unknown>(
   }
 }
 
-/** Computes the MCP access token lifetime for an upstream token: at most `maxTTL`, at least a minute. */
-function lifetime(token: OAuth2Token, maxTTL: number): TokenExchangeCallbackResult | undefined {
+/** Computes the MCP access token lifetime, capping to `maxTTL` and enforcing the 60s KV minimum. */
+function lifetime(
+  token: OAuth2Token,
+  maxTTL: number,
+  hasExplicitMaxTTL: boolean
+): TokenExchangeCallbackResult | undefined {
   if (token.expiresAt === undefined) {
-    return undefined
+    return hasExplicitMaxTTL ? { accessTokenTTL: Math.max(60, maxTTL) } : undefined
   }
   return { accessTokenTTL: Math.max(60, Math.min(maxTTL, token.expiresAt - seconds())) }
+}
+
+/**
+ * Computes the effective `accessTokenScope` for a token issuance.
+ *
+ * When grant scopes were not custom-mapped by `resolveGrant`, intersects the
+ * downstream `requestedScope` with the current upstream token's scopes so
+ * narrowed upstream scopes stay enforced across consecutive refreshes and
+ * cached-token reuses.
+ */
+function effectiveScopes(
+  requestedScope: ReadonlyArray<string>,
+  token: OAuth2Token,
+  customScopes: boolean | undefined
+): Array<string> | undefined {
+  if (customScopes || token.scopes === undefined) {
+    return undefined
+  }
+  return requestedScope.filter((requested) => token.scopes?.includes(requested))
 }
 
 /**
@@ -335,15 +358,29 @@ export async function refreshUpstream<Env>(
   }
   const strategy = refreshOptions.strategy ?? 'expiring'
   const marginSeconds = refreshOptions.marginSeconds ?? REFRESH_MARGIN
+  const hasExplicitMaxTTL = refreshOptions.maxAccessTokenTTL !== undefined
   const maxAccessTokenTTL = refreshOptions.maxAccessTokenTTL ?? ACCESS_TOKEN_TTL
+
+  const reuseResult = (): TokenExchangeCallbackResult | undefined => {
+    const ttl = lifetime(token, maxAccessTokenTTL, hasExplicitMaxTTL)
+    const accessTokenScope = effectiveScopes(options.requestedScope, token, customScopes)
+    if (!ttl && accessTokenScope === undefined) {
+      return undefined
+    }
+    return {
+      ...ttl,
+      ...(accessTokenScope !== undefined && { accessTokenScope })
+    }
+  }
+
   if (options.grantType !== 'refresh_token') {
-    return lifetime(token, maxAccessTokenTTL)
+    return reuseResult()
   }
   if (
     strategy === 'expiring' &&
     (token.expiresAt === undefined || token.expiresAt - seconds() > marginSeconds)
   ) {
-    return lifetime(token, maxAccessTokenTTL)
+    return reuseResult()
   }
   const client = toOAuth2Client(upstream)
   const upstreamHost = upstreamHostOf(client, 'https://callback.invalid/callback')
@@ -353,7 +390,7 @@ export async function refreshUpstream<Env>(
         description: `The ${upstreamHost} access token expired, and can't be refreshed`
       })
     }
-    return lifetime(token, maxAccessTokenTTL)
+    return reuseResult()
   }
   let refreshed: OAuth2Token
   try {
@@ -404,25 +441,13 @@ export async function refreshUpstream<Env>(
   }
   const next: OAuth2Token = {
     ...(token.refreshToken !== undefined && { refreshToken: token.refreshToken }),
+    ...(token.scopes !== undefined && { scopes: token.scopes }),
     ...refreshed
   }
-  const granted = refreshed.scopes
-  let accessTokenScope: Array<string> | undefined
-  if (granted !== undefined) {
-    if (token.scopes !== undefined) {
-      // Drop only scopes the upstream provider previously granted and has now removed,
-      // keeping custom MCP scopes mapped by `resolveGrant`.
-      const removed = new Set(token.scopes.filter((scope) => !granted.includes(scope)))
-      if (removed.size > 0) {
-        accessTokenScope = options.requestedScope.filter((requested) => !removed.has(requested))
-      }
-    } else if (!customScopes) {
-      accessTokenScope = options.requestedScope.filter((requested) => granted.includes(requested))
-    }
-  }
+  const accessTokenScope = effectiveScopes(options.requestedScope, next, customScopes)
   return {
     newProps: packGrantProps(next, user, customScopes),
     ...(accessTokenScope !== undefined && { accessTokenScope }),
-    ...lifetime(next, maxAccessTokenTTL)
+    ...lifetime(next, maxAccessTokenTTL, hasExplicitMaxTTL)
   }
 }

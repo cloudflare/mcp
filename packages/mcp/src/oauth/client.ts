@@ -151,7 +151,7 @@ export async function pkce(): Promise<{ readonly verifier: string; readonly chal
 
 /** Encodes a credential component per RFC 6749 §2.3.1 (`application/x-www-form-urlencoded`). */
 export function formEscape(value: string): string {
-  return encodeURIComponent(value).replaceAll('%20', '+')
+  return new URLSearchParams([['', value]]).toString().slice(1)
 }
 
 /** Builds an HTTP Basic authorization header per RFC 6749 §2.3.1. */

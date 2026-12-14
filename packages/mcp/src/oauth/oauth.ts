@@ -35,6 +35,12 @@ export interface OAuthOptions<
    * Defaults to `/mcp` on the incoming request's origin for local development. Set this in production.
    */
   readonly resource?: string
+  /**
+   * Authorization server issuer URL advertised in protected-resource metadata.
+   * Defaults to the `resource` origin. Set this when passing a custom
+   * `authorizationServer` with a path-based issuer (such as `https://mcp.example.com/tenant`).
+   */
+  readonly issuer?: string
   /** Display name published as `resource_name` in protected-resource metadata. */
   readonly resourceName?: string
   /** Upstream OAuth 2.0 config, {@link OAuth2Client}, or a function returning one from `env`. */
@@ -154,7 +160,9 @@ export function createOAuth<
 
   function buildPair(canonicalResource: string): OriginPair<Env, Props> {
     const resourceUrl = new URL(canonicalResource)
-    const issuer = resourceUrl.origin
+    const issuer = options.issuer
+      ? new URL(options.issuer).href.replace(/\/+$/, '')
+      : resourceUrl.origin
     const authServer =
       options.authorizationServer ??
       new OAuthAuthorizationServer<Env>({
@@ -179,7 +187,7 @@ export function createOAuth<
     return {
       authServer,
       resourceAuth,
-      callbackUrl: new URL(callbackPath, issuer).href
+      callbackUrl: new URL(callbackPath, resourceUrl.origin).href
     }
   }
 
