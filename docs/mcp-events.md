@@ -250,7 +250,9 @@ This creates real resources in your selected account. Keep the original identity
 and arguments for cleanup.
 
 1. Configure the usual `.dev.vars`, including a persistent random
-   `MCP_COOKIE_ENCRYPTION_KEY` of at least 32 characters.
+   `MCP_COOKIE_ENCRYPTION_KEY` of at least 32 characters. The local Worker calls the
+   production API; to test with a staging token, also set
+   `CLOUDFLARE_API_BASE=https://api.staging.cloudflare.com/client/v4`.
 2. Expose port 2529 with HTTPS: `cloudflared tunnel --url http://localhost:2529`.
    Set `MCP_RESOURCE=https://<worker-tunnel>/mcp` in `.dev.vars`, then start the Worker
    with the tunnel as its host:
@@ -271,10 +273,13 @@ and arguments for cleanup.
 5. Run `node scripts/mcp-events-client.mjs list`, then
    `node scripts/mcp-events-client.mjs subscribe`. The receiver prints
    `Callback verified`; the client returns the subscription ID and expiry.
-6. Trigger a new issue in the selected Worker. The receiver verifies the signature
-   and prints the event. To exercise ANS retries, restart the receiver with
-   `MCP_EVENT_RESPONSE_STATUS=503`, trigger an issue, then restart with its default
-   status. ANS redelivers with the same event ID.
+6. Trigger a new issue in the selected Worker, or send ANS's test alert to the
+   subscription's policy, which is named `MCP Events <subscription id>`:
+   `POST /accounts/{account_id}/alerting/v3/policies/{policy_id}/test` with the body
+   `{}`. ANS refuses an empty body (error `15000`) and allows one test per minute per
+   policy. The receiver verifies the signature and prints the event. To exercise ANS
+   retries, restart the receiver with `MCP_EVENT_RESPONSE_STATUS=503`, trigger an alert,
+   then restart with its default status. ANS redelivers with the same event ID.
 7. Run `node scripts/mcp-events-client.mjs unsubscribe` with the same account,
    Worker, callback URL and identity. Confirm removal in ANS. Unsubscribe even if
    an earlier provisioning request failed.
