@@ -93,6 +93,9 @@ export const DOCS_TOOL: Tool = {
   }
 }
 
+const NO_DOCS_RESULTS_TEXT =
+  'No Cloudflare documentation matched this query. Try a shorter query or different keywords.'
+
 export async function runDocsTool(query: string) {
   if (!env.AI) {
     return formatError('Cloudflare docs search is not configured in this environment.', 'internal')
@@ -101,8 +104,14 @@ export async function runDocsTool(query: string) {
   const structuredContent: DocsSearchOutput = {
     results: await queryCloudflareDocs(env.AI, query)
   }
+  // Joining no results gives an empty string, which a model can't tell apart
+  // from a tool that answered nothing, so say that the search found no match.
+  const text =
+    structuredContent.results.length === 0
+      ? NO_DOCS_RESULTS_TEXT
+      : formatDocsResults(structuredContent.results)
   return {
-    content: [{ type: 'text' as const, text: formatDocsResults(structuredContent.results) }],
+    content: [{ type: 'text' as const, text }],
     structuredContent
   }
 }
