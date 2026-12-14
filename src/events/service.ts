@@ -215,7 +215,9 @@ export class EventService {
 
   private async available(accountId: string) {
     const api = this.api(accountId)
-    const events = alertEventDefinitions(await api.result('/alerting/v3/available_alerts'))
+    const events = alertEventDefinitions(
+      await api.result('/alerting/v3/available_alerts?destination_type=generic')
+    )
     if (events.length) {
       await api.result(AUTOMATIONS)
     }
