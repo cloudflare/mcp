@@ -171,9 +171,18 @@ with its own backoff. Expired, disabled, removed or unauthorized subscriptions a
 acknowledged without forwarding.
 
 The entire callback path has a four-second deadline, below ANS's five-second default.
-There is no background delivery or second retry scheduler. Event IDs use Vega's
-persisted run ID (`alert_correlation_id`) and the subscription ID. Redeliveries keep
-the event ID/body and receive fresh signatures. Missing run IDs are rejected.
+There is no background delivery or second retry scheduler. Event IDs are built from
+ANS's `event_id` and the subscription ID. ANS gives every alert its own `event_id`, so
+an alert's START and END get different event IDs, even though they share
+`alert_correlation_id`. The same `event_id` always gives the same event ID and body,
+with a fresh signature. ANS sets `event_id` once per alert and keeps it when it retries
+a delivery, so a retry reaches the subscriber with the same event ID. In rare cases ANS
+can still send the same alert again under a new `event_id`, for example when it falls
+back to a second delivery path after a partial failure, so a subscriber may see it twice
+under different event IDs.
+An alert without an `event_id` can't be given an event ID, and a retry
+won't add one, so it is acknowledged with a `204` and dropped, and its shape (key
+names and value types, no values) is logged as `mcp_events_alert_dropped`.
 
 Callbacks require HTTPS on port 443, a public hostname, and no credentials or fragment.
 Verification and delivery use Workers' public Internet fetch path with
@@ -209,11 +218,15 @@ say what happens to MCP Events. Their column layout is in `src/metrics.ts`.
 | `invalid_payload` | 400 | The body is not JSON, fails the payload schema, or has a bad `ts`. |
 | `too_large` | 413 | The inbound body or the outgoing event is over 256 KiB. |
 | `mismatch` | 403 | The alert's account, policy or alert type differs from the subscription's. `blob5` names the field: `account_id`, `policy_id` or `alert_type`. |
-| `missing_event_id` | 503 | The alert has no `alert_correlation_id`. |
+| `missing_event_id` | 204 | The alert has no `event_id` (missing, empty or `null`) and is dropped. Rows with status 503 are older and mean it had no `alert_correlation_id`. |
 | `delivered` | 204 | The subscriber answered 2xx. |
 | `dropped` | 204 | The subscriber answered 410 or 413. |
 | `subscriber_error` | 503 | The subscriber answered any other status, redirects included. |
 | `unreachable` | 503 | The fetch threw. `blob5` is `timeout`, `connection_refused` or `tls_error`, or `other` when the throw isn't a network failure, such as a callback URL that no longer parses. |
+
+Event IDs were built from `alert_correlation_id` before they were built from `event_id`,
+so an alert ANS was still retrying after a `503` when that change deployed may reach a
+subscriber once more under a new event ID.
 
 Delivery outcomes over the last day:
 
@@ -229,7 +242,8 @@ GROUP BY outcome, status
 A healthy deployment is mostly `delivered`. `stale_destination` and `no_subscription` also
 come from ANS's creation probes. `no_subscription` also comes from subscriptions that
 expired without an unsubscribe: their ANS policy stays enabled and keeps calling. Any
-`mismatch`, `unauthorized` or `unreachable` needs a look.
+`mismatch`, `unauthorized`, `unreachable` or `missing_event_id` needs a look: ANS sends an
+`event_id` with every alert.
 
 ## Local end-to-end tests
 
@@ -268,7 +282,8 @@ and arguments for cleanup.
 6. Trigger a new issue in the selected Worker. The receiver verifies the signature
    and prints the event. To exercise ANS retries, restart the receiver with
    `MCP_EVENT_RESPONSE_STATUS=503`, trigger an issue, then restart with its default
-   status. ANS redelivers with the same event ID.
+   status. The redelivery should carry the same event ID, if ANS keeps `event_id` on
+   retries as we expect (not yet confirmed).
 7. Run `node scripts/mcp-events-client.mjs unsubscribe` with the same account,
    Worker, callback URL and identity. Confirm removal in ANS. Unsubscribe even if
    an earlier provisioning request failed.
