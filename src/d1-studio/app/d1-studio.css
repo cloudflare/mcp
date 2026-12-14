@@ -2822,9 +2822,11 @@ button.dq-diff {
     row-gap: 0;
     padding-left: calc(var(--inset) - 8px);
   }
-  /* Whose query on its own line; the actions under it on the right. */
+  /* Whose query on its own line; the actions under it on the right, with room under them: wrapped, the line is
+     only as tall as its tallest button, so without it Run sat on the result's top border. */
   .cx-edbar {
     justify-content: flex-end;
+    padding-bottom: 8px;
   }
   .cx-whose {
     flex: 1 0 100%;
@@ -2882,6 +2884,8 @@ button.dq-diff {
   }
   .cx-edbar {
     flex-wrap: nowrap;
+    /* One line, with a touch-size Run: 4 px above and below, so it doesn't fill the bar edge to edge. */
+    padding-block: 4px;
   }
   .cx-whose {
     flex: 0 1 auto;
