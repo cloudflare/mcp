@@ -159,7 +159,14 @@ export const d1StudioApp = defineMcpApp({
   appToolCallRefusal: rawCallRefusal,
   // The one POST the tool reads with, only with a body classifyStatement proved is one read. D1 answers a query it
   // can't run (a typo, an unknown column) with 400: that is the answer, a SQL error card; anything else is a tool error.
-  readPosts: [{ template: '/accounts/{account_id}/d1/database/{database_id}/raw', answers: [400] }],
+  // A refusal steps up to D1 Read, the least that runs its reads (see src/d1-query-permissions.ts).
+  readPosts: [
+    {
+      template: '/accounts/{account_id}/d1/database/{database_id}/raw',
+      answers: [400],
+      askFor: ['D1 Read']
+    }
+  ],
   controls: D1_STUDIO_CONTROLS,
   modelText,
   textResult,

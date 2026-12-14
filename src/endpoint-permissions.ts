@@ -1,3 +1,4 @@
+import { d1QueryPermissions } from './d1-query-permissions'
 import { permissionsToAskFor, requestPermissions } from './ruleset-permissions'
 import { spendPolicyPermissions } from './spend-policy-permissions'
 
@@ -17,7 +18,8 @@ export interface EndpointPermissions {
  * 1. the spec's `x-api-token-group`;
  * 2. where it lists none, the Spend Policies permissions
  *    (`src/spend-policy-permissions.ts`);
- * 3. then the zone Rulesets correction (`src/ruleset-permissions.ts`), which
+ * 3. D1's SQL endpoints without D1 Metadata Read (`src/d1-query-permissions.ts`);
+ * 4. then the zone Rulesets correction (`src/ruleset-permissions.ts`), which
  *    leaves a request with no permissions unlisted, so it must come last.
  *
  * @param method - The request method.
@@ -31,7 +33,11 @@ export function endpointPermissions(
   listed: ReadonlyArray<string> | undefined
 ): EndpointPermissions {
   return {
-    permissions: requestPermissions(method, path, listed ?? spendPolicyPermissions(method, path)),
+    permissions: requestPermissions(
+      method,
+      path,
+      d1QueryPermissions(method, path, listed ?? spendPolicyPermissions(method, path))
+    ),
     askFor: permissionsToAskFor(method, path)
   }
 }

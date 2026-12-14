@@ -1597,7 +1597,7 @@ describe('a Worker name found in none of the sign-in’s accounts', () => {
       content: [
         {
           type: 'text',
-          text: 'No Worker with that name was found in the 2 accounts this sign-in can read. Did you mean "companion-poke-demo"? Otherwise check the Worker name, or pass account_id.'
+          text: 'No Worker with that name was found in the 2 accounts this sign-in can read. Did you mean "companion-poke-demo"? Otherwise check the Worker name. If the Worker is in another account, this sign-in needs access to that account.'
         }
       ]
     })
@@ -1833,8 +1833,106 @@ describe('finding the account that has the Worker, with account_id left out', ()
     )
 
     expect(text(await find([{ id: ACCOUNT, name: 'One' }]))).toBe(
-      'No Worker with that name was found in the account this sign-in can read. Check the Worker name, or pass account_id.'
+      'No Worker with that name was found in the account this sign-in can read. Check the Worker name. If the Worker is in another account, this sign-in needs access to that account.'
     )
+  })
+
+  // Feedback f7a914cb, reproduced live: a Worker made with POST /workers/workers and never given
+  // code is in the list, get and search, but its script settings answer 404 code 10222.
+  it('finds a Worker with no versions and says it has nothing to map, not that it is missing', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT}/workers/scripts/${TARGET}/settings`, () =>
+        HttpResponse.json(
+          cfError([
+            {
+              code: 10222,
+              message:
+                'This Worker has no versions, which means this Worker has no content or versioned settings.'
+            }
+          ]),
+          { status: 404 }
+        )
+      ),
+      http.get(`${API_BASE}/accounts/${OTHER}/workers/scripts/${TARGET}/settings`, () =>
+        HttpResponse.json(cfError([{ code: 10007, message: 'This Worker does not exist' }]), {
+          status: 404
+        })
+      ),
+      http.get(`${API_BASE}/accounts/${ACCOUNT}`, () => json({ id: ACCOUNT }))
+    )
+
+    const result = await find([
+      { id: ACCOUNT, name: 'One' },
+      { id: OTHER, name: 'Two' }
+    ])
+
+    expect(text(result)).toBe(DIAGRAM_ERRORS.noVersions(TARGET, ACCOUNT))
+    expect(diagramErrorKind(text(result)!)).toBe('noVersions')
+  })
+})
+
+describe('an account_id the sign-in is not connected to', () => {
+  // Feedback 05555438: Cloudflare refuses an account outside the grant with 403, which read as a
+  // missing Workers Scripts Read permission.
+  const named = (accounts: Array<{ id: string; name: string }>) =>
+    collectWorkerDiagram(
+      { account_id: OTHER, script_name: TARGET },
+      {
+        props: {
+          type: 'user_token',
+          accessToken: TOKEN,
+          user: { id: 'synthetic-user', email: 'synthetic@example.com' },
+          accounts
+        },
+        connection: { kind: 'direct' },
+        scopeChallenge: new ScopeChallenge(undefined),
+        signal: new AbortController().signal
+      }
+    )
+  const text = (result: { content?: Array<{ type: string; text?: string }> }) =>
+    result.content?.[0]?.text
+  const refused = () =>
+    HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), { status: 403 })
+
+  it('says the account is not connected when Cloudflare refuses it', async () => {
+    server.use(http.get(`${API_BASE}/accounts/${OTHER}`, refused))
+
+    const result = await named([{ id: ACCOUNT, name: 'One' }])
+
+    expect(text(result)).toBe(DIAGRAM_ERRORS.accountNotConnected(OTHER))
+    expect(diagramErrorKind(text(result)!)).toBe('needsAccount')
+  })
+
+  it('still names the missing permission for an account the sign-in has', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${OTHER}`, () => json({ id: OTHER })),
+      http.get(`${API_BASE}/accounts/${OTHER}/workers/scripts/${TARGET}/settings`, refused)
+    )
+
+    const result = await named([{ id: OTHER, name: 'Two' }])
+
+    expect(text(result)).toBe(DIAGRAM_ERRORS.rootDenied)
+  })
+
+  it('names the missing permission when the account is answered but the settings are refused', async () => {
+    // Cloudflare proved the account is readable (a membership newer than the stored list).
+    server.use(
+      http.get(`${API_BASE}/accounts/${OTHER}`, () => json({ id: OTHER })),
+      http.get(`${API_BASE}/accounts/${OTHER}/workers/scripts/${TARGET}/settings`, refused)
+    )
+
+    const result = await named([{ id: ACCOUNT, name: 'One' }])
+
+    expect(text(result)).toBe(DIAGRAM_ERRORS.rootDenied)
+  })
+
+  it('trusts Cloudflare, not the stored list, when the account is answered', async () => {
+    // The list is the one stored at sign-in; a membership added since is still mapped.
+    server.use(http.get(`${API_BASE}/accounts/${OTHER}`, () => json({ id: OTHER })))
+
+    const result = await named([{ id: ACCOUNT, name: 'One' }])
+
+    expect(result.isError).toBeFalsy()
   })
 })
 
@@ -1843,7 +1941,7 @@ describe('the Worker name the tool takes', () => {
     expect(DiagramInputSchema.safeParse({ script_name: name }).success).toBe(false)
   })
 
-  it('takes a name with dots in it', () => {
-    expect(DiagramInputSchema.safeParse({ script_name: 'my.worker..v2' }).success).toBe(true)
+  it.each(['my.worker..v2', '...', '.x', '..x', 'a'])('takes %s', (name) => {
+    expect(DiagramInputSchema.safeParse({ script_name: name }).success).toBe(true)
   })
 })

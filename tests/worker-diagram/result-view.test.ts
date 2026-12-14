@@ -69,6 +69,8 @@ describe('what an error card offers', () => {
     expect(kindOf(DIAGRAM_ERRORS.notFoundInAccount('x', 'a'))).toBe('notFound')
     expect(kindOf(DIAGRAM_ERRORS.ambiguous('A (1), B (2)'))).toBe('needsAccount')
     expect(kindOf(DIAGRAM_ERRORS.tooManyAccounts)).toBe('needsAccount')
+    expect(kindOf(DIAGRAM_ERRORS.accountNotConnected('a'.repeat(32)))).toBe('needsAccount')
+    expect(kindOf(DIAGRAM_ERRORS.noVersions('my-worker', 'a'.repeat(32)))).toBe('noVersions')
     // No account to choose from: listing Workers can't help, signing in with one can.
     expect(kindOf(DIAGRAM_ERRORS.noAccounts)).toBe('refused')
     expect(kindOf(DIAGRAM_ERRORS.rootDenied)).toBe('refused')
@@ -89,6 +91,8 @@ describe('what an error card offers', () => {
   it('offers Try again only where asking again can change the answer', () => {
     expect(errorAdvice('failed').retry).toBe(true)
     expect(errorAdvice('cancelled').retry).toBe(true)
+    // A deploy changes the answer, and the card can't list what isn't deployed.
+    expect(errorAdvice('noVersions')).toEqual({ hint: null, retry: true, listWorkers: false })
     for (const kind of ['notFound', 'needsAccount', 'refused', 'disconnected'] as const) {
       expect(errorAdvice(kind).retry).toBe(false)
     }
@@ -110,6 +114,16 @@ describe('what an error card says', () => {
       title: 'Diagram stopped',
       tone: 'neutral',
       body: 'Reading it was cancelled before it finished. Nothing in your account changed.'
+    })
+  })
+
+  it('says a Worker with no versions has nothing deployed, without the danger tone', () => {
+    const message = DIAGRAM_ERRORS.noVersions('my-worker', 'a'.repeat(32))
+
+    expect(shortStateCopy('noVersions', message)).toEqual({
+      title: 'Nothing deployed yet',
+      tone: 'neutral',
+      body: message
     })
   })
 
