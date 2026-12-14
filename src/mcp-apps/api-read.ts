@@ -33,10 +33,14 @@ export class ApiReadError extends Error {
    * @param status - The HTTP status the error reports, so a collector can tell
    *   a 404 from a refusal (401, 403, also a list emptied by permission) from
    *   a failure (429, 5xx); 0 when the request failed before Cloudflare answered.
+   * @param codes - The `errors[].code` values Cloudflare sent, so a collector can tell one 404
+   *   from another (`10007` no such Worker, `10222` a Worker with no versions). Codes only, never
+   *   messages, so they survive `withoutErrorBody`.
    */
   constructor(
     readonly result: CallToolResult,
-    readonly status: number
+    readonly status: number,
+    readonly codes: ReadonlyArray<number> = []
   ) {
     super('Cloudflare API read refused or failed')
   }
@@ -45,6 +49,16 @@ export class ApiReadError extends Error {
     const text = this.result.content.find((c) => c.type === 'text')
     return text?.type === 'text' ? text.text : this.message
   }
+}
+
+const ErrorCodes = z.object({ errors: z.array(z.unknown()) })
+const ErrorCode = z.object({ code: z.number() })
+
+/** The `errors[].code` values of a Cloudflare envelope, skipping errors without one. */
+function errorCodes(body: unknown): Array<number> {
+  return (ErrorCodes.safeParse(body).data?.errors ?? []).flatMap(
+    (error) => ErrorCode.safeParse(error).data?.code ?? []
+  )
 }
 
 /** A response larger than {@link MAX_READ_BYTES}, or not JSON. */
@@ -301,7 +315,7 @@ export function apiReader(
       // A list emptied by permission is reported as the refusal it is.
       const authorization = authorize(context.connection, call, permissions)
       const refusal = refusalFor(response.status, body, method, authorization, permissions)
-      throw new ApiReadError(result, refusal?.status ?? response.status)
+      throw new ApiReadError(result, refusal?.status ?? response.status, errorCodes(body))
     }
     return schema.parse(body)
   }
@@ -348,7 +362,7 @@ export function apiReader(
         { ...context, formatResult: errorBody }
       )
       if (result.isError) {
-        throw new ApiReadError(result, refused?.status ?? response.status)
+        throw new ApiReadError(result, refused?.status ?? response.status, errorCodes(body))
       }
       return { status: response.status, body }
     },

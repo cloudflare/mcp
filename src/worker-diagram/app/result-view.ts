@@ -24,6 +24,8 @@ export interface ErrorAdvice {
 
 const ADVICE: Record<ErrorKind, ErrorAdvice> = {
   notFound: { hint: null, retry: false, listWorkers: true },
+  // Try again maps it once a version is deployed.
+  noVersions: { hint: null, retry: true, listWorkers: false },
   needsAccount: { hint: null, retry: false, listWorkers: true },
   refused: {
     hint: 'Ask an account admin for it, or sign in with an account that has it.',
@@ -85,6 +87,8 @@ export function shortStateCopy(kind: ErrorKind, message: string): ShortStateCopy
       }
     case 'notFound':
       return { title: 'Worker not found', tone: 'neutral', body: message }
+    case 'noVersions':
+      return { title: 'Nothing deployed yet', tone: 'neutral', body: message }
     case 'needsAccount':
       return { title: 'Which account?', tone: 'neutral', body: message }
     case 'refused':
