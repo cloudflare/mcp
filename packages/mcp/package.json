@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./openapi": {
+      "types": "./dist/openapi/index.d.ts",
+      "default": "./dist/openapi/index.js"
     }
   },
   "files": [
@@ -17,7 +21,7 @@
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
     "prepack": "npm run build",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint -c ../../oxlint.config.ts src/",
+    "lint": "oxlint -c ../../oxlint.config.ts src/ test/",
     "format": "oxfmt --write src/ test/ vitest.config.ts",
     "format:check": "oxfmt --check src/ test/ vitest.config.ts",
     "test": "vitest run",
@@ -25,7 +29,9 @@
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run test"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "^2.4.0"
+    "@modelcontextprotocol/server": "^2.4.0",
+    "@scalar/openapi-parser": "^0.29.35",
+    "@scalar/openapi-types": "^0.9.10"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.4.0",

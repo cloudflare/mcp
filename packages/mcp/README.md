@@ -88,6 +88,32 @@ interface Source {
 To reuse primitives across servers, put them in an object of your own, typed
 as `Source`.
 
+### OpenAPI
+
+`@cloudflare/mcp/openapi` turns an OpenAPI 3.x or Swagger 2.0 document (JSON,
+YAML or a parsed object) into a `Source`:
+
+```ts
+import { createServer } from '@cloudflare/mcp'
+import { fromOpenApi } from '@cloudflare/mcp/openapi'
+
+const api = fromOpenApi(spec, {
+  baseUrl: 'https://api.example.com/v1',
+  fetch: (request, context) => {
+    request.headers.set('authorization', `Bearer ${context.get(kToken)}`)
+    return fetch(request)
+  }
+})
+
+export default createServer({ name: 'example', version: '1.0.0', sources: [api] })
+```
+
+Each operation becomes a tool with arguments grouped under
+`{ path, query, headers, cookies, body }` and named by `byOperationId()` (or a
+custom `toolName`). Optional settings cover `outputSchema`, `selectRequestBody`,
+`schemaDirection`, `annotations`, and `serialization` (`deepObject`,
+`formObjects`, `encodeDelimiters`, `serialize`).
+
 ## Definitions
 
 - **Schemas.** Tool inputs and outputs, and prompt arguments, take any

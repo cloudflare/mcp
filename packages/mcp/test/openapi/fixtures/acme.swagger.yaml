@@ -1,0 +1,65 @@
+# Some of the Acme API as Swagger 2.0, which fromOpenApi upgrades with Scalar.
+swagger: '2.0'
+info: { title: Acme API, version: '2026-12-01' }
+host: api.acme.example
+basePath: /v1
+schemes: [https]
+produces: [application/json]
+paths:
+  /workspaces/{workspace}/projects/{project}/tickets:
+    parameters:
+      - { name: workspace, in: path, required: true, type: string }
+      - { name: project, in: path, required: true, type: string }
+    get:
+      operationId: tickets/list
+      produces: [application/vnd.acme+json]
+      parameters:
+        - { name: labels, in: query, type: array, items: { type: string }, collectionFormat: csv }
+        - { name: per_page, in: query, type: integer, minimum: 1, maximum: 100 }
+      responses:
+        '200':
+          {
+            description: The tickets,
+            schema: { type: array, items: { $ref: '#/definitions/Ticket' } }
+          }
+    post:
+      operationId: tickets/create
+      consumes: [application/json]
+      produces: [application/vnd.acme+json]
+      parameters:
+        - { name: ticket, in: body, required: true, schema: { $ref: '#/definitions/Ticket' } }
+      responses:
+        '201': { description: The ticket, schema: { $ref: '#/definitions/Ticket' } }
+  /2024-01-01/Senders/{SenderId}/Outbox.json:
+    post:
+      operationId: SendSms
+      consumes: [application/x-www-form-urlencoded]
+      parameters:
+        - { name: SenderId, in: path, required: true, type: string }
+        - { name: Recipient, in: formData, required: true, type: string }
+        - {
+            name: AttachmentUrl,
+            in: formData,
+            type: array,
+            items: { type: string },
+            collectionFormat: multi
+          }
+      responses:
+        '201': { description: The message, schema: { type: object } }
+  /uploads:
+    post:
+      operationId: createUpload
+      consumes: [multipart/form-data]
+      parameters:
+        - { name: file, in: formData, required: true, type: file }
+        - { name: purpose, in: formData, required: true, type: string }
+      responses:
+        '200': { description: The upload, schema: { type: object } }
+definitions:
+  Ticket:
+    type: object
+    required: [id, title]
+    properties:
+      id: { type: integer, readOnly: true }
+      title: { type: string }
+      body: { type: string, x-nullable: true }

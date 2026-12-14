@@ -3,7 +3,9 @@ import { useLayoutEffect, useRef, useState } from 'react'
 type Box = { left: number; right: number; top: number; bottom: number; mid: number }
 type WirePath = { id: string; d: string; arrow: string }
 
-const R = 6
+// Allow for the rounded stroke and half-pixel snapping so at least 4px stays clear.
+export const WIRE_INSET = 5
+const R = 4
 const snap = (v: number) => Math.round(v * 2) / 2
 
 function measureBox(el: Element, origin: DOMRect): Box {
@@ -61,11 +63,11 @@ function computeFullscreenWires(root: HTMLElement): WireLayout {
   const horizontalInputs = inputs.filter((i) => i.b.right <= W.left + 2)
   if (horizontalInputs.length > 0) {
     const xTurn = (Math.max(...horizontalInputs.map((i) => i.b.right)) + W.left) / 2
-    const arr = arrowRight(W.left - 1, W.mid)
+    const arr = arrowRight(W.left - WIRE_INSET, W.mid)
     for (const item of horizontalInputs) {
       wires.push({
         id: item.id,
-        d: elbowRight(item.b.right, item.b.mid, W.left - 2, W.mid, xTurn),
+        d: elbowRight(item.b.right + WIRE_INSET, item.b.mid, W.left - WIRE_INSET, W.mid, xTurn),
         arrow: arr
       })
     }
@@ -81,8 +83,8 @@ function computeFullscreenWires(root: HTMLElement): WireLayout {
     for (const item of horizontalOutputs) {
       wires.push({
         id: item.id,
-        d: elbowRight(W.right, W.mid, item.b.left - 2, item.b.mid, xTurn),
-        arrow: arrowRight(item.b.left - 1, item.b.mid)
+        d: elbowRight(W.right + WIRE_INSET, W.mid, item.b.left - WIRE_INSET, item.b.mid, xTurn),
+        arrow: arrowRight(item.b.left - WIRE_INSET, item.b.mid)
       })
     }
   }
@@ -112,11 +114,14 @@ export function FullscreenWires({ depKey }: { depKey: string }) {
     setLayout(computeFullscreenWires(root))
     const ro = new ResizeObserver(measure)
     ro.observe(root)
+    // A height-only resize can change the Worker's alignment without resizing any node.
+    window.addEventListener('resize', measure)
     root
       .querySelectorAll('[data-fs-in], [data-fs-worker], [data-fs-out]')
       .forEach((el) => ro.observe(el))
     return () => {
       cancelAnimationFrame(raf)
+      window.removeEventListener('resize', measure)
       ro.disconnect()
     }
   }, [depKey])
