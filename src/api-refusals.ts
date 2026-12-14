@@ -72,9 +72,12 @@ export function isEmptyList(body: unknown): boolean {
 /**
  * Cloudflare's error codes for a credential that may not do something:
  * `10000: Authentication error`, which most products send for a missing
- * permission or scope, and `9109: Unauthorized to access requested resource`.
+ * permission or scope, `9109: Unauthorized to access requested resource`, and
+ * `7403: The given account is not valid or is not authorized to access this
+ * service`, which D1 sends a credential holding only D1 Metadata Read for a
+ * SQL query (measured December 2026, `src/d1-query-permissions.ts`).
  */
-const AUTHORIZATION_ERROR_CODES = new Set([10_000, 9109])
+const AUTHORIZATION_ERROR_CODES = new Set([10_000, 9109, 7403])
 
 /**
  * Whether a 401 or 403 is Cloudflare refusing the credential.

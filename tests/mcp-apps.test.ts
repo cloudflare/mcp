@@ -50,6 +50,21 @@ function context(connection: Connection = DIRECT_CONNECTION): AppContext {
   return { props, connection, scopeChallenge: new ScopeChallenge(undefined) }
 }
 
+/** A refusal as most products send it. */
+const REFUSED = () =>
+  HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+    status: 403
+  })
+
+/** Records the scope a refused read steps up to. */
+class RecordingChallenge extends ScopeChallenge {
+  readonly required: Array<string> = []
+  override require(scope: string): string {
+    this.required.push(scope)
+    return `Bearer error="insufficient_scope", scope="${scope}"`
+  }
+}
+
 const FixtureInput = z.strictObject({ prefix: z.string().optional() })
 const FixtureOutput = z.strictObject({ kind: z.literal('fixture'), names: z.array(z.string()) })
 
@@ -633,20 +648,6 @@ describe('apiReader', () => {
     const ZONE_ID = '0123456789abcdef0123456789abcdef'
     const POLICIES = `/accounts/${ACCOUNT_ID}/billing/spend-policies`
     const WAF = `/zones/${ZONE_ID}/rulesets/phases/http_request_firewall_custom/entrypoint`
-    const REFUSED = () =>
-      HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
-        status: 403
-      })
-
-    /** Records the scope a refused read steps up to. */
-    class RecordingChallenge extends ScopeChallenge {
-      readonly required: Array<string> = []
-      override require(scope: string): string {
-        this.required.push(scope)
-        return `Bearer error="insufficient_scope", scope="${scope}"`
-      }
-    }
-
     function oauthContext(scopes: Array<string>, challenge: ScopeChallenge): AppContext {
       return { props, connection: { kind: 'oauth', scopes }, scopeChallenge: challenge }
     }
@@ -813,6 +814,86 @@ describe('apiReader', () => {
       )
       const reader = apiReader({ ...context(), readPosts: [{ template: RAW }] }, signal, 'test')
       await expect(reader.postRead(path, { sql: 'SELECT 1' })).rejects.toBeInstanceOf(ApiReadError)
+    })
+
+    describe('a refused read in an account the session was not given', () => {
+      const OTHER = '9f0e2d1c4b3a29180716253443526170'
+      // The session's account, by name, appears only in the list of accounts it was given.
+      const { account } = props as Extract<AuthProps, { type: 'account_token' }>
+      const sessionAccount = `${account.id} (${account.name})`
+
+      it('names the session’s account for a GET', async () => {
+        const otherPath = `/accounts/${OTHER}/workers/scripts`
+        server.use(http.get(`${API_BASE}${otherPath}`, REFUSED))
+        const error = await apiReader(context(), signal, 'test')
+          .get(otherPath, z.unknown())
+          .catch((e: unknown) => e)
+        expect(error).toBeInstanceOf(ApiReadError)
+        expect((error as ApiReadError).text).toContain(sessionAccount)
+      })
+
+      it('names the session’s account for a declared POST', async () => {
+        const otherPath = `/accounts/${OTHER}/d1/database/db-1/raw`
+        server.use(http.post(`${API_BASE}${otherPath}`, REFUSED))
+        const error = await apiReader(
+          { ...context(), readPosts: [{ template: RAW }] },
+          signal,
+          'test'
+        )
+          .postRead(otherPath, { sql: 'SELECT 1' })
+          .catch((e: unknown) => e)
+        expect(error).toBeInstanceOf(ApiReadError)
+        expect((error as ApiReadError).text).toContain(sessionAccount)
+      })
+
+      it('names no accounts for its own account', async () => {
+        server.use(http.post(`${API_BASE}${path}`, REFUSED))
+        const error = await apiReader(
+          { ...context(), readPosts: [{ template: RAW }] },
+          signal,
+          'test'
+        )
+          .postRead(path, { sql: 'SELECT 1' })
+          .catch((e: unknown) => e)
+        expect(error).toBeInstanceOf(ApiReadError)
+        expect((error as ApiReadError).text).not.toContain(sessionAccount)
+      })
+    })
+
+    describe('the scope a refused read steps up to', () => {
+      // As the pinned spec lists /raw: a read and a write scope, plus AI Search's.
+      const SPEC_LIST = ['D1 Metadata Read', 'AI Search Index Engine', 'D1 Read', 'D1 Write']
+
+      async function stepUpFor(readPost: ReadPost): Promise<Array<string>> {
+        const challenge = new RecordingChallenge(undefined)
+        const reader = apiReader(
+          {
+            props,
+            connection: { kind: 'oauth', scopes: [] },
+            scopeChallenge: challenge,
+            readPosts: [readPost]
+          },
+          signal,
+          'test'
+        )
+        await expect(reader.postRead(path, { sql: 'SELECT 1' })).rejects.toBeInstanceOf(
+          ApiReadError
+        )
+        return challenge.required
+      }
+
+      beforeEach(async () => {
+        await seedSpec({ [RAW]: { post: { 'x-api-token-group': SPEC_LIST } } })
+        server.use(http.post(`${API_BASE}${path}`, REFUSED))
+      })
+
+      it('asks for the read scope the App declared', async () => {
+        expect(await stepUpFor({ template: RAW, askFor: ['D1 Read'] })).toEqual(['d1.read'])
+      })
+
+      it('asks for a write scope without askFor, since a POST is read as a write', async () => {
+        expect(await stepUpFor({ template: RAW })).toEqual(['d1.write'])
+      })
     })
 
     it("gives an App's collector its own declared reads, and none by default", async () => {

@@ -4,4 +4,5 @@ node_modules
 dist/
 *.log
 .worktrees/
+.preview/
 .mcp-apps-build/

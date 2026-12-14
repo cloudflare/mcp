@@ -1,6 +1,6 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowRightIcon,
+  ArrowDownIcon,
   ArrowSquareOutIcon,
   CaretDownIcon,
   CheckCircleIcon,
@@ -22,7 +22,7 @@ import type {
 } from './model'
 import type { WorkerDiagram } from '../contract'
 import { FullscreenWires } from './wires'
-import { InlineFlow } from './InlineFlow'
+import { BindingPair, BreakableText, InlineFlow } from './InlineFlow'
 import { ShortState } from '../../mcp-apps/app-shell/short-state'
 import { shortStateCopy } from './result-view'
 import type { ErrorKind } from './result-view'
@@ -61,24 +61,6 @@ function formatShortDate(iso: string): string {
   } catch {
     return iso
   }
-}
-
-function BreakableHost({ text }: { text: string }) {
-  const parts = text.split(/([./])/)
-  return (
-    <>
-      {parts.map((part, idx) =>
-        part === '.' || part === '/' ? (
-          <Fragment key={idx}>
-            {part}
-            <wbr />
-          </Fragment>
-        ) : (
-          <Fragment key={idx}>{part}</Fragment>
-        )
-      )}
-    </>
-  )
 }
 
 function groupItemsBySection(
@@ -205,7 +187,7 @@ function DisclosureButton({
   )
 }
 
-const TRIGGER_KINDS = ['schedule', 'queue', 'serviceBinding'] as const
+const TRIGGER_KINDS = ['schedule', 'queue', 'serviceBinding', 'tail'] as const
 
 function triggerLabel(kind: string): string {
   switch (kind) {
@@ -216,7 +198,7 @@ function triggerLabel(kind: string): string {
     case 'serviceBinding':
       return 'Worker'
     default:
-      return 'Tail'
+      return 'Tail from'
   }
 }
 
@@ -236,8 +218,8 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
   ]
   const routeItems = traffic.routes
   const previews = deployment?.previews ?? []
-  // Collapsed: workers.dev, up to two custom domains, and the first route (with "+N"), so S1 always names a route.
-  const shownDomains = trafficOpen ? domainItems : domainItems.slice(0, 2)
+  // Preview each kind of ingress without pushing the Worker down a long list of hosts.
+  const shownDomains = trafficOpen ? domainItems : domainItems.slice(0, 1)
   const shownRoutes = trafficOpen ? routeItems : routeItems.slice(0, 1)
   const urlCount = devItems.length + domainItems.length + routeItems.length
 
@@ -246,15 +228,11 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
     const items = triggerItems.filter((i) => i.kind === kind)
     return items.length > 0 ? [{ kind, items }] : []
   })
-  // An incoming tail isn't a caller: it gets its own clause.
-  const tailItems = triggerItems.filter((i) => i.kind === 'tail')
-
   const hiddenTraffic =
     domainItems.length -
     shownDomains.length +
     (routeItems.length - shownRoutes.length) +
     triggerKinds.reduce((n, k) => n + k.items.length - 1, 0) +
-    Math.max(0, tailItems.length - 1) +
     previews.length
   // The count is exactly what this card lists: URLs, previews, triggers and tail producers.
   const trafficCount = urlCount + previews.length + triggerItems.length
@@ -272,9 +250,12 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
       : null,
     traffic.schedulesIncomplete ? (traffic.schedulesCoverageNote ?? 'Crons: not fully read') : null
   ].filter((x): x is string => Boolean(x))
-  const noTriggers = triggerKinds.length === 0 && tailItems.length === 0 && triggerGaps.length === 0
+  const noTriggers = triggerKinds.length === 0 && triggerGaps.length === 0
 
-  const visibleBindings = bindingsOpen ? bindings.items : bindings.inlineItems
+  // On a phone each binding can take two lines. Keep the actions close to the preview.
+  const previewBindings = bindings.inlineItems.slice(0, 3)
+  const hiddenBindings = bindings.items.length - previewBindings.length
+  const visibleBindings = bindingsOpen ? bindings.items : previewBindings
 
   return (
     <section
@@ -323,7 +304,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
                 incomplete={trafficIncomplete}
               />
             </div>
-            {hiddenTraffic > 0 ? (
+            {trafficOpen || hiddenTraffic > 0 ? (
               <DisclosureButton
                 id="traffic"
                 open={trafficOpen}
@@ -343,7 +324,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
                   className="wd-mono wd-rx-host"
                   data-off={item.status === 'disabled' ? '' : undefined}
                 >
-                  <BreakableHost text={item.primaryText} />
+                  <BreakableText text={item.primaryText} />
                 </span>
               </li>
             ))}
@@ -351,7 +332,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
               <li key={item.id} className="wd-rx-row">
                 <span className="wd-rx-k">Route</span>
                 <span className="wd-mono wd-rx-host">
-                  <BreakableHost text={item.primaryText} />
+                  <BreakableText text={item.primaryText} />
                   {!trafficOpen && routeItems.length > 1 ? (
                     <span className="wd-rx-more wd-rx-plus wd-tabnum">
                       +{routeItems.length - 1}
@@ -367,17 +348,14 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
                       <StatusPill state={p.enabled} onLabel="On" offLabel="Off" />
                     </span>
                     <span className="wd-mono wd-rx-host">
-                      <BreakableHost text={p.hostPath} />
+                      <BreakableText text={p.hostPath} />
                       <span className="wd-rx-more"> preview of {p.versionShort}</span>
                     </span>
                   </li>
                 ))
               : null}
-            {urlCount === 0 && !traffic.workersDevIncomplete ? (
-              <li className="wd-rx-row">
-                <span className="wd-rx-k" />
-                <span className="wd-muted">No URL reaches this Worker</span>
-              </li>
+            {urlCount === 0 && !traffic.workersDevIncomplete && noTriggers ? (
+              <li className="wd-rx-empty">No URL reaches this Worker</li>
             ) : null}
             {traffic.workersDevIncomplete ? (
               <li className="wd-rx-row wd-warn-inline">
@@ -399,61 +377,36 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
             ) : null}
           </ul>
 
-          <div className="wd-rx-trig">
-            {trafficOpen ? (
-              <ul className="wd-rx" aria-label="Triggers">
-                {[...triggerKinds.flatMap((k) => k.items), ...tailItems].map((item) => (
+          {noTriggers ? (
+            <p className="wd-muted wd-rx-empty">No crons, queues or calling Workers</p>
+          ) : (
+            <ul className="wd-rx" aria-label="Triggers">
+              {triggerKinds.flatMap(({ kind, items }) =>
+                (trafficOpen ? items : items.slice(0, 1)).map((item) => (
                   <li key={item.id} className="wd-rx-row">
-                    <span className="wd-rx-k">{triggerLabel(item.kind)}</span>
-                    <span
-                      className={item.kind === 'schedule' ? 'wd-mono wd-cron-mono' : 'wd-rx-val'}
-                    >
+                    <span className="wd-rx-k">{triggerLabel(kind)}</span>
+                    <span className={kind === 'schedule' ? 'wd-mono wd-cron-mono' : 'wd-rx-val'}>
                       {item.primaryText}
-                      {item.secondaryText ? (
+                      {trafficOpen && item.secondaryText ? (
                         <span className="wd-muted"> · {item.secondaryText}</span>
+                      ) : null}
+                      {!trafficOpen && items.length > 1 ? (
+                        <span className="wd-muted wd-rx-plus wd-tabnum">+{items.length - 1}</span>
                       ) : null}
                     </span>
                   </li>
-                ))}
-              </ul>
-            ) : (
-              <>
-                {noTriggers ? (
-                  <p className="wd-rx-line wd-muted">No crons, queues or calling Workers</p>
-                ) : null}
-                {triggerKinds.length > 0 ? (
-                  <p className="wd-rx-line">
-                    {triggerKinds.map(({ kind, items }, n) => (
-                      <span key={kind} className="wd-rx-tgroup">
-                        <span className="wd-rx-tk">{triggerLabel(kind)}</span>{' '}
-                        <span className={kind === 'schedule' ? 'wd-mono wd-cron-mono' : undefined}>
-                          {items[0]?.primaryText}
-                        </span>
-                        {items.length > 1 ? (
-                          <span className="wd-muted wd-rx-plus wd-tabnum">+{items.length - 1}</span>
-                        ) : null}
-                        {n < triggerKinds.length - 1 ? <span className="wd-sep">·</span> : null}
-                      </span>
-                    ))}
-                  </p>
-                ) : null}
-                {tailItems.length > 0 ? (
-                  <p className="wd-rx-line">
-                    <span className="wd-rx-tk">Tail events from</span> {tailItems[0]?.primaryText}
-                    {tailItems.length > 1 ? (
-                      <span className="wd-muted wd-rx-plus wd-tabnum">+{tailItems.length - 1}</span>
-                    ) : null}
-                  </p>
-                ) : null}
-              </>
-            )}
-            {triggerGaps.map((g) => (
-              <p key={g} className="wd-rx-line wd-warn-inline">
-                {g}
-              </p>
-            ))}
-          </div>
+                ))
+              )}
+              {triggerGaps.map((g) => (
+                <li key={g} className="wd-rx-empty wd-warn-inline">
+                  {g}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
+
+        <ArrowDownIcon className="wd-connector" size={16} aria-hidden="true" />
 
         {/* Logs, Traces and rollout */}
         <div className="wd-health-strip" data-section="health">
@@ -474,6 +427,17 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
               <StatusPill state={observability.traces} onLabel="On" offLabel="Off" />
             </span>
           </div>
+          {host.canFullscreen ? (
+            <button
+              type="button"
+              className="wd-btn wd-btn-ghost wd-tap-target wd-full-map"
+              data-action="displayMode"
+              onClick={() => void host.requestDisplayMode('fullscreen').catch(() => undefined)}
+            >
+              <CornersOutIcon size={12} weight="bold" aria-hidden="true" />
+              Full map
+            </button>
+          ) : null}
           {deployment ? (
             <div className="wd-health-deploy">
               <div className="wd-deploy-line">
@@ -505,6 +469,8 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
           )}
         </div>
 
+        <ArrowDownIcon className="wd-connector" size={16} aria-hidden="true" />
+
         {/* Bindings: type · NAME → resource, then outbound tails and DLQs */}
         <div
           className="wd-section"
@@ -520,6 +486,15 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
                 incomplete={bindings.incomplete}
               />
             </div>
+            {hiddenBindings > 0 ? (
+              <DisclosureButton
+                id="bindings"
+                open={bindingsOpen}
+                label={`Show ${hiddenBindings} more`}
+                openLabel="Show fewer"
+                onToggle={() => setBindingsOpen((v) => !v)}
+              />
+            ) : null}
           </div>
           {bindings.items.length === 0 ? (
             <p className="wd-empty-line">
@@ -530,45 +505,25 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
               {visibleBindings.map((item) => (
                 <li key={item.id} className="wd-bind-item">
                   <span className="wd-b-type">{item.typeShort}</span>
-                  <span className="wd-b-name" title={item.bindingName}>
-                    {item.bindingName}
-                  </span>
-                  <span className="wd-b-arrow" aria-hidden="true">
-                    →
-                  </span>
-                  {/* "name unread" wraps under its own target, so it never narrows the others. */}
-                  <span className="wd-b-target-cell">
-                    <span
-                      className={item.unresolvedName ? 'wd-b-target wd-mono' : 'wd-b-target'}
-                      title={item.primaryText}
-                    >
-                      {item.primaryText}
-                    </span>
-                    {item.unresolvedName ? <span className="wd-b-unk">name unread</span> : null}
-                  </span>
+                  <BindingPair item={item} />
                 </li>
               ))}
             </ul>
           )}
-          {bindings.overflowCount > 0 ? (
-            <div className="wd-bind-more">
-              <DisclosureButton
-                id="bindings"
-                open={bindingsOpen}
-                label={`Show ${bindings.overflowCount} more`}
-                openLabel="Show fewer"
-                onToggle={() => setBindingsOpen((v) => !v)}
-              />
-              {!bindingsOpen ? (
-                <span className="wd-bind-more-sum">{bindings.overflowSummary}</span>
-              ) : null}
-            </div>
-          ) : null}
           {outputs.count > 0 || outputs.incomplete ? (
-            <p className="wd-bind-out" data-section="outbound">
-              <span className="wd-b-type">Outbound</span>
-              <span className="wd-outbound-text">{outputs.preview}</span>
-            </p>
+            <ul className="wd-rx wd-bind-out" data-section="outbound" aria-label="Outbound">
+              {outputs.items.map((item) => (
+                <li className="wd-rx-row" key={item.id}>
+                  <span className="wd-rx-k">{item.typeShort}</span>
+                  <span className="wd-rx-val">{item.primaryText}</span>
+                </li>
+              ))}
+              {outputs.incomplete ? (
+                <li className="wd-rx-empty wd-warn-inline">
+                  {outputs.coverageNote ?? 'Outbound: not fully read'}
+                </li>
+              ) : null}
+            </ul>
           ) : null}
         </div>
       </div>
@@ -579,17 +534,6 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
           <span className="wd-narrow-only">{coverage.footerNarrow}</span>
         </span>
         <div className="wd-footer-acts">
-          {host.canFullscreen ? (
-            <button
-              type="button"
-              className="wd-btn wd-btn-ghost wd-tap-target"
-              data-action="displayMode"
-              onClick={() => void host.requestDisplayMode('fullscreen').catch(() => undefined)}
-            >
-              <CornersOutIcon size={12} weight="bold" aria-hidden="true" />
-              Full map
-            </button>
-          ) : null}
           {host.canOpenLinks ? (
             <OpenInCloudflare
               workerName={model.workerName}
@@ -607,6 +551,8 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
   const record = useDiagramControl()
   // Open on entry with the Worker selected, so the inspector is never empty.
   const [inspectorOpen, setInspectorOpen] = useState(true)
+  const [inputsOpen, setInputsOpen] = useState(false)
+  const activeInputs = model.inputs.filter((group) => group.count > 0 || group.incomplete)
   const [selection, setSelection] = useState<FullscreenSelection>({ kind: 'worker' })
   const sidebarRef = useRef<HTMLElement>(null)
   const returnFocusRef = useRef<HTMLElement | null>(null)
@@ -680,9 +626,15 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
     if (focusTick === 0) {
       return
     }
-    const heading = sidebarRef.current?.querySelector<HTMLElement>('[data-insp-heading]')
-    heading?.focus({ preventScroll: true })
-    heading?.scrollIntoView({ block: 'nearest' })
+    const sidebar = sidebarRef.current
+    sidebar?.querySelector<HTMLElement>('[data-insp-heading]')?.focus({ preventScroll: true })
+    // Reveal the panel, not just its heading at the fold. Leave an already visible
+    // docked inspector in place, even when the map beside it is taller than the screen.
+    if (sidebar) {
+      sidebar.scrollIntoView({
+        block: sidebar.getBoundingClientRect().top < 0 ? 'start' : 'nearest'
+      })
+    }
   }, [focusTick])
 
   const runAction = useCallback(
@@ -927,7 +879,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                   <span className="wd-sec-label">Preview URL</span>
                   {model.deployment.previews.map((p, idx) => (
                     <span key={idx} className="wd-mono wd-fs-preview-host">
-                      <BreakableHost text={p.hostPath} />
+                      <BreakableText text={p.hostPath} />
                     </span>
                   ))}
                 </div>
@@ -1025,7 +977,9 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                 {activeItem.bindingName ? (
                   <div className="wd-detail-kv">
                     <dt>Binding</dt>
-                    <dd className="wd-mono wd-strong">{activeItem.bindingName}</dd>
+                    <dd className="wd-mono wd-strong wd-break">
+                      <BreakableText text={activeItem.bindingName} />
+                    </dd>
                   </div>
                 ) : null}
                 {activeItem.status ? (
@@ -1126,9 +1080,17 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
             className="wd-ghost"
             data-disclosure="toggle-inspector"
             aria-expanded={inspectorOpen}
-            onClick={() => {
+            onClick={(event) => {
               record('inspector')
-              setInspectorOpen((v) => !v)
+              const sidebar = sidebarRef.current
+              if (sidebar && sidebar.getBoundingClientRect().top < window.innerHeight) {
+                setInspectorOpen(false)
+              } else {
+                // An open but offscreen inspector needs revealing, not closing.
+                returnFocusRef.current = event.currentTarget
+                setInspectorOpen(true)
+                setFocusTick((n) => n + 1)
+              }
             }}
           >
             <SidebarSimpleIcon size={13} weight="bold" aria-hidden="true" />
@@ -1175,6 +1137,39 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
             <FullscreenWires
               depKey={`${model.requestId}:${model.totalRelationships}:${inspectorOpen ? 'open' : 'closed'}`}
             />
+            <button
+              type="button"
+              className="wd-input-summary"
+              aria-expanded={inputsOpen}
+              onClick={() => setInputsOpen((open) => !open)}
+            >
+              <span className="wd-sec-head">
+                <span className="wd-sec-title">Traffic in</span>
+                <span className="wd-muted">
+                  {inputsOpen ? 'Hide inputs' : 'All inputs'}{' '}
+                  <CaretDownIcon
+                    size={12}
+                    aria-hidden="true"
+                    data-open={inputsOpen ? '' : undefined}
+                    className="wd-disc-caret"
+                  />
+                </span>
+              </span>
+              {!inputsOpen &&
+                (activeInputs.length ? (
+                  activeInputs.map((group) => (
+                    <span className="wd-summary-row" key={group.id}>
+                      <span className="wd-muted">{group.label}</span>
+                      <span>
+                        {group.preview}
+                        {group.incomplete ? ' · incomplete' : ''}
+                      </span>
+                    </span>
+                  ))
+                ) : (
+                  <span className="wd-muted">No inputs configured</span>
+                ))}
+            </button>
             <div className="wd-fs-col wd-fs-col-in">
               {model.inputs.map((group) => {
                 const grouped = groupItemsBySection(group.items)
@@ -1258,7 +1253,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                                           : 'wd-fs-val'
                                       }
                                     >
-                                      <BreakableHost text={item.primaryText} />
+                                      <BreakableText text={item.primaryText} />
                                     </span>
                                     {group.id === 'domains' && item.kind !== 'route' ? (
                                       <StatusPill
@@ -1299,7 +1294,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                                       : 'wd-fs-val'
                                   }
                                 >
-                                  <BreakableHost text={item.primaryText} />
+                                  <BreakableText text={item.primaryText} />
                                 </span>
                                 {item.secondaryText && item.kind === 'serviceBinding' ? (
                                   <span className="wd-fs-meta" title={item.secondaryText}>
@@ -1318,6 +1313,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
               })}
             </div>
 
+            <ArrowDownIcon className="wd-map-connector" size={16} aria-hidden="true" />
             <div className="wd-fs-col wd-fs-col-mid">
               <div className="wd-service-shell" data-fs-worker="">
                 <div className="wd-service-card">
@@ -1397,7 +1393,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                           <span className="wd-sec-label">Preview URL</span>
                           {model.deployment.previews.map((p, idx) => (
                             <span key={idx} className="wd-mono wd-fs-preview-host">
-                              <BreakableHost text={p.hostPath} />
+                              <BreakableText text={p.hostPath} />
                             </span>
                           ))}
                         </div>
@@ -1408,6 +1404,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
               </div>
             </div>
 
+            <ArrowDownIcon className="wd-map-connector" size={16} aria-hidden="true" />
             <div className="wd-fs-col wd-fs-col-out">
               <div className="wd-fs-shell" data-fs-out="bindings">
                 <div className="wd-fs-head" data-fs-anchor="">
@@ -1474,16 +1471,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                                   )
                                 }
                               >
-                                <span
-                                  className="wd-mono wd-strong wd-fs-bname"
-                                  title={item.bindingName}
-                                >
-                                  {item.bindingName}
-                                </span>
-                                <ArrowRightIcon size={12} className="wd-muted" aria-hidden="true" />
-                                <span className="wd-fs-val wd-fs-btarget" title={item.primaryText}>
-                                  {item.primaryText}
-                                </span>
+                                <BindingPair item={item} />
                               </button>
                             </li>
                           ))}
@@ -1605,10 +1593,13 @@ export function Diagram({
     if (!el) {
       return
     }
-    setNarrow(el.getBoundingClientRect().width < 440)
+    // The wide flow reserves 232px for the Worker plus a 26px wire and node padding.
+    // Leave at least 200px for the binding columns. Keep the skeleton breakpoint in sync.
+    const flowMinWidth = 520
+    setNarrow(el.getBoundingClientRect().width < flowMinWidth)
     const ro = new ResizeObserver(([entry]) => {
       if (entry) {
-        setNarrow(entry.contentRect.width < 440)
+        setNarrow(entry.contentRect.width < flowMinWidth)
       }
     })
     ro.observe(el)
