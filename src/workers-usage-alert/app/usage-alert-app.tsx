@@ -47,6 +47,8 @@ import {
 import type { Phase, ReadFailure, Step, WriteContext } from '../../threshold-alert/form'
 import { EMAIL, fmtDay, fmtDays, formatsFor, monthShort, sig as ratio } from './format'
 import './usage-alert.css'
+import { useRecordControl } from '../../mcp-apps/app-shell/record-control'
+import type { ThresholdAlertControl } from '../../threshold-alert/usage-controls'
 import { parseLimitText, placeTypedLimit, shownByteUnit } from '../../threshold-alert/limit-text'
 
 type Tone = '' | 'hit' | 'now' | 'warn' | 'bad'
@@ -218,6 +220,9 @@ function UsageAlertCard({
   app: App | undefined
   pending?: Pending
 }) {
+  const record = useRecordControl<ThresholdAlertControl>()
+  // `key_line` once each time the line has focus, not once a key.
+  const keyMoved = useRef(false)
   const preset = presetOf(p)
   const copy = preset.copy
   const { fmt, sig, approx, words, policy: fmtPolicy, exact } = formatsFor(preset.unit.format)
@@ -546,6 +551,7 @@ function UsageAlertCard({
     if (locked || e.button !== 0 || draggingRef.current) {
       return
     }
+    record('drag_line')
     e.preventDefault()
     const plot = e.currentTarget
     plot.setPointerCapture(e.pointerId)
@@ -600,6 +606,10 @@ function UsageAlertCard({
     if (v === undefined) {
       return
     }
+    if (!keyMoved.current) {
+      keyMoved.current = true
+      record('key_line')
+    }
     e.preventDefault()
     const s =
       e.key === 'Home' || e.key === 'End' ? 1 : e.key.startsWith('Page') || e.shiftKey ? big : st
@@ -638,6 +648,9 @@ function UsageAlertCard({
   const typedMove = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(typedMove.current), [])
   const typeLimit = (text: string) => {
+    if (typedFrom.current === null) {
+      record('type_limit')
+    }
     typedFrom.current ??= { limit, userSet }
     setLimitText(text)
     setLimitError(null)
@@ -1058,6 +1071,9 @@ function UsageAlertCard({
                 aria-valuenow={limit}
                 aria-valuetext={`${named ? '' : 'About '}${words(limit)} ${preset.unit.noun} ${copy.per}${offScale ? ', above the chart' : ''}.${facts ? ` ${plain(facts[0][1])}. ${plain(facts[1][1])}.` : ''}`}
                 onKeyDown={onKeyDown}
+                onBlur={() => {
+                  keyMoved.current = false
+                }}
               >
                 <span aria-hidden="true">
                   {offScale && (
@@ -1204,7 +1220,12 @@ function UsageAlertCard({
                     )
                   }
                 }}
-                onBlur={() => address && setTouched(true)}
+                onBlur={() => {
+                  if (address) {
+                    record('email')
+                    setTouched(true)
+                  }
+                }}
                 // Enter goes to the button, never writes: every write takes the button itself (C-23j).
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
@@ -1226,7 +1247,10 @@ function UsageAlertCard({
               className="create"
               loading={phase.kind === 'sending'}
               disabled={!formReady}
-              onClick={() => void submit()}
+              onClick={() => {
+                record('submit')
+                void submit()
+              }}
             >
               {buttonLabel({ phase, action, saving, handoff })}
             </Button>
@@ -1317,6 +1341,7 @@ function UsageAlertCard({
                 className="edit"
                 disabled={undoing}
                 onClick={() => {
+                  record('edit')
                   // On an alert this card made, Edit changes that alert (Save alert), not a second one.
                   setPhase(EDITING)
                   requestAnimationFrame(() => knobEl.current?.focus({ preventScroll: true }))

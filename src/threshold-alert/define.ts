@@ -28,6 +28,7 @@ import { recogniseAmong } from './presets'
 import type { ListedSetting, ThresholdAlertPreset } from './presets'
 import type { ExistingAlert, ThresholdAlertInput } from './contract'
 import { exactNumber } from './units'
+import { THRESHOLD_ALERT_CONTROLS } from './usage-controls'
 
 import { DaySchema } from './contract'
 export { DaySchema, ExistingAlertSchema, thresholdAlertInput } from './contract'
@@ -412,6 +413,7 @@ export function defineThresholdAlertApp<Input extends z.ZodObject, Output extend
     appTools: targetTools,
     // Only the bodies one of its cards builds, on policies its presets recognise: see `presetWriteRefusal`.
     appToolCallRefusal: (name, args, { reader }) => presetWriteRefusal(presets, name, args, reader),
+    controls: THRESHOLD_ALERT_CONTROLS,
     modelText: thresholdAlertModelText,
     textResult: (value) =>
       thresholdAlertTextResult(
