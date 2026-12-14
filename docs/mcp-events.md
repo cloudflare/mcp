@@ -250,10 +250,15 @@ This creates real resources in your selected account. Keep the original identity
 and arguments for cleanup.
 
 1. Configure the usual `.dev.vars`, including a persistent random
-   `MCP_COOKIE_ENCRYPTION_KEY` of at least 32 characters. Start `npm run dev`.
-2. Expose port 2529 with HTTPS:
-   `cloudflared tunnel --url http://localhost:2529 --http-host-header localhost:2529`.
-   Set `MCP_RESOURCE=https://<worker-tunnel>/mcp` in `.dev.vars` and restart the Worker.
+   `MCP_COOKIE_ENCRYPTION_KEY` of at least 32 characters.
+2. Expose port 2529 with HTTPS: `cloudflared tunnel --url http://localhost:2529`.
+   Set `MCP_RESOURCE=https://<worker-tunnel>/mcp` in `.dev.vars`, then start the Worker
+   with the tunnel as its host:
+   `npm run dev -- --host <worker-tunnel-host> --upstream-protocol https`.
+   Without `--host`, the Worker sees requests as `http://localhost:2529`, which doesn't
+   match `MCP_RESOURCE`, so its `401` challenges leave out `resource_metadata` and OAuth
+   clients such as ChatGPT can't find the authorization server. The `/mcp` Host check
+   allows `MCP_RESOURCE`'s hostname when it is HTTPS, so the tunnel needs no code change.
    Keep that URL stable while subscribed.
 3. Generate a key with
    `export MCP_EVENT_SIGNING_SECRET="whsec_$(openssl rand -base64 32)"`.
@@ -261,7 +266,8 @@ and arguments for cleanup.
    HTTPS tunnel; set `MCP_EVENT_CALLBACK_URL=https://<receiver-tunnel>/events`.
 4. In the client terminal set `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
    `MCP_EVENT_CALLBACK_URL`, the same `MCP_EVENT_SIGNING_SECRET`, and optionally
-   `MCP_EVENT_WORKER`. `MCP_URL` defaults to `http://localhost:2529/mcp`.
+   `MCP_EVENT_WORKER`. Set `MCP_URL=https://<worker-tunnel>/mcp`, the URL ANS and
+   ChatGPT use.
 5. Run `node scripts/mcp-events-client.mjs list`, then
    `node scripts/mcp-events-client.mjs subscribe`. The receiver prints
    `Callback verified`; the client returns the subscription ID and expiry.
