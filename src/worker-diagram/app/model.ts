@@ -28,6 +28,12 @@ export interface GroundedAction {
   readonly primary?: boolean
 }
 
+/** One fact the inspector lists under its own label, such as Script · vidgrid2-worker. */
+export interface Qualifier {
+  readonly label: string
+  readonly value: string
+}
+
 export interface CompactItem {
   readonly id: string
   readonly kind: Relationship['kind']
@@ -41,7 +47,7 @@ export interface CompactItem {
   readonly status?: 'enabled' | 'disabled' | 'unknown'
   readonly unresolvedName?: boolean
   readonly unresolvedReason?: string
-  readonly qualifiers: ReadonlyArray<string>
+  readonly qualifiers: ReadonlyArray<Qualifier>
   readonly actions: ReadonlyArray<GroundedAction>
   readonly raw: Relationship
 }
@@ -61,7 +67,6 @@ export interface InputGroup {
   /** The node's own dashboard page, when one shows what the node does. */
   readonly dashboardAction?: GroundedAction
   readonly draftActions: ReadonlyArray<GroundedAction>
-  readonly emptyNote?: string
 }
 
 export interface CoverageItem {
@@ -169,8 +174,6 @@ export interface CompactWorkerModel {
     readonly bannerText: string | null
     /** `notice` when every gap is a limit retrying can't change (no access, a list limit); `warn` when a read failed or the scan stopped early. */
     readonly tone: CoverageTone | null
-    readonly footerPrimary: string
-    readonly footerNarrow: string
   }
   readonly workerUrls: {
     readonly overview: string
@@ -508,6 +511,27 @@ function groupCoverageCheck(
   return { incomplete: true, note }
 }
 
+/**
+ * The input groups the full map draws: those with something in them or something unread. An
+ * empty group read in full ("Workers 0, None configured") says nothing, so it isn't drawn.
+ */
+export function inputGroupsToDraw(inputs: ReadonlyArray<InputGroup>): ReadonlyArray<InputGroup> {
+  return inputs.filter((group) => group.items.length > 0 || group.incomplete)
+}
+
+/** The day a deployment was made: "Dec 11", with the year only when it isn't this year. */
+export function formatDeployedOn(iso: string, now: Date = new Date()): string {
+  const day = new Date(iso)
+  if (Number.isNaN(day.getTime())) {
+    return iso
+  }
+  const format: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }
+  if (day.getFullYear() !== now.getFullYear()) {
+    format.year = 'numeric'
+  }
+  return day.toLocaleDateString('en-US', format)
+}
+
 /** A node's count: `3+` when more may be unread, `?` when none were read, never `0+`. */
 export function formatBadgeCount(count: number, incomplete: boolean): string {
   if (!incomplete) {
@@ -650,17 +674,18 @@ function buildCompactItem(
   const id = `r${String(index + 1).padStart(2, '0')}`
   const accountId = graph.accountId
   const workerName = graph.worker.name
-  const qualifiers: Array<string> = []
+  const qualifiers: Array<Qualifier> = []
   if ('environment' in edge && edge.environment) {
-    qualifiers.push(`env: ${edge.environment}`)
+    qualifiers.push({ label: 'Environment', value: edge.environment })
   }
   if ('entrypoint' in edge && edge.entrypoint) {
-    qualifiers.push(`entrypoint: ${edge.entrypoint}`)
+    qualifiers.push({ label: 'Entrypoint', value: edge.entrypoint })
   }
   if ('deployedVersion' in edge && edge.deployedVersion && !everyVersion) {
-    qualifiers.push(
-      `${edge.deployedVersion.percentage}% · version ${edge.deployedVersion.id.slice(0, 8)}`
-    )
+    qualifiers.push({
+      label: 'Version',
+      value: `${edge.deployedVersion.id.slice(0, 8)} · ${edge.deployedVersion.percentage}%`
+    })
   }
 
   switch (edge.kind) {
@@ -720,7 +745,7 @@ function buildCompactItem(
         typeLabel: 'Route',
         primaryText: safeText(edge.endpoint.pattern),
         secondaryText: `zone ${edge.endpoint.zoneId.slice(0, 8)}…`,
-        qualifiers: [`zone ${edge.endpoint.zoneId}`, ...qualifiers],
+        qualifiers: [{ label: 'Zone', value: edge.endpoint.zoneId }, ...qualifiers],
         actions: [
           {
             id: `${id}-dash`,
@@ -788,7 +813,7 @@ function buildCompactItem(
           bindingName: safeText(edge.bindingName),
           primaryText: safeText(target),
           secondaryText: `${safeText(edge.bindingName)}${edge.environment ? ` · ${safeText(edge.environment)}` : ''}`,
-          qualifiers: [`caller binding ${edge.bindingName}`, ...qualifiers],
+          qualifiers: [{ label: 'Caller binding', value: edge.bindingName }, ...qualifiers],
           actions,
           raw: edge
         }
@@ -832,7 +857,7 @@ function buildCompactItem(
           typeLabel: 'Queue consumer',
           primaryText: safeText(qName),
           secondaryText: edge.endpoint.name ? edge.endpoint.id : undefined,
-          qualifiers: [`id ${edge.endpoint.id}`, ...qualifiers],
+          qualifiers: [{ label: 'Queue ID', value: edge.endpoint.id }, ...qualifiers],
           actions,
           raw: edge
         }
@@ -847,7 +872,7 @@ function buildCompactItem(
         bindingName: edge.bindingName ? safeText(edge.bindingName) : undefined,
         primaryText: safeText(qName),
         secondaryText: edge.endpoint.name ? edge.endpoint.id : undefined,
-        qualifiers: [`id ${edge.endpoint.id}`, ...qualifiers],
+        qualifiers: [{ label: 'Queue ID', value: edge.endpoint.id }, ...qualifiers],
         actions,
         raw: edge
       }
@@ -895,7 +920,10 @@ function buildCompactItem(
         typeLabel: 'Dead-letter queue',
         primaryText: `${safeText(src)} → ${safeText(dst)}`,
         secondaryText: safeText(dst),
-        qualifiers: [`source ${edge.source.id}`, `target ${edge.endpoint.id}`],
+        qualifiers: [
+          { label: 'Source ID', value: edge.source.id },
+          { label: 'Target ID', value: edge.endpoint.id }
+        ],
         actions: [
           {
             id: `${id}-dash`,
@@ -930,19 +958,19 @@ function buildCompactItem(
       // An `other` binding is named by its type; its target id, when it has one, is a qualifier.
       const targetLabel = other ? other.label : (ep.name ?? ep.className ?? ep.id ?? meta.label)
       if (ep.id && (other || ep.name || ep.className)) {
-        qualifiers.unshift(`id ${ep.id}`)
+        qualifiers.unshift({ label: 'ID', value: ep.id })
       }
       if (other && ep.bindingType && other.label !== ep.bindingType) {
-        qualifiers.unshift(`type ${ep.bindingType}`)
+        qualifiers.unshift({ label: 'Type', value: ep.bindingType })
       }
       if (ep.className && ep.name && ep.className !== ep.name) {
-        qualifiers.unshift(`class ${ep.className}`)
+        qualifiers.unshift({ label: 'Class', value: ep.className })
       }
       if (ep.environment) {
-        qualifiers.unshift(`env: ${ep.environment}`)
+        qualifiers.unshift({ label: 'Environment', value: ep.environment })
       }
       if (ep.scriptName) {
-        qualifiers.unshift(`script ${ep.scriptName}`)
+        qualifiers.unshift({ label: 'Script', value: ep.scriptName })
       }
 
       const scriptUrl = ep.scriptName
@@ -1100,7 +1128,11 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
   const primaryCustom =
     customDomainItems.find((i) => i.status === 'enabled') ?? customDomainItems[0] ?? routeItems[0]
   const devFlag =
-    devItem?.status === 'enabled' ? 'dev on' : devItem?.status === 'disabled' ? 'dev off' : null
+    devItem?.status === 'enabled'
+      ? 'workers.dev on'
+      : devItem?.status === 'disabled'
+        ? 'workers.dev off'
+        : null
   const domainsPreviewLead = primaryCustom
     ? devFlag
       ? `${devFlag} · ${primaryCustom.primaryText}`
@@ -1233,10 +1265,6 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
       previewMore: triggersPreviewMore,
       previewMono: triggerItems.length > 0,
       items: triggerItems,
-      emptyNote:
-        graph.coverage.emailTriggers.state === 'unsupported'
-          ? 'Email input triggers are not read by this tool.'
-          : undefined,
       dashboardAction: {
         id: 'open-triggers',
         label: 'Open Triggers',
@@ -1306,11 +1334,6 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
       ? `${totalRelationships} returned`
       : `${totalRelationships} ${totalRelationships === 1 ? 'connection' : 'connections'}`
 
-  // One phrase, same meaning at every width. What wasn't read is in the banner and Details.
-  const footerPrimary = 'Configuration, not live traffic'
-
-  const footerNarrow = footerPrimary
-
   const dep = graph.worker.deployment
   const previewsList: Array<PreviewUrlInfo> = previewRels.map((p) => ({
     url: p.endpoint.url,
@@ -1375,14 +1398,14 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
   const workerActions: Array<GroundedAction> = [
     {
       id: 'open-observability',
-      label: 'Observability',
+      label: 'Open Observability',
       kind: 'open-link',
       url: urls.observability,
       primary: true
     },
     {
       id: 'open-deployments',
-      label: 'Deployments',
+      label: 'Open Deployments',
       kind: 'open-link',
       url: urls.deployments
     },
@@ -1470,9 +1493,7 @@ export function buildCompactModel(graph: WorkerDiagram): CompactWorkerModel {
       unsupported,
       hasGaps: gaps.length > 0,
       bannerText,
-      tone: coverageTone(graph),
-      footerPrimary,
-      footerNarrow
+      tone: coverageTone(graph)
     },
     workerUrls: urls,
     workerActions

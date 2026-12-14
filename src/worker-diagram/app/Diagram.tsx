@@ -12,7 +12,7 @@ import {
   XIcon
 } from '@phosphor-icons/react'
 import { CountBadge, GapIcon, OpenInCloudflare, StatusPill, WorkerDot, WorkerIcon } from './badges'
-import { buildCompactModel, formatBadgeCount, safeText } from './model'
+import { buildCompactModel, formatBadgeCount, inputGroupsToDraw, safeText } from './model'
 import type {
   CompactItem,
   CompactWorkerModel,
@@ -22,7 +22,7 @@ import type {
 } from './model'
 import type { WorkerDiagram } from '../contract'
 import { FullscreenWires } from './wires'
-import { BindingPair, BreakableText, InlineFlow } from './InlineFlow'
+import { BindingPair, BreakableText, DeployedLine, InlineFlow } from './InlineFlow'
 import { ShortState } from '../../mcp-apps/app-shell/short-state'
 import { shortStateCopy } from './result-view'
 import type { ErrorKind } from './result-view'
@@ -369,9 +369,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
             ) : null}
           </ul>
 
-          {noTriggers ? (
-            <p className="wd-muted wd-rx-empty">No crons, queues or calling Workers</p>
-          ) : (
+          {noTriggers ? null : (
             <ul className="wd-rx" aria-label="Triggers">
               {triggerKinds.flatMap(({ kind, items }) =>
                 (trafficOpen ? items : items.slice(0, 1)).map((item) => (
@@ -407,7 +405,6 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
             <span className="wd-health-name" title={model.workerName}>
               {model.workerName}
             </span>
-            <WorkerDot />
           </span>
           <div className="wd-health-obs">
             <span className="wd-health-item">
@@ -430,16 +427,16 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
               Full map
             </button>
           ) : null}
-          {deployment ? (
+          {deployment && !deployment.isGradual ? (
+            <div className="wd-health-deploy">
+              <DeployedLine deployment={deployment} />
+            </div>
+          ) : deployment ? (
             <div className="wd-health-deploy">
               <div className="wd-deploy-line">
-                {deployment.isGradual ? (
-                  <span className="wd-rollout-label" data-rollout="">
-                    Gradual {deployment.splitLabel}
-                  </span>
-                ) : (
-                  <span className="wd-health-lbl">Deployed 100%</span>
-                )}
+                <span className="wd-rollout-label" data-rollout="">
+                  Gradual {deployment.splitLabel}
+                </span>
                 <span className="wd-mono wd-muted wd-deploy-vers">
                   {deployment.versions.map((v) => v.shortId).join(' / ')}
                 </span>
@@ -520,20 +517,16 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
         </div>
       </div>
 
-      <footer className="wd-footer">
-        <span className="wd-footer-note">
-          <span className="wd-wide-only">{coverage.footerPrimary}</span>
-          <span className="wd-narrow-only">{coverage.footerNarrow}</span>
-        </span>
-        <div className="wd-footer-acts">
-          {host.canOpenLinks ? (
+      {host.canOpenLinks ? (
+        <footer className="wd-footer">
+          <div className="wd-footer-acts">
             <OpenInCloudflare
               workerName={model.workerName}
               onOpen={() => void host.openLink(model.workerUrls.overview).catch(() => undefined)}
             />
-          ) : null}
-        </div>
-      </footer>
+          </div>
+        </footer>
+      ) : null}
     </section>
   )
 }
@@ -543,7 +536,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
   // Open on entry with the Worker selected, so the inspector is never empty.
   const [inspectorOpen, setInspectorOpen] = useState(true)
   const [inputsOpen, setInputsOpen] = useState(false)
-  const activeInputs = model.inputs.filter((group) => group.count > 0 || group.incomplete)
+  const activeInputs = inputGroupsToDraw(model.inputs)
   const [selection, setSelection] = useState<FullscreenSelection>({ kind: 'worker' })
   const sidebarRef = useRef<HTMLElement>(null)
   const returnFocusRef = useRef<HTMLElement | null>(null)
@@ -836,14 +829,24 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
             </div>
           </div>
 
-          {model.deployment ? (
+          {model.deployment && !model.deployment.isGradual ? (
+            <div className="wd-sb-card">
+              <DeployedLine deployment={model.deployment} />
+              {model.deployment.previews.length > 0 ? (
+                <div className="wd-fs-previews">
+                  <span className="wd-sec-label">Preview URL</span>
+                  {model.deployment.previews.map((p, idx) => (
+                    <span key={idx} className="wd-mono wd-fs-preview-host">
+                      <BreakableText text={p.hostPath} />
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : model.deployment ? (
             <div className="wd-sb-card">
               <div className="wd-deploy-top">
-                <span className="wd-sec-label">
-                  {model.deployment.isGradual
-                    ? `Gradual (${model.deployment.splitLabel})`
-                    : 'Deployment'}
-                </span>
+                <span className="wd-sec-label">Gradual ({model.deployment.splitLabel})</span>
                 <span className="wd-muted">{formatShortDate(model.deployment.createdOn)}</span>
               </div>
               <div className="wd-split-bar" aria-hidden="true">
@@ -989,8 +992,8 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                 </div>
                 {activeItem.qualifiers.map((q, idx) => (
                   <div className="wd-detail-kv" key={idx}>
-                    <dt>Detail</dt>
-                    <dd className="wd-mono wd-break">{safeText(q)}</dd>
+                    <dt>{q.label}</dt>
+                    <dd className="wd-mono wd-break">{safeText(q.value)}</dd>
                   </div>
                 ))}
               </dl>
@@ -1121,103 +1124,144 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
 
       <div className="wd-fs-layout" data-sidebar-open={inspectorOpen ? '' : undefined}>
         <div className="wd-fs-stage">
-          <div className="wd-fs-canvas">
+          <div className="wd-fs-canvas" data-inputs={activeInputs.length > 0 ? undefined : 'none'}>
             <FullscreenWires
               depKey={`${model.requestId}:${model.totalRelationships}:${inspectorOpen ? 'open' : 'closed'}`}
             />
-            <button
-              type="button"
-              className="wd-input-summary"
-              aria-expanded={inputsOpen}
-              onClick={() => setInputsOpen((open) => !open)}
-            >
-              <span className="wd-sec-head">
-                <span className="wd-sec-title">Traffic in</span>
-                <span className="wd-muted">
-                  {inputsOpen ? 'Hide inputs' : 'All inputs'}{' '}
-                  <CaretDownIcon
-                    size={12}
-                    aria-hidden="true"
-                    data-open={inputsOpen ? '' : undefined}
-                    className="wd-disc-caret"
-                  />
-                </span>
-              </span>
-              {!inputsOpen &&
-                (activeInputs.length ? (
-                  activeInputs.map((group) => (
-                    <span className="wd-summary-row" key={group.id}>
-                      <span className="wd-muted">{group.label}</span>
-                      <span>
-                        {group.preview}
-                        {group.incomplete ? ' · incomplete' : ''}
-                      </span>
+            {activeInputs.length > 0 ? (
+              <>
+                <button
+                  type="button"
+                  className="wd-input-summary"
+                  aria-expanded={inputsOpen}
+                  onClick={() => setInputsOpen((open) => !open)}
+                >
+                  <span className="wd-sec-head">
+                    <span className="wd-sec-title">Traffic in</span>
+                    <span className="wd-muted">
+                      {inputsOpen ? 'Hide inputs' : 'All inputs'}{' '}
+                      <CaretDownIcon
+                        size={12}
+                        aria-hidden="true"
+                        data-open={inputsOpen ? '' : undefined}
+                        className="wd-disc-caret"
+                      />
                     </span>
-                  ))
-                ) : (
-                  <span className="wd-muted">No inputs configured</span>
-                ))}
-            </button>
-            <div className="wd-fs-col wd-fs-col-in">
-              {model.inputs.map((group) => {
-                const grouped = groupItemsBySection(group.items)
-                const showSections = group.id === 'domains' || grouped.length > 1
-                const groupSelected =
-                  showCanvasSelect &&
-                  selection.kind === 'group' &&
-                  selection.groupId === group.id &&
-                  !selection.itemId
-                return (
-                  <div
-                    key={group.id}
-                    className="wd-fs-shell"
-                    data-fs-in={group.id}
-                    data-incomplete={group.incomplete ? '' : undefined}
-                  >
-                    <div className="wd-fs-head" data-fs-anchor="">
-                      <button
-                        type="button"
-                        className="wd-fs-title"
-                        data-disclosure={`inspect-group-${group.id}`}
-                        data-selected={groupSelected ? '' : undefined}
-                        onClick={() =>
-                          selectAndInspect(
-                            { kind: 'group', groupId: group.id },
-                            `Inspecting ${group.label} for Worker ${model.workerName}`
-                          )
-                        }
+                  </span>
+                  {!inputsOpen &&
+                    activeInputs.map((group) => (
+                      <span className="wd-summary-row" key={group.id}>
+                        <span className="wd-muted">{group.label}</span>
+                        <span>
+                          {group.preview}
+                          {group.incomplete ? ' · incomplete' : ''}
+                        </span>
+                      </span>
+                    ))}
+                </button>
+                <div className="wd-fs-col wd-fs-col-in">
+                  {activeInputs.map((group) => {
+                    const grouped = groupItemsBySection(group.items)
+                    const showSections = group.id === 'domains' || grouped.length > 1
+                    const groupSelected =
+                      showCanvasSelect &&
+                      selection.kind === 'group' &&
+                      selection.groupId === group.id &&
+                      !selection.itemId
+                    return (
+                      <div
+                        key={group.id}
+                        className="wd-fs-shell"
+                        data-fs-in={group.id}
+                        data-incomplete={group.incomplete ? '' : undefined}
                       >
-                        <span>{group.label}</span>
-                        <CountBadge
-                          text={group.badgeText}
-                          count={group.count}
-                          incomplete={group.incomplete}
-                        />
-                      </button>
-                      {group.draftActions[0] && actionAvailable(group.draftActions[0], host) ? (
-                        <button
-                          type="button"
-                          className="wd-mini-add"
-                          data-disclosure={`draft-${group.draftActions[0].id}`}
-                          aria-label={group.draftActions[0].label}
-                          title={group.draftActions[0].label}
-                          onClick={() => void runAction(group.draftActions[0])}
-                        >
-                          <PlusIcon size={12} weight="bold" aria-hidden="true" />
-                        </button>
-                      ) : null}
-                    </div>
-                    <div className="wd-fs-body">
-                      {group.items.length === 0 ? (
-                        <p className="wd-fs-empty">
-                          {group.incomplete ? group.coverageNote : 'None configured'}
-                        </p>
-                      ) : showSections ? (
-                        grouped.map(([secLabel, secItems]) => (
-                          <div className="wd-fs-bsec" key={secLabel}>
-                            <div className="wd-sec-label">{secLabel}</div>
+                        <div className="wd-fs-head" data-fs-anchor="">
+                          <button
+                            type="button"
+                            className="wd-fs-title"
+                            data-disclosure={`inspect-group-${group.id}`}
+                            data-selected={groupSelected ? '' : undefined}
+                            onClick={() =>
+                              selectAndInspect(
+                                { kind: 'group', groupId: group.id },
+                                `Inspecting ${group.label} for Worker ${model.workerName}`
+                              )
+                            }
+                          >
+                            <span>{group.label}</span>
+                            <CountBadge
+                              text={group.badgeText}
+                              count={group.count}
+                              incomplete={group.incomplete}
+                            />
+                          </button>
+                          {group.draftActions[0] && actionAvailable(group.draftActions[0], host) ? (
+                            <button
+                              type="button"
+                              className="wd-mini-add"
+                              data-disclosure={`draft-${group.draftActions[0].id}`}
+                              aria-label={group.draftActions[0].label}
+                              title={group.draftActions[0].label}
+                              onClick={() => void runAction(group.draftActions[0])}
+                            >
+                              <PlusIcon size={12} weight="bold" aria-hidden="true" />
+                            </button>
+                          ) : null}
+                        </div>
+                        <div className="wd-fs-body">
+                          {group.items.length === 0 ? (
+                            <p className="wd-fs-empty">
+                              {group.incomplete ? group.coverageNote : 'None configured'}
+                            </p>
+                          ) : showSections ? (
+                            grouped.map(([secLabel, secItems]) => (
+                              <div className="wd-fs-bsec" key={secLabel}>
+                                <div className="wd-sec-label">{secLabel}</div>
+                                <ul className="wd-fs-list">
+                                  {secItems.map((item) => (
+                                    <li key={item.id}>
+                                      <button
+                                        type="button"
+                                        className="wd-fs-row-flat"
+                                        data-disclosure={`inspect-item-${item.id}`}
+                                        data-fs-item={item.bindingName ?? item.primaryText}
+                                        data-selected={
+                                          inspectorOpen && selectedItemId === item.id
+                                            ? ''
+                                            : undefined
+                                        }
+                                        onClick={() =>
+                                          selectAndInspect(
+                                            { kind: 'group', groupId: group.id, itemId: item.id },
+                                            `Inspecting ${item.typeLabel} ${item.primaryText} on ${model.workerName}`
+                                          )
+                                        }
+                                      >
+                                        <span
+                                          className={
+                                            item.kind === 'route' || item.kind === 'schedule'
+                                              ? 'wd-mono wd-fs-val'
+                                              : 'wd-fs-val'
+                                          }
+                                        >
+                                          <BreakableText text={item.primaryText} />
+                                        </span>
+                                        {group.id === 'domains' && item.kind !== 'route' ? (
+                                          <StatusPill
+                                            state={item.status ?? 'unknown'}
+                                            onLabel="On"
+                                            offLabel="Off"
+                                          />
+                                        ) : null}
+                                      </button>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            ))
+                          ) : (
                             <ul className="wd-fs-list">
-                              {secItems.map((item) => (
+                              {group.items.map((item) => (
                                 <li key={item.id}>
                                   <button
                                     type="button"
@@ -1243,65 +1287,25 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                                     >
                                       <BreakableText text={item.primaryText} />
                                     </span>
-                                    {group.id === 'domains' && item.kind !== 'route' ? (
-                                      <StatusPill
-                                        state={item.status ?? 'unknown'}
-                                        onLabel="On"
-                                        offLabel="Off"
-                                      />
+                                    {item.secondaryText && item.kind === 'serviceBinding' ? (
+                                      <span className="wd-fs-meta" title={item.secondaryText}>
+                                        {item.secondaryText}
+                                      </span>
                                     ) : null}
                                   </button>
                                 </li>
                               ))}
                             </ul>
-                          </div>
-                        ))
-                      ) : (
-                        <ul className="wd-fs-list">
-                          {group.items.map((item) => (
-                            <li key={item.id}>
-                              <button
-                                type="button"
-                                className="wd-fs-row-flat"
-                                data-disclosure={`inspect-item-${item.id}`}
-                                data-fs-item={item.bindingName ?? item.primaryText}
-                                data-selected={
-                                  inspectorOpen && selectedItemId === item.id ? '' : undefined
-                                }
-                                onClick={() =>
-                                  selectAndInspect(
-                                    { kind: 'group', groupId: group.id, itemId: item.id },
-                                    `Inspecting ${item.typeLabel} ${item.primaryText} on ${model.workerName}`
-                                  )
-                                }
-                              >
-                                <span
-                                  className={
-                                    item.kind === 'route' || item.kind === 'schedule'
-                                      ? 'wd-mono wd-fs-val'
-                                      : 'wd-fs-val'
-                                  }
-                                >
-                                  <BreakableText text={item.primaryText} />
-                                </span>
-                                {item.secondaryText && item.kind === 'serviceBinding' ? (
-                                  <span className="wd-fs-meta" title={item.secondaryText}>
-                                    {item.secondaryText}
-                                  </span>
-                                ) : null}
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      {group.emptyNote ? <p className="wd-fs-note">{group.emptyNote}</p> : null}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
 
-            <ArrowDownIcon className="wd-map-connector" size={16} aria-hidden="true" />
+                <ArrowDownIcon className="wd-map-connector" size={16} aria-hidden="true" />
+              </>
+            ) : null}
             <div className="wd-fs-col wd-fs-col-mid">
               <div className="wd-service-shell" data-fs-worker="">
                 <div className="wd-service-card">
@@ -1319,7 +1323,8 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                   >
                     <WorkerIcon className="wd-code-ico" />
                     <span className="wd-service-name">{model.workerName}</span>
-                    <WorkerDot />
+                    {/* The Worker is the inspected node, as a ring marks any other. */}
+                    {showCanvasSelect && selection.kind === 'worker' ? <WorkerDot /> : null}
                   </button>
                   <div className="wd-service-sec">
                     <div className="wd-sec-label">Observability</div>
@@ -1334,18 +1339,26 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                       <StatusPill state={model.observability.traces} />
                     </div>
                   </div>
-                  {model.deployment ? (
+                  {model.deployment && !model.deployment.isGradual ? (
+                    <div className="wd-service-sec">
+                      <DeployedLine deployment={model.deployment} />
+                      {model.deployment.previews.length > 0 ? (
+                        <div className="wd-fs-previews">
+                          <span className="wd-sec-label">Preview URL</span>
+                          {model.deployment.previews.map((p, idx) => (
+                            <span key={idx} className="wd-mono wd-fs-preview-host">
+                              <BreakableText text={p.hostPath} />
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : model.deployment ? (
                     <div className="wd-service-sec">
                       <div className="wd-deploy-top">
                         <span className="wd-sec-label">Deployment</span>
-                        <span
-                          className={
-                            model.deployment.isGradual ? 'wd-rollout-label' : 'wd-muted wd-tabnum'
-                          }
-                        >
-                          {model.deployment.isGradual
-                            ? `Gradual ${model.deployment.splitLabel}`
-                            : '100%'}
+                        <span className="wd-rollout-label">
+                          Gradual {model.deployment.splitLabel}
                         </span>
                       </div>
                       <div className="wd-split-bar" aria-hidden="true">
@@ -1550,13 +1563,6 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
           {toolError}
         </p>
       ) : null}
-
-      <footer className="wd-footer">
-        <span className="wd-footer-note">{model.coverage.footerPrimary}</span>
-        <span className="wd-muted wd-tabnum wd-meta-inline">
-          Click any node to inspect · {model.reads.operations} reads
-        </span>
-      </footer>
     </section>
   )
 }

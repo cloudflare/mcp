@@ -1,9 +1,9 @@
 import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import { CaretDownIcon, CornersOutIcon } from '@phosphor-icons/react'
-import { CountBadge, GapIcon, OpenInCloudflare, StatusPill, WorkerDot, WorkerIcon } from './badges'
-import { formatBadgeCount } from './model'
+import { CountBadge, GapIcon, OpenInCloudflare, StatusPill, WorkerIcon } from './badges'
+import { formatBadgeCount, formatDeployedOn } from './model'
 import { WIRE_INSET } from './wires'
-import type { CompactItem, CompactWorkerModel } from './model'
+import type { CompactItem, CompactWorkerModel, DeploymentSummary } from './model'
 import type { HostBridge } from './Diagram'
 
 /*
@@ -37,6 +37,20 @@ export function BindingPair({ item }: { item: CompactItem }) {
         </span>
         {item.unresolvedName ? <span className="wd-b-unk">name unread</span> : null}
       </span>
+    </span>
+  )
+}
+
+/**
+ * The deployment as one line, "Deployed 7a77735e · Dec 11", when one version takes all traffic:
+ * a split bar at 100% says nothing. A split deployment keeps its bar.
+ */
+export function DeployedLine({ deployment }: { deployment: DeploymentSummary }) {
+  return (
+    <span className="wd-deployed" data-deployed="">
+      <span className="wd-muted">Deployed</span>{' '}
+      <span className="wd-mono">{deployment.versions[0]?.shortId}</span>
+      <span className="wd-muted"> · {formatDeployedOn(deployment.createdOn)}</span>
     </span>
   )
 }
@@ -346,6 +360,11 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
     traffic.schedulesIncomplete ? (traffic.schedulesCoverageNote ?? 'Crons: not fully read') : null
   ].filter((x): x is string => Boolean(x))
 
+  // Nothing configured and nothing unread: the card says nothing, rather than "no triggers".
+  const hasTriggers = triggerKinds.length > 0 || triggerGaps.length > 0
+  // With triggers and no URL, the card leaves URLs out; with neither, it says no URL reaches it.
+  const showUrls = narrow || urlCount > 0 || urlsIncomplete || !hasTriggers
+
   const visibleBindings = bindOpen ? bindings.items : bindings.inlineItems
   const hasOutputs = outputs.count > 0 || outputs.incomplete
 
@@ -417,9 +436,6 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
           </li>
         ))
       )}
-      {triggerKinds.length === 0 && triggerGaps.length === 0 ? (
-        <li className="wd-fs-empty">No crons, queues or calling Workers</li>
-      ) : null}
       {triggerGaps.map((g) => (
         <li key={g} className="wd-fs-empty wd-warn-inline">
           {g}
@@ -428,7 +444,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
     </ul>
   )
 
-  const urlsNode = (
+  const urlsNode = showUrls ? (
     <div
       className="wd-fs-shell wd-fl-node"
       data-fl="urls"
@@ -454,7 +470,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
       </NodeHead>
       <div className="wd-fs-body">
         {urlRows}
-        {narrow ? (
+        {narrow && hasTriggers ? (
           <div className="wd-fl-sub">
             <div className="wd-fl-subhead">
               <span className="wd-sec-label">Triggers</span>
@@ -473,35 +489,36 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
         ) : null}
       </div>
     </div>
-  )
+  ) : null
 
-  const triggersNode = narrow ? null : (
-    <div
-      className="wd-fs-shell wd-fl-node"
-      data-fl="triggers"
-      data-incomplete={trigIncomplete ? '' : undefined}
-    >
-      <NodeHead
-        label="Triggers"
-        count={{
-          text: formatBadgeCount(triggerItems.length, trigIncomplete),
-          n: triggerItems.length,
-          incomplete: trigIncomplete
-        }}
+  const triggersNode =
+    narrow || !hasTriggers ? null : (
+      <div
+        className="wd-fs-shell wd-fl-node"
+        data-fl="triggers"
+        data-incomplete={trigIncomplete ? '' : undefined}
       >
-        {hiddenTriggers > 0 ? (
-          <Disclosure
-            id="triggers"
-            open={trigOpen}
-            label={`+${hiddenTriggers}`}
-            ariaLabel={`Show ${hiddenTriggers} more triggers`}
-            onToggle={() => setTrigOpen((v) => !v)}
-          />
-        ) : null}
-      </NodeHead>
-      <div className="wd-fs-body">{triggerRows}</div>
-    </div>
-  )
+        <NodeHead
+          label="Triggers"
+          count={{
+            text: formatBadgeCount(triggerItems.length, trigIncomplete),
+            n: triggerItems.length,
+            incomplete: trigIncomplete
+          }}
+        >
+          {hiddenTriggers > 0 ? (
+            <Disclosure
+              id="triggers"
+              open={trigOpen}
+              label={`+${hiddenTriggers}`}
+              ariaLabel={`Show ${hiddenTriggers} more triggers`}
+              onToggle={() => setTrigOpen((v) => !v)}
+            />
+          ) : null}
+        </NodeHead>
+        <div className="wd-fs-body">{triggerRows}</div>
+      </div>
+    )
 
   const workerNode = (
     <div className="wd-service-shell wd-fl-node" data-fl="worker">
@@ -511,7 +528,6 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
           <span className="wd-service-name" title={model.workerName}>
             {model.workerName}
           </span>
-          <WorkerDot />
         </div>
         <div className="wd-service-sec wd-fl-obs">
           <span className="wd-kv-row">
@@ -524,13 +540,13 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
           </span>
         </div>
         <div className="wd-service-sec">
-          {deployment ? (
+          {deployment && !deployment.isGradual ? (
+            <DeployedLine deployment={deployment} />
+          ) : deployment ? (
             <>
               <div className="wd-deploy-top">
                 <span className="wd-sec-label">Deployment</span>
-                <span className={deployment.isGradual ? 'wd-rollout-label' : 'wd-muted wd-tabnum'}>
-                  {deployment.isGradual ? `Gradual ${deployment.splitLabel}` : '100%'}
-                </span>
+                <span className="wd-rollout-label">Gradual {deployment.splitLabel}</span>
               </div>
               <div className="wd-split-bar" aria-hidden="true">
                 {deployment.versions.map((v, idx) => (
@@ -650,12 +666,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
       ]
     : [
         { from: 'urls', to: 'worker', side: 'down', empty: urlCount === 0 && !urlsIncomplete },
-        {
-          from: 'triggers',
-          to: 'worker',
-          side: 'down',
-          empty: triggerItems.length === 0 && !trigIncomplete
-        },
+        ...(hasTriggers ? [{ from: 'triggers', to: 'worker', side: 'down' as const }] : []),
         {
           from: 'worker',
           to: 'bindings',
@@ -669,12 +680,9 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
   // us how much of the card fits on a phone. Keep visual and tab order together.
   const actionsFirst = host.canFullscreen && window.matchMedia('(pointer: coarse)').matches
   const Bar = actionsFirst ? 'header' : 'footer'
-  const actions = (
+  // The bar holds only the two actions: with neither, there is no bar.
+  const actions = (host.canFullscreen || host.canOpenLinks) && (
     <Bar className="wd-footer">
-      <span className="wd-footer-note">
-        <span className="wd-wide-only">{coverage.footerPrimary}</span>
-        <span className="wd-narrow-only">{coverage.footerNarrow}</span>
-      </span>
       <div className="wd-footer-acts">
         {host.canFullscreen ? (
           <button
