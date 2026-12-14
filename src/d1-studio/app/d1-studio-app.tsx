@@ -501,7 +501,7 @@ function rerunContext(state: CardState): string {
   if (o.status === 'failed') {
     return `${head}\nD1 refused it: ${o.error}`
   }
-  return `${head}\nIt returned ${o.rowCount} rows (columns: ${o.columns.join(', ')}). First ${Math.min(o.rows.length, MODEL_ROWS)}: ${JSON.stringify(o.rows.slice(0, MODEL_ROWS))}`
+  return `${head}\nIt returned ${o.rowCount} ${o.rowCount === 1 ? 'row' : 'rows'} (columns: ${o.columns.join(', ')}). First ${Math.min(o.rows.length, MODEL_ROWS)}: ${JSON.stringify(o.rows.slice(0, MODEL_ROWS))}`
 }
 
 /** Reads what paging or a D1 sort asked for, `MAX_ROWS` at a time. Keyed on the read's id, like a run. */
