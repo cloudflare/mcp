@@ -31,6 +31,7 @@ import {
 } from './d1-studio-app'
 import type { Env } from './d1-studio-app'
 import { toast } from './copy'
+import { useD1Control } from './controls'
 import { count } from './format'
 import { SCHEMA_SQL, schemaOf } from './schema'
 import type { SchemaTable } from './schema'
@@ -205,6 +206,7 @@ export function Console({
   env: Env
   history: ConsoleHistory
 }) {
+  const record = useD1Control()
   const { entries, active, setActive, agentCount, pending, land, track } = history
   // oxlint-disable-next-line typescript/no-non-null-assertion -- The history always holds the agent's answer.
   const entry = entries[active] ?? entries.at(-1)!
@@ -249,6 +251,7 @@ export function Console({
     if (!env.host.run) {
       return
     }
+    record('console_table')
     // Always quoted, so a keyword (`index`) or a leading digit (`2024_orders`) still reads.
     const sql = `SELECT * FROM ${quoteIdentifier(t)} LIMIT 100;`
     track({
@@ -288,7 +291,10 @@ export function Console({
           <History
             entries={entries}
             active={active}
-            open={setActive}
+            open={(i) => {
+              record('console_query')
+              setActive(i)
+            }}
             agentCount={agentCount}
             pending={pending}
           />
@@ -305,7 +311,10 @@ export function Console({
             fixIndex >= 0
               ? {
                   n: fixIndex + 1,
-                  open: () => setActive(fixIndex),
+                  open: () => {
+                    record('console_query')
+                    setActive(fixIndex)
+                  },
                   with: fixedWith(entry.query.outcome, entries[fixIndex].query.sql)
                 }
               : undefined
@@ -348,6 +357,7 @@ function Main({
   onLetGo: (sql: string, outcome: Promise<D1Outcome>, startedAt: number) => void
   fixed?: { n: number; open: () => void; with?: string }
 }) {
+  const record = useD1Control()
   const [state, dispatch] = useReducer(consoleReducer, undefined, () => {
     const card = {
       ...initialCard(entry.query, { run: env.host.run, send: env.host.send }, Date.now()),
@@ -435,7 +445,10 @@ function Main({
   const sorting = state.fetch.status === 'sorting'
   const paging =
     state.fetch.status === 'paging' ? (state.fetch.page > page ? 'next' : 'prev') : undefined
-  const goTo = (p: number) => dispatch({ type: 'page', page: p })
+  const goTo = (p: number) => {
+    record('page')
+    dispatch({ type: 'page', page: p })
+  }
   const range = (a: number, b: number) => `${count(a + 1)}–${count(Math.min(total, b))}`
 
   // The editor's height is set when the console opens and when a run lands, never while the user types.
@@ -478,7 +491,10 @@ function Main({
         dim={isBusy(state.run) || sorting || !!paging}
         sorting={sorting}
         fixed={fixed}
-        onFix={(sql) => dispatch({ type: 'draft.change', draft: sql })}
+        onFix={(sql) => {
+          record('use_fix')
+          dispatch({ type: 'draft.change', draft: sql })
+        }}
         onSpare={(px, shownExtra) =>
           setEdExtra(Math.max(0, Math.min(edSet - ED_LINES, shownExtra + Math.floor(px / ED_LH))))
         }
@@ -869,6 +885,7 @@ function Editor({
   /** The SQL's lines as drawn (a long line wraps), measured when the step opens. */
   onMeasure: (lines: number) => void
 }) {
+  const record = useD1Control()
   const [pos, setPos] = useState<[number, number]>([1, 1])
   const draft = state.draft
   const edited = draft.trim() !== entry.query.sql.trim()
@@ -957,7 +974,7 @@ function Editor({
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
               e.preventDefault()
-              submitKey(state, dispatch, e.currentTarget)
+              submitKey(state, dispatch, e.currentTarget, record)
             }
           }}
         />
@@ -977,7 +994,12 @@ function Editor({
           {whose}
         </span>
         {edited && !running && (
-          <Ghost onClick={() => dispatch({ type: 'draft.change', draft: entry.query.sql })}>
+          <Ghost
+            onClick={() => {
+              record('revert')
+              dispatch({ type: 'draft.change', draft: entry.query.sql })
+            }}
+          >
             Revert
           </Ghost>
         )}
@@ -1045,6 +1067,7 @@ function Result({
   /** Page Down / Page Up, when the result has more than one page. */
   onPage?: (d: 1 | -1) => void
 }) {
+  const record = useD1Control()
   const ref = useRef<HTMLDivElement>(null)
   const extra = useRef(edExtra)
   extra.current = edExtra
@@ -1163,7 +1186,10 @@ function Result({
         dim={dim}
         padPx={lay.pad}
         label={`Rows ${count(offset + 1)}–${count(offset + rows.length)} of ${count(outcome.rowCount)}`}
-        onSort={(column) => dispatch({ type: 'sort', column })}
+        onSort={(column) => {
+          record('sort')
+          dispatch({ type: 'sort', column })
+        }}
         // Page Down and Page Up turn the console's pages, as the table's name says.
         onPage={onPage}
       />

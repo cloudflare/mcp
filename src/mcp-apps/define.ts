@@ -118,6 +118,8 @@ export interface McpApp {
   readonly appToolCallRefusal: AppToolCallRefusal
   /** The POSTs the App reads with, and the error statuses that are their answer; see {@link McpAppDefinition.readPosts}. */
   readonly readPosts: ReadonlyArray<ReadPost>
+  /** The App's own controls its view records; see {@link McpAppDefinition.controls}. */
+  readonly controls: ReadonlyArray<string>
   /** The zod schemas Code Mode registers, JSON Schema conversion cached per isolate. */
   readonly inputSchema: z.ZodObject
   readonly outputSchema: z.ZodType
@@ -188,6 +190,15 @@ export interface McpAppDefinition<Input extends z.ZodObject, Output extends z.Zo
    * view only this way.
    */
   readonly readPosts?: ReadonlyArray<ReadPost>
+  /**
+   * The App's own controls (Run, Sort, Copy as CSV) its view records as
+   * anonymous usage events, through `useRecordControl`, each a name matching
+   * `USAGE_CONTROL` (`run`, `copy_csv`). The Worker drops a `control` event
+   * whose name isn't in this list. Keep the list next to the App
+   * (`src/<app>/usage-controls.ts`), so the view types its calls with it.
+   * Defaults to none.
+   */
+  readonly controls?: ReadonlyArray<string>
   /**
    * The result's text for a client without the view, which has nothing else:
    * what the result says, with no view to refer to ("the card above"), and
@@ -347,6 +358,7 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
     appToolCallRefusal:
       definition.appToolCallRefusal ?? (async (name) => APP_TOOL_CALL_REFUSED(name)),
     readPosts: definition.readPosts ?? [],
+    controls: definition.controls ?? [],
     inputSchema: withCachedJsonSchema(definition.input, asListed),
     outputSchema: withCachedJsonSchema(definition.output, asListed),
     async call(args, context, ctx) {

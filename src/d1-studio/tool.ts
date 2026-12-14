@@ -17,6 +17,7 @@ import type { D1Cell, D1Query, D1StudioResult } from './contract'
 import { TABLES_SQL, readDatabaseName, runRead, tableNames, withFix } from './read'
 import { classifyStatement } from './statement'
 import { truncateResponse } from '../truncate'
+import { D1_STUDIO_CONTROLS } from './usage-controls'
 
 /** The generated tool the view re-runs reads with. Its statements are checked in the view, and again here. */
 export const D1_RUN_TOOL = 'd1_raw'
@@ -159,6 +160,7 @@ export const d1StudioApp = defineMcpApp({
   // The one POST the tool reads with, only with a body classifyStatement proved is one read. D1 answers a query it
   // can't run (a typo, an unknown column) with 400: that is the answer, a SQL error card; anything else is a tool error.
   readPosts: [{ template: '/accounts/{account_id}/d1/database/{database_id}/raw', answers: [400] }],
+  controls: D1_STUDIO_CONTROLS,
   modelText,
   textResult,
   async run(input, context, signal) {

@@ -12,6 +12,8 @@ import type { ShortStateAction } from './short-state'
 import { resolveLocale } from './locale'
 import { USAGE_EVENTS_TAG_NAME, usageHost, usageLanguage, usageWidth } from './usage-event-fields'
 import { recordHostCalls, usageEvents, viewOutcome } from './usage-events'
+import { RecordControlContext } from './record-control'
+import type { RecordControl } from './record-control'
 import { followTheme } from './theme'
 
 /** How the host's state reaches the App's view. */
@@ -225,6 +227,8 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
     }
   })
   const callServerTool = recordHostCalls(app, events)
+  // The App's own controls, through `useRecordControl` in whatever is drawn.
+  const recordControl: RecordControl<string> = (control) => events.record('control', { control })
   window.addEventListener('pagehide', () => events.flush())
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
@@ -237,7 +241,7 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
   const draw = (node: () => ReactNode) => {
     last = () => {
       drawnFor = toolName()
-      return node()
+      return <RecordControlContext value={recordControl}>{node()}</RecordControlContext>
     }
     root.render(last())
   }

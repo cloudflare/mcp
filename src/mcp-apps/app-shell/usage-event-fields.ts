@@ -39,6 +39,10 @@ export const MOST_USAGE_EVENTS_PER_REQUEST = 20
  * - `send_message`: the view sent a message to the chat (never its text)
  * - `display_mode`: the view asked for another display mode (`to`)
  * - `call_tool`: the view called a server tool (`tool`, and `outcome` `ok` or `error`; never its arguments)
+ *
+ * And one each App records itself, through `useRecordControl` (`./record-control.tsx`):
+ * - `control`: the user used one of the App's own controls (`control`, a name from the App's
+ *   fixed list, `McpAppDefinition.controls`; never what the control showed or what was typed)
  */
 export const USAGE_ACTIONS = [
   'view',
@@ -46,7 +50,8 @@ export const USAGE_ACTIONS = [
   'open_link',
   'send_message',
   'display_mode',
-  'call_tool'
+  'call_tool',
+  'control'
 ] as const
 export type UsageAction = (typeof USAGE_ACTIONS)[number]
 
@@ -67,6 +72,12 @@ export type UsageWidth = (typeof USAGE_WIDTHS)[number]
 /** How a drawn result (`view`) or a server tool call (`call_tool`) ended. */
 export const USAGE_OUTCOMES = ['result', 'malformed', 'ok', 'error'] as const
 export type UsageOutcome = (typeof USAGE_OUTCOMES)[number]
+
+/**
+ * What an App's control may be called (`run`, `copy_csv`): one word, since
+ * it is a word of the event's name in the warehouse (`sparrowEventName`).
+ */
+export const USAGE_CONTROL = /^[a-z][a-z0-9_]{0,31}$/
 
 /** A host locale's language subtag (`en`, `ja`), never its region. */
 export const USAGE_LANGUAGE = /^[a-z]{2,3}$/
@@ -89,6 +100,8 @@ export interface UsageEvent {
   readonly to?: UsageDisplay
   /** `call_tool`: the tool's name, which the Worker checks is one of this server's. */
   readonly tool?: string
+  /** `control`: the control's name, which the Worker checks is one of this App's. */
+  readonly control?: string
 }
 
 /** The body of a request to {@link USAGE_EVENTS_PATH}. */

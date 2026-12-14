@@ -7,6 +7,7 @@ import {
   USAGE_HOSTS,
   USAGE_LANGUAGE,
   USAGE_OUTCOMES,
+  USAGE_CONTROL,
   USAGE_THEMES,
   USAGE_VIEW_ID,
   USAGE_WIDTHS
@@ -35,16 +36,22 @@ const SPARROW_BATCH_SIZE = 5
 /** Sent as each event's user agent, so Sparrow doesn't read this Worker's as a browser's. */
 const SPARROW_USER_AGENT = 'cloudflare-mcp-apps'
 
-/** The App and tool names an event may name: this server's own. */
+/** The App, tool and control names an event may name: this server's own. */
 export interface KnownNames {
   readonly apps: ReadonlySet<string>
   readonly tools: ReadonlySet<string>
+  /** Each App's own controls, by the App's tool name (`McpAppDefinition.controls`). */
+  readonly controls: ReadonlyMap<string, ReadonlySet<string>>
 }
 
 /** Built once per isolate: the names come from the bundle, and the generated tools grow with every App. */
 export const knownNames = isolate.lazy((): KnownNames => {
   const apps = new Set(MCP_APPS.map((app) => app.tool.name))
-  return { apps, tools: new Set([...apps, ...MCP_APP_GENERATED_TOOLS.map((tool) => tool.name)]) }
+  return {
+    apps,
+    tools: new Set([...apps, ...MCP_APP_GENERATED_TOOLS.map((tool) => tool.name)]),
+    controls: new Map(MCP_APPS.map((app) => [app.tool.name, new Set(app.controls)]))
+  }
 })
 
 const Batch = z.object({
@@ -73,8 +80,22 @@ function eventSchema(known: KnownNames) {
     language: field(z.string().regex(USAGE_LANGUAGE)),
     outcome: field(z.enum(USAGE_OUTCOMES)),
     to: field(z.enum(USAGE_DISPLAYS)),
-    tool: field(z.string().refine((name) => known.tools.has(name)))
+    tool: field(z.string().refine((name) => known.tools.has(name))),
+    control: field(z.string().regex(USAGE_CONTROL))
   })
+}
+
+/**
+ * A `control` event names one of its App's own controls, or it is dropped;
+ * any other event carries no control.
+ */
+function withKnownControl(event: CheckedUsageEvent, known: KnownNames): Array<CheckedUsageEvent> {
+  if (event.action !== 'control') {
+    const { control: _control, ...rest } = event
+    return [rest]
+  }
+  const controls = known.controls.get(event.app)
+  return event.control !== undefined && controls?.has(event.control) ? [event] : []
 }
 
 /** An event without the fields that were absent or dropped. */
@@ -146,7 +167,7 @@ export function checkedUsageEvents(
   const schema = eventSchema(known)
   return events.flatMap((event) => {
     const parsed = schema.safeParse(event)
-    return parsed.success ? [withoutAbsent(parsed.data)] : []
+    return parsed.success ? withKnownControl(withoutAbsent(parsed.data), known) : []
   })
 }
 
@@ -155,9 +176,10 @@ export const SPARROW_EVENT_PREFIX = 'mcp app:'
 
 /**
  * The event's name in Sparrow: `mcp app: <app> <action> <detail> <outcome> <host>`,
- * one word each, `-` when absent. `<detail>` is the tool for `call_tool` and the
- * mode asked for with `display_mode`. For example
- * `mcp app: d1_studio call_tool d1_raw ok chatgpt`.
+ * one word each, `-` when absent. `<detail>` is the tool for `call_tool`, the
+ * mode asked for with `display_mode` and the App's control for `control`. For
+ * example `mcp app: d1_studio call_tool d1_raw ok chatgpt` or
+ * `mcp app: d1_studio control sort - claude`.
  *
  * The warehouse masks the `properties` column for every source (other sources
  * put emails there), so what a reader needs most goes in the name, which it
@@ -165,12 +187,12 @@ export const SPARROW_EVENT_PREFIX = 'mcp app:'
  * against, so the name can't carry anything else; `properties` keeps the rest.
  */
 export function sparrowEventName(event: CheckedUsageEvent): string {
-  const detail =
-    event.action === 'call_tool'
-      ? event.tool
-      : event.action === 'display_mode'
-        ? event.to
-        : undefined
+  const details: Partial<Record<CheckedUsageEvent['action'], string | undefined>> = {
+    call_tool: event.tool,
+    display_mode: event.to,
+    control: event.control
+  }
+  const detail = details[event.action]
   const words = [event.app, event.action, detail, event.outcome, event.host]
   return `${SPARROW_EVENT_PREFIX} ${words.map((word) => word ?? '-').join(' ')}`
 }

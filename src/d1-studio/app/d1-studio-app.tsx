@@ -80,6 +80,8 @@ import { highlightSql } from './sql'
 import { hasIdentifier, replaceIdentifier } from '../statement'
 import { closest, fixOf, markOf, reasonOf, verdictOf } from './verdict'
 import { errorSentence } from './error-text'
+import { submitRuns, useD1Control } from './controls'
+import type { RecordD1Control } from './controls'
 import './d1-studio.css'
 
 /**
@@ -588,6 +590,7 @@ function Card({
   peek?: number
   onMore?: () => void
 }) {
+  const record = useD1Control()
   const outcome = shownOutcome(state)
   const kind = cardKind(state.query.purpose, outcome)
   const rowsId = useId()
@@ -604,6 +607,7 @@ function Card({
   // On Claude the SQL is edited in fullscreen (freeform text entry belongs to the chat or fullscreen there).
   const editElsewhere = state.editable && env.host.editInFullscreen
   const openEditor = (at: Focus) => {
+    record('edit')
     if (editElsewhere) {
       return openFullscreen(env)
     }
@@ -676,7 +680,10 @@ function Card({
                   open: rowsOpen,
                   controls: rowsId,
                   label: showLabel(total),
-                  onToggle: () => dispatch({ type: 'rows.toggle' })
+                  onToggle: () => {
+                    record('rows')
+                    dispatch({ type: 'rows.toggle' })
+                  }
                 }
               : undefined
           }
@@ -698,7 +705,10 @@ function Card({
               outcome={outcome}
               fix={fix}
               busy={isBusy(state.run)}
-              onUse={() => dispatch({ type: 'run.sql', sql: fixSql })}
+              onUse={() => {
+                record('use_fix')
+                dispatch({ type: 'run.sql', sql: fixSql })
+              }}
             />
           ) : (
             <StateLine outcome={outcome} kind={kind} env={env} />
@@ -724,6 +734,7 @@ function Card({
                   type="button"
                   className="dq-more"
                   onClick={(e) => {
+                    record('more_rows')
                     // The button leaves with the rows it showed: focus stays in the card, on its rows' toggle.
                     const toggle = e.currentTarget
                       .closest('.dq')
@@ -1016,6 +1027,7 @@ function Band({
   readRest?: (offset: number, limit: number) => Promise<ReadonlyArray<ReadonlyArray<D1Cell>>>
   reasonId: string
 }) {
+  const record = useD1Control()
   const ranOk = state.found.kind !== 'agent' && state.found.kind !== 'failed'
   const words = foundWords(state.found)
   const changed = state.draft !== state.query.sql
@@ -1100,6 +1112,7 @@ function Band({
           <Ghost
             onClick={() => {
               if (back) {
+                record('revert')
                 dispatch({ type: 'revert' })
               }
               dispatch({ type: 'pane.toggle' })
@@ -1325,6 +1338,7 @@ function SqlPane({
   /** The SQL is edited elsewhere (Claude: fullscreen): the tray opens that, not the editor in place. */
   onEdit?: () => void
 }) {
+  const record = useD1Control()
   const squiggle = outcome.status === 'failed' ? outcome.token : undefined
   if (state.pane === 'short')
   // The folded query on the editor's own tray, so it reads as a field before anyone opens it. Nothing in the corner
@@ -1358,6 +1372,7 @@ function SqlPane({
           }
           onBlur={(e) => e.currentTarget.removeAttribute('data-focus')}
           onClick={() => {
+            record('edit')
             if (onEdit) {
               return onEdit()
             }
@@ -1590,6 +1605,7 @@ function Editor({
   /** What to select on opening: the name an error is about, the filter that emptied the result, or the caret at the end. */
   focus?: Focus
 }) {
+  const record = useD1Control()
   const ref = useRef<HTMLTextAreaElement>(null)
   // Opening the query is asking to edit it; opened from the corner's Edit, the culprit is selected.
   useEffect(() => {
@@ -1638,7 +1654,7 @@ function Editor({
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
             e.preventDefault()
-            submitKey(state, dispatch, e.currentTarget)
+            submitKey(state, dispatch, e.currentTarget, record)
           } else if (e.key === 'Escape' && !isEdited(state)) {
             dispatch({ type: 'pane.toggle' })
           }
@@ -1736,10 +1752,19 @@ export function copyIsPrimary(state: CardState): boolean {
 }
 
 /** ⌘↵ in an editor: what the primary button does (Copy SQL where it has taken Run's place). */
-export function submitKey(state: CardState, dispatch: Dispatch<CardEvent>, from: HTMLElement) {
+export function submitKey(
+  state: CardState,
+  dispatch: Dispatch<CardEvent>,
+  from: HTMLElement,
+  record: RecordD1Control
+) {
   if (copyIsPrimary(state)) {
+    record('copy_sql')
     copyDraft(state.draft, from)
   } else {
+    if (submitRuns(state)) {
+      record('run')
+    }
     dispatch({ type: 'submit' })
   }
 }
@@ -1767,6 +1792,7 @@ export function S5Lines({
   /** D1's error has a pane of its own (the console's result), so the line doesn't repeat it. */
   errorElsewhere?: boolean
 }) {
+  const record = useD1Control()
   const verdict = verdictOf(state.draft)
   const { run } = state
   const setDraft = (draft: string) => dispatch({ type: 'draft.change', draft })
@@ -1837,7 +1863,13 @@ export function S5Lines({
       <p className="s5-line s5-d1err" id={id} role="alert" data-tone="danger">
         <span className="s5-studio">Error: {outcome.error}</span>
         {name && token && hasIdentifier(state.draft, token) && (
-          <Ghost outline onClick={() => setDraft(replaceIdentifier(state.draft, token, name))}>
+          <Ghost
+            outline
+            onClick={() => {
+              record('use_fix')
+              setDraft(replaceIdentifier(state.draft, token, name))
+            }}
+          >
             Use {name.split('.').pop()}
           </Ghost>
         )}
@@ -1853,7 +1885,13 @@ export function S5Lines({
     warn,
     reasonOf(verdict),
     fix && (
-      <Ghost outline onClick={() => setDraft(fix.sql)}>
+      <Ghost
+        outline
+        onClick={() => {
+          record('use_fix')
+          setDraft(fix.sql)
+        }}
+      >
         {fix.label}
       </Ghost>
     )
@@ -1897,7 +1935,13 @@ export function RunButton({
   const verdict = verdictOf(state.draft)
   const busy = isBusy(state.run)
   const copied = useSyncExternalStore(subscribeEditorCopy, () => editorCopy)
-  const submit = () => dispatch({ type: 'submit' })
+  const record = useD1Control()
+  const submit = () => {
+    if (submitRuns(state)) {
+      record('run')
+    }
+    dispatch({ type: 'submit' })
+  }
   if (copyIsPrimary(state)) {
     return (
       <button
@@ -1905,7 +1949,10 @@ export function RunButton({
         className="dq-run"
         title="Copy the SQL to paste it to the agent (⌘↵)"
         data-face={copied}
-        onClick={(e) => copyDraft(state.draft, e.currentTarget)}
+        onClick={(e) => {
+          record('copy_sql')
+          copyDraft(state.draft, e.currentTarget)
+        }}
       >
         {copied === 'copied' ? (
           <CheckIcon size={13} weight="bold" aria-hidden="true" />
@@ -2046,6 +2093,7 @@ export function Trio({
   env?: Env
   disabled?: boolean
 }) {
+  const record = useD1Control()
   const [state, dispatch] = useReducer(copyReducer, { status: 'idle' })
   useEffect(() => {
     if (state.status === 'idle') {
@@ -2102,6 +2150,7 @@ export function Trio({
             if (disabled) {
               return
             }
+            record(`copy_${f}`)
             void copyRows({
               format: f,
               columns,
@@ -2135,6 +2184,7 @@ export function Trio({
 }
 
 export function CopySql({ sql, plain }: { sql: string; plain?: boolean }) {
+  const record = useD1Control()
   const [state, setState] = useState<'idle' | 'copied' | 'blocked'>('idle')
   useEffect(() => {
     if (state === 'idle') {
@@ -2149,11 +2199,12 @@ export function CopySql({ sql, plain }: { sql: string; plain?: boolean }) {
     <Ghost
       outline={!plain}
       icon={state === 'copied' ? <CheckIcon size={13} weight="bold" /> : <CopyIcon size={13} />}
-      onClick={(e) =>
+      onClick={(e) => {
+        record('copy_sql')
         void copyText(sql, 'Copied the SQL', e?.currentTarget).then(
           (ok) => ok !== undefined && setState(ok ? 'copied' : 'blocked')
         )
-      }
+      }}
     >
       <span aria-live="polite">{label}</span>
     </Ghost>
@@ -2183,6 +2234,7 @@ function CopyAll({
   /** Studio's lifetime: the copy stops reading when Studio unmounts. */
   signal: AbortSignal
 }) {
+  const record = useD1Control()
   type Face =
     | { readonly kind: 'idle' }
     | { readonly kind: 'busy'; readonly n: number }
@@ -2212,6 +2264,7 @@ function CopyAll({
         if (face.kind === 'busy') {
           return
         }
+        record(format === 'csv' ? 'copy_csv' : 'copy_json')
         if (want > rows.length) {
           setFace({ kind: 'busy', n: rows.length })
         }

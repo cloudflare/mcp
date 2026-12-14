@@ -40,13 +40,15 @@ import {
 } from '../src/mcp-apps/usage-events-config'
 import { appHtml as d1StudioHtml } from '../src/d1-studio/app-html.generated'
 import { server } from './setup/msw'
+import { D1_STUDIO_CONTROLS } from '../src/d1-studio/usage-controls'
 
 const VIEW = '3f2b8c1e-5d4a-4b7e-9c2d-1a2b3c4d5e6f'
 const URL_ON = 'https://mcp.cloudflare.com/apps/events'
 const SPARROW_BATCH = 'https://staging.sparrow.cloudflare.com/api/v1/batch'
 const KNOWN: KnownNames = {
   apps: new Set(['workers_diagram']),
-  tools: new Set(['workers_diagram', 'alerting_policies_create'])
+  tools: new Set(['workers_diagram', 'alerting_policies_create']),
+  controls: new Map([['workers_diagram', new Set(['inspect', 'full_map'])]])
 }
 const EVENT: UsageEvent = {
   app: 'workers_diagram',
@@ -374,6 +376,54 @@ describe('checkedUsageEvents', () => {
   })
 })
 
+describe('control events', () => {
+  it('keeps a control the App lists, and names it in the event', () => {
+    const events = checkedUsageEvents([{ ...EVENT, action: 'control', control: 'inspect' }], KNOWN)
+    expect(events).toEqual([{ ...EVENT, action: 'control', control: 'inspect' }])
+    expect(sparrowEventName(events[0]!)).toBe('mcp app: workers_diagram control inspect - claude')
+  })
+
+  it('drops a control event whose control the App doesn’t list, or that names none', () => {
+    expect(
+      checkedUsageEvents(
+        [
+          { ...EVENT, action: 'control', control: 'run' },
+          { ...EVENT, action: 'control', control: 'Inspect node' },
+          { ...EVENT, action: 'control' }
+        ],
+        KNOWN
+      )
+    ).toEqual([])
+  })
+
+  it('drops a control event from an App that lists no controls', () => {
+    const known: KnownNames = { ...KNOWN, controls: new Map() }
+    expect(
+      checkedUsageEvents([{ ...EVENT, action: 'control', control: 'inspect' }], known)
+    ).toEqual([])
+  })
+
+  it('takes a control off any other event', () => {
+    expect(checkedUsageEvents([{ ...EVENT, control: 'inspect' }], KNOWN)).toEqual([EVENT])
+  })
+
+  it('records a control from the view with the view’s context', () => {
+    const sent: Array<UsageEventBatch> = []
+    const events = usageEvents({
+      context: () => ({ app: 'workers_diagram', host: 'claude' }),
+      send: (_url, batch) => sent.push(batch),
+      schedule: () => undefined,
+      viewId: VIEW
+    })
+    events.enable(ON_FOR_APP)
+    events.record('control', { control: 'inspect' })
+    events.flush()
+    expect(sent[0]!.events).toEqual([
+      { app: 'workers_diagram', host: 'claude', action: 'control', control: 'inspect' }
+    ])
+  })
+})
+
 describe('knownNames', () => {
   it('is built once per isolate', () => {
     expect(knownNames()).toBe(knownNames())
@@ -383,6 +433,7 @@ describe('knownNames', () => {
     const known = knownNames()
     expect(known.apps.has('d1_studio')).toBe(true)
     expect(known.tools.has('d1_raw')).toBe(true)
+    expect([...(known.controls.get('d1_studio') ?? [])]).toEqual([...D1_STUDIO_CONTROLS])
     expect(
       checkedUsageEvents([
         { ...EVENT, app: 'd1_studio', action: 'view', outcome: 'result' },
