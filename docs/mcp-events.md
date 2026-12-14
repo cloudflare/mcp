@@ -270,10 +270,17 @@ This creates real resources in your selected account. Keep the original identity
 and arguments for cleanup.
 
 1. Configure the usual `.dev.vars`, including a persistent random
-   `MCP_COOKIE_ENCRYPTION_KEY` of at least 32 characters. Start `npm run dev`.
-2. Expose port 2529 with HTTPS:
-   `cloudflared tunnel --url http://localhost:2529 --http-host-header localhost:2529`.
-   Set `MCP_RESOURCE=https://<worker-tunnel>/mcp` in `.dev.vars` and restart the Worker.
+   `MCP_COOKIE_ENCRYPTION_KEY` of at least 32 characters. The local Worker calls the
+   production API; to test with a staging token, also set
+   `CLOUDFLARE_API_BASE=https://api.staging.cloudflare.com/client/v4`.
+2. Expose port 2529 with HTTPS: `cloudflared tunnel --url http://localhost:2529`.
+   Set `MCP_RESOURCE=https://<worker-tunnel>/mcp` in `.dev.vars`, then start the Worker
+   with the tunnel as its host:
+   `npm run dev -- --host <worker-tunnel-host> --upstream-protocol https`.
+   Without `--host`, the Worker sees requests as `http://localhost:2529`, which doesn't
+   match `MCP_RESOURCE`, so its `401` challenges leave out `resource_metadata` and OAuth
+   clients such as ChatGPT can't find the authorization server. The `/mcp` Host check
+   allows `MCP_RESOURCE`'s hostname when it is HTTPS, so the tunnel needs no code change.
    Keep that URL stable while subscribed.
 3. Generate a key with
    `export MCP_EVENT_SIGNING_SECRET="whsec_$(openssl rand -base64 32)"`.
@@ -281,15 +288,18 @@ and arguments for cleanup.
    HTTPS tunnel; set `MCP_EVENT_CALLBACK_URL=https://<receiver-tunnel>/events`.
 4. In the client terminal set `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
    `MCP_EVENT_CALLBACK_URL`, the same `MCP_EVENT_SIGNING_SECRET`, and optionally
-   `MCP_EVENT_WORKER`. `MCP_URL` defaults to `http://localhost:2529/mcp`.
+   `MCP_EVENT_WORKER`. Set `MCP_URL=https://<worker-tunnel>/mcp`, the URL ANS and
+   ChatGPT use.
 5. Run `node scripts/mcp-events-client.mjs list`, then
    `node scripts/mcp-events-client.mjs subscribe`. The receiver prints
    `Callback verified`; the client returns the subscription ID and expiry.
-6. Trigger a new issue in the selected Worker. The receiver verifies the signature
-   and prints the event. To exercise ANS retries, restart the receiver with
-   `MCP_EVENT_RESPONSE_STATUS=503`, trigger an issue, then restart with its default
-   status. The redelivery should carry the same event ID, if ANS keeps `event_id` on
-   retries as we expect (not yet confirmed).
+6. Trigger a new issue in the selected Worker, or send ANS's test alert to the
+   subscription's policy, which is named `MCP Events <subscription id>`:
+   `POST /accounts/{account_id}/alerting/v3/policies/{policy_id}/test` with the body
+   `{}`. ANS refuses an empty body (error `15000`) and allows one test per minute per
+   policy. The receiver verifies the signature and prints the event. To exercise ANS
+   retries, restart the receiver with `MCP_EVENT_RESPONSE_STATUS=503`, trigger an alert,
+   then restart with its default status. ANS redelivers with the same event ID.
 7. Run `node scripts/mcp-events-client.mjs unsubscribe` with the same account,
    Worker, callback URL and identity. Confirm removal in ANS. Unsubscribe even if
    an earlier provisioning request failed.
