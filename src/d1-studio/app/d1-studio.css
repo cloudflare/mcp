@@ -2815,12 +2815,15 @@ button.dq-diff {
     display: none;
   }
   /* Without a pager the foot is one line, 44 px: the grow alone spaces the receipt from the trio, and rows read
-     gives way with an ellipsis before the trio wraps, its ⓘ kept whole. */
+     gives way with an ellipsis before the trio wraps, its ⓘ kept whole. Under 360 px the timing and the trio
+     don't fit on one line at all, so the foot wraps as before. */
   .cx-foot {
     column-gap: 0;
   }
-  .cx-foot:not(:has(> .cx-pager)) {
-    flex-wrap: nowrap;
+  @media (min-width: 360px) {
+    .cx-foot:not(:has(> .cx-pager)) {
+      flex-wrap: nowrap;
+    }
   }
   .cx-foot .dq-statsc {
     flex: 0 1 auto;
