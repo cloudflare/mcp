@@ -1,6 +1,6 @@
 /**
  * D1 Studio's own controls, recorded as anonymous usage events
- * (`useRecordControl`, `src/mcp-apps/app-shell/record-control.tsx`) and
+ * (`useRecordControl`, `src/mcp-apps/app-shell/record-control.ts`) and
  * checked by the Worker against this list (`controls` in `./tool.ts`). Never
  * the SQL, the rows or anything typed: only which control.
  *

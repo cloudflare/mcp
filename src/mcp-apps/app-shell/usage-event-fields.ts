@@ -40,7 +40,7 @@ export const MOST_USAGE_EVENTS_PER_REQUEST = 20
  * - `display_mode`: the view asked for another display mode (`to`)
  * - `call_tool`: the view called a server tool (`tool`, and `outcome` `ok` or `error`; never its arguments)
  *
- * And one each App records itself, through `useRecordControl` (`./record-control.tsx`):
+ * And one each App records itself, through `useRecordControl` (`./record-control.ts`):
  * - `control`: the user used one of the App's own controls (`control`, a name from the App's
  *   fixed list, `McpAppDefinition.controls`; never what the control showed or what was typed)
  */
