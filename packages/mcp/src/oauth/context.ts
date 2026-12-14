@@ -62,12 +62,14 @@ export interface TokenProps<Props = unknown> {
   readonly [PROPS_MARKER]: 1
   readonly token: OAuth2Token
   readonly user?: Props
+  readonly customScopes?: true
 }
 
 /** Unpacked grant payload returned by {@link unpackGrantProps}. */
 export interface UnpackedGrantProps<Props = unknown> {
   readonly token?: OAuth2Token
   readonly props?: Props
+  readonly customScopes?: boolean
 }
 
 function isOAuth2Token(value: unknown): value is OAuth2Token {
@@ -101,10 +103,20 @@ export function tokenProps<Props = undefined>(
   token: OAuth2Token,
   props?: Props
 ): TokenProps<Props> {
+  return packGrantProps(token, props)
+}
+
+/** Internal variant of {@link tokenProps} that records whether grant scopes were mapped by `resolveGrant`. */
+export function packGrantProps<Props = undefined>(
+  token: OAuth2Token,
+  props?: Props,
+  customScopes?: boolean
+): TokenProps<Props> {
   return {
     [PROPS_MARKER]: 1,
     token: stripRawToken(token),
-    ...(props !== undefined && { user: props })
+    ...(props !== undefined && { user: props }),
+    ...(customScopes && { customScopes: true })
   }
 }
 
@@ -114,7 +126,8 @@ export function unpackGrantProps<Props = unknown>(value: unknown): UnpackedGrant
     return {
       token: value.token,
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Props type is supplied by the caller reading its own grant props.
-      ...(value.user !== undefined && { props: value.user as Props })
+      ...(value.user !== undefined && { props: value.user as Props }),
+      ...(value.customScopes && { customScopes: true })
     }
   }
   if (isOAuth2Token(value)) {

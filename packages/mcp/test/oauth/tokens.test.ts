@@ -177,13 +177,33 @@ describe('refreshing', () => {
     }
   )
 
-  it('reconciles narrowed upstream scopes on refresh so the downstream token reflects them', async () => {
-    const behavior = rotating({ lifetime: 600 })
+  it('keeps a still-valid grant without a refresh token within marginSeconds and only revokes after expiry', async () => {
+    // Downstream token lives 300s while upstream token lives 500s with no refresh_token.
     const deployment = await deploy(
-      (upstream) => exampleOptions(upstream, { requiredScopes: ['read:user', 'repo'] }),
-      behavior
+      (upstream) => exampleOptions(upstream, { refresh: { maxAccessTokenTTL: 300 } }),
+      rotating({ lifetime: 500, refresh: false })
     )
     const user = new User(deployment)
+    const first = await upstreamTokenOf(user)
+
+    // At 310s, the downstream token expired and the upstream token has 190s left (< 300s margin),
+    // but it is still valid so the grant must not be revoked.
+    later(310)
+    expect(await upstreamTokenOf(user)).toBe(first)
+    expect(user.consentPages).toHaveLength(1)
+
+    // After 500s total, the upstream token has actually expired, so refresh revokes and re-authorizes.
+    later(310)
+    const second = await upstreamTokenOf(user)
+    expect(second).not.toBe(first)
+    expect(user.consentPages).toHaveLength(2)
+  })
+
+  it('reconciles narrowed upstream scopes on refresh so the downstream token reflects them', async () => {
+    const behavior = rotating({ lifetime: 600 })
+    const deployment = await deploy(exampleOptions, behavior)
+    const user = new User(deployment)
+    expect(await user.text('write')).toBe('written')
     const first = await user.whoami()
     expect(first.auth.scopes).toEqual(['read:user', 'repo'])
 
@@ -206,6 +226,49 @@ describe('refreshing', () => {
     expect(second.token).toBe('upstream-access-narrowed')
     expect(second.auth.scopes).toEqual(['read:user'])
   })
+
+  it.each([
+    ['different upstream scope names', 'api:full', 'api:full'],
+    ['no initial upstream scopes', undefined, 'api:full']
+  ])(
+    'preserves custom scopes mapped by resolveGrant across refreshes when upstream returns %s',
+    async (_name, initialScope, refreshedScope) => {
+      let count = 0
+      const deployment = await deploy(
+        (upstream) =>
+          exampleOptions(upstream, {
+            resolveGrant: () => ({
+              userId: 'mapped-user',
+              scopes: ['read:user', 'repo']
+            })
+          }),
+        {
+          token: (parameters) => {
+            count++
+            const scope =
+              parameters.get('grant_type') === 'refresh_token' ? refreshedScope : initialScope
+            return {
+              body: {
+                access_token: `upstream-access-${count}`,
+                refresh_token: `upstream-refresh-${count}`,
+                token_type: 'bearer',
+                expires_in: 600,
+                ...(scope !== undefined && { scope })
+              }
+            }
+          }
+        }
+      )
+      const user = new User(deployment)
+      const first = await user.whoami()
+      expect(first.auth.scopes).toEqual(['read:user', 'repo'])
+
+      later(11 * 60)
+      const second = await user.whoami()
+      expect(second.token).toBe('upstream-access-2')
+      expect(second.auth.scopes).toEqual(['read:user', 'repo'])
+    }
+  )
 
   it('refreshes on every downstream refresh when strategy is always, including grants without expiresAt', async () => {
     const deployment = await deploy(

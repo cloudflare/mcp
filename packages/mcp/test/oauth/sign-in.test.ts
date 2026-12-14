@@ -144,11 +144,6 @@ describe('signing in', () => {
       ['read:user', 'repo']
     ],
     [
-      'what the upstream provider granted',
-      () => ({ access_token: 'a', token_type: 'bearer', scope: 'repo' }),
-      ['repo']
-    ],
-    [
       'what the upstream provider granted, separated by commas as GitHub writes them',
       () => ({ access_token: 'a', scope: 'repo,read:user' }),
       ['read:user', 'repo']
@@ -170,6 +165,21 @@ describe('signing in', () => {
     await user.client()
     expect(user.tokens()?.scope).toBe(scopes.join(' '))
     expect(JSON.parse(await user.text('whoami')).auth.scopes).toEqual(scopes)
+  })
+
+  it('grants only what the upstream provider returned and challenges with 403 when a required scope is missing', async () => {
+    const deployment = await deploy(
+      (upstream) => exampleOptions(upstream, { requiredScopes: ['read:user', 'repo'] }),
+      {
+        token: () => ({ body: { access_token: 'a', token_type: 'bearer', scope: 'repo' } })
+      }
+    )
+    const user = new User(deployment)
+    await expect(user.client()).rejects.toThrow('Unauthorized')
+    expect(user.tokens()?.scope).toBe('repo')
+    const challenge = deployment.exchanges.find((exchange) => exchange.status === 403)
+    expect(challenge?.headers.get('www-authenticate')).toContain('error="insufficient_scope"')
+    expect(challenge?.headers.get('www-authenticate')).toContain('scope="repo read:user"')
   })
 
   it('reads a GitHub-style error, answered with 200, as a refusal', async () => {

@@ -1,9 +1,10 @@
-import { OAuthError } from '@cloudflare/workers-oauth-provider'
+import { OAuthError, insufficientScope } from '@cloudflare/workers-oauth-provider'
 import type {
   OAuthResourceAuth,
   OAuthResourceTokenValidation
 } from '@cloudflare/workers-oauth-provider'
 import type { Context } from '../index.js'
+import { unionScopes } from './client.js'
 import type { OAuth2Token } from './client.js'
 import { oauthContext, unpackGrantProps } from './context.js'
 import type { AuthContext } from './context.js'
@@ -294,6 +295,16 @@ export function createResourceAuth<Env = unknown, Props = unknown>(
         scope: [...(validation.scope ?? [])],
         ...(validation.userId !== undefined && { userId: validation.userId }),
         ...(validation.clientId !== undefined && { clientId: validation.clientId })
+      }
+      if (
+        baselineScopes.length > 0 &&
+        !baselineScopes.every((scope) => verified.scope.includes(scope))
+      ) {
+        const held = verified.scope.filter((scope) => scope !== 'offline_access')
+        return {
+          ok: false,
+          response: insufficientScope(verified, unionScopes(held, baselineScopes))
+        }
       }
       const context = oauthContext<Props>(
         { auth: verified, props: validation.props },

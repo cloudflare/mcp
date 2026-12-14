@@ -13,7 +13,7 @@ import type {
 } from '@cloudflare/workers-oauth-provider'
 import { OAuth2Error, pkce, toOAuth2Client } from './client.js'
 import type { JsonObject, OAuth2Client, OAuth2Config, OAuth2Token } from './client.js'
-import { sanitizeErrorDescription, tokenProps, unpackGrantProps } from './context.js'
+import { packGrantProps, sanitizeErrorDescription, unpackGrantProps } from './context.js'
 import { consentPage, errorPage } from './pages.js'
 
 /** Default lead time before upstream expiry when a refresh renews the upstream token, in seconds. */
@@ -292,7 +292,7 @@ export async function handleUpstream<Props = unknown>(
       userId: resolved?.userId ?? crypto.randomUUID(),
       metadata: resolved?.metadata ?? {},
       scope,
-      props: tokenProps(token, resolved?.props)
+      props: packGrantProps(token, resolved?.props, resolved?.scopes !== undefined)
     })
     return redirect(redirectTo, headers)
   } catch (error) {
@@ -329,7 +329,7 @@ export async function refreshUpstream<Env>(
   options: TokenExchangeCallbackOptions<Env>,
   refreshOptions: RefreshUpstreamOptions = {}
 ): Promise<TokenExchangeCallbackResult | undefined> {
-  const { token, props: user } = unpackGrantProps(options.props)
+  const { token, props: user, customScopes } = unpackGrantProps(options.props)
   if (!token) {
     return undefined
   }
@@ -348,9 +348,12 @@ export async function refreshUpstream<Env>(
   const client = toOAuth2Client(upstream)
   const upstreamHost = upstreamHostOf(client, 'https://callback.invalid/callback')
   if (token.refreshToken === undefined || !client.refresh) {
-    throw new OAuthError('invalid_grant', {
-      description: `The ${upstreamHost} access token expired, and can't be refreshed`
-    })
+    if (token.expiresAt !== undefined && token.expiresAt <= seconds()) {
+      throw new OAuthError('invalid_grant', {
+        description: `The ${upstreamHost} access token expired, and can't be refreshed`
+      })
+    }
+    return lifetime(token, maxAccessTokenTTL)
   }
   let refreshed: OAuth2Token
   try {
@@ -404,12 +407,21 @@ export async function refreshUpstream<Env>(
     ...refreshed
   }
   const granted = refreshed.scopes
-  const accessTokenScope =
-    granted !== undefined
-      ? options.requestedScope.filter((requested) => granted.includes(requested))
-      : undefined
+  let accessTokenScope: Array<string> | undefined
+  if (granted !== undefined) {
+    if (token.scopes !== undefined) {
+      // Drop only scopes the upstream provider previously granted and has now removed,
+      // keeping custom MCP scopes mapped by `resolveGrant`.
+      const removed = new Set(token.scopes.filter((scope) => !granted.includes(scope)))
+      if (removed.size > 0) {
+        accessTokenScope = options.requestedScope.filter((requested) => !removed.has(requested))
+      }
+    } else if (!customScopes) {
+      accessTokenScope = options.requestedScope.filter((requested) => granted.includes(requested))
+    }
+  }
   return {
-    newProps: tokenProps(next, user),
+    newProps: packGrantProps(next, user, customScopes),
     ...(accessTokenScope !== undefined && { accessTokenScope }),
     ...lifetime(next, maxAccessTokenTTL)
   }
