@@ -1105,6 +1105,28 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   transition: background-color 120ms ease;
 }
 
+/*
+ * On a touch screen a row is drawn 32 px but taps over 44 px: an invisible 6 px reaches above and below it, except
+ * towards a row right next to it, where the two would overlap and a tap could land on the wrong one.
+ */
+@media (pointer: coarse) {
+  button:is(.wd-fs-row-flat, .wd-fs-brow) {
+    position: relative;
+  }
+  button:is(.wd-fs-row-flat, .wd-fs-brow)::before {
+    content: '';
+    position: absolute;
+    inset: -6px 0;
+  }
+  /* Rows sit in a list's items: an item after another doesn't reach up, one before another doesn't reach down. */
+  .wd-fs-list > li + li > button:is(.wd-fs-row-flat, .wd-fs-brow)::before {
+    top: 0;
+  }
+  .wd-fs-list > li:has(+ li) > button:is(.wd-fs-row-flat, .wd-fs-brow)::before {
+    bottom: 0;
+  }
+}
+
 @media (hover: hover) and (pointer: fine) {
   :is(.wd-fs-row-flat, .wd-fs-brow):hover {
     background: var(--hover);
