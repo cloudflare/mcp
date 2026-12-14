@@ -2438,6 +2438,12 @@ button.dq-diff {
   font-size: 12.5px;
   color: var(--color-text-secondary, var(--text-color-kumo-subtle));
 }
+/* ChatGPT draws its own </> control (the raw tool output) over the card's bottom-right corner on hover, where a
+   click on the ⛶ opened that dialog instead. The band keeps that corner clear there, so the ⛶ (which ChatGPT on a
+   phone, with no hover, still needs to reach full screen) sits left of it. Inline only: fullscreen has no </>. */
+:root[data-host='chatgpt']:not([data-display='fullscreen']) .dq-band {
+  padding-inline-end: calc(var(--pad-r) + 36px);
+}
 .dq-cap {
   flex: 1;
   min-width: 0;
