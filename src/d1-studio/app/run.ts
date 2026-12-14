@@ -59,6 +59,28 @@ export async function enterFullscreen(app: Pick<App, 'requestDisplayMode'>): Pro
   }
 }
 
+const fullscreenAsks = new WeakSet<object>()
+
+/**
+ * A tap's ask for fullscreen. While an earlier ask on the same app still waits (up to FULLSCREEN_WAIT_MS), a
+ * repeat tap is ignored, so its fallback can't run twice. `onRefused` runs once, when the host refuses.
+ */
+export function askFullscreenOnce(
+  app: Pick<App, 'requestDisplayMode'>,
+  onRefused: () => void
+): void {
+  if (fullscreenAsks.has(app)) {
+    return
+  }
+  fullscreenAsks.add(app)
+  void enterFullscreen(app).then((ok) => {
+    fullscreenAsks.delete(app)
+    if (!ok) {
+      onRefused()
+    }
+  })
+}
+
 /** A host that refused fullscreen: no ⛶, and the card edits its SQL in place. */
 export const withoutFullscreen = (host: HostAbilities): HostAbilities => ({
   ...host,

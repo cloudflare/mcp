@@ -67,7 +67,7 @@ import {
 import type { CardEvent, CardKind, CardState, Sort } from './machines'
 import {
   canReadMore,
-  enterFullscreen,
+  askFullscreenOnce,
   hostAbilities,
   withoutFullscreen,
   readRows,
@@ -575,14 +575,12 @@ const FIT_COLUMNS = 5
 /**
  * Open the host's fullscreen: the console, with paging, sorting, the earlier queries and the editor. A host that
  * refuses it (`enterFullscreen`) is remembered, and `orElse` does in the card what the tap asked for, so a tap never
- * does nothing.
+ * does nothing. A tap while an earlier one still waits for the host is ignored.
  */
 const openFullscreen = (env: Env, orElse?: () => void) =>
-  void enterFullscreen(env.app).then((ok) => {
-    if (!ok) {
-      env.fullscreenRefused()
-      orElse?.()
-    }
+  askFullscreenOnce(env.app, () => {
+    env.fullscreenRefused()
+    orElse?.()
   })
 
 /**
@@ -625,9 +623,7 @@ function Card({
     record('edit')
     const inPlace = () => {
       setFocus(at)
-      if (state.pane === 'short') {
-        dispatch({ type: 'pane.toggle' })
-      }
+      dispatch({ type: 'pane.open' })
     }
     if (editElsewhere) {
       return openFullscreen(env, inPlace)
@@ -720,7 +716,7 @@ function Card({
               ? () =>
                   openFullscreen(env, () => {
                     setFocus(undefined)
-                    dispatch({ type: 'pane.toggle' })
+                    dispatch({ type: 'pane.open' })
                   })
               : undefined
           }

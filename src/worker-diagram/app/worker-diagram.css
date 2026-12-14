@@ -2256,7 +2256,7 @@ html[data-display='fullscreen'] {
 }
 
 /* With no action bar below (a host with neither fullscreen nor links), the layer is the card's bottom too. */
-.wd:not(.wd-fs-root) > :is(.wd-layer, .wd-receipt-body):last-child {
+.wd:not(.wd-fs-root) > :is(.wd-layer, .wd-receipt-body):only-child {
   border-radius: calc(var(--wd-card-r) - 1px);
   box-shadow: none;
 }
