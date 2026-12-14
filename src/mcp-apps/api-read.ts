@@ -10,6 +10,7 @@ import {
   GRAPHQL_REQUEST
 } from '../api-permissions'
 import { refusalFor } from '../api-refusals'
+import { unknownAccountHint } from '../auth/account-access'
 import { endpointPermissions } from '../endpoint-permissions'
 import { getPermissionPaths } from '../isolate-cache'
 import { rateLimitHint } from '../rate-limit'
@@ -233,6 +234,38 @@ function rateLimitNotes(response: Response): Array<string> {
 }
 
 /**
+ * For a failed read in an account the session wasn't given, which accounts it was, as the direct
+ * tools and `execute` say. An OAuth connection holds only the accounts picked on Cloudflare's consent
+ * screen, and Cloudflare refuses the others with 401 `10000` (D1's database GET) or 403 `7403` (its
+ * SQL), while `/user` still answers: agents read that as a broken D1 read scope (feedback board,
+ * December 2026). Empty when the account is one of the session's, or the list isn't known.
+ */
+function accountNotes(context: AppContext, requestPath: string): Array<string> {
+  const accountId = decodedSegment(/^\/accounts\/([^/]+)/.exec(requestPath)?.[1])
+  const hint = accountId ? unknownAccountHint(context.props, accountId) : ''
+  if (!hint) {
+    return []
+  }
+  return context.connection.kind === 'oauth'
+    ? [
+        `${hint}\nThis connection can use only the accounts picked when it was authorized. To use this one, reconnect and select it on Cloudflare's consent screen.`
+      ]
+    : [hint]
+}
+
+/** A path segment decoded, or undefined when it is missing or its percent-escapes are malformed. */
+function decodedSegment(segment: string | undefined): string | undefined {
+  if (segment === undefined) {
+    return undefined
+  }
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * Create the reader for one App call.
  *
  * @param context - The request's credential, connection and step-up challenge.
@@ -308,7 +341,7 @@ export function apiReader(
         status: response.status,
         body
       },
-      rateLimitNotes(response),
+      [...rateLimitNotes(response), ...accountNotes(context, requestPath)],
       { ...context, formatResult: errorBody }
     )
     if (result.isError) {
@@ -350,7 +383,8 @@ export function apiReader(
         requestPath,
         acceptedPermissions(match.operation)
       )
-      const call = { method: 'POST', path: requestPath, askFor }
+      // The App knows it only reads: its step-up asks for what it declared, not what a write needs.
+      const call = { method: 'POST', path: requestPath, askFor: declared.askFor ?? askFor }
       const authorization = authorize(context.connection, call, permissions)
       const refused = refusalFor(response.status, body, 'POST', authorization, permissions)
       if (!refused && declared.answers?.includes(response.status)) {
@@ -358,7 +392,7 @@ export function apiReader(
       }
       const result = apiCallResult(
         { ...call, template: match.template, permissions, status: response.status, body },
-        rateLimitNotes(response),
+        [...rateLimitNotes(response), ...accountNotes(context, requestPath)],
         { ...context, formatResult: errorBody }
       )
       if (result.isError) {

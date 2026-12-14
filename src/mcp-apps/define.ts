@@ -64,6 +64,13 @@ export interface ReadPost {
    * tool error, explained like the direct tools'. Defaults to none.
    */
   readonly answers?: ReadonlyArray<number>
+  /**
+   * The permissions a refused read steps up to, when narrower than every one the endpoint accepts.
+   * The step-up otherwise picks for a POST as for a write: on D1's `/raw` it asks for `d1.write`,
+   * which a read-only App doesn't need. An App that only reads names the read permission here.
+   * Defaults to the endpoint's own choice.
+   */
+  readonly askFor?: ReadonlyArray<string>
 }
 
 /** Code Mode's refusal of an App-only generated tool call no App's view would send. */
