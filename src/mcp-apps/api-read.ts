@@ -227,8 +227,8 @@ function rateLimitNotes(response: Response): Array<string> {
  * December 2026). Empty when the account is one of the session's, or the list isn't known.
  */
 function accountNotes(context: AppContext, requestPath: string): Array<string> {
-  const accountId = /^\/accounts\/([^/]+)/.exec(requestPath)?.[1]
-  const hint = accountId ? unknownAccountHint(context.props, decodeURIComponent(accountId)) : ''
+  const accountId = decodedSegment(/^\/accounts\/([^/]+)/.exec(requestPath)?.[1])
+  const hint = accountId ? unknownAccountHint(context.props, accountId) : ''
   if (!hint) {
     return []
   }
@@ -237,6 +237,18 @@ function accountNotes(context: AppContext, requestPath: string): Array<string> {
         `${hint}\nThis connection can use only the accounts picked when it was authorized. To use this one, reconnect and select it on Cloudflare's consent screen.`
       ]
     : [hint]
+}
+
+/** A path segment decoded, or undefined when it is missing or its percent-escapes are malformed. */
+function decodedSegment(segment: string | undefined): string | undefined {
+  if (segment === undefined) {
+    return undefined
+  }
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return undefined
+  }
 }
 
 /**
