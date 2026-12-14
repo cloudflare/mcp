@@ -51,7 +51,7 @@ import {
 } from './machines'
 import type { CardEvent, CardState } from './machines'
 import { canReadMore, readRows, runRead, runViewRead } from './run'
-import { queriesFoldLabel, toggleFold } from './side-fold'
+import { toggleFold } from './side-fold'
 import type { SideFold } from './side-fold'
 import { highlightSql } from './sql'
 import { hasIdentifier, quoteIdentifier, replaceIdentifier } from '../statement'
@@ -62,8 +62,8 @@ import { markOf, verdictOf } from './verdict'
  * when the host gives it the whole panel. On the left, the agent's queries in
  * order and the ones run here, then the database's tables; on the right,
  * Studio's editor over the result, 100 rows a page, and a foot with the
- * receipt, the pager and the copy trio. On a phone the two lists fold into
- * one row above the editor (`side-fold.ts`). Everything runs through the same
+ * receipt, the pager and the copy trio. On a phone the history isn't shown
+ * and the tables fold into one button above the editor (`side-fold.ts`). Everything runs through the same
  * card machine as the inline card: reads with `d1_raw`, writes to the chat.
  */
 
@@ -216,38 +216,18 @@ export function Console({
   const entry = entries[active] ?? entries.at(-1)!
 
   const schema = useSchema(env)
-  // On a phone, which list is unfolded above the editor; wider, both are always shown and this is ignored.
+  // On a phone, whether the tables are unfolded above the editor; wider, the side is always shown and this is ignored.
   const [fold, setFold] = useState<SideFold>('closed')
-  const queriesFoldRef = useRef<HTMLButtonElement>(null)
   const tablesFoldRef = useRef<HTMLButtonElement>(null)
   const ids = useId()
   const histId = `${ids}-queries`
   const schemaId = `${ids}-tables`
-  // The queries unfold on the open one, which may be past the list's height (one run here, below the agent's).
-  // The list scrolls itself, not with scrollIntoView, which would scroll the host's page around the frame too.
-  useEffect(() => {
-    if (fold !== 'queries') {
-      return
-    }
-    const list = document.getElementById(histId)
-    const open = list?.querySelector('[aria-current]')
-    if (!list || !open) {
-      return
-    }
-    const box = list.getBoundingClientRect()
-    const row = open.getBoundingClientRect()
-    if (row.bottom > box.bottom) {
-      list.scrollTop += row.bottom - box.bottom
-    } else if (row.top < box.top) {
-      list.scrollTop -= box.top - row.top
-    }
-  }, [fold, histId])
   // Picking from an unfolded list folds it again, so the query or table it opened is in view, and focus goes back to
   // the button that opened that list.
   const folded = () => {
     if (fold !== 'closed') {
       setFold('closed')
-      ;(fold === 'tables' ? tablesFoldRef : queriesFoldRef).current?.focus({ preventScroll: true })
+      tablesFoldRef.current?.focus({ preventScroll: true })
     }
   }
 
@@ -335,20 +315,6 @@ export function Console({
           data-fold={fold}
         >
           <div className="cx-fold">
-            <button
-              ref={queriesFoldRef}
-              type="button"
-              className="cx-foldbtn cx-foldq"
-              aria-expanded={fold === 'queries'}
-              aria-controls={histId}
-              onClick={() => setFold((f) => toggleFold(f, 'queries'))}
-            >
-              {pending.length > 0 && <span className="dq-spin" aria-hidden="true" />}
-              <span className="cx-foldtext">
-                {queriesFoldLabel(active, entries.length, pending.length)}
-              </span>
-              <CaretDownIcon size={12} weight="bold" aria-hidden="true" />
-            </button>
             {env.host.run && (
               <button
                 ref={tablesFoldRef}

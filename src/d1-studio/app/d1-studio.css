@@ -1964,7 +1964,7 @@ button.dq-diff {
   margin: 0;
   padding: 0 0 0 52px;
   border: 0;
-  font: 12.5px / 20px var(--font-mono);
+  font: var(--ed-fs, 12.5px) / var(--ed-lh, 20px) var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   tab-size: 2;
@@ -2188,7 +2188,7 @@ button.dq-diff {
 
 /* The editor caps at 8 lines (20 px each) and scrolls itself, so the result keeps its room at 1100 × 720. */
 .cx-ed {
-  max-height: calc(var(--ed-lines) * 20px + 16px);
+  max-height: calc(var(--ed-lines) * var(--ed-lh, 20px) + 16px);
   /* The scroll shadow at its foot says "more SQL below" while it hides lines; scrolled to the end, the tray-coloured
      cover (attached to the content) slides over it. */
   background:
@@ -2253,7 +2253,7 @@ button.dq-diff {
 }
 .cx-ed {
   flex: none;
-  height: calc(var(--ed-lines) * 20px + 16px);
+  height: calc(var(--ed-lines) * var(--ed-lh, 20px) + 16px);
   max-height: none;
 }
 /* Fix 3: the dash tight to the Go to row field: `Rows [201]–300 of 1,284`. */
@@ -2546,6 +2546,21 @@ button.dq-diff {
   }
 }
 
+/* iOS zooms the page when a field under 16 px takes focus, and doesn't zoom back. On a touch screen the SQL is
+   16 px in both editors (the card's and the console's), the textarea and the highlighted mirror under it alike, so
+   the caret stays on its letters. Never maximum-scale or user-scalable=no: pinch zoom stays the user's. */
+@media (pointer: coarse) {
+  .dq-editor,
+  .dq-editor > * {
+    --sql: 16px;
+    --sql-lh: 22px;
+  }
+  .cx {
+    --ed-fs: 16px;
+    --ed-lh: 24px;
+  }
+}
+
 /* The title line without the trio: the count sits after the title. */
 .dq-head > .dq-count {
   grid-area: meta;
@@ -2735,15 +2750,18 @@ button.dq-diff {
   .cx-main {
     flex: 1 1 auto;
   }
-  /* The queries and the tables fold into one row of two buttons: which query is open, of how many, and the tables'
-     count. One list unfolds under the row at a time, at most 40% of the height, scrolling in itself; picking from it
-     folds it again (console.tsx). */
+  /* No query history on a phone (design review: scrolling back through queries isn't worth the room). The tables fold
+     into one button above the editor, with their count; unfolded, the list takes at most 40% of the height, scrolling
+     in itself, and picking a table folds it again (console.tsx). */
   .cx-fold {
     display: flex;
     align-items: center;
     gap: 4px;
     height: var(--row);
     padding: 0 calc(var(--inset) - 8px);
+  }
+  .cx-fold:empty {
+    display: none;
   }
   .cx-foldbtn {
     display: inline-flex;
@@ -2756,11 +2774,6 @@ button.dq-diff {
     font-weight: 500;
     white-space: nowrap;
     color: var(--text-color-kumo-default);
-  }
-  .cx-foldq {
-    flex: 0 1 auto;
-    min-width: 0;
-    margin-right: auto;
   }
   .cx-foldtext {
     min-width: 0;
@@ -2785,7 +2798,7 @@ button.dq-diff {
     width: 10px;
     height: 10px;
   }
-  .cx-side:not([data-fold='queries']) > .cx-hist,
+  .cx-side > .cx-hist,
   .cx-side:not([data-fold='tables']) > .cx-schema {
     display: none;
   }
@@ -2864,8 +2877,8 @@ button.dq-diff {
     min-height: 0;
   }
   .cx-ed {
-    height: calc(min(var(--ed-lines), 4) * 20px + 16px);
-    max-height: calc(min(var(--ed-lines), 4) * 20px + 16px);
+    height: calc(min(var(--ed-lines), 4) * var(--ed-lh, 20px) + 16px);
+    max-height: calc(min(var(--ed-lines), 4) * var(--ed-lh, 20px) + 16px);
   }
   .cx-edbar {
     flex-wrap: nowrap;
