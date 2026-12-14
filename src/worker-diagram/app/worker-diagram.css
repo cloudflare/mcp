@@ -2233,6 +2233,12 @@ html[data-display='fullscreen'] {
   box-shadow: inset 0 -1px 0 var(--wd-frame-line);
 }
 
+/* With no action bar below (a host with neither fullscreen nor links), the layer is the card's bottom too. */
+.wd:not(.wd-fs-root) > :is(.wd-layer, .wd-receipt-body):last-child {
+  border-radius: calc(var(--wd-card-r) - 1px);
+  box-shadow: none;
+}
+
 .wd-fl-card > header.wd-footer + .wd-layer {
   border-radius: var(--wd-r-md) var(--wd-r-md) 0 0;
   box-shadow: inset 0 1px 0 var(--wd-frame-line);

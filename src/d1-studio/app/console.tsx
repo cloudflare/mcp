@@ -218,7 +218,8 @@ export function Console({
   const schema = useSchema(env)
   // On a phone, which list is unfolded above the editor; wider, both are always shown and this is ignored.
   const [fold, setFold] = useState<SideFold>('closed')
-  const foldRef = useRef<HTMLButtonElement>(null)
+  const queriesFoldRef = useRef<HTMLButtonElement>(null)
+  const tablesFoldRef = useRef<HTMLButtonElement>(null)
   const ids = useId()
   const histId = `${ids}-queries`
   const schemaId = `${ids}-tables`
@@ -241,11 +242,12 @@ export function Console({
       list.scrollTop -= box.top - row.top
     }
   }, [fold, histId])
-  // Picking from an unfolded list folds it again, so the query or table it opened is in view.
+  // Picking from an unfolded list folds it again, so the query or table it opened is in view, and focus goes back to
+  // the button that opened that list.
   const folded = () => {
     if (fold !== 'closed') {
       setFold('closed')
-      foldRef.current?.focus({ preventScroll: true })
+      ;(fold === 'tables' ? tablesFoldRef : queriesFoldRef).current?.focus({ preventScroll: true })
     }
   }
 
@@ -334,7 +336,7 @@ export function Console({
         >
           <div className="cx-fold">
             <button
-              ref={foldRef}
+              ref={queriesFoldRef}
               type="button"
               className="cx-foldbtn cx-foldq"
               aria-expanded={fold === 'queries'}
@@ -349,6 +351,7 @@ export function Console({
             </button>
             {env.host.run && (
               <button
+                ref={tablesFoldRef}
                 type="button"
                 className="cx-foldbtn"
                 aria-expanded={fold === 'tables'}

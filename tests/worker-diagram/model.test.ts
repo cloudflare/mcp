@@ -129,7 +129,7 @@ describe('a single-version deployment', () => {
     expect(formatDeployedOn('not a date', now)).toBe('not a date')
   })
 
-  it('is not gradual, so the card draws no bar for one version at 100%', async () => {
+  it('marks one version at 100% not gradual, which the views draw as one Deployed line, not the split bar', async () => {
     const diagram = await fullyReadDiagram()
     const [stable] = diagram.worker.deployment?.versions ?? []
     const single = {
