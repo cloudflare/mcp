@@ -58,7 +58,7 @@ const lines: ReadonlyArray<[string, string, string]> = [
   [
     'Draw(error): retryFor re-evaluated at each draw',
     mount,
-    'return draw(() => renderError(text, retryFor(toolName()), toolName(), input))'
+    'draw(() => renderError(text, retryFor(toolName()), toolName(), input))'
   ],
   [
     'Draw(cancelled) / RetryCancelled: the cancelled view offers retryFor unless the App set retryCancelled: false',
@@ -68,7 +68,7 @@ const lines: ReadonlyArray<[string, string, string]> = [
   [
     'YouClickTryAgain: pending, then the call with `input ?? {}`',
     mount,
-    'pending()\n          app\n            .callServerTool({ name, arguments: input ?? {} })'
+    'pending()\n          // Unwrapped: Try again is recorded as itself, not as one of the view\'s own tool calls.\n          callServerTool({ name, arguments: input ?? {} })'
   ],
   [
     'RetryAnswers: a result or a rejection is shown',

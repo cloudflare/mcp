@@ -13,10 +13,10 @@ import type {
 const FLUSH_AFTER_MS = 5000
 
 /** What every event says about where the view is, read when the event is recorded. */
-export type UsageContext = Omit<UsageEvent, 'action' | 'outcome' | 'to' | 'tool'>
+export type UsageContext = Omit<UsageEvent, 'action' | 'outcome' | 'to' | 'tool' | 'control'>
 
 /** An event's own details, past its action. */
-export type UsageDetails = Pick<UsageEvent, 'outcome' | 'to' | 'tool'>
+export type UsageDetails = Pick<UsageEvent, 'outcome' | 'to' | 'tool' | 'control'>
 
 /**
  * A view's anonymous usage events, queued and sent in batches. Nothing is
