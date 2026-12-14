@@ -2227,7 +2227,7 @@ html[data-display='fullscreen'] {
  * Inline cards are Kumo's layered LayerCard: the card is the elevated surface, the content is the
  * Primary layer (base background, 8 px radius, its own ring) and the footer is the Secondary layer
  * on the elevated surface below it. The card draws its own frame, a 1 px inset ring in Kumo's line
- * at 12 px, as the usage alert, D1 and the short states do: Codex and ChatGPT draw no frame for
+ * at 12 px, as D1 and the short states do: Codex and ChatGPT draw no frame for
  * prefersBorder, so a card that left it to the host had no edges there (the resource no longer asks
  * for one, so Claude doesn't draw a second). Full screen has no frame.
  */

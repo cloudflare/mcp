@@ -24,10 +24,6 @@ cloudflare-mcp/
 │   ├── events/                    # Stateless MCP Events mapping to ANS policies and Vega automations
 │   ├── mcp-apps/                  # Shared MCP Apps: defineMcpApp, read-only apiReader, registry, usage events, app-shell
 │   ├── worker-diagram/            # The workers_diagram MCP App: collector, tool and React/Kumo view
-│   ├── threshold-alert/           # Shared threshold alert Apps: presets, units, model, collector, form, policy writes and their guard
-│   ├── usage-alert/               # usage_alert: one App over every usage metric, by `metric`
-│   ├── workers-usage-alert/       # usage_alert's Workers request variants, and the view every threshold App shares
-│   ├── r2-storage-alert/          # usage_alert's R2 storage variant (metric r2_storage_billing_period)
 │   ├── d1-studio/                 # d1_studio MCP App: read-only D1 query card, steps, edit and re-run, fullscreen console (app/machines.ts)
 │   ├── executor.ts                # Code executor (Worker Loader API)
 │   ├── spec-processor.ts          # OpenAPI spec $ref resolution & splitting merged paths
@@ -190,23 +186,6 @@ The core innovation: instead of 2,500 MCP tools (~244K tokens), two tools handle
 ### Asset upload tokens
 
 `GlobalOutbound` checks the configured API origin and base path before selecting credentials for any `execute` request. The four asset upload POSTs (`/pages/assets/check-missing`, `/pages/assets/upload`, `/pages/assets/upsert-hashes`, `/accounts/{account_id}/workers/assets/upload`) require the upload JWT rather than the MCP session token. `src/asset-upload-token.ts` checks shape and expiry; the upload API owns signature and upload-scope validation. The proxy rejects missing or unusable JWTs without sending the request, does not follow redirects or retry network failures, and skips MCP scope refusal review for these requests. All other requests keep session authentication and policy checks.
-
-### Threshold alert Apps
-
-`src/threshold-alert/` is what every "history of one number + a line + who to tell" App shares: `defineThresholdAlertApp()` (the read-only collector: history, `available_alerts`, existing policies), the model per cadence (rolling 7 days or calendar month), the presets (each an `alert_type`, its policy body, how it recognises an existing policy, its unit and its copy), the units (`units.ts`: counts or decimal bytes, for the card, the stored policy name and the model's text), the daily windows (`history.ts`) and the generated `alerting_policies_*` writes. One tool serves the presets, with the one view built in `src/workers-usage-alert/app/`, which picks its preset from the result's `kind`:
-
-- `usage_alert` (`src/usage-alert/`) has one variant (`ThresholdVariant` in `define.ts`: a preset, its history read and its result) per `metric`: `workers_requests_last_7_days` (the hourly `custom_analytics` monitor), `workers_requests_billing_period` (the `billing_usage_alert` on `worker_requests`) and `r2_storage_billing_period`. The metric names the number and its window together, so a combination with no preset can't be asked for. Its result's `kind` is `usage_alert:<metric>`.
-
-A new preset is a preset in `presets.ts`, a history reader returning complete UTC days in the preset's unit, an output schema from `previewHead`/`previewTail` added to the view's union, and a variant: a new `metric` of `usage_alert`, not a new tool. The R2 variant (`src/r2-storage-alert/`) is a `billing_usage_alert` on `r2_storage`: it reads `r2StorageAdaptiveGroups` (Standard class, every bucket's daily peak) and stores each day as its peak ÷ 30, so a calendar month sums to the GB-month average billing counts and the monthly cadence applies unchanged. Its limit is bytes.
-
-- **Without the view** (H8-01): a client that doesn't declare MCP Apps gets `descriptionWithoutView` and `thresholdAlertTextResult`: the same routing, the chat flow instead of the card's, and a `createRequest` (the card's Create body at the suggested threshold, EMAIL to fill in) that it sends as an ordinary write once the user has given the threshold and email. The output value says nothing about a card; the card's ending is only in `modelText`.
-- **Typical period**: the median 7-day total, scaled to the period (`typicalPeriod`), so quiet weekends count; by month it is never above the busiest month charted.
-- **The card's form** is data in `form.ts`: what each write's answer (done, refused, no answer, no such tool) does to the form, its copy and what the model is told (`updateModelContext`). A write with no answer may have been made, so neither the card nor the model ever says it wasn't; an Undo that fails says why and tells the model the setting still exists. The card names the account it writes to (`accountName`, else the id). `tests/threshold-alert-form.test.ts` covers every state.
-- **Write guard** (`write-guard.ts`): app-only visibility hides the generated writes from the model but doesn't limit them, so Code Mode serves a call to one only when its body is what some preset's card builds (`preset.policy`) for an email address, with the name's number read back rather than compared as text (the view's and workerd's `Intl` can differ), and an update or delete only on a policy one of the App's cards made (`isCardPolicy`: the card's own body for its threshold, one email, the exact filters, a name that reads as the threshold), which the guard reads first with the session's read-only reader (`presetWriteRefusal` in `write-target.ts`; a 404 is served so the card reads its own 404 as already deleted). The hook is `appToolCallRefusal` in `defineMcpApp` and in `src/mcp-apps/registry.ts`. The direct tools list every generated tool anyway and aren't guarded.
-
-### Usage alert App
-
-`usage_alert` is registered in `MCP_APPS`. With `metric: workers_requests_last_7_days` it charts 89 days of Workers requests and previews an hourly `custom_analytics` monitor on a rolling 7 days. The tool only reads; the App's Create alert button creates the policy with the generated `alerting_policies_create` through `callServerTool`, which Code Mode lists, for the App only, to an MCP Apps host (`appTools`).
 
 ### D1 Studio App
 
