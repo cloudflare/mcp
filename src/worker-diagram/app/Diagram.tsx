@@ -32,7 +32,6 @@ import type { HostAbilities } from './host-abilities'
 export interface HostBridge extends HostAbilities {
   readonly openLink: (url: string) => Promise<void>
   readonly sendMessage: (text: string) => Promise<void>
-  readonly updateModelContext: (text: string) => Promise<void>
   readonly requestDisplayMode: (mode: 'inline' | 'fullscreen') => Promise<void>
   readonly canFullscreen: boolean
 }
@@ -574,21 +573,19 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
     return () => window.removeEventListener('keydown', onKey)
   }, [inspectorOpen, draftState])
 
-  const selectAndInspect = useCallback(
-    (next: FullscreenSelection, contextText: string) => {
-      const active = document.querySelector<HTMLElement>(':focus')
-      if (active && !sidebarRef.current?.contains(active)) {
-        returnFocusRef.current = active
-      }
-      setFocusTick((n) => n + 1)
-      setSelection(next)
-      setDraftState(null)
-      setToolError(null)
-      setInspectorOpen(true)
-      void host.updateModelContext(contextText).catch(() => undefined)
-    },
-    [host]
-  )
+  const selectAndInspect = useCallback((next: FullscreenSelection) => {
+    const active = document.querySelector<HTMLElement>(':focus')
+    if (active && !sidebarRef.current?.contains(active)) {
+      returnFocusRef.current = active
+    }
+    setFocusTick((n) => n + 1)
+    setSelection(next)
+    setDraftState(null)
+    setToolError(null)
+    // Selecting a node tells the model nothing: a tap is looking, not asking, and hosts show what a view sends
+    // as an unexplained attachment ("Context · 1" in ChatGPT). Asking goes through the drafts (sendMessage).
+    setInspectorOpen(true)
+  }, [])
 
   // Entering fullscreen from the card's Full map button remounts the view and drops focus to the
   // body. Hand it to the inspector heading, but only when this frame has focus: a host's own expand
@@ -1091,12 +1088,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
             type="button"
             className="wd-ghost"
             data-disclosure="open-coverage"
-            onClick={() =>
-              selectAndInspect(
-                { kind: 'coverage' },
-                `Inspecting coverage for Worker ${model.workerName}`
-              )
-            }
+            onClick={() => selectAndInspect({ kind: 'coverage' })}
           >
             <span>Coverage</span>
           </button>
@@ -1181,12 +1173,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                             className="wd-fs-title"
                             data-disclosure={`inspect-group-${group.id}`}
                             data-selected={groupSelected ? '' : undefined}
-                            onClick={() =>
-                              selectAndInspect(
-                                { kind: 'group', groupId: group.id },
-                                `Inspecting ${group.label} for Worker ${model.workerName}`
-                              )
-                            }
+                            onClick={() => selectAndInspect({ kind: 'group', groupId: group.id })}
                           >
                             <span>{group.label}</span>
                             <CountBadge
@@ -1231,10 +1218,11 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                                             : undefined
                                         }
                                         onClick={() =>
-                                          selectAndInspect(
-                                            { kind: 'group', groupId: group.id, itemId: item.id },
-                                            `Inspecting ${item.typeLabel} ${item.primaryText} on ${model.workerName}`
-                                          )
+                                          selectAndInspect({
+                                            kind: 'group',
+                                            groupId: group.id,
+                                            itemId: item.id
+                                          })
                                         }
                                       >
                                         <span
@@ -1272,10 +1260,11 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                                       inspectorOpen && selectedItemId === item.id ? '' : undefined
                                     }
                                     onClick={() =>
-                                      selectAndInspect(
-                                        { kind: 'group', groupId: group.id, itemId: item.id },
-                                        `Inspecting ${item.typeLabel} ${item.primaryText} on ${model.workerName}`
-                                      )
+                                      selectAndInspect({
+                                        kind: 'group',
+                                        groupId: group.id,
+                                        itemId: item.id
+                                      })
                                     }
                                   >
                                     <span
@@ -1314,12 +1303,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                     className="wd-service-head"
                     data-fs-anchor=""
                     data-disclosure="inspect-worker"
-                    onClick={() =>
-                      selectAndInspect(
-                        { kind: 'worker' },
-                        `Inspecting Worker ${model.workerName} observability and deployment`
-                      )
-                    }
+                    onClick={() => selectAndInspect({ kind: 'worker' })}
                   >
                     <WorkerIcon className="wd-code-ico" />
                     <span className="wd-service-name">{model.workerName}</span>
@@ -1418,12 +1402,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                         ? ''
                         : undefined
                     }
-                    onClick={() =>
-                      selectAndInspect(
-                        { kind: 'bindings' },
-                        `Inspecting Bindings for Worker ${model.workerName}`
-                      )
-                    }
+                    onClick={() => selectAndInspect({ kind: 'bindings' })}
                   >
                     <span>Bindings</span>
                     <CountBadge
@@ -1466,10 +1445,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                                   inspectorOpen && selectedItemId === item.id ? '' : undefined
                                 }
                                 onClick={() =>
-                                  selectAndInspect(
-                                    { kind: 'bindings', itemId: item.id },
-                                    `Inspecting binding ${item.bindingName ?? item.primaryText} on ${model.workerName}`
-                                  )
+                                  selectAndInspect({ kind: 'bindings', itemId: item.id })
                                 }
                               >
                                 <BindingPair item={item} />
@@ -1495,12 +1471,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                           ? ''
                           : undefined
                       }
-                      onClick={() =>
-                        selectAndInspect(
-                          { kind: 'outputs' },
-                          `Inspecting Tails and DLQs for Worker ${model.workerName}`
-                        )
-                      }
+                      onClick={() => selectAndInspect({ kind: 'outputs' })}
                     >
                       <span>Tails &amp; DLQ</span>
                       <CountBadge
@@ -1525,10 +1496,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
                                   inspectorOpen && selectedItemId === item.id ? '' : undefined
                                 }
                                 onClick={() =>
-                                  selectAndInspect(
-                                    { kind: 'outputs', itemId: item.id },
-                                    `Inspecting ${item.typeLabel} ${item.primaryText} on ${model.workerName}`
-                                  )
+                                  selectAndInspect({ kind: 'outputs', itemId: item.id })
                                 }
                               >
                                 <span className="wd-mono wd-fs-val">{item.primaryText}</span>

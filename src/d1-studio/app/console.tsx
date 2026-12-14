@@ -515,7 +515,7 @@ function Main({
 
   const taRef = useRef<HTMLTextAreaElement>(null)
   // The editor takes focus on opening, except on a touch screen: there focus brings up the keyboard, which takes half
-  // a phone's screen from the result before the user has asked to type (Matt's recording, AX-219).
+  // a phone's screen from the result before the user has asked to type (AX-219).
   useEffect(() => {
     if (!window.matchMedia('(pointer: coarse)').matches) {
       taRef.current?.focus({ preventScroll: true })
