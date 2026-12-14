@@ -99,7 +99,9 @@ class ReadFailure extends Error {
     readonly denied = false,
     readonly status?: number,
     /** For a refused read, the OAuth scope the connection lacks, as authorize() names it. */
-    readonly scope?: string
+    readonly scope?: string,
+    /** Cloudflare's `errors[].code` values, to tell one 404 from another. */
+    readonly codes: ReadonlyArray<number> = []
   ) {
     super('readFailure')
   }
@@ -127,6 +129,16 @@ type CollectorContext = {
 }
 /** Names the App in fetchWithRetry's logs. */
 const CALLER = 'workers_diagram'
+
+/**
+ * Cloudflare's 404 code for a Worker that exists but has no versions: one created with
+ * `POST /workers/workers` and never given code. Its list, get and search all name it, but its
+ * script settings answer 404 with this code, not 10007, so it isn't "not found".
+ */
+const NO_VERSIONS_CODE = 10_222
+/** Whether a 404 is the one for a Worker with no versions. */
+const hasNoVersions = (status: number | undefined, codes: ReadonlyArray<number>) =>
+  status === 404 && codes.includes(NO_VERSIONS_CODE)
 
 /** Every reader leaves Cloudflare's response body out of its errors, which a run may pass on. */
 const READER_OPTIONS = { withoutErrorBody: true }
@@ -180,6 +192,21 @@ async function inParallel<T>(items: Array<T>, limit: number, run: (item: T) => P
 }
 
 /**
+ * Whether the sign-in's account list has this account. Asked only once Cloudflare refused a read,
+ * since the list is the one stored at sign-in and may be older than an account's membership. An
+ * empty list (too many accounts to store) proves nothing, so it counts as having it.
+ */
+function signInHasAccount(props: AuthProps, accountId: string): boolean {
+  if (props.type === 'account_token') {
+    return props.account.id.toLowerCase() === accountId.toLowerCase()
+  }
+  return (
+    !props.accounts.length ||
+    props.accounts.some((account) => account.id.toLowerCase() === accountId.toLowerCase())
+  )
+}
+
+/**
  * The account that has this Worker, when the caller did not name one. Probes the Worker's settings
  * in each account the sign-in can read, in parallel, through the App reader, outside the
  * collection's read budget. Only a 200 says the Worker is there and only a 404 that it isn't: a
@@ -218,7 +245,13 @@ async function findWorkerAccount(
   if (signal.aborted) {
     return failure(DIAGRAM_ERRORS.cancelled)
   }
-  const matches = probes.flatMap((probe) => (probe.found ? [probe.account] : []))
+  // A Worker with no versions is there too: the collector reads it again and says so.
+  const matches = probes.flatMap((probe) =>
+    probe.found ||
+    (isApiReadError(probe.error) && hasNoVersions(probe.error.status, probe.error.codes))
+      ? [probe.account]
+      : []
+  )
   if (matches.length > 1) {
     return failure(
       DIAGRAM_ERRORS.ambiguous(
@@ -474,6 +507,7 @@ export async function collectWorkerDiagram(
   let attempts = 0
   let rootEstablished = false
   let rootMissing = false
+  let rootUnversioned = false
   let rootDenied = false
   const worker: WorkerDiagram['worker'] = { name: input.script_name }
   const relationships: Array<Relationship> = []
@@ -616,7 +650,8 @@ export async function collectWorkerDiagram(
       throw new ReadFailure(
         denied,
         error.status,
-        denied ? missingScope(plan, expectedPath) : undefined
+        denied ? missingScope(plan, expectedPath) : undefined,
+        error.codes
       )
     }
     if (signal.aborted) {
@@ -796,14 +831,23 @@ export async function collectWorkerDiagram(
   try {
     if (props.type === 'user_token') {
       z.object({ id: z.literal(input.account_id) }).parse(
-        (await read('account', accountPath, undefined, { root: true })).result
+        (
+          await read('account', accountPath, undefined, { root: true }).catch((error: unknown) => {
+            if (isReadFailure(error) && error.denied) {
+              rootDenied = true
+            }
+            throw error
+          })
+        ).result
       )
     }
     const rootStart = attempts
     const root = Settings.parse(
       (
         await read('settings', scriptPath, undefined, { root: true }).catch((error: unknown) => {
-          if (isReadFailure(error) && error.status === 404) {
+          if (isReadFailure(error) && hasNoVersions(error.status, error.codes)) {
+            rootUnversioned = true
+          } else if (isReadFailure(error) && error.status === 404) {
             rootMissing = true
           }
           if (isReadFailure(error) && error.denied) {
@@ -1358,6 +1402,12 @@ export async function collectWorkerDiagram(
           closestWorkerNames(input.script_name, names)
         )
       )
+    }
+    if (rootUnversioned) {
+      return failure(DIAGRAM_ERRORS.noVersions(input.script_name, input.account_id))
+    }
+    if (rootDenied && !signInHasAccount(props, input.account_id)) {
+      return failure(DIAGRAM_ERRORS.accountNotConnected(input.account_id))
     }
     if (!rootEstablished) {
       return failure(rootDenied ? DIAGRAM_ERRORS.rootDenied : DIAGRAM_ERRORS.rootFailed)
