@@ -51,11 +51,14 @@ export class ApiReadError extends Error {
   }
 }
 
-const ErrorCodes = z.object({ errors: z.array(z.object({ code: z.number() })) })
+const ErrorCodes = z.object({ errors: z.array(z.unknown()) })
+const ErrorCode = z.object({ code: z.number() })
 
-/** The `errors[].code` values of a Cloudflare envelope; none for any other body. */
+/** The `errors[].code` values of a Cloudflare envelope, skipping errors without one. */
 function errorCodes(body: unknown): Array<number> {
-  return ErrorCodes.safeParse(body).data?.errors.map(({ code }) => code) ?? []
+  return (ErrorCodes.safeParse(body).data?.errors ?? []).flatMap(
+    (error) => ErrorCode.safeParse(error).data?.code ?? []
+  )
 }
 
 /** A response larger than {@link MAX_READ_BYTES}, or not JSON. */

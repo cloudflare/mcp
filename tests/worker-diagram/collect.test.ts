@@ -1914,6 +1914,18 @@ describe('an account_id the sign-in is not connected to', () => {
     expect(text(result)).toBe(DIAGRAM_ERRORS.rootDenied)
   })
 
+  it('names the missing permission when the account is answered but the settings are refused', async () => {
+    // Cloudflare proved the account is readable (a membership newer than the stored list).
+    server.use(
+      http.get(`${API_BASE}/accounts/${OTHER}`, () => json({ id: OTHER })),
+      http.get(`${API_BASE}/accounts/${OTHER}/workers/scripts/${TARGET}/settings`, refused)
+    )
+
+    const result = await named([{ id: ACCOUNT, name: 'One' }])
+
+    expect(text(result)).toBe(DIAGRAM_ERRORS.rootDenied)
+  })
+
   it('trusts Cloudflare, not the stored list, when the account is answered', async () => {
     // The list is the one stored at sign-in; a membership added since is still mapped.
     server.use(http.get(`${API_BASE}/accounts/${OTHER}`, () => json({ id: OTHER })))

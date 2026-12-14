@@ -509,6 +509,8 @@ export async function collectWorkerDiagram(
   let rootMissing = false
   let rootUnversioned = false
   let rootDenied = false
+  // The account read itself was refused: a settings refusal after it answered is a permission.
+  let accountDenied = false
   const worker: WorkerDiagram['worker'] = { name: input.script_name }
   const relationships: Array<Relationship> = []
   const relationshipKeys = new Set<string>()
@@ -835,6 +837,7 @@ export async function collectWorkerDiagram(
           await read('account', accountPath, undefined, { root: true }).catch((error: unknown) => {
             if (isReadFailure(error) && error.denied) {
               rootDenied = true
+              accountDenied = true
             }
             throw error
           })
@@ -1406,7 +1409,7 @@ export async function collectWorkerDiagram(
     if (rootUnversioned) {
       return failure(DIAGRAM_ERRORS.noVersions(input.script_name, input.account_id))
     }
-    if (rootDenied && !signInHasAccount(props, input.account_id)) {
+    if (accountDenied && !signInHasAccount(props, input.account_id)) {
       return failure(DIAGRAM_ERRORS.accountNotConnected(input.account_id))
     }
     if (!rootEstablished) {
