@@ -223,12 +223,22 @@ export function Console({
   const histId = `${ids}-queries`
   const schemaId = `${ids}-tables`
   // The queries unfold on the open one, which may be past the list's height (one run here, below the agent's).
+  // The list scrolls itself, not with scrollIntoView, which would scroll the host's page around the frame too.
   useEffect(() => {
-    if (fold === 'queries') {
-      document
-        .getElementById(histId)
-        ?.querySelector('[aria-current]')
-        ?.scrollIntoView({ block: 'nearest' })
+    if (fold !== 'queries') {
+      return
+    }
+    const list = document.getElementById(histId)
+    const open = list?.querySelector('[aria-current]')
+    if (!list || !open) {
+      return
+    }
+    const box = list.getBoundingClientRect()
+    const row = open.getBoundingClientRect()
+    if (row.bottom > box.bottom) {
+      list.scrollTop += row.bottom - box.bottom
+    } else if (row.top < box.top) {
+      list.scrollTop -= box.top - row.top
     }
   }, [fold, histId])
   // Picking from an unfolded list folds it again, so the query or table it opened is in view.
