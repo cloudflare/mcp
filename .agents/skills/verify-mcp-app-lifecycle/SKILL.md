@@ -1,6 +1,6 @@
 ---
 name: verify-mcp-app-lifecycle
-description: "Model-check what an MCP App's view draws as host messages arrive (connect, host context and toolInfo, tool input, result, error, cancel, Try again), with TLA+. Use when changing src/mcp-apps/app-shell/mount.tsx, or how a view's renderPending/renderError use the tool name and retry (src/workers-usage-alert/app/usage-alert-app.tsx, bottom)."
+description: "Model-check what an MCP App's view draws as host messages arrive (connect, host context and toolInfo, tool input, result, error, cancel, Try again), with TLA+. Use when changing src/mcp-apps/app-shell/mount.tsx, or how a view's renderPending/renderError use the tool name and retry (src/d1-studio/app/d1-studio-app.tsx, bottom)."
 ---
 
 # Verify the MCP App lifecycle
@@ -17,11 +17,11 @@ INVARIANTs in `model/AppLifecycle.tla`:
 | `TryAgainWhenItCan`        | An error, or a cancelled call, offers Try again as soon as the tool name, input and server tools are all known, in any order | An outage the user could retry shows no way to retry                                          |
 | `TryAgainReplaysTheCall`   | Try again runs the tool with the call's own arguments                          | The retry reads another account (the session's default) or a different limit, and the card writes to it |
 | `ViewMatchesTool`          | Once the host names the tool, the pending and error views are drawn for it     | An R2 card loading with the requests alert's copy                                                       |
-| `NoPendingWithoutWork`     | A pending view shows only while the host's call or a retry is running          | A card stuck on "Reading usage…" forever                                                                |
+| `NoPendingWithoutWork`     | A pending view shows only while the host's call or a retry is running          | A card stuck on "running" forever                                                                |
 | `NoTryAgainThatCantHelp`   | On an error, Try again appears only when another try can change it (not a refusal) | A button that gives the same refusal again, and a user who keeps pressing it                        |
 | `NoTryAgainAfterCancelWhenOff` | An App that set `retryCancelled: false` never shows Try again on its cancelled view | A call the App shouldn't start again from the card, started again                                  |
 
-Configs: `model/Spec.cfg` assumes what the ext-apps docs say (`ontoolinput`: "sent after a tool call begins and before the tool result is available"). `model/NoInput.cfg` drops that assumption, for a host that sends the result without the input. Both leave `AppGatesRetry` off: every error is retryable, mount's own assumption. `model/Gated.cfg` and `model/NoInput-Gated.cfg` are the same with `AppGatesRetry` on, for an App whose `renderError` hides Try again on an error another try can't change (the threshold view on a refusal, D1 on a missing database or a refused write): each new error is then retryable or not (`retryable`), and `retryShown` needs it. `RetryCancelled` is mount's `retryCancelled` (default true: the cancelled view offers Try again too); every config above sets it, and `model/NoCancelRetry.cfg` is Spec with it off. The state hunt (`conform.mjs`) checks D1 and usage walks against `Gated.cfg`.
+Configs: `model/Spec.cfg` assumes what the ext-apps docs say (`ontoolinput`: "sent after a tool call begins and before the tool result is available"). `model/NoInput.cfg` drops that assumption, for a host that sends the result without the input. Both leave `AppGatesRetry` off: every error is retryable, mount's own assumption. `model/Gated.cfg` and `model/NoInput-Gated.cfg` are the same with `AppGatesRetry` on, for an App whose `renderError` hides Try again on an error another try can't change (D1 on a lasting error, such as a missing database or a refused write): each new error is then retryable or not (`retryable`), and `retryShown` needs it. `RetryCancelled` is mount's `retryCancelled` (default true: the cancelled view offers Try again too); every config above sets it, and `model/NoCancelRetry.cfg` is Spec with it off. 
 
 ## Run it
 
@@ -49,7 +49,7 @@ Read every TLC result with the pstack `/statechart` skill: it gives a counterexa
 ## What the model leaves out
 
 - Theme and locale changes, except that they redraw `last` (`relocalised`). Locale formatting isn't checked.
-- What the card does inside a result (its writes are `verify-threshold-card-writes`).
+- What the card does inside a result (D1 Studio's re-runs and writes are tested in `tests/d1-studio.test.ts`).
 - Streaming `ontoolinputpartial`, which mount ignores.
 - A host that sends several results to one view: the model has one host call.
 - Try again's call never settling (a liveness question; the model has the answer arrive).
@@ -66,13 +66,13 @@ Every rule holds under all five configs, and each of the 12 mutants is caught (N
 | `Draw`, `drawnFor`                                      | `draw`, `last`, `drawnFor`                                                                                                    |
 | `Connected`, `ConnectFails`, `ToolInfoArrives`          | `app.connect().then(…, …)`, `onhostcontextchanged`, `followHost`                                                              |
 | `ToolInput`, `ToolResult`, `ToolError`, `ToolCancelled` | `ontoolinput` (`settled`), `ontoolresult` → `show`, `ontoolcancelled` (`answered`)                                            |
-| `retryShown`, `YouClickTryAgain`, `RetryAnswers`        | `retryFor` in `show`; `renderPending`, `renderError` and `pending.retry` in `src/workers-usage-alert/app/usage-alert-app.tsx` |
-| `AppGatesRetry`, `retryable`                            | `renderError` in `src/workers-usage-alert/app/usage-alert-app.tsx`: Try again only when `pending.retry && !pending.failure.refused` |
+| `retryShown`, `YouClickTryAgain`, `RetryAnswers`        | `retryFor` in `show`; `renderPending` and `renderError` in `src/d1-studio/app/d1-studio-app.tsx` |
+| `AppGatesRetry`, `retryable`                            | `ToolError` in `src/d1-studio/app/d1-studio-app.tsx`: Try again only when `retry && !said.lasting` |
 
-**Sync commit: `1b7efe6d`.** Check for drift with:
+**Sync commit: `daa831f7`** (the view checks moved from the deleted usage alert view to D1 Studio's). Check for drift with:
 
 ```sh
-git diff --stat 1b7efe6d -- src/mcp-apps/app-shell/mount.tsx src/workers-usage-alert/app/usage-alert-app.tsx
+git diff --stat 1b7efe6d -- src/mcp-apps/app-shell/mount.tsx src/d1-studio/app/d1-studio-app.tsx
 ```
 
 Move the sync commit forward only after you've read those changes, confirmed that the model still describes them (or changed it), and `check.sh` passes.
