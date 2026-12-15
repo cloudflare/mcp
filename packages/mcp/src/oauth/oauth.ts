@@ -77,9 +77,12 @@ interface UpstreamOAuthOptions<Env, Props> {
 
 interface CustomSignInOptions<Env> {
   /**
-   * Handles the authorization endpoint and application sign-in callbacks with
-   * the provider's helpers. Verify the user and obtain consent before calling
-   * `completeAuthorization()`. Return `null` for requests owned by the Worker router.
+   * Handles the advertised authorization endpoint and any application sign-in callbacks.
+   * Receives requests after OAuth metadata, token, and registration routing. Return
+   * `null` for requests owned by the Worker router, including the MCP endpoint.
+   * Verify the user's identity and obtain their consent for the granted scopes before
+   * calling `completeAuthorization()`. Include the helper-provided headers in each
+   * response so consent and sign-in transactions stay bound to the browser.
    */
   readonly handleSignIn: (
     request: Request,
@@ -104,8 +107,8 @@ export type OAuthOptions<
  */
 export interface OAuth<Env, Props = unknown> {
   /**
-   * Serves OAuth routes (`/.well-known/*`, `/authorize`, `/callback`, `/token`, `/register`).
-   * Returns `null` for all other routes so your router can handle them.
+   * Serves OAuth metadata, token, and registration routes and runs the configured
+   * sign-in flow. Returns `null` for requests the Worker router should handle.
    */
   handle(request: Request, env: Env, ctx: WorkerContext): Promise<Response | null>
   /**
@@ -163,6 +166,10 @@ export function createOAuth<
   Env extends { readonly OAUTH_KV: object } = { readonly OAUTH_KV: object },
   Props = unknown
 >(options: OAuthOptions<Env, Props>): OAuth<Env, Props> {
+  if ((options.upstream === undefined) === (options.handleSignIn === undefined)) {
+    throw new TypeError('Set exactly one of upstream and handleSignIn')
+  }
+
   const supported = new Set(options.scopes)
   for (const scope of options.requiredScopes ?? []) {
     if (!supported.has(scope)) {
