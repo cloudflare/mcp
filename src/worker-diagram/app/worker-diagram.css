@@ -55,14 +55,10 @@
   --wd-r-xl: var(--border-radius-xl, 12px);
   --wd-r-full: var(--border-radius-full, 9999px);
   /*
-   * Nested corners are concentric: a rounded box inset in another has the outer radius less the
-   * inset (Stratus's ServiceArchitecture: rounded-xl p-1 around rounded-lg, 12 = 8 + 4). The outer
-   * radii are pinned to the dashboard's, not the host's xl (Claude sends 16 px, which left the 8 px
-   * headers too tight inside), and every inner one is derived from them.
+   * The node and card radii are pinned to the dashboard's 12 px, not the host's xl (Claude sends
+   * 16 px), and a rounded box inset in another takes the outer radius less the inset.
    */
   --wd-node-r: 12px;
-  --wd-node-pad: 4px;
-  --wd-node-inner-r: max(0px, calc(var(--wd-node-r) - var(--wd-node-pad)));
   --wd-card-r: 12px;
   --wd-bw: max(var(--border-width-regular, 1px), 0.5px);
   /* Cloudflare's accent: the rollout bar and the Worker node's dot. */
@@ -76,17 +72,14 @@
   --wd-primary: light-dark(#0b5cff, #045ede);
   --wd-primary-hover: light-dark(#0a4fdb, #1447e6);
   /*
-   * Diagram nodes, as the dashboard's (Stratus ServiceArchitecture): a tinted shell holding a
-   * raised white face, each with its own border, so every node reads as a double border. The face
-   * takes Tailwind's shadow-md at 7% (the Worker card shadow-lg), as Kumo's Flow nodes do.
+   * Diagram nodes: one tinted shell with one border, its header a plain row on the shell, inset as
+   * its rows are. The Worker is one raised card with Tailwind's shadow-lg at 7%, as Kumo's Flow
+   * nodes do. A header boxed inside its node (a card in a card) read as two borders too close.
    */
   --wd-node-line: var(
     --color-border-secondary,
     light-dark(rgb(0 0 0 / 0.15), rgb(255 255 255 / 0.14))
   );
-  --wd-node-shadow:
-    0 4px 6px -1px light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.3)),
-    0 2px 4px -2px light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.3));
   --wd-card-shadow:
     0 10px 15px -3px light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.3)),
     0 4px 6px -4px light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.3));
@@ -587,7 +580,7 @@ body {
   display: grid;
   grid-template-columns: minmax(44px, max-content) minmax(0, 1fr);
   column-gap: 8px;
-  row-gap: 5px;
+  row-gap: 12px;
 }
 
 /* One grid for the list, rows on its subgrid: the label column fits its longest label. */
@@ -654,6 +647,15 @@ body {
 .wd-bind-out {
   padding-top: 8px;
   border-top: var(--wd-bw) solid var(--wd-line);
+}
+
+/* One version takes all traffic: "Deployed 7a77735e · Dec 11", with no bar. */
+.wd-deployed {
+  min-width: 0;
+  font-size: var(--wd-t-body);
+  line-height: var(--wd-lh-body);
+  color: var(--wd-fg);
+  overflow-wrap: anywhere;
 }
 
 /* Health strip: Logs + Traces + Deployment rollout */
@@ -740,11 +742,11 @@ body {
   background: var(--wd-accent2);
 }
 
-/* Bindings subgrid table (Type | NAME → target) */
+/* Bindings subgrid table (Type | NAME → target), one 32 px row each, as on the full map. */
 .wd-bind-list {
   display: grid;
   grid-template-columns: fit-content(40%) minmax(0, 1fr);
-  row-gap: 8px;
+  row-gap: 12px;
   column-gap: 6px;
 }
 
@@ -889,15 +891,12 @@ body {
   text-overflow: ellipsis;
 }
 
-.wd-narrow-only {
-  display: none;
-}
-
 .wd-footer-acts {
   display: flex;
   align-items: center;
   gap: 6px;
   flex: none;
+  margin-left: auto;
 }
 
 /* ── Fullscreen Workbench (Full Stratus Diagram + Docked Collapsible Inspector Sidebar) ── */
@@ -940,6 +939,11 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   padding: 12px 14px 14px;
 }
 
+/* No input group to draw: the Worker and its bindings take the two columns. */
+.wd-fs-canvas[data-inputs='none'] {
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.14fr);
+}
+
 .wd-fs-wires {
   position: absolute;
   inset: 0;
@@ -975,12 +979,14 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   }
 }
 
-.wd-fs-shell,
-.wd-service-shell {
-  padding: var(--wd-node-pad);
+.wd-fs-shell {
   border-radius: var(--wd-node-r);
   background: var(--tray);
   box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-node-line);
+  min-width: 0;
+}
+
+.wd-service-shell {
   min-width: 0;
 }
 
@@ -988,6 +994,7 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   box-shadow: inset 0 0 0 var(--wd-bw) var(--warn-border);
 }
 
+/* A plain row: its title starts where the rows' text does, 12 px in from the node's border. */
 .wd-fs-head {
   display: flex;
   align-items: center;
@@ -995,12 +1002,7 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   gap: 6px;
   box-sizing: border-box;
   min-height: 40px;
-  padding: 4px 6px 4px 10px;
-  border-radius: var(--wd-node-inner-r);
-  background: var(--bg);
-  box-shadow:
-    inset 0 0 0 var(--wd-bw) var(--wd-node-line),
-    var(--wd-node-shadow);
+  padding: 4px 6px 0 12px;
 }
 
 .wd-fs-title {
@@ -1039,17 +1041,17 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   }
 }
 
+/* Rows are inset 6 px and pad their text 6 px more, so a selected row's ring clears the border. */
 .wd-fs-body {
-  padding: 5px 4px 3px;
+  padding: 0 6px 6px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 
-.wd-fs-empty,
-.wd-fs-note {
-  padding: 2px 4px;
+.wd-fs-empty {
+  padding: 6px;
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
   color: var(--muted);
@@ -1058,9 +1060,9 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
 .wd-fs-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
 }
 
+/* One density for every row, inline and on the full map: 32 px, a 24 px target at least. */
 .wd-fs-row-flat {
   box-sizing: border-box;
   display: flex;
@@ -1068,8 +1070,8 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   justify-content: space-between;
   gap: 6px;
   width: 100%;
-  min-height: 23px;
-  padding: 2px 5px;
+  min-height: 32px;
+  padding: 6px;
   border-radius: var(--wd-r-sm);
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
@@ -1094,13 +1096,35 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   box-sizing: border-box;
   text-align: left;
   width: 100%;
-  min-height: 23px;
-  padding: 2px 5px;
+  min-height: 32px;
+  padding: 6px;
   border-radius: var(--wd-r-sm);
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
   color: var(--wd-fg);
   transition: background-color 120ms ease;
+}
+
+/*
+ * On a touch screen a row is drawn 32 px but taps over 44 px: an invisible 6 px reaches above and below it, except
+ * towards a row right next to it, where the two would overlap and a tap could land on the wrong one.
+ */
+@media (pointer: coarse) {
+  button:is(.wd-fs-row-flat, .wd-fs-brow) {
+    position: relative;
+  }
+  button:is(.wd-fs-row-flat, .wd-fs-brow)::before {
+    content: '';
+    position: absolute;
+    inset: -6px 0;
+  }
+  /* Rows sit in a list's items: an item after another doesn't reach up, one before another doesn't reach down. */
+  .wd-fs-list > li + li > button:is(.wd-fs-row-flat, .wd-fs-brow)::before {
+    top: 0;
+  }
+  .wd-fs-list > li:has(+ li) > button:is(.wd-fs-row-flat, .wd-fs-brow)::before {
+    bottom: 0;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1117,17 +1141,20 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
 .wd-fs-bsec {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+}
+
+.wd-fs-bsec > .wd-sec-label {
+  padding: 2px 6px 0;
 }
 
 .wd-fs-bsec + .wd-fs-bsec {
-  padding-top: 5px;
+  padding-top: 4px;
   border-top: var(--wd-bw) solid var(--wd-line);
 }
 
 /* Fullscreen Worker ServiceCard */
 .wd-service-card {
-  border-radius: var(--wd-node-inner-r);
+  border-radius: var(--wd-node-r);
   background: var(--bg);
   box-shadow:
     inset 0 0 0 var(--wd-bw) var(--wd-node-line),
@@ -1176,7 +1203,11 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   color: var(--wd-fg);
 }
 
-/* Stratus ServiceCard: a 14 px blue dot in a 3 px light-blue ring, at the end of the header. */
+/*
+ * Stratus ServiceCard's 14 px blue dot in a 3 px light-blue ring, at the end of the header. It
+ * marks the Worker as the inspected node on the full map, as a ring marks any other; inline,
+ * where nothing is selected, it isn't drawn.
+ */
 .wd-live-dot {
   flex: none;
   box-sizing: border-box;
@@ -1379,19 +1410,20 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   color: var(--warn-ink);
 }
 
+/* One label column for every row, as wide as its longest label ("Caller binding"), at most 45%. */
 .wd-detail-dl {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  gap: 5px 12px;
   padding-top: 6px;
   border-top: var(--wd-bw) solid var(--wd-line);
 }
 
 .wd-detail-kv {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 56px minmax(0, 1fr);
+  grid-template-columns: subgrid;
   align-items: baseline;
-  gap: 6px;
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
 }
@@ -1445,11 +1477,6 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   font-size: var(--wd-t-body);
   font-weight: var(--wd-w-em);
   color: var(--ok-ink);
-}
-
-.wd-meta-inline {
-  font-size: var(--wd-t-body);
-  white-space: nowrap;
 }
 
 .wd-tool-err {
@@ -1514,18 +1541,8 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
     color: var(--wire);
   }
 
-  .wd-fs-col .wd-fs-head {
-    background: transparent;
-    box-shadow: none;
-    padding-block: 0;
-  }
-
   .wd-fs-col .wd-fs-title {
     font-weight: 600;
-  }
-
-  .wd-fs-col-mid .wd-service-shell {
-    padding: 0;
   }
 
   .wd-fs-col-mid .wd-service-card {
@@ -1561,11 +1578,6 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
 
   .wd-fs-col-mid {
     align-self: start;
-  }
-
-  .wd-fs-row-flat,
-  .wd-fs-brow {
-    padding: 7px 9px;
   }
 
   /* Nodes size to their content instead of stretching to the tallest neighbour. */
@@ -1614,14 +1626,14 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding: var(--wd-node-pad) var(--wd-node-pad) 10px;
+  padding: 0 0 10px;
   border-radius: var(--wd-node-r);
   background: var(--tray);
   box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-node-line);
 }
 
 .wd-skel-node > .wd-skel-line {
-  margin-inline: 8px;
+  margin-inline: 12px;
 }
 
 .wd-skel-node[data-skel='urls'] {
@@ -1644,10 +1656,7 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
   display: flex;
   align-items: center;
   height: 36px;
-  padding: 0 10px;
-  border-radius: var(--wd-node-inner-r);
-  background: var(--bg);
-  box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-node-line);
+  padding: 0 12px;
 }
 
 .wd-skel-head > .wd-skel-line {
@@ -1823,14 +1832,6 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
     flex-wrap: wrap;
   }
 
-  .wd-wide-only {
-    display: none;
-  }
-
-  .wd-narrow-only {
-    display: inline;
-  }
-
   .wd-tap-target {
     min-height: 44px;
     min-width: 44px;
@@ -1889,7 +1890,8 @@ html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
     height: 44px;
   }
 
-  .wd-fs-root :is(.wd-fs-row-flat, .wd-fs-brow, .wd-fs-title, .wd-service-head) {
+  /* Map rows keep their 32 px: a list of 44 px rows spread the map too thin to read. */
+  .wd-fs-root :is(.wd-fs-title, .wd-service-head) {
     min-height: 44px;
   }
 
@@ -1918,7 +1920,7 @@ html[data-display='fullscreen'] {
   padding-left: var(--wd-safe-left);
 }
 
-.wd-fs-root > .wd-footer {
+.wd-fs-root {
   padding-bottom: var(--wd-safe-bottom);
 }
 
@@ -2090,11 +2092,11 @@ html[data-display='fullscreen'] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 4px;
+  padding: 0 6px;
 }
 
 .wd-fl-sub > .wd-sec-label {
-  padding: 0 4px;
+  padding: 0 6px;
 }
 
 .wd-fl[data-narrow] {
@@ -2116,29 +2118,17 @@ html[data-display='fullscreen'] {
 }
 
 /* Tightened flow: list-like row rhythm inside dashboard shells. */
-.wd-fl .wd-fs-body {
-  padding: 3px 4px 2px;
-  gap: 4px;
-}
-
-.wd-fl .wd-fs-list {
-  gap: 0;
-}
-
-.wd-fl .wd-fl-row {
-  min-height: 20px;
-  padding: 1px 5px;
-}
-
+/* The full map's 32 px rows, so the card and the map share one density. */
+.wd-fl .wd-fl-row,
 .wd-fl .wd-fl-brow {
-  min-height: 20px;
-  padding: 1px 5px;
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 6px;
 }
 
 .wd-fl .wd-fl-binds {
   display: grid;
   grid-template-columns: fit-content(40%) minmax(0, 1fr);
-  row-gap: 4px;
 }
 
 .wd-fl-btype {
@@ -2263,6 +2253,12 @@ html[data-display='fullscreen'] {
   border-radius: calc(var(--wd-card-r) - 1px) calc(var(--wd-card-r) - 1px) var(--wd-r-md)
     var(--wd-r-md);
   box-shadow: inset 0 -1px 0 var(--wd-frame-line);
+}
+
+/* With no action bar below (a host with neither fullscreen nor links), the layer is the card's bottom too. */
+.wd:not(.wd-fs-root) > :is(.wd-layer, .wd-receipt-body):only-child {
+  border-radius: calc(var(--wd-card-r) - 1px);
+  box-shadow: none;
 }
 
 .wd-fl-card > header.wd-footer + .wd-layer {

@@ -204,12 +204,6 @@ function WorkerDiagramApp() {
           throw new Error('Host declined message draft.')
         }
       },
-      async updateModelContext(text) {
-        if (!app.getHostCapabilities()?.updateModelContext) {
-          return
-        }
-        await app.updateModelContext({ content: [{ type: 'text', text }] })
-      },
       async requestDisplayMode(mode) {
         const res = await app.requestDisplayMode({ mode })
         setDisplayMode(applyDisplay(res.mode))

@@ -67,7 +67,9 @@ import {
 import type { CardEvent, CardKind, CardState, Sort } from './machines'
 import {
   canReadMore,
+  askFullscreenOnce,
   hostAbilities,
+  withoutFullscreen,
   readRows,
   readSlice,
   runViewRead,
@@ -111,6 +113,8 @@ export interface Env {
    * display switch, which keeps Studio: the copy is a clipboard write the user clicked, still waiting on its rows.
    */
   readonly lifetime: AbortSignal
+  /** The host refused fullscreen: from now on the card has no ⛶ and edits in place (`withoutFullscreen`). */
+  readonly fullscreenRefused: () => void
 }
 
 /** The rows the open card shows without a peek: the first page of what is held. */
@@ -121,15 +125,17 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
   const display = useDisplayMode()
   const [lifetime] = useState(() => new AbortController())
   useEffect(() => () => lifetime.abort(), [lifetime])
+  const [refused, setRefused] = useState(false)
   const env = useMemo<Env>(
     () => ({
       database: result.database,
       tables: new Set(result.tables.map((t) => t.toLowerCase())),
-      host: hostAbilities(app),
+      host: refused ? withoutFullscreen(hostAbilities(app)) : hostAbilities(app),
       app,
-      lifetime: lifetime.signal
+      lifetime: lifetime.signal,
+      fullscreenRefused: () => setRefused(true)
     }),
-    [result, app, lifetime]
+    [result, app, lifetime, refused]
   )
   // The answer card's machine and the console's history live here, above the display switch: a run or a send in
   // flight, and the console's runs, outlive going fullscreen and back.
@@ -501,7 +507,7 @@ function rerunContext(state: CardState): string {
   if (o.status === 'failed') {
     return `${head}\nD1 refused it: ${o.error}`
   }
-  return `${head}\nIt returned ${o.rowCount} rows (columns: ${o.columns.join(', ')}). First ${Math.min(o.rows.length, MODEL_ROWS)}: ${JSON.stringify(o.rows.slice(0, MODEL_ROWS))}`
+  return `${head}\nIt returned ${o.rowCount} ${o.rowCount === 1 ? 'row' : 'rows'} (columns: ${o.columns.join(', ')}). First ${Math.min(o.rows.length, MODEL_ROWS)}: ${JSON.stringify(o.rows.slice(0, MODEL_ROWS))}`
 }
 
 /** Reads what paging or a D1 sort asked for, `MAX_ROWS` at a time. Keyed on the read's id, like a run. */
@@ -566,9 +572,16 @@ const showLabel = (total: number) =>
 /** The most columns the inline table shows; the rest are fullscreen's (and every copy's). */
 const FIT_COLUMNS = 5
 
-/** Open the host's fullscreen: the console, with paging, sorting, the earlier queries and the editor. */
-const openFullscreen = (env: Env) =>
-  void env.app.requestDisplayMode({ mode: 'fullscreen' }).catch(() => undefined)
+/**
+ * Open the host's fullscreen: the console, with paging, sorting, the earlier queries and the editor. A host that
+ * refuses it (`enterFullscreen`) is remembered, and `orElse` does in the card what the tap asked for, so a tap never
+ * does nothing. A tap while an earlier one still waits for the host is ignored.
+ */
+const openFullscreen = (env: Env, orElse?: () => void) =>
+  askFullscreenOnce(env.app, () => {
+    env.fullscreenRefused()
+    orElse?.()
+  })
 
 /**
  * The answer card, inline: the title line, the SQL on its tray, a state line
@@ -608,13 +621,14 @@ function Card({
   const editElsewhere = state.editable && env.host.editInFullscreen
   const openEditor = (at: Focus) => {
     record('edit')
+    const inPlace = () => {
+      setFocus(at)
+      dispatch({ type: 'pane.open' })
+    }
     if (editElsewhere) {
-      return openFullscreen(env)
+      return openFullscreen(env, inPlace)
     }
-    setFocus(at)
-    if (state.pane === 'short') {
-      dispatch({ type: 'pane.toggle' })
-    }
+    inPlace()
   }
 
   const ranAny = state.found.kind !== 'agent'
@@ -697,7 +711,15 @@ function Card({
           focus={focus}
           reasonId={reasonId}
           onFold={() => setFocus(undefined)}
-          onEdit={editElsewhere ? () => openFullscreen(env) : undefined}
+          onEdit={
+            editElsewhere
+              ? () =>
+                  openFullscreen(env, () => {
+                    setFocus(undefined)
+                    dispatch({ type: 'pane.open' })
+                  })
+              : undefined
+          }
         />
         {!editorOpen &&
           (offerFix && fix && fixSql && outcome.status === 'failed' ? (

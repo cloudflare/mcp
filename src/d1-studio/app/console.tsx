@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import {
   ArrowClockwiseIcon,
   ArrowRightIcon,
+  CaretDownIcon,
   CaretRightIcon,
   ClockCounterClockwiseIcon,
   DatabaseIcon,
@@ -50,6 +51,8 @@ import {
 } from './machines'
 import type { CardEvent, CardState } from './machines'
 import { canReadMore, readRows, runRead, runViewRead } from './run'
+import { toggleFold } from './side-fold'
+import type { SideFold } from './side-fold'
 import { highlightSql } from './sql'
 import { hasIdentifier, quoteIdentifier, replaceIdentifier } from '../statement'
 import { markOf, verdictOf } from './verdict'
@@ -59,7 +62,8 @@ import { markOf, verdictOf } from './verdict'
  * when the host gives it the whole panel. On the left, the agent's queries in
  * order and the ones run here, then the database's tables; on the right,
  * Studio's editor over the result, 100 rows a page, and a foot with the
- * receipt, the pager and the copy trio. Everything runs through the same
+ * receipt, the pager and the copy trio. On a phone the history isn't shown
+ * and the tables fold into one button above the editor (`side-fold.ts`). Everything runs through the same
  * card machine as the inline card: reads with `d1_raw`, writes to the chat.
  */
 
@@ -211,6 +215,22 @@ export function Console({
   // oxlint-disable-next-line typescript/no-non-null-assertion -- The history always holds the agent's answer.
   const entry = entries[active] ?? entries.at(-1)!
 
+  const schema = useSchema(env)
+  // On a phone, whether the tables are unfolded above the editor; wider, the side is always shown and this is ignored.
+  const [fold, setFold] = useState<SideFold>('closed')
+  const tablesFoldRef = useRef<HTMLButtonElement>(null)
+  const ids = useId()
+  const histId = `${ids}-queries`
+  const schemaId = `${ids}-tables`
+  // Picking from an unfolded list folds it again, so the query or table it opened is in view, and focus goes back to
+  // the button that opened that list.
+  const folded = () => {
+    if (fold !== 'closed') {
+      setFold('closed')
+      tablesFoldRef.current?.focus({ preventScroll: true })
+    }
+  }
+
   const sideRef = useRef<HTMLElement>(null)
   const [sideMore, setSideMore] = useState(false)
   useLayoutEffect(() => {
@@ -252,6 +272,7 @@ export function Console({
       return
     }
     record('console_table')
+    folded()
     // Always quoted, so a keyword (`index`) or a leading digit (`2024_orders`) still reads.
     const sql = `SELECT * FROM ${quoteIdentifier(t)} LIMIT 100;`
     track({
@@ -287,18 +308,46 @@ export function Console({
         </span>
       </header>
       <div className="cx-body">
-        <aside className="cx-side" ref={sideRef} data-more={sideMore ? '' : undefined}>
+        <aside
+          className="cx-side"
+          ref={sideRef}
+          data-more={sideMore ? '' : undefined}
+          data-fold={fold}
+        >
+          <div className="cx-fold">
+            {env.host.run && (
+              <button
+                ref={tablesFoldRef}
+                type="button"
+                className="cx-foldbtn"
+                aria-expanded={fold === 'tables'}
+                aria-controls={schemaId}
+                aria-busy={!schema.tables || undefined}
+                onClick={() => setFold((f) => toggleFold(f, 'tables'))}
+              >
+                <span className="cx-foldtext">Tables</span>
+                {Array.isArray(schema.tables) ? (
+                  <span className="cx-labeln">{count(schema.tables.length + schema.more)}</span>
+                ) : !schema.tables ? (
+                  <span className="dq-spin" aria-hidden="true" />
+                ) : null}
+                <CaretDownIcon size={12} weight="bold" aria-hidden="true" />
+              </button>
+            )}
+          </div>
           <History
+            id={histId}
             entries={entries}
             active={active}
             open={(i) => {
               record('console_query')
+              folded()
               setActive(i)
             }}
             agentCount={agentCount}
             pending={pending}
           />
-          <Schema env={env} onPick={pick} />
+          <Schema id={schemaId} env={env} schema={schema} onPick={pick} />
         </aside>
         <Main
           key={entry.id}
@@ -431,8 +480,12 @@ function Main({
   }, [latest])
 
   const taRef = useRef<HTMLTextAreaElement>(null)
+  // The editor takes focus on opening, except on a touch screen: there focus brings up the keyboard, which takes half
+  // a phone's screen from the result before the user has asked to type (AX-219).
   useEffect(() => {
-    taRef.current?.focus({ preventScroll: true })
+    if (!window.matchMedia('(pointer: coarse)').matches) {
+      taRef.current?.focus({ preventScroll: true })
+    }
   }, [])
 
   const outcome = shownOutcome(state)
@@ -600,12 +653,14 @@ const countLine = (o: D1Outcome) =>
  * never reads like the step that fixed it.
  */
 function History({
+  id,
   entries,
   active,
   open,
   agentCount,
   pending
 }: {
+  id: string
   entries: ReadonlyArray<Entry>
   active: number
   open: (i: number) => void
@@ -654,7 +709,7 @@ function History({
     )
   }
   return (
-    <nav className="cx-sec cx-hist" aria-label="Queries">
+    <nav id={id} className="cx-sec cx-hist" aria-label="Queries">
       <p className="cx-label">
         <span>The agent’s queries</span>
         <span className="cx-labeln">{agentCount}</span>
@@ -702,12 +757,19 @@ function ErrWords({ text, token }: { text: string; token?: string }) {
   )
 }
 
-/** The database's tables (sqlite_master), each opening into its columns (pragma_table_info): one `d1_raw` read. */
-function Schema({ env, onPick }: { env: Env; onPick: (table: string) => void }) {
-  const [tables, setTables] = useState<ReadonlyArray<SchemaTable> | { error: string } | null>(null)
+/** The database's tables as the schema read found them: none yet while it reads, or why it failed. */
+interface SchemaRead {
+  readonly tables: ReadonlyArray<SchemaTable> | { error: string } | null
+  /** How many tables past the read's 200. */
+  readonly more: number
+  readonly readAgain: () => void
+}
+
+/** The schema read (sqlite_master, one `d1_raw` read), held in the console so its fold can count the tables. */
+function useSchema(env: Env): SchemaRead {
+  const [tables, setTables] = useState<SchemaRead['tables']>(null)
   const [reads, setReads] = useState(0)
   const [more, setMore] = useState(0)
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   useEffect(() => {
     if (!env.host.run) {
       return undefined
@@ -732,6 +794,23 @@ function Schema({ env, onPick }: { env: Env; onPick: (table: string) => void }) 
     return () => abort.abort()
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- Read on opening and on each Read again; the console's database doesn't change while it is open.
   }, [reads])
+  return { tables, more, readAgain: () => setReads((n) => n + 1) }
+}
+
+/** The database's tables, each opening into its columns (pragma_table_info). */
+function Schema({
+  id,
+  env,
+  schema,
+  onPick
+}: {
+  id: string
+  env: Env
+  schema: SchemaRead
+  onPick: (table: string) => void
+}) {
+  const { tables, more } = schema
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   if (!env.host.run) {
     return null
   }
@@ -746,7 +825,7 @@ function Schema({ env, onPick }: { env: Env; onPick: (table: string) => void }) 
   }
   const list = Array.isArray(tables) ? (tables as ReadonlyArray<SchemaTable>) : null
   return (
-    <div className="cx-sec cx-schema">
+    <div id={id} className="cx-sec cx-schema">
       <p className="cx-label">
         <span>Tables</span>
         {list ? (
@@ -759,11 +838,7 @@ function Schema({ env, onPick }: { env: Env; onPick: (table: string) => void }) 
           </span>
         ) : null}
         <span className="dq-grow" />
-        <IconButton
-          label="Read the tables again"
-          onClick={() => setReads((n) => n + 1)}
-          className="cx-mini"
-        >
+        <IconButton label="Read the tables again" onClick={schema.readAgain} className="cx-mini">
           <ArrowClockwiseIcon size={13} />
         </IconButton>
       </p>

@@ -251,6 +251,8 @@ export type CardEvent =
   /** Back from fullscreen: the SQL folds; the rows as they were, the draft and anything in flight stay. */
   | { readonly type: 'fold' }
   | { readonly type: 'pane.toggle' }
+  /** Open the editor if it is folded; opening it again changes nothing. */
+  | { readonly type: 'pane.open' }
   | { readonly type: 'draft.change'; readonly draft: string }
   /** Run the draft if it's a read, or hand it to the chat if it writes. */
   | { readonly type: 'submit' }
@@ -569,6 +571,8 @@ export function cardReducer(state: CardState, event: CardEvent): CardState {
       return state.pane === 'short' ? state : { ...state, pane: 'short' }
     case 'pane.toggle':
       return { ...state, pane: state.pane === 'short' ? 'full' : 'short' }
+    case 'pane.open':
+      return state.pane === 'full' ? state : { ...state, pane: 'full' }
     case 'draft.change':
       if (!state.editable || state.pane !== 'full') {
         return state
