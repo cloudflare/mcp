@@ -140,7 +140,7 @@ describe('lines', () => {
   })
 
   it("says on the card's band only what the card can't show", () => {
-    expect(bandCaption(answer([rec('A', ZONE, '192.0.2.1')]))).toBe('')
+    expect(bandCaption(answer([rec('A', ZONE, '192.0.2.1')]))).toBe('1 record')
     const partial = answer([rec('A', ZONE, '192.0.2.1')], { totalCount: 2000, complete: false })
     expect(bandCaption(partial)).toBe('First 1 of 2,000 records')
     const cnames = answer([rec('CNAME', `www.${ZONE}`, ZONE)], {

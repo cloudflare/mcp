@@ -48,10 +48,11 @@ import {
   toUnicode,
   txtStrings,
   typeCounts,
+  typesByCount,
   valueText,
   zoneMap
 } from './model'
-import type { MailGroup, MapBranch, MapName } from './model'
+import type { MailGroup, MapBranch, MapName, ProxyState } from './model'
 import {
   Breakable,
   Cloud,
@@ -275,6 +276,26 @@ function BranchRow({ node, last }: { node: MapBranch; last: boolean }) {
   )
 }
 
+function Legend({ names }: { names: Record<ProxyState, number> }) {
+  return (
+    <span className="dns-legend">
+      {names.on > 0 && (
+        <span>
+          <Cloud on size={16} />
+          {plural(names.on, 'name')} proxied
+        </span>
+      )}
+      {names.off > 0 && (
+        <span>
+          <Cloud on={false} size={16} />
+          {count(names.off)} DNS only
+        </span>
+      )}
+      {names.delegated > 0 && <span>{count(names.delegated)} delegated</span>}
+    </span>
+  )
+}
+
 /** The names map: the apex, then up to `cap` names under it, and the rest named in one last row. */
 function Names({
   result,
@@ -310,6 +331,7 @@ function Names({
       {!result.complete && (
         <div className="dns-sec-h">
           <b>Names</b>
+          {!result.counts && <Legend names={map.names} />}
         </div>
       )}
       <ul className="dns-map" aria-label={`Names in ${toUnicode(zone)} and where each points`}>
@@ -448,6 +470,47 @@ function Also({
   )
 }
 
+/** Proxied share bar. */
+const Share = ({ proxied, total }: { proxied: number; total: number }) => (
+  <span className="dns-bar" aria-hidden="true">
+    <i style={{ width: `${total ? (proxied / total) * 100 : 0}%` }} />
+  </span>
+)
+
+/** A large zone's proxied share, from Cloudflare's counts: every record, not just those held. */
+function ZoneLegend({ counts }: { counts: NonNullable<DnsRecordsResult['counts']> }) {
+  const total = Object.values(counts.byType).reduce((a, b) => a + b, 0)
+  return (
+    <span className="dns-legend">
+      <span>
+        <Cloud on size={16} />
+        {plural(counts.proxied, 'record')} proxied
+      </span>
+      <span>
+        <Cloud on={false} size={16} />
+        {count(total - counts.proxied)} DNS only
+      </span>
+      <Share proxied={counts.proxied} total={total} />
+    </span>
+  )
+}
+
+/** A large zone's records by type, from Cloudflare's counts. */
+function ZoneWide({ counts }: { counts: NonNullable<DnsRecordsResult['counts']> }) {
+  return (
+    <div className="dns-sec">
+      <div className="dns-types-all">
+        <b className="dns-label">Zone-wide</b>
+        {typesByCount(counts.byType).map(([type, n]) => (
+          <span key={type}>
+            <b>{type}</b> {count(n)}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function ZoneCard({
   result,
   width,
@@ -469,8 +532,19 @@ function ZoneCard({
   const rest = whole ? map.also : [...map.mail, ...map.also]
   return (
     <section className="dns-card">
-      <Head title={toUnicode(zone)} sub={isIdn(zone) ? `stored as ${zone}` : undefined} />
+      <Head
+        title={toUnicode(zone)}
+        sub={isIdn(zone) ? `stored as ${zone}` : undefined}
+        aside={
+          result.complete ? (
+            <Legend names={map.names} />
+          ) : (
+            result.counts && <ZoneLegend counts={result.counts} />
+          )
+        }
+      />
       <div className="dns-box">
+        {!result.complete && result.counts && <ZoneWide counts={result.counts} />}
         {hasNames && (
           <Names
             result={result}
@@ -852,18 +926,20 @@ function EmptyCard({
   const map = name && !name.apex
   // The title names the name looked up: the line says only what was read. A whole zone's sentence already says
   // it holds none, so its line says nothing ("0 records" under "No DNS records in this zone." is filler).
-  const line = map
-    ? '' // The name's row already says "no records".
-    : f.name
-      ? `No ${f.type ? `${f.type} ` : ''}records`
-      : Object.keys(f).length
-        ? coverageLine(result)
-        : ''
+  const line = f.name
+    ? `No ${f.type ? `${f.type} ` : ''}records`
+    : Object.keys(f).length
+      ? coverageLine(result)
+      : ''
   const head = <Head title={f.name ? toUnicode(f.name) : zoneU} />
-  // Only an empty zone needs a sentence (the title is the zone, so it isn't named again): a name's or filter's title
-  // and line already say what was looked up, and the Search button is the way on.
-  const para = !f.name && !Object.keys(f).length && (
-    <p className="dns-para">No DNS records in this zone.</p>
+  // A filter's title and line already say what was read, and the Search button is the way on: no sentence.
+  const para = (f.name || !Object.keys(f).length) && (
+    <p className="dns-para">
+      {f.name
+        ? `Only this exact name was looked up; other names in ${zoneU} weren’t part of this read.`
+        : // The title is the zone: the sentence doesn't name it again.
+          'No DNS records in this zone.'}
+    </p>
   )
   return (
     <section className="dns-card">
@@ -883,6 +959,7 @@ function EmptyCard({
                 <span className="dns-gap">{f.type ? `no ${f.type} records` : 'no records'}</span>
               </li>
             </ul>
+            {para}
           </div>
         </>
       ) : (

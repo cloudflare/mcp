@@ -64,6 +64,7 @@ import {
 import type { Query } from './model'
 import {
   Breakable,
+  Cloud,
   Content,
   copyLater,
   copyStatus,
@@ -691,7 +692,16 @@ export function Workspace({
       ? picked?.id
       : rows[0]?.id
 
-  // Head: the mail roles, when they are known.
+  // Head: the zone's proxied share and mail slots, when they are known.
+  const counts = isWholeZone(result)
+    ? {
+        byType: typeCounts(result.records),
+        proxied: result.records.filter((r) => r.proxied).length
+      }
+    : !result.filter.mail && !result.complete
+      ? result.counts
+      : undefined
+  const zoneTotal = counts ? Object.values(counts.byType).reduce((a, b) => a + b, 0) : 0
   const mailKnown = (isWholeZone(result) || result.filter.mail) && !result.stopped
 
   // Type chips: the types the zone holds (or this answer, when that's all that is known), counted where the count is true.
@@ -805,8 +815,20 @@ export function Workspace({
             {facts}
           </span>
         </span>
-        {mailKnown && (
+        {((counts && zoneTotal > 0) || mailKnown) && (
           <span className="dns-glance dns-sub">
+            {counts && zoneTotal > 0 && (
+              <span className="dns-legend">
+                <span>
+                  <Cloud on size={16} />
+                  {/* The pager says the total. */}
+                  {count(counts.proxied)} proxied
+                </span>
+                <span className="dns-bar" aria-hidden="true">
+                  <i style={{ width: `${(counts.proxied / zoneTotal) * 100}%` }} />
+                </span>
+              </span>
+            )}
             {mailKnown && (
               <span className="dns-chips-mail">
                 <span className="sr-only">Mail: </span>
@@ -1064,9 +1086,12 @@ export function Workspace({
               ? `${zoneU} has no DNS records.`
               : 'No DNS records here.'}
         </h3>
-        {/* Only a search that didn't cover the zone says what it covered. */}
-        {searched.length > 0 && plan !== 'server' && !isWholeZone(result) && (
-          <p>Only the records in this answer were searched.</p>
+        {searched.length > 0 && (
+          <p>
+            {plan === 'server' || isWholeZone(result)
+              ? `Every record in ${zoneU} was searched.`
+              : 'Only the records in this answer were searched.'}
+          </p>
         )}
         {/* An empty zone, as its card shows it; a search that matches nothing gets no drawing. */}
         {isWholeZone(result) && !result.records.length && <EmptyArt />}
