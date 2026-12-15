@@ -1,0 +1,43 @@
+{
+  "tool": "execute",
+  "arguments": {
+    "code": "async () => (await cloudflare.request({ method: \"GET\", path: \"/accounts/023e105f4ecef8ad9ca31a8372d0c353/workers/scripts\" })).result.map((s) => s.id)"
+  },
+  "http": [
+    {
+      "method": "GET",
+      "url": "https://api.cloudflare.com/client/v4/accounts/023e105f4ecef8ad9ca31a8372d0c353/workers/scripts",
+      "status": 403,
+      "body": {
+        "success": false,
+        "errors": [
+          {
+            "code": 10000,
+            "message": "Authentication error"
+          }
+        ],
+        "messages": [],
+        "result": null
+      }
+    }
+  ],
+  "expected": {
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "Error: Cloudflare API error: GET /accounts/023e105f4ecef8ad9ca31a8372d0c353/workers/scripts returned HTTP 403.\n\n{\n  \"success\": false,\n  \"errors\": [\n    {\n      \"code\": 10000,\n      \"message\": \"Authentication error\"\n    }\n  ],\n  \"messages\": [],\n  \"result\": null\n}\n\nThis endpoint needs one of these permissions: Workers Tail Read (`workers-tail.read`), Workers Scripts Write (`workers-scripts.write`), Workers Scripts Read (`workers-scripts.read`), Workers Admin (`workers-scripts.admin`), Workers Editor (`workers-scripts.edit`), Workers Content Read-Only (`workers-scripts.content_read`), Workers Metadata Read-Only (`workers-scripts.metadata_read`), Individual Workers Admin and 3 more. Add one to the token."
+        }
+      ],
+      "isError": true,
+      "resultType": "complete"
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "url": "https://api.cloudflare.com/client/v4/accounts/023e105f4ecef8ad9ca31a8372d0c353/workers/scripts",
+        "handled": true
+      }
+    ]
+  }
+}
