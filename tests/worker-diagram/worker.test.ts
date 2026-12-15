@@ -305,8 +305,12 @@ describe.each([DIRECT_URL, MCP_URL])('Worker diagram integration at %s', (url) =
       'whoami',
       ...MCP_APP_TOOLS.map((tool) => tool.name)
     ])
-    // Every App on main, in registry order: the diagram and D1 Studio.
-    expect(MCP_APP_TOOLS.map((tool) => tool.name)).toEqual(['workers_diagram', 'd1_studio'])
-    expect(names).toEqual(expect.arrayContaining(['workers_diagram', 'd1_studio']))
+    // Every App on main, in registry order: the diagram, D1 Studio and DNS records.
+    expect(MCP_APP_TOOLS.map((tool) => tool.name)).toEqual([
+      'workers_diagram',
+      'd1_studio',
+      'dns_records'
+    ])
+    expect(names).toEqual(expect.arrayContaining(['workers_diagram', 'd1_studio', 'dns_records']))
   })
 })
