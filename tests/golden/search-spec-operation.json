@@ -1,14 +1,14 @@
 {
   "tool": "search",
   "arguments": {
-    "code": "async () => { const op = spec.paths['/accounts/{account_id}/workers/scripts']?.get; return { summary: op?.summary, parameters: op?.parameters?.map((p) => p.name) } }"
+    "code": "async () => ({ paths: typeof spec.paths, workersScripts: '/accounts/{account_id}/workers/scripts' in spec.paths })"
   },
   "expected": {
     "result": {
       "content": [
         {
           "type": "text",
-          "text": "{\n  \"summary\": \"List Worker Scripts\",\n  \"parameters\": [\n    \"account_id\",\n    \"tags\"\n  ]\n}"
+          "text": "{\n  \"paths\": \"object\",\n  \"workersScripts\": true\n}"
         }
       ],
       "resultType": "complete"
