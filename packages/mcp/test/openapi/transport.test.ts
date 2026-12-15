@@ -2,8 +2,9 @@
 import { once } from 'node:events'
 import { createServer as createHttpServer } from 'node:http'
 import type { Server as HttpServer } from 'node:http'
+import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createContext, createContextKey } from '../../src/index.js'
+import { ToolError, createContext, createContextKey } from '../../src/index.js'
 import { BASE_URL, PROTOCOL_ERAS, base64, doc, errorOf, jsonOf, openApi } from './harness.js'
 
 function portOf(server: HttpServer): number {
@@ -75,6 +76,28 @@ describe('custom fetch option', () => {
       expect(statuses.at(-1)).toBe(401)
     }
   )
+
+  it('preserves a ToolError or ProtocolError thrown by fetch without wrapping it', async () => {
+    const { mcp: toolErrMcp } = await openApi(TRANSPORT_DOC, {
+      fetch: () => {
+        throw new ToolError('scope required', {
+          _meta: { 'mcp/www_authenticate': ['Bearer error="insufficient_scope"'] }
+        })
+      }
+    })
+    expect(await toolErrMcp.client.callTool({ name: 'getMe', arguments: {} })).toMatchObject({
+      content: [{ type: 'text', text: 'scope required' }],
+      isError: true,
+      _meta: { 'mcp/www_authenticate': ['Bearer error="insufficient_scope"'] }
+    })
+
+    const { mcp: protoErrMcp } = await openApi(TRANSPORT_DOC, {
+      fetch: () => {
+        throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'bad request')
+      }
+    })
+    await expect(protoErrMcp.call('getMe')).rejects.toThrow('bad request')
+  })
 
   it('formats fetch rejections as error results naming the method and URL', async () => {
     const { mcp: errMcp } = await openApi(TRANSPORT_DOC, {

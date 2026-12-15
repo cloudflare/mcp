@@ -30,12 +30,41 @@ export interface Tool<
   readonly outputSchema?: Output
   /**
    * Runs the tool with validated arguments. If it throws an error, the model
-   * gets an error result with the error's message.
+   * gets an error result with the error's message. Throw a {@link ToolError}
+   * to return a full error result with `_meta` or custom `content`.
    *
    * MCP allows `401` and `403` responses to challenge for credentials. To support these use cases
    * and potentially more, call can throw a `Response`. The `Response` will be sent to the client as-is.
    */
   handle(args: Infer<Input>, context: HandleContext): CallToolResult | Promise<CallToolResult>
+}
+
+/** Options for {@link ToolError}. */
+export interface ToolErrorOptions {
+  /** Error content blocks. Defaults to one text block containing the error message. */
+  readonly content?: CallToolResult['content']
+  /** Metadata included on the returned `CallToolResult`. */
+  readonly _meta?: CallToolResult['_meta']
+  /** Original error cause. */
+  readonly cause?: unknown
+}
+
+/**
+ * Error thrown from a tool or `fromOpenApi`'s `fetch` to return a `CallToolResult`
+ * with `isError: true`, keeping `_meta` and custom `content`.
+ */
+export class ToolError extends Error {
+  readonly result: CallToolResult
+
+  constructor(message: string, options: ToolErrorOptions = {}) {
+    super(message, options.cause !== undefined ? { cause: options.cause } : undefined)
+    this.name = 'ToolError'
+    this.result = {
+      content: options.content ?? [{ type: 'text', text: message }],
+      isError: true,
+      ...(options._meta !== undefined && { _meta: options._meta })
+    }
+  }
 }
 
 /**
