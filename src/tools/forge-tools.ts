@@ -433,6 +433,10 @@ async function callForgeTool(
   if (bodyAsStructuredContent && isObject) {
     return { ...toolResult, structuredContent: result }
   }
+  // A text body (a BIND zone file) as `{ text }`, the object structuredContent must be, for the same reason.
+  if (bodyAsStructuredContent && body.kind === 'text') {
+    return { ...toolResult, structuredContent: { text: body.text } }
+  }
   // Binary is returned as MCP's own content for it, whole: cutting it would corrupt it.
   if (body.kind === 'binary') {
     return { content: [binaryContent(body, plan.url)] }
