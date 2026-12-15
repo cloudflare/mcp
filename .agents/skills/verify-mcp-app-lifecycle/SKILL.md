@@ -21,7 +21,7 @@ INVARIANTs in `model/AppLifecycle.tla`:
 | `NoTryAgainThatCantHelp`   | On an error, Try again appears only when another try can change it (not a refusal) | A button that gives the same refusal again, and a user who keeps pressing it                        |
 | `NoTryAgainAfterCancelWhenOff` | An App that set `retryCancelled: false` never shows Try again on its cancelled view | A call the App shouldn't start again from the card, started again                                  |
 
-Configs: `model/Spec.cfg` assumes what the ext-apps docs say (`ontoolinput`: "sent after a tool call begins and before the tool result is available"). `model/NoInput.cfg` drops that assumption, for a host that sends the result without the input. Both leave `AppGatesRetry` off: every error is retryable, mount's own assumption. `model/Gated.cfg` and `model/NoInput-Gated.cfg` are the same with `AppGatesRetry` on, for an App whose `renderError` hides Try again on an error another try can't change (D1 on a lasting error, such as a missing database or a refused write): each new error is then retryable or not (`retryable`), and `retryShown` needs it. `RetryCancelled` is mount's `retryCancelled` (default true: the cancelled view offers Try again too); every config above sets it, and `model/NoCancelRetry.cfg` is Spec with it off. 
+Configs: `model/Spec.cfg` assumes what the ext-apps docs say (`ontoolinput`: "sent after a tool call begins and before the tool result is available"). `model/NoInput.cfg` drops that assumption, for a host that sends the result without the input. Both leave `AppGatesRetry` off: every error is retryable, mount's own assumption. `model/Gated.cfg` and `model/NoInput-Gated.cfg` are the same with `AppGatesRetry` on, for an App whose `renderError` hides Try again on an error another try can't change (D1 on a lasting error, such as a missing database or a refused write): each new error is then retryable or not (`retryable`), and `retryShown` needs it. `RetryCancelled` is mount's `retryCancelled` (default true: the cancelled view offers Try again too); every config above sets it, and `model/NoCancelRetry.cfg` is Spec with it off.
 
 ## Run it
 
@@ -72,7 +72,7 @@ Every rule holds under all five configs, and each of the 12 mutants is caught (N
 **Sync commit: `daa831f7`** (the view checks moved from the deleted usage alert view to D1 Studio's). Check for drift with:
 
 ```sh
-git diff --stat 1b7efe6d -- src/mcp-apps/app-shell/mount.tsx src/d1-studio/app/d1-studio-app.tsx
+git diff --stat daa831f7 -- src/mcp-apps/app-shell/mount.tsx src/d1-studio/app/d1-studio-app.tsx
 ```
 
 Move the sync commit forward only after you've read those changes, confirmed that the model still describes them (or changed it), and `check.sh` passes.
