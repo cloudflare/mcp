@@ -74,6 +74,7 @@ import {
 } from './parts'
 import type { Host, WorkspaceState } from './parts'
 import { showing } from './view-tool'
+import { useDnsControl } from './controls'
 
 /** The most record types shown as chips, by layout; more get the type select, and so do chips that don't fit on one
     line (two on a phone) of the toolbar. */
@@ -198,6 +199,7 @@ const proxyOf = (r: DnsRecord) =>
 
 /** A record whole: copy, the value, and every fact Cloudflare gives. */
 function Detail({ record, zone }: { record: DnsRecord; zone: string }) {
+  const recordControl = useDnsControl()
   const [status, setStatus] = useState<{ ok: boolean; text: string }>()
   const valueRef = useRef<HTMLPreElement>(null)
   const copy = async (what: 'value' | 'name') => {
@@ -245,7 +247,10 @@ function Detail({ record, zone }: { record: DnsRecord; zone: string }) {
           className="dns-k"
           icon={CopyIcon}
           data-copy
-          onClick={() => void copy('value')}
+          onClick={() => {
+            recordControl('copy_value')
+            void copy('value')
+          }}
         >
           Copy value
         </Button>
@@ -253,7 +258,10 @@ function Detail({ record, zone }: { record: DnsRecord; zone: string }) {
           variant="secondary"
           className="dns-k"
           icon={CopyIcon}
-          onClick={() => void copy('name')}
+          onClick={() => {
+            recordControl('copy_name')
+            void copy('name')
+          }}
         >
           Copy name
         </Button>
@@ -358,6 +366,7 @@ function CopyButtons({
   compact: boolean
   onNote: (note: CopyNote) => void
 }) {
+  const recordControl = useDnsControl()
   const scope = isViewFiltered(q)
     ? `the ${plural(total, 'record')} in this view`
     : `all ${plural(total, 'record')}`
@@ -399,7 +408,10 @@ function CopyButtons({
           className="dns-k"
           icon={compact ? undefined : CopyIcon}
           aria-label={`Copy ${scope} as a zone file`}
-          onClick={() => void copyZoneFile()}
+          onClick={() => {
+            recordControl('copy_zone_file')
+            void copyZoneFile()
+          }}
         >
           Zone file
         </Button>
@@ -410,7 +422,10 @@ function CopyButtons({
         className="dns-k"
         icon={compact || zoneFile ? undefined : CopyIcon}
         aria-label={`Copy ${heldScope} as CSV`}
-        onClick={() => void copyCsv()}
+        onClick={() => {
+          recordControl('copy_csv')
+          void copyCsv()
+        }}
       >
         CSV
       </Button>
@@ -431,6 +446,7 @@ export function Workspace({
   setState: Dispatch<SetStateAction<WorkspaceState>>
   width: number
 }) {
+  const recordControl = useDnsControl()
   const zone = result.zone.name
   const zoneU = toUnicode(zone)
   const layout = workspaceLayout(width)
@@ -594,6 +610,7 @@ export function Workspace({
 
   /** Close the inspector under a medium table, back to the record's row. */
   const unpick = () => {
+    recordControl('close_record')
     setState((s) => ({ ...s, picked: undefined }))
     requestAnimationFrame(() => focusRow(picked?.id))
   }
@@ -613,12 +630,14 @@ export function Workspace({
   }, [sheet])
 
   const closeSheet = () => {
+    recordControl('close_record')
     setSheet(false)
     requestAnimationFrame(() => focusRow(picked?.id))
   }
   // From the keyboard, focus lands on Copy value. A tap focuses the sheet itself: Kumo's Button rings any focus, so
   // Copy value would look already pressed on a phone.
   const activate = (r: DnsRecord, by: 'keyboard' | 'pointer') => {
+    recordControl('inspect')
     pick(r)
     setFocusId(r.id)
     const target = by === 'keyboard' ? ' [data-copy]' : ''
@@ -748,12 +767,14 @@ export function Workspace({
     if (n === page) {
       return
     }
+    recordControl('page')
     land.current = undefined
     setTouched(true)
     setState((s) => ({ ...s, query: { ...s.query, page: n } }))
     bodyRef.current?.scrollTo({ top: 0 })
   }
-  const sortBy = (key: Query['order']) =>
+  const sortBy = (key: Query['order']) => {
+    recordControl('sort')
     setQuery(
       q.order !== key
         ? { order: key, direction: 'asc' }
@@ -761,6 +782,7 @@ export function Workspace({
           ? { direction: 'desc' }
           : { order: '', direction: 'asc' }
     )
+  }
 
   const facts = countLine(result, plan)
   const head = (
@@ -829,10 +851,17 @@ export function Workspace({
             aria-label="Search DNS records by name or content"
             aria-keyshortcuts="/"
             value={q.search}
-            onChange={(e) => setQuery({ search: e.target.value })}
+            onChange={(e) => {
+              // A search starts with its first character; each one after it is the same search.
+              if (!q.search && e.target.value) {
+                recordControl('search')
+              }
+              setQuery({ search: e.target.value })
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Escape' && q.search) {
                 e.preventDefault()
+                recordControl('clear_search')
                 setQuery({ search: '' })
               } else if (e.key === 'ArrowDown' && rows[0]) {
                 e.preventDefault()
@@ -850,6 +879,7 @@ export function Workspace({
                 aria-label="Clear search"
                 icon={<XIcon size={14} aria-hidden="true" />}
                 onClick={() => {
+                  recordControl('clear_search')
                   setQuery({ search: '' })
                   searchRef.current?.focus()
                 }}
@@ -866,6 +896,7 @@ export function Workspace({
               onChange={(e) => {
                 // As the chips: a type keeps the mail filter, All types clears it.
                 const t = e.target.value
+                recordControl('type')
                 setQuery(t === MAIL_TYPES ? { type: '' } : { type: t, mail: t ? q.mail : false })
               }}
             >
@@ -889,7 +920,10 @@ export function Workspace({
             variant="segmented"
             listClassName="dns-seg-list"
             value={q.proxied === undefined ? 'any' : q.proxied ? 'on' : 'off'}
-            onValueChange={(v) => setQuery({ proxied: v === 'any' ? undefined : v === 'on' })}
+            onValueChange={(v) => {
+              recordControl('proxy')
+              setQuery({ proxied: v === 'any' ? undefined : v === 'on' })
+            }}
             tabs={[
               { value: 'any', label: 'Any' },
               { value: 'on', label: <Proxy state="on" /> },
@@ -912,7 +946,10 @@ export function Workspace({
                   aria-pressed={pressed}
                   onKeyDown={moveAlongChips}
                   data-zero={(n === 0 && !pressed) || undefined}
-                  onClick={() => setQuery({ type: t, mail: t ? q.mail : false })}
+                  onClick={() => {
+                    recordControl('type')
+                    setQuery({ type: t, mail: t ? q.mail : false })
+                  }}
                 >
                   {t || 'All types'}
                   {n !== undefined && <span className="dns-c">{count(n)}</span>}
@@ -929,7 +966,10 @@ export function Workspace({
             <button
               type="button"
               aria-label="Remove the name filter and read the whole zone"
-              onClick={() => setQuery({ name: '' })}
+              onClick={() => {
+                recordControl('remove_filter')
+                setQuery({ name: '' })
+              }}
             >
               <XIcon size={12} aria-hidden="true" />
             </button>
@@ -943,7 +983,10 @@ export function Workspace({
             <button
               type="button"
               aria-label="Remove the mail filter and read the whole zone"
-              onClick={() => setQuery({ mail: false })}
+              onClick={() => {
+                recordControl('remove_filter')
+                setQuery({ mail: false })
+              }}
             >
               <XIcon size={12} aria-hidden="true" />
             </button>
@@ -1009,7 +1052,14 @@ export function Workspace({
         <h3>Couldn’t read from Cloudflare</h3>
         <p>{data.text}</p>
         <p>Nothing below is from this read.</p>
-        <Button variant="secondary" className="dns-k" onClick={() => setAttempt((n) => n + 1)}>
+        <Button
+          variant="secondary"
+          className="dns-k"
+          onClick={() => {
+            recordControl('reread')
+            setAttempt((n) => n + 1)
+          }}
+        >
           Try again
         </Button>
       </div>
@@ -1042,6 +1092,7 @@ export function Workspace({
             className="dns-k"
             icon={XIcon}
             onClick={() => {
+              recordControl('clear_filters')
               setQuery({ search: f.search ?? '', type: f.type ?? '', proxied: f.proxied })
               searchRef.current?.focus()
             }}
@@ -1055,7 +1106,10 @@ export function Workspace({
               variant="secondary"
               className="dns-k"
               icon={MagnifyingGlassIcon}
-              onClick={() => setQuery({ mail: false, name: '', search: label || q.search })}
+              onClick={() => {
+                recordControl('search_all')
+                setQuery({ mail: false, name: '', search: label || q.search })
+              }}
             >
               Search all of {zoneU}
             </Button>
@@ -1105,6 +1159,7 @@ export function Workspace({
               tabIndex={r.id === tabId ? 0 : -1}
               aria-selected={picked?.id === r.id}
               onClick={() => {
+                recordControl('inspect')
                 setFocusId(r.id)
                 pick(r)
               }}

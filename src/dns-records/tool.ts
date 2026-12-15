@@ -19,6 +19,7 @@ import type { DnsRecordsResult } from './contract'
 import { viewReadRefusal } from './guard'
 import { countsOf, fullRecordName, lookupZone, readMail, readRecords, readZoneCounts } from './read'
 import { modelText, textResult } from './text'
+import { DNS_RECORDS_CONTROLS } from './usage-controls'
 
 /** A read error as the call's tool error: Cloudflare's explained refusal with its step-up, or why it can't be read. */
 function readFailure(error: unknown, signal: AbortSignal): AppOutcome<DnsRecordsResult> {
@@ -48,6 +49,7 @@ export const dnsRecordsApp = defineMcpApp({
     (tool) => tool.name === DNS_RECORDS_LIST_TOOL || tool.name === DNS_RECORDS_EXPORT_TOOL
   ),
   appToolCallRefusal: viewReadRefusal,
+  controls: DNS_RECORDS_CONTROLS,
   modelText,
   textResult,
   async run(input, context, signal) {
