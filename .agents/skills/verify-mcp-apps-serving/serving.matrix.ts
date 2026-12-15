@@ -10,9 +10,8 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MCP_APP_MIME } from '../../../src/mcp-apps/define'
 import { MCP_APP_GENERATED_TOOLS, MCP_APPS } from '../../../src/mcp-apps/registry'
-import { createSetting } from '../../../src/threshold-alert/create'
-import type { CallTool } from '../../../src/threshold-alert/create'
-import { WORKERS_REQUESTS_MONITOR } from '../../../src/threshold-alert/presets'
+import { D1_RUN_TOOL } from '../../../src/d1-studio/tool'
+import { NOT_SENT_META } from '../../../src/tools/tool-error'
 import { API_BASE, cfSuccess, mockIdentityProbe } from '../../../tests/helpers/cloudflare-api'
 import { clearKv } from '../../../tests/helpers/kv'
 import { MCP_HOST, MCP_URL, MODERN_MCP_VERSION } from '../../../tests/helpers/mcp'
@@ -20,6 +19,7 @@ import { server } from '../../../tests/setup/msw'
 
 const TOKEN = 'serving-matrix-token'
 const ACCOUNT = '023e105f4ecef8ad9ca31a8372d0c353'
+const DATABASE = 'f'.repeat(32)
 
 /** How a client says it renders MCP Apps, and whether that counts as declaring them. */
 const CLIENTS = {
@@ -107,41 +107,32 @@ async function send(
   return JSON.parse(data) as Rpc
 }
 
-/** The view's write through the host, as ext-apps' callServerTool behaves: a JSON-RPC error rejects. */
-const viaHost =
-  (url: string, client: Client): CallTool =>
-  async (call) => {
-    const r = await send(url, client, 'tools/call', call)
-    if (r.error) {
-      throw new Error(`MCP error ${r.error.code}: ${r.error.message}`)
-    }
-    return r.result
-  }
-
 /**
  * Rules known to break, by id. A cell for one runs as `it.fails`: it passes
  * while the code still breaks the rule, and fails once it's fixed, so the
- * finding is removed here on purpose. None today: S5 (the write guard's
- * refusal read as "may have been created") was fixed by marking every
- * not-sent tool error with NOT_SENT_META.
+ * finding is removed here on purpose. None today.
  */
 const FINDINGS = new Set<string>()
 
-/** Record what reaches Cloudflare's create endpoint. */
+/** Record the SQL that reaches D1's `/raw`. */
 function capture(): Array<unknown> {
   const sent: Array<unknown> = []
   server.use(
-    http.post(`${API_BASE}/accounts/${ACCOUNT}/alerting/v3/policies`, async ({ request }) => {
+    http.post(`${API_BASE}/accounts/${ACCOUNT}/d1/database/${DATABASE}/raw`, async ({ request }) => {
       sent.push(await request.json())
-      return HttpResponse.json(cfSuccess({ id: 'e'.repeat(32) }))
+      return HttpResponse.json(cfSuccess([{ results: { columns: ['1'], rows: [[1]] }, success: true }]))
     })
   )
   return sent
 }
 
+/** D1 Studio's own re-run, as its view calls it (`runRead`), with `sql`. */
+const viewRead = (sql: string) => ({
+  name: D1_RUN_TOOL,
+  arguments: { path: { account_id: ACCOUNT, database_id: DATABASE }, body: { sql } }
+})
+
 const appWrites = MCP_APP_GENERATED_TOOLS.map((t) => t.name)
-const cardBody = WORKERS_REQUESTS_MONITOR.policy(ACCOUNT, 1_000_000, 'me@example.com', 'alert')
-const foreignBody = { ...cardBody, name: 'Anything at all' }
 
 beforeEach(() => {
   mockIdentityProbe({ accounts: [{ id: ACCOUNT, name: 'Matrix Co' }] })
@@ -190,38 +181,32 @@ for (const [mode, url] of Object.entries(MODES)) {
         }
       })
 
-      it(`S4 the card's Create is ${codemode && !declared ? 'handed off (unavailable), never sent' : 'sent'}`, async () => {
+      it(`S4 a view's own read is ${codemode && !declared ? 'not served, and never sent' : 'sent'}`, async () => {
         const sent = capture()
-        const card = await createSetting(
-          viaHost(url, client),
-          WORKERS_REQUESTS_MONITOR.target,
-          ACCOUNT,
-          cardBody
-        )
-        // Not "unknown" when undeclared: the card would say the alert may have been created.
-        expect(card).toEqual(
-          codemode && !declared
-            ? { status: 'unavailable' }
-            : { status: 'done', ref: { id: 'e'.repeat(32) } }
-        )
-        expect(sent).toEqual(codemode && !declared ? [] : [cardBody])
+        const r = await send(url, client, 'tools/call', viewRead('SELECT 1'))
+        if (codemode && !declared) {
+          // Code Mode registers no view tools for this client: an unknown tool, never a request.
+          expect(r.error ?? r.result?.isError, JSON.stringify(r)).toBeTruthy()
+          expect(sent).toEqual([])
+        } else {
+          expect(r.result?.isError, JSON.stringify(r)).toBeFalsy()
+          expect(sent).toEqual([{ sql: 'SELECT 1' }])
+        }
       })
 
-      // S5: a body no card builds. Code Mode never sends it; the direct tools are unguarded and send it.
+      // S5: a call the view never makes (a write). Code Mode never sends it; the direct tools are unguarded and send it.
       const guarded = codemode && declared
       const s5 = FINDINGS.has('S5') && guarded ? it.fails : it
       s5(
-        `S5 another body is ${codemode ? 'never sent' : 'sent (direct tools are unguarded)'}${guarded ? ', and the card reads the refusal as refused' : ''}${guarded && FINDINGS.has('S5') ? ' [known finding]' : ''}`,
+        `S5 a write through the view's tool is ${codemode ? 'never sent' : 'sent (direct tools are unguarded)'}${guarded ? ', refused as not sent' : ''}${guarded && FINDINGS.has('S5') ? ' [known finding]' : ''}`,
         async () => {
           const sent = capture()
-          const foreign = await createSetting(
-            viaHost(url, client),
-            WORKERS_REQUESTS_MONITOR.target,
-            ACCOUNT,
-            foreignBody
-          )
-          expect(sent).toEqual(codemode ? [] : [foreignBody])
-          expect(foreign.status).toBe(!codemode ? 'done' : declared ? 'refused' : 'unavailable')
+          const r = await send(url, client, 'tools/call', viewRead('DELETE FROM users'))
+          expect(sent).toEqual(codemode ? [] : [{ sql: 'DELETE FROM users' }])
+          if (guarded) {
+            expect(r.result?.isError, JSON.stringify(r)).toBe(true)
+            expect(r.result?._meta?.[NOT_SENT_META], JSON.stringify(r)).toBe(true)
+          }
         }
       )
     })
