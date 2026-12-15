@@ -435,7 +435,7 @@ export class User implements OAuthClientProvider {
   }
 
   async #callOnce(client: Client, name: string, args: JsonObject): Promise<CallToolResult> {
-    // The modern era adds the server's identity to each result, which says nothing about the tool.
+    // The 2026-07-28 revision adds the server's identity to each result, which says nothing about the tool.
     const { _meta: _identity, ...result } = await client.callTool({
       name,
       arguments: args

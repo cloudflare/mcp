@@ -143,7 +143,7 @@ export function unpackGrantProps<Props = unknown>(value: unknown): UnpackedGrant
 
 /**
  * Removes characters disallowed in OAuth `error_description` values
- * (RFC 6749 §5.2 `NQCHAR` and RFC 6750 §3: printable ASCII 0x20-0x7E excluding `"` and `\`).
+ * (RFC 6749 §5.2 `NQSCHAR` and RFC 6750 §3: printable ASCII 0x20-0x7E excluding `"` and `\`).
  *
  * Example: `'Bad "scope"\n\\path'` becomes `'Bad scopepath'`.
  */
