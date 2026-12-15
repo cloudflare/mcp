@@ -91,6 +91,12 @@ export interface MountOptions<Output extends z.ZodType> {
    */
   readonly displayModes?: ReadonlyArray<McpUiDisplayMode>
   /**
+   * Registers the tools the view offers the host's model (`app.registerTool`), before it connects, so
+   * `ui/initialize` declares them. Claude calls them to read what the view shows, for a remote connector
+   * only; a host that doesn't call view tools ignores them.
+   */
+  readonly viewTools?: (app: App) => void
+  /**
    * The view's height to report to the host, in px. Defaults to the SDK's
    * (the document at `max-content`). An App whose view stretches to fill a
    * frame taller than itself reports its natural height instead, or the
@@ -209,6 +215,7 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
     { autoResize: !options.measure }
   )
   const mounted: MountedApp = { app }
+  options.viewTools?.(app)
   // Anonymous usage events: off unless the HTML's tag or a tool result turns them on. Recorded from the host calls the view makes
   // and from what mount draws; recording never throws, waits or redraws.
   const events = pageUsageEvents(app, () => toolName())
