@@ -5,7 +5,9 @@ import { WorkerDiagramSchema } from '../../src/worker-diagram/contract'
 import {
   buildCompactModel,
   coverageTone,
-  formatBadgeCount
+  formatBadgeCount,
+  formatDeployedOn,
+  inputGroupsToDraw
 } from '../../src/worker-diagram/app/model'
 import { ScopeChallenge } from '../../src/scope-challenge'
 import { server } from '../setup/msw'
@@ -105,10 +107,144 @@ describe('the view model of a gradual deployment', () => {
 
     const auth = bindings.items.filter((item) => item.bindingName === 'AUTH')
     expect(auth).toHaveLength(1)
-    expect(auth[0]?.qualifiers.some((q) => q.includes('% · version'))).toBe(false)
+    expect(auth[0]?.qualifiers.some((q) => q.label === 'Version')).toBe(false)
     const assets = bindings.items.filter((item) => item.bindingName === 'ASSETS')
     expect(assets).toHaveLength(1)
-    expect(assets[0]?.qualifiers).toContain('10% · version 20000000')
+    expect(assets[0]?.qualifiers).toContainEqual({ label: 'Version', value: '20000000 · 10%' })
+  })
+
+  it('splits traffic across versions, so the card keeps its split bar', async () => {
+    const { deployment } = buildCompactModel(await splitDiagram())
+
+    expect(deployment).toMatchObject({ isGradual: true, splitLabel: '90/10' })
+  })
+})
+
+describe('a single-version deployment', () => {
+  it('reads as one line: the version and the day, with the year only when it is not this year', () => {
+    const now = new Date('2026-12-14T12:00:00.000Z')
+
+    expect(formatDeployedOn('2026-12-11T12:00:00.000Z', now)).toBe('Dec 11')
+    expect(formatDeployedOn('2025-12-11T12:00:00.000Z', now)).toBe('Dec 11, 2025')
+    expect(formatDeployedOn('not a date', now)).toBe('not a date')
+  })
+
+  it('marks one version at 100% not gradual, which the views draw as one Deployed line, not the split bar', async () => {
+    const diagram = await fullyReadDiagram()
+    const [stable] = diagram.worker.deployment?.versions ?? []
+    const single = {
+      ...diagram,
+      worker: {
+        ...diagram.worker,
+        deployment: diagram.worker.deployment && {
+          ...diagram.worker.deployment,
+          versions: [{ ...stable, percentage: 100 }]
+        }
+      }
+    }
+
+    expect(buildCompactModel(single).deployment).toMatchObject({
+      isGradual: false,
+      splitLabel: null,
+      versions: [{ shortId: '20000000', percentage: 100 }]
+    })
+  })
+})
+
+describe('what the inspector lists for an item', () => {
+  it('labels each detail by what it is, not "Detail", with no prefix on the value', async () => {
+    const diagram = await fullyReadDiagram()
+    const withObject = {
+      ...diagram,
+      relationships: [
+        {
+          kind: 'resourceBinding' as const,
+          endpoint: {
+            kind: 'resource' as const,
+            resourceType: 'durableObject' as const,
+            id: 'queue-ns',
+            name: 'vidgrid2-worker_DOQueueHandler',
+            className: 'DOQueueHandler',
+            scriptName: 'vidgrid2-worker'
+          },
+          bindingName: 'NEXT_CACHE_DO_QUEUE'
+        }
+      ]
+    }
+
+    const [item] = buildCompactModel(withObject).bindings.items
+
+    expect(item?.qualifiers).toEqual([
+      { label: 'Script', value: 'vidgrid2-worker' },
+      { label: 'Class', value: 'DOQueueHandler' },
+      { label: 'ID', value: 'queue-ns' }
+    ])
+  })
+
+  it('gives the Worker’s links a verb: Open Observability, Open Deployments', async () => {
+    const { workerActions } = buildCompactModel(await splitDiagram())
+
+    expect(workerActions.slice(0, 2).map((action) => action.label)).toEqual([
+      'Open Observability',
+      'Open Deployments'
+    ])
+    expect(workerActions.filter((action) => !/^(Open|Turn on|Add) /.test(action.label))).toEqual([])
+  })
+})
+
+describe('the full map’s input groups', () => {
+  const relationship = {
+    workersDev: (enabled: boolean) => ({
+      kind: 'workersDev' as const,
+      endpoint: { kind: 'workersDev' as const, hostname: 'vidgrid2.tk.workers.dev' },
+      enabled
+    }),
+    customDomain: {
+      kind: 'customDomain' as const,
+      endpoint: { kind: 'customDomain' as const, hostname: 'vidgrid.tk.gg' },
+      enabled: true
+    }
+  }
+
+  it('draws only the groups with something in them, so empty Workers, Queues and Triggers go', async () => {
+    const diagram = await fullyReadDiagram()
+    const domainsOnly = {
+      ...diagram,
+      relationships: [relationship.workersDev(false), relationship.customDomain]
+    }
+
+    const drawn = inputGroupsToDraw(buildCompactModel(domainsOnly).inputs)
+
+    expect(drawn.map((group) => group.id)).toEqual(['domains'])
+  })
+
+  it('draws an empty group whose read was not complete, since unread is not none', async () => {
+    const diagram = await fullyReadDiagram()
+    const unread = {
+      ...diagram,
+      relationships: [],
+      coverage: { ...diagram.coverage, queues: { state: 'denied' as const, reads: 1 } }
+    }
+
+    const drawn = inputGroupsToDraw(buildCompactModel(unread).inputs)
+
+    expect(drawn.map((group) => [group.id, group.coverageNote])).toEqual([
+      ['queues', 'Queues: no access']
+    ])
+  })
+
+  it('draws a Worker with only an off workers.dev URL, and names workers.dev in full', async () => {
+    const diagram = await fullyReadDiagram()
+    const offOnly = { ...diagram, relationships: [relationship.workersDev(false)] }
+    const withDomain = {
+      ...diagram,
+      relationships: [relationship.workersDev(false), relationship.customDomain]
+    }
+
+    expect(inputGroupsToDraw(buildCompactModel(offOnly).inputs).map((g) => g.id)).toEqual([
+      'domains'
+    ])
+    expect(buildCompactModel(withDomain).inputs[0].preview).toBe('workers.dev off · vidgrid.tk.gg')
   })
 })
 
@@ -152,7 +288,6 @@ describe('the coverage banner and gap notes', () => {
     )
     expect(model.traffic.incomingQueuesCoverageNote).toBe('Queues: no access')
     expect(model.outputs.coverageNote).toBe('Dead-letter queues: no access')
-    expect(model.coverage.footerPrimary).toBe('Configuration, not live traffic')
   })
 
   it('says which scope to grant for a refused category that names one', async () => {
