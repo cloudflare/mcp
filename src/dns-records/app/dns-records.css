@@ -1,0 +1,1733 @@
+@import '../../mcp-apps/app-shell/base.css';
+@source './dns-records-app.tsx';
+@source './workspace.tsx';
+@source './parts.tsx';
+
+/*
+ * DNS records. Colours, fonts and radii read the host's style variables, with
+ * fallbacks for a host that sends none; text is >= 4.5:1 on every fill it sits
+ * on, in both themes. Two text sizes, in rem so larger text reflows the card.
+ * No saturated fill on any action; orange is only the proxied cloud and bar.
+ */
+.dns {
+  --fg: var(--color-text-primary, light-dark(oklch(21% 0.006 285.885), oklch(96% 0 0)));
+  --strong: var(--color-text-primary, light-dark(oklch(14.5% 0 0), oklch(98.5% 0 0)));
+  --subtle: var(--color-text-secondary, light-dark(oklch(50% 0 0), oklch(75% 0 0)));
+  --line: var(--color-border-tertiary, light-dark(oklch(14.5% 0 0 / 0.1), oklch(100% 0 0 / 0.11)));
+  --line-strong: var(
+    --color-border-secondary,
+    light-dark(oklch(14.5% 0 0 / 0.16), oklch(100% 0 0 / 0.18))
+  );
+  --surface: var(--color-background-primary, light-dark(#fff, oklch(100% 0 0 / 0.025)));
+  --solid: var(--color-background-primary, light-dark(#fff, oklch(25% 0.003 85)));
+  /* A recessed fill (the value block, the mail counts, the band and the table's head and foot). In light, Kumo's own
+     recessed grey: ChatGPT's light secondary background is its white card (#FFFFFE), so the host's left these fills
+     unseen there, while dark kept them. In dark, the host's secondary, which sits under the card in both hosts. */
+  --recessed: light-dark(
+    var(--color-kumo-recessed),
+    var(--color-background-secondary, oklch(100% 0 0 / 0.06))
+  );
+  --fill: var(--color-background-tertiary, light-dark(oklch(93% 0 0), oklch(100% 0 0 / 0.1)));
+  --hover: light-dark(oklch(14.5% 0 0 / 0.035), oklch(100% 0 0 / 0.05));
+  /* The picked record, a clear step past the hover tint over whatever surface it sits on: the same in every layout. */
+  --picked: light-dark(oklch(14.5% 0 0 / 0.085), oklch(100% 0 0 / 0.13));
+  /* The band and the table's head and foot: the host's recessed fill in light; in dark a shade under the card, as D1
+     Studio's tray (a host's dark secondary can be the card's own fill, which hid the band). */
+  --tray: light-dark(var(--recessed), oklch(0% 0 0 / 0.2));
+  --inverse-bg: var(--color-background-inverse, light-dark(oklch(21% 0 0), oklch(96% 0 0)));
+  --inverse-fg: var(--color-text-inverse, light-dark(#fff, oklch(18% 0 0)));
+  --orange: #f6821f;
+  --orange-edge: light-dark(oklch(61% 0.17 50), #f6821f);
+  --inactive: light-dark(oklch(85% 0 0), oklch(46% 0 0));
+  --inactive-edge: light-dark(oklch(56% 0 0), oklch(66% 0 0));
+  --warn: var(--color-text-warning, light-dark(oklch(50% 0.105 85), oklch(80% 0.13 80)));
+  --warn-line: var(--color-border-warning, light-dark(oklch(78% 0.1 85), oklch(78% 0.13 80 / 0.4)));
+  --ok: var(--color-text-success, light-dark(oklch(48% 0.13 150), oklch(75% 0.14 150)));
+  --danger: var(--color-text-danger, light-dark(oklch(50.5% 0.213 27.518), oklch(72% 0.16 25)));
+  --r-sm: var(--border-radius-sm, 6px);
+  --r-md: var(--border-radius-md, 8px);
+  --r-lg: var(--border-radius-lg, 10px);
+  --r-full: var(--border-radius-full, 999px);
+  --t: 1rem;
+  --s: calc(12rem / 14);
+  --tap: 36px;
+  --tap-band: 32px;
+  color: var(--fg);
+  font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
+  font-size: var(--t);
+  line-height: 1.43;
+}
+/* 44 px taps on narrow and touch screens; a desktop's fine pointer keeps the dashboard's denser controls. */
+.dns[data-narrow],
+.dns-ws[data-layout='phone'] {
+  --tap: 44px;
+  --tap-band: 44px;
+}
+@media (pointer: coarse) {
+  .dns {
+    --tap: 44px;
+    --tap-band: 44px;
+  }
+  .dns .dns-chip {
+    min-height: 44px;
+  }
+}
+/* No room round the card: it draws its own ring inside its box, as the family's cards do (ChatGPT draws no frame). */
+#root {
+  padding: 0;
+}
+.dns-probe {
+  position: fixed;
+  width: 1rem;
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.dns b {
+  font-weight: 600;
+}
+.dns-subtle,
+.dns-sub {
+  color: var(--subtle);
+}
+.dns-sub,
+.dns-small,
+.dns-types,
+.dns-px,
+.dns-ttl,
+.dns-len,
+.dns-sec-h,
+.dns-label,
+.dns-slot span,
+.dns-tile-h span,
+.dns-mono,
+.dns-note,
+.dns-chip .dns-c,
+.dns-facts {
+  font-size: var(--s);
+  line-height: 1.333;
+}
+.dns-sub,
+.dns-para,
+.dns-note,
+.dns-state p,
+.dns-state h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dns-sub[data-status='ok'] {
+  color: var(--ok);
+}
+.dns-sub[data-status='bad'] {
+  color: var(--danger);
+}
+.dns-normal {
+  font-weight: 400;
+}
+/* Names and values that wrap: at spaces and after dots and separators first (<wbr>, Breakable), mid-word only in a
+   run with no such place. */
+.dns-break {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- the card ----------
+   One surface, as D1 Studio, the Worker diagram and the usage alert draw theirs: a 1 px ring at 12 px inside its own
+   box (no host clips it), the title, the sections parted by hairlines, and the band last: what the card holds on the
+   left, at most one action and the ⛶ on the right. In ChatGPT the card is at least its 200 px frame, the band at the
+   bottom. */
+.dns-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: var(--mcp-app-min-height);
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--surface);
+}
+.dns-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  /* Kumo's line, as D1 Studio's frame (.dq::after): the host's secondary border (Claude's) read heavier than the
+     card's own hairlines. */
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+  pointer-events: none;
+}
+/* One row: the title and its quieter word on the left, the summary on the right; on a narrow card the summary wraps
+   under the title, which is never cut. */
+.dns-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 10px 12px 2px;
+}
+.dns-head .dns-sub {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dns-title {
+  min-width: 0;
+  margin: 0;
+  color: var(--strong);
+  font-size: var(--t);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+/* Kumo's LayerCard, as the Worker diagram's and D1 Studio's cards: with a band, the card's surface is the band's fill,
+   and everything above the band is a primary layer flush with the frame's top and sides. Its top corners follow the
+   frame's (12 px less its 1 px ring), its bottom ones are Kumo's 8 px over the band, and it draws only the line that
+   parts it from the band, in the frame's colour, so the card has one ring weight all round. The layer is opaque (the
+   host's primary background), so the band's fill under it never tints it. Without a band (a whole zone in ChatGPT,
+   whose band would hold only the ⛶ it hides) the layer is the whole card. */
+.dns-layer {
+  position: relative;
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 11px 11px var(--r-md) var(--r-md);
+}
+.dns-card:is(:has(> .dns-band:not([data-bare])), :root:not([data-host='chatgpt']) *):has(
+    > .dns-band
+  ) {
+  background: linear-gradient(var(--tray), var(--tray)), var(--surface);
+}
+.dns-card:is(:has(> .dns-band:not([data-bare])), :root:not([data-host='chatgpt']) *):has(
+    > .dns-band
+  )
+  > .dns-layer {
+  background: var(--solid);
+}
+.dns-card:is(:has(> .dns-band:not([data-bare])), :root:not([data-host='chatgpt']) *):has(
+    > .dns-band
+  )
+  > .dns-layer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  box-shadow: inset 0 -1px 0 var(--color-kumo-line);
+  pointer-events: none;
+}
+/* The sections fill the layer down to the band; the band stays the last line. */
+.dns-box,
+.dns-pad {
+  flex: 1 0 auto;
+}
+.dns-pad {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 12px 12px;
+}
+/* The band's padding puts its text 12 px from the edges, the card's own inset: the ghost buttons' 8 px of padding
+   plus the band's 4 px on the right. */
+.dns-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  min-height: 44px;
+  padding: 4px 4px 4px 12px;
+}
+/* ChatGPT draws its own </> control (the raw tool output) over the card's bottom-right corner on hover, where a
+   click on the ⛶ opened that dialog instead, and it shows its own ⤢ expand next to the card's title. So in ChatGPT
+   the card has no ⛶, and the band keeps 44 px clear at its right end, so no action sits under the </>. */
+:root[data-host='chatgpt'] .dns-ex,
+:root[data-host='chatgpt'] .dns-bsep {
+  display: none;
+}
+:root[data-host='chatgpt'] .dns-band {
+  padding-inline-end: 44px;
+}
+:root[data-host='chatgpt'] .dns-band[data-bare] {
+  display: none;
+}
+/* With only the ⛶ the band stays one line: the summary gives way with an ellipsis rather than drop the ⛶ a line. */
+.dns-band:not(:has(.dns-btn)) {
+  flex-wrap: nowrap;
+}
+/* One line, never wrapped round the actions: its whole width first, so actions that don't fit go to the next line;
+   alone on its line it gives way with an ellipsis (the whole line is its title). */
+.dns-cap {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  color: var(--subtle);
+  font-size: var(--s);
+  line-height: 1.333;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dns-cap[data-status='ok'] {
+  color: var(--ok);
+}
+.dns-cap[data-status='bad'] {
+  color: var(--danger);
+}
+.dns-acts {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  margin-inline-start: auto;
+}
+.dns-bsep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--line-strong);
+}
+/* The ⛶: 32 px (44 on narrow and touch screens), the host's text colours, a tint on hover, a give on press. */
+.dns-ex {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--tap-band);
+  height: var(--tap-band);
+  border-radius: var(--r-sm);
+  color: var(--subtle);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    scale 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@media (hover: hover) and (pointer: fine) {
+  .dns:not([data-away]) .dns-ex:hover {
+    background: var(--hover);
+    color: var(--fg);
+  }
+}
+.dns-ex:active,
+.dns-band .dns-btn:active {
+  scale: 0.96;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dns-ex:active,
+  .dns-band .dns-btn:active {
+    scale: none;
+  }
+}
+/* The band's actions are ghosts, as D1 Studio's band buttons: the text colour, no fill or line, a tint on hover. */
+.dns-band .dns-btn {
+  min-width: 0;
+  min-height: var(--tap-band);
+  padding-inline: 8px;
+  border-radius: var(--r-sm);
+  background: transparent;
+  box-shadow: none;
+  color: var(--fg);
+  font-size: var(--s);
+  white-space: nowrap;
+}
+.dns-band .dns-btn svg {
+  flex: none;
+  color: var(--subtle);
+}
+.dns-sec + .dns-sec,
+.dns-map + .dns-para {
+  border-top: 1px solid var(--line);
+}
+.dns-sec-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 12px 2px;
+  color: var(--subtle);
+}
+.dns-sec-h b {
+  color: var(--fg);
+}
+.dns-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  margin-inline-start: auto;
+}
+.dns-legend > span,
+.dns-px {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.dns-cloud {
+  flex: none;
+  color: var(--inactive);
+}
+.dns-cloud path {
+  stroke: var(--inactive-edge);
+  stroke-width: 3.5;
+  stroke-linejoin: round;
+  fill: currentColor;
+}
+.dns-cloud[data-on] {
+  color: var(--orange);
+}
+.dns-cloud[data-on] path {
+  stroke: var(--orange-edge);
+}
+.dns-bar {
+  display: inline-flex;
+  flex: none;
+  width: 96px;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  /* Its track from the text colour: a host's tertiary background can be the page's own. */
+  background: color-mix(in oklch, var(--fg) 12%, transparent);
+}
+.dns-bar i {
+  align-self: stretch;
+  background: var(--orange);
+}
+
+/* The map: apex, then the names under it. Wide cards share one grid (name, type, where it points, proxy), so
+   columns line up; a name's cell never takes more than 30 % of the row. */
+/* Lists are styled by their own classes; zero specificity, so those classes always win. */
+:where(.dns) :where(ul) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* The "+N more" button's item: the button itself takes the row in the map's grid. */
+.dns-contents {
+  display: contents;
+}
+.dns-map {
+  display: grid;
+  grid-template-columns: 22px fit-content(30%) fit-content(16%) minmax(0, 1fr) auto;
+  column-gap: 8px;
+  padding: 4px 12px 6px;
+}
+.dns-row {
+  position: relative;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 30px;
+  padding: 3px 0;
+  text-align: start;
+}
+.dns-row[data-apex] .dns-name {
+  grid-column: 1 / 3;
+  color: var(--strong);
+  font-weight: 600;
+}
+.dns-row[data-branch] .dns-name {
+  font-weight: 600;
+}
+.dns-tree {
+  align-self: stretch;
+  position: relative;
+  grid-column: 1;
+  margin: -3px 0;
+}
+.dns-tree::before,
+.dns-tree::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  border-color: var(--line-strong);
+  border-style: solid;
+  border-width: 0;
+}
+.dns-tree::before {
+  top: 0;
+  bottom: 0;
+  border-left-width: 1px;
+}
+.dns-row[data-last] .dns-tree::before {
+  bottom: 50%;
+}
+.dns-tree::after {
+  top: 50%;
+  right: -6px;
+  border-top-width: 1px;
+}
+.dns-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The widest name (or one cut at the column's 30 %) keeps 12 px before its type, not just the grid's 8: full-width
+   names (東京's キャンペーン) have no side bearing and read as touching it. */
+.dns:not([data-narrow]) .dns-map .dns-row:not([data-apex]) > .dns-name {
+  padding-inline-end: 4px;
+}
+.dns-types {
+  overflow: hidden;
+  color: var(--subtle);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dns-span {
+  grid-column: 3 / -1;
+}
+.dns-val {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+.dns-row:not([data-narrow] *) .dns-name[data-wide] ~ .dns-val:last-child {
+  grid-column: 4 / -1;
+}
+.dns-ct {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Several values wrap between values, and inside one only when it is wider than the line: never cut. */
+.dns-val[data-fit='wrap'] .dns-ct {
+  white-space: normal;
+}
+.dns-v {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+/* One value takes two lines on a wide card, breaking anywhere, and says its length if still cut. */
+.dns-val[data-fit='clamp'] .dns-ct {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dns-len {
+  display: none;
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--recessed);
+  color: var(--subtle);
+  white-space: nowrap;
+}
+.dns-val[data-cut] > .dns-len,
+.dns-len[data-on] {
+  display: inline-block;
+}
+.dns-ttl {
+  flex: none;
+  color: var(--subtle);
+  white-space: nowrap;
+}
+.dns-ct .dns-ttl {
+  margin-inline-start: 2px;
+}
+/* A priority reads as the number before the server, as the dashboard writes it: quiet, figures aligned. */
+.dns-prio {
+  flex: none;
+  min-width: 2ch;
+  color: var(--subtle);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.dns-more {
+  min-height: var(--tap);
+  border-radius: var(--r-sm);
+  color: var(--fg);
+}
+button.dns-more:hover {
+  background: var(--hover);
+}
+.dns-more-t {
+  grid-column: 2 / 5;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Every "+N more" line ends in the same place: its chevron at the line's right edge. */
+.dns-more-go {
+  flex: none;
+  justify-self: end;
+  margin-inline: auto 4px;
+  color: var(--subtle);
+}
+.dns-row.dns-more .dns-more-go {
+  grid-column: -2;
+}
+.dns-gap {
+  grid-column: 3 / -1;
+  justify-self: start;
+  padding: 0 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-sm);
+  color: var(--subtle);
+  font-size: var(--s);
+}
+/* Phones: a name takes two lines, the cloud first (the legend says the words), then where it points. */
+.dns[data-narrow] .dns-map {
+  display: block;
+}
+.dns[data-narrow] .dns-row {
+  grid-template-columns: 22px 18px minmax(0, 1fr) auto;
+  column-gap: 8px;
+}
+.dns[data-narrow] .dns-row[data-apex] .dns-name,
+.dns[data-narrow] .dns-row .dns-name[data-wide] {
+  grid-column: 2 / 4;
+}
+.dns[data-narrow] .dns-row[data-apex] .dns-key {
+  grid-column: 1;
+  justify-self: center;
+}
+.dns[data-narrow] .dns-row[data-apex]:has(.dns-key) .dns-name {
+  grid-column: 2 / 4;
+}
+.dns[data-narrow] .dns-key {
+  grid-row: 1;
+}
+.dns[data-narrow] .dns-tree {
+  grid-row: 1 / 3;
+}
+.dns[data-narrow] .dns-tree::after {
+  top: calc(3px + 0.7em);
+}
+.dns[data-narrow] .dns-row[data-last] .dns-tree::before {
+  bottom: auto;
+  height: calc(3px + 0.7em);
+}
+.dns[data-narrow] .dns-types {
+  grid-row: 1;
+  grid-column: 4;
+  justify-self: end;
+}
+.dns[data-narrow] .dns-row .dns-val {
+  grid-row: 2;
+  grid-column: 2 / 4;
+  color: var(--subtle);
+  font-size: var(--s);
+  line-height: 1.333;
+}
+.dns[data-narrow] .dns-row[data-branch] > .dns-px {
+  grid-row: 2;
+  grid-column: 4;
+}
+.dns[data-narrow] .dns-gap {
+  grid-column: 4;
+}
+.dns[data-narrow] .dns-more-t {
+  grid-column: 2 / 4;
+}
+
+/* Mail as four slots, then what else the zone holds. Slots are at least ~5 characters of their own text wide, so
+   larger text puts them in two columns or one rather than over each other. */
+.dns-line {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 8px;
+  padding: 8px 12px;
+}
+.dns-label {
+  font-weight: 600;
+}
+/* Narrow: each section's label above its content, so Mail and Also keep their names. */
+.dns[data-narrow] .dns-line {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+/* The zone card's four mail slots: four across, or two by two when four don't fit (larger text, a narrow card). */
+.dns-line:has(> .dns-slots) {
+  container-type: inline-size;
+}
+.dns-slots {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+@container (max-width: 22em) {
+  .dns-slots {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.dns-slot {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  overflow-wrap: anywhere;
+}
+.dns-slot b {
+  color: var(--strong);
+}
+.dns-slot span {
+  color: var(--subtle);
+}
+.dns[data-narrow] .dns-slot {
+  padding: 4px 6px;
+}
+.dns-slot[data-empty] {
+  border: 1px dashed var(--line-strong);
+  background: transparent;
+}
+.dns-slot[data-empty] b {
+  color: var(--subtle);
+  font-weight: 500;
+}
+.dns-also {
+  display: grid;
+  grid-template-columns: auto fit-content(36%) minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 8px;
+}
+.dns-also > .dns-subtle {
+  font-size: var(--s);
+}
+.dns-also-more {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 30px;
+  text-align: start;
+}
+.dns-also-more .dns-more-t {
+  flex: 1 1 auto;
+}
+button.dns-also-more {
+  min-height: var(--tap);
+  margin-inline: -6px;
+  padding-inline: 6px;
+}
+.dns-para {
+  padding: 8px 12px 10px;
+}
+/* An empty answer's card: the short states' cloud, faint and still, standing on the band like a horizon at the
+   card's end, nearly whole: the band cuts only its dashed floor and the end edge a sliver, so it reads as clouds at
+   every size rather than one hatched circle. Container queries size it from the room it has: beside the words (the
+   card's width, --dns-art-max, and the card's height, its top never within 10 px of the card's), or under them (the
+   height left below the sentence, in ChatGPT's 200 px frame), whichever is bigger. --dns-art-cut is the share of its
+   width past the end edge; 2.177 is its aspect ratio; 62 px is the least the title and sentence take above the stage. */
+.dns-card:has(> .dns-layer > .dns-empty-body) {
+  container: dns-empty / inline-size;
+}
+.dns-empty-body {
+  --dns-art-max: clamp(160px, 44cqi, 360px);
+  --dns-art-cut: 0.08;
+  position: relative;
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  /* A little more room on a wide card, for the drawing to show more than its top. */
+  min-block-size: clamp(0px, 15cqi, 88px);
+  overflow: hidden;
+}
+.dns-empty-body > .dns-head,
+.dns-empty-body > .dns-box {
+  position: relative;
+  z-index: 1;
+  flex: none;
+}
+/* The words keep clear of the most the drawing shows beside them, plus a gap: they wrap rather than run under it. */
+.dns-empty-body .dns-para {
+  padding-inline-end: calc(var(--dns-art-max) * (1 - var(--dns-art-cut)) + 16px);
+}
+/* The room under the sentence, down to the band: the drawing stands on its floor and may rise past its top. */
+.dns-empty-art {
+  position: relative;
+  flex: 1 0 0;
+  container: dns-empty-art / size;
+  pointer-events: none;
+}
+.dns-empty-art .mcp-ss-art {
+  --dns-art-beside: min(var(--dns-art-max), (100cqh + 52px) / 0.9 * 2.177);
+  --dns-art-under: min((100cqh - 8px) / 0.9 * 2.177, 100cqi);
+  --dns-art-w: max(var(--dns-art-beside), var(--dns-art-under));
+  position: absolute;
+  inset-inline-end: calc(var(--dns-art-w) * -1 * var(--dns-art-cut));
+  /* A tenth below the band, so the drawing's own dashed floor never doubles the band's line. */
+  bottom: calc(var(--dns-art-w) / 2.177 * -0.1);
+  width: var(--dns-art-w);
+  height: auto;
+  aspect-ratio: 455 / 209;
+  /* Faded as one layer, so where lines cross or the hatch's tiles meet, the ink doesn't double into dots. */
+  color: var(--subtle);
+  opacity: 0.24;
+}
+/* One hairline weight and dash at every size, as the usage alert's drawing has at its own. */
+.dns-empty-art .mcp-ss-art :is(circle, line, path) {
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+/* A phone's card: the drawing smaller and further off the edge, so a long sentence keeps most of the width. */
+@container dns-empty (max-width: 480px) {
+  .dns-empty-body {
+    --dns-art-max: clamp(130px, 40cqi, 200px);
+    --dns-art-cut: 0.16;
+  }
+}
+/* Still: an answer isn't a wait. */
+.dns-empty-art :is(.mcp-ss-dash, .mcp-ss-dash-r) {
+  animation: none;
+}
+/* No room beside the words on the narrowest cards: no drawing. */
+@container dns-empty (max-width: 320px) {
+  .dns-empty-art {
+    display: none;
+  }
+  .dns-empty-body .dns-para {
+    padding-inline-end: 12px;
+  }
+}
+/* Full screen's empty zone: the same drawing under the words, in the table's room, sized from the table's width. */
+.dns-state .dns-empty-art {
+  flex: none;
+  container-type: normal;
+  margin-block-start: 8px;
+}
+.dns-state .dns-empty-art .mcp-ss-art {
+  position: static;
+  width: clamp(200px, 40cqi, 360px);
+}
+
+/* Mail mode: the four roles as tiles, two by two (one column on a narrow card). The tiles in a row share its height,
+   content at the top, so a short tile beside a tall one leaves no hole; an odd last tile takes the row. */
+.dns-pad:has(> .dns-tiles) {
+  container-type: inline-size;
+}
+.dns-tiles {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+@container (min-width: 30em) {
+  .dns-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dns-tiles > .dns-tile:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+.dns-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 12px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.dns-tile[data-empty] {
+  border: 1px dashed var(--line-strong);
+  background: transparent;
+  box-shadow: none;
+}
+.dns-tile p {
+  margin: 0;
+}
+.dns[data-narrow] .dns-tile[data-empty] {
+  flex-flow: row wrap;
+  align-items: baseline;
+  column-gap: 8px;
+}
+.dns-tile-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+.dns-tile-h b {
+  color: var(--strong);
+}
+.dns-tile[data-empty] .dns-tile-h b {
+  color: var(--subtle);
+  font-weight: 500;
+}
+.dns-tile-h span {
+  color: var(--subtle);
+}
+/* An MX row: its priority, the server, and its own TTL on the same row. */
+.dns-mx {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 6px;
+}
+.dns-wrap {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A word of a wrapping value: moved whole to the next line while it fits one, broken inside only when it doesn't. */
+.dns-word {
+  display: inline-block;
+  max-width: 100%;
+  /* Its first line on the line's baseline, so a row's priority or label lines up with it. */
+  vertical-align: top;
+}
+.dns-mono,
+.dns-value {
+  color: var(--strong);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+.dns-cut {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dns-dk {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.dns-dk-1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+.dns-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  box-shadow: inset 0 0 0 1px var(--warn-line);
+}
+.dns-note svg {
+  flex: none;
+  color: var(--warn);
+}
+
+/* One record: where the name points and through what, or its long value whole. */
+.dns-route {
+  display: flex;
+  align-items: center;
+  padding: 14px;
+}
+.dns-node {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  max-width: 40%;
+  padding: 6px 10px;
+  border-radius: var(--r-md);
+  background: var(--recessed);
+  overflow-wrap: anywhere;
+}
+.dns-node[data-to] {
+  flex: 0 1 auto;
+  max-width: 52%;
+}
+.dns-link {
+  display: flex;
+  flex: 1 1 60px;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 60px;
+  padding: 0 6px;
+  font-size: var(--s);
+}
+.dns-arrow {
+  position: relative;
+  align-self: stretch;
+  margin-right: 4px;
+  border-top: 1.5px solid var(--line-strong);
+}
+.dns-arrow::after {
+  content: '';
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  border: 4px solid transparent;
+  border-left: 6px solid var(--line-strong);
+}
+.dns-route[data-narrow] {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 12px;
+}
+.dns-route[data-narrow] .dns-node {
+  max-width: none;
+}
+.dns-route[data-narrow] .dns-link {
+  flex-direction: row;
+  min-height: 28px;
+  margin-inline-start: 14px;
+  padding-inline-start: 14px;
+  border-left: 1.5px solid var(--line-strong);
+}
+.dns-route[data-narrow] .dns-arrow {
+  display: none;
+}
+.dns-sheet-top {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.dns-value {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--recessed);
+  font-size: var(--s);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dns-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+}
+.dns-facts dt {
+  color: var(--subtle);
+}
+.dns-facts dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dns-tag,
+.dns-badge {
+  padding: 0 7px;
+  border-radius: var(--r-full);
+  background: var(--fill);
+  font-size: var(--s);
+  white-space: nowrap;
+}
+.dns-badge {
+  font-weight: 500;
+}
+
+/* Buttons. Labels wrap rather than run past the card. */
+.dns-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 4px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  font-weight: 500;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+/* A tint only while a fine pointer hovers or the button is pressed, as Kumo's ghost buttons (no fill for focus: the
+   ring is :focus-visible's). Once the host has taken focus from the view (data-away: Claude puts Help me add's text in
+   its composer), no hover tint until the pointer moves in the view again, so a clicked button doesn't stay grey. */
+@media (hover: hover) and (pointer: fine) {
+  .dns:not([data-away]) .dns-btn:not(:disabled, [aria-disabled='true']):hover {
+    background: var(--hover);
+  }
+}
+.dns-btn:not(:disabled, [aria-disabled='true']):active {
+  background: var(--hover);
+}
+.dns-btn:disabled {
+  opacity: 0.5;
+}
+/* Narrow: a long action label may wrap within its own line rather than run past the card. */
+.dns[data-narrow] .dns-band .dns-btn {
+  white-space: normal;
+  text-align: start;
+}
+
+/* Skeletons, the shape of what is coming. */
+.dns-sk {
+  display: inline-block;
+  height: 10px;
+  border-radius: 4px;
+  background: var(--fill);
+  vertical-align: middle;
+}
+.dns-shimmer .dns-sk {
+  animation: dns-sk 1.4s ease-in-out infinite;
+}
+@keyframes dns-sk {
+  50% {
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dns-shimmer .dns-sk {
+    animation: none;
+  }
+}
+
+/* ---------- full screen ---------- */
+.dns-ws {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--safe-top, 0) var(--safe-right, 0) var(--safe-bottom, 0) var(--safe-left, 0);
+}
+.dns-ws-top {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 20px 12px;
+  /* The head's own width, not the viewport's: a host's side panel is narrower than its window. */
+  container: dns-top / inline-size;
+}
+/* One row: the zone and its facts on the left, the proxied share and the mail roles on the right. The facts give way
+   with an ellipsis first; in a narrow head the right side takes the next line. */
+.dns-ws-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+/* Its basis, not its content, decides when the right side wraps: the facts shrink before it does. */
+.dns-ws-id {
+  display: flex;
+  flex: 1 1 17em;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.dns-ws-id .dns-title,
+.dns-ws-id .dns-idn {
+  flex: none;
+}
+.dns-ws-facts {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dns-idn {
+  padding: 0 5px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--subtle);
+  font-size: var(--s);
+}
+/* On the facts' line it sits at the right end (the facts grow); wrapped under them, at the left edge. */
+.dns-glance {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px 12px;
+}
+.dns-glance .dns-legend {
+  margin-inline-start: 0;
+}
+.dns-glance .dns-bar {
+  width: 64px;
+}
+/* A phone's head: everything starts at the left edge, and the mail roles may wrap under the share. */
+@container dns-top (max-width: 560px) {
+  .dns-glance {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+  }
+  .dns-ws-id {
+    flex-wrap: wrap;
+  }
+  .dns-ws-facts {
+    white-space: normal;
+  }
+}
+.dns-chips-mail {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.dns-mslot {
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--recessed);
+  color: var(--fg);
+  font-weight: 500;
+}
+.dns-mslot[data-empty] {
+  border: 1px dashed var(--line-strong);
+  background: transparent;
+  color: var(--subtle);
+}
+.dns-ctl,
+.dns-filters,
+.dns-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+/* The toolbar: the search takes the room the proxy switch and the chips leave on its line, so no line ends in a gap;
+   chips that don't fit beside it take the next line whole (workspace.tsx swaps them for the type select when they
+   wouldn't fit on one line). */
+.dns-search {
+  flex: 1 1 200px;
+}
+.dns-ctl > .dns-chips {
+  flex: 0 1 auto;
+}
+/* The clear button is Kumo's (workspace.tsx), so the browser's own is hidden. */
+.dns-search input::-webkit-search-cancel-button {
+  display: none;
+}
+/* Kumo's search field, segmented tabs, pager and buttons, 44 px on touch and narrow screens like every control here:
+   the tabs' track grows and they stretch to it. */
+.dns-ws[data-layout='phone'] .dns-search,
+.dns-ws[data-layout='phone'] .dns-select select,
+.dns-ws[data-layout='phone'] .dns-seg-list,
+.dns-ws[data-layout='phone'] [data-slot='pagination-controls'] nav > * {
+  height: 44px;
+}
+.dns-ws[data-layout='phone'] .dns-k {
+  min-height: 44px;
+}
+.dns-ws[data-layout='phone'] .dns-k[aria-label],
+.dns-ws[data-layout='phone'] .dns-search-clear,
+.dns-ws[data-layout='phone'] [data-slot='pagination-controls'] button {
+  min-width: 44px;
+}
+.dns-ws[data-layout='phone'] .dns-search-clear {
+  height: 100%;
+}
+.dns-ws[data-layout='phone'] .dns-seg [role='tab'] {
+  flex: 1;
+  justify-content: center;
+}
+@media (pointer: coarse) {
+  .dns-ws .dns-seg-list {
+    height: 44px;
+  }
+  .dns-ws .dns-search,
+  .dns-ws .dns-select select,
+  .dns-ws [data-slot='pagination-controls'] nav > * {
+    height: 44px;
+  }
+  /* 16 px text fields on touch screens: below that, iOS zooms the page on focus and doesn't zoom back. */
+  .dns-ws .dns-search input,
+  .dns-ws .dns-select select {
+    font-size: 16px;
+  }
+  .dns-ws .dns-k {
+    min-height: 44px;
+  }
+  .dns-ws .dns-k[aria-label],
+  .dns-ws .dns-search-clear,
+  .dns-ws [data-slot='pagination-controls'] button {
+    min-width: 44px;
+  }
+  .dns-ws .dns-search-clear {
+    height: 100%;
+  }
+}
+.dns-seg .dns-px {
+  font-size: inherit;
+}
+.dns-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: var(--tap);
+  min-height: max(30px, var(--tap) - 6px);
+  padding: 0 10px;
+  border-radius: var(--r-full);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.dns-chip:hover {
+  background: var(--hover);
+}
+.dns-chip .dns-c {
+  color: var(--subtle);
+  font-weight: 400;
+}
+.dns-chip[aria-pressed='true'] {
+  background: var(--inverse-bg);
+  box-shadow: none;
+  color: var(--inverse-fg);
+}
+.dns-chip[aria-pressed='true'] .dns-c {
+  color: inherit;
+}
+/* A type with no match for the search stays reachable but reads as empty: the dashed line means "none". */
+.dns-chip[data-zero] {
+  box-shadow: none;
+  color: var(--subtle);
+  font-weight: 400;
+  outline: 1px dashed var(--line-strong);
+  outline-offset: -1px;
+}
+/* The type select, in the search row: the browser's own list (a host's frame can't clip it). */
+.dns-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+/* Kumo's input box (inputVariants: its height, ring, fill and focus ring) with the browser's own list. */
+.dns-select select {
+  padding-inline-end: 32px;
+  font-weight: 500;
+  appearance: none;
+  cursor: pointer;
+}
+.dns-select svg {
+  position: absolute;
+  right: 10px;
+  color: var(--subtle);
+  pointer-events: none;
+}
+.dns-fchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: max(30px, var(--tap) - 6px);
+  padding-inline-start: 10px;
+  border-radius: var(--r-sm);
+  background: var(--picked);
+  font-size: var(--s);
+  overflow-wrap: anywhere;
+}
+.dns-fchip button {
+  display: grid;
+  place-items: center;
+  min-width: var(--tap);
+  min-height: max(28px, var(--tap) - 6px);
+  color: var(--subtle);
+}
+.dns-banner:empty {
+  display: none;
+}
+.dns-ws-main {
+  display: flex;
+  flex: 1;
+  gap: 16px;
+  min-height: 0;
+  padding: 0 20px 12px;
+}
+/* Kumo's LayerCards on the host's own surface and line, as the inline card is: Kumo's dark base is darker than a
+   host's card (Claude's #30302E), and the two looked like different apps. */
+.dns-ws .dns-ws-left,
+.dns-ws .dns-insp {
+  --tw-ring-color: var(--line-strong);
+  background: var(--surface);
+}
+.dns-ws-left {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.dns-ws-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 48px 0 8px;
+  /* The table's container queries measure it. */
+  container-type: inline-size;
+}
+/* The rows are parted by hairlines on their tops; the header and the pager are tray-filled bands with no line of
+   their own, so where rows scroll under either, or end above the pager, there is one edge, never two lines. */
+.dns-grid {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+/* The dashboard's records table: a quiet 12 px header, 36 px rows, everything on one centre line. */
+.dns-grid th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 32px;
+  padding: 0 10px;
+  /* The band's tray, made opaque over the card's solid fill: rows scroll under it. */
+  background: linear-gradient(var(--tray), var(--tray)), var(--solid);
+  color: var(--subtle);
+  font-size: var(--s);
+  font-weight: 500;
+  text-align: start;
+}
+.dns-grid td {
+  height: 36px;
+  padding: 0 10px;
+  overflow: hidden;
+  border-top: 1px solid var(--line);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.dns-grid td .dns-val {
+  align-items: center;
+}
+.dns-c-name {
+  width: 36%;
+}
+/* A table under 680 px gives the content the TTL column's room; the inspector still has the TTL. */
+@container (max-width: 680px) {
+  .dns-grid :is(th, td):nth-child(5) {
+    display: none;
+  }
+}
+.dns-c-type,
+.dns-c-ttl {
+  width: 76px;
+}
+.dns-c-proxy {
+  width: 120px;
+}
+.dns-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  margin: 0 -6px;
+  padding: 4px 6px;
+  border-radius: var(--r-sm);
+}
+.dns-sort:hover {
+  background: var(--hover);
+}
+.dns-grid tbody tr {
+  cursor: pointer;
+}
+.dns-grid tbody tr:hover td {
+  background: var(--hover);
+}
+.dns-ws[data-still] .dns-grid tbody tr:not([aria-selected='true']):hover td {
+  background: none;
+}
+/* The picked row: a neutral fill a clear step past the hover tint, no coloured bar; hovering it keeps it. */
+.dns-grid tbody tr[aria-selected='true'] td {
+  background: var(--picked);
+}
+/* A block-level flex box, so the cloud and its word sit on the row's centre line, not the svg's baseline. */
+.dns-grid .dns-px {
+  display: flex;
+  font-size: inherit;
+}
+/* No cloud, but its room kept, so every row's words start on one line down the column. */
+.dns-grid .dns-unproxiable::before {
+  content: '';
+  display: inline-block;
+  width: 18px;
+  margin-inline-end: 5px;
+}
+.dns-nm {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  white-space: nowrap;
+}
+/* Label and zone are one run of text: one ellipsis, at the end of the whole name. */
+.dns-nm-t {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dns-nm .dns-idn {
+  flex: none;
+  margin-inline-start: 6px;
+}
+.dns-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 12px 16px;
+}
+.dns-mcard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+  cursor: pointer;
+}
+.dns-mcard > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.dns-mcard[aria-selected='true'] {
+  background: linear-gradient(var(--picked), var(--picked)), var(--surface);
+}
+.dns-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dns-detail-l1 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+/* The inspector's one header row: type, the whole name (wrapped after its dots when long), proxy status. */
+.dns-detail-head {
+  justify-content: flex-start;
+}
+.dns-detail-head .dns-badge,
+.dns-detail-head > :last-child {
+  flex: none;
+}
+.dns-detail-head .dns-detail-name {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+/* A narrow inspector (beside a wide table, in a host's side pane): the type and proxy status share the row with the
+   close button, and the name takes the next line whole, so it breaks only after its dots, never inside a label. */
+.dns-insp {
+  container: dns-insp / inline-size;
+}
+@container dns-insp (max-width: 380px) {
+  .dns-detail-head {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .dns-detail-head .dns-detail-name {
+    order: 3;
+    flex-basis: 100%;
+  }
+}
+.dns-detail-name .dns-nm {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+.dns-detail-name .dns-nm-t {
+  overflow-wrap: anywhere;
+}
+.dns-detail-name {
+  color: var(--strong);
+  font-weight: 500;
+}
+.dns-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dns-btns .dns-k {
+  flex: 1 1 auto;
+}
+.dns-detail .dns-value {
+  max-height: calc(10lh + 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.dns-facts-2 {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+  gap: 8px 16px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.dns-facts-2 > [data-wide] {
+  grid-column: 1 / -1;
+}
+.dns-facts-2 dd {
+  font-family: inherit;
+}
+/* Kumo's LayerCard draws the inspector's surface and ring; this is its size and scroll. */
+.dns-insp {
+  position: relative;
+  flex: none;
+  width: clamp(300px, 28vw, 440px);
+  min-height: 0;
+  padding: 12px 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+/* A host's side panel (600–955 px): the table takes the width, the picked record docks under it, closable. */
+.dns-ws[data-layout='medium'] .dns-ws-main {
+  flex-direction: column;
+  gap: 12px;
+}
+.dns-ws[data-layout='medium'] .dns-insp {
+  width: auto;
+  max-height: 46%;
+}
+/* The docked inspector's header row keeps room for its close button, under a medium table or beside a wide one. */
+.dns-ws:is([data-layout='medium'], [data-layout='wide']) .dns-insp .dns-detail-l1 {
+  padding-inline-end: calc(var(--tap) + 8px);
+  min-height: var(--tap);
+}
+.dns-ws:is([data-layout='medium'], [data-layout='wide']) .dns-close {
+  top: 12px;
+  right: 10px;
+}
+.dns-ws[data-layout='medium'] .dns-btns .dns-k {
+  flex: none;
+}
+.dns-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 620px;
+  padding: 28px 20px;
+}
+.dns-state h3 {
+  font-size: var(--t);
+  font-weight: 600;
+}
+.dns-state p {
+  color: var(--subtle);
+}
+/* Kumo's Pagination as the table card's last line, its tray fill the edge under the rows. */
+.dns-ws-foot {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 8px 6px 12px;
+  background: var(--tray);
+}
+/* One line beside the pager, never wrapped: it gives way with an ellipsis (the whole line is its title). */
+.dns-foot-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dns-note-copy svg {
+  flex: none;
+}
+/* A copy's note stands in for the range; a failure in Kumo's danger text. */
+.dns-note-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg);
+}
+.dns-note-copy[data-status='bad'] {
+  color: var(--danger);
+}
+.dns-copy {
+  flex: none;
+}
+
+.dns-grid tbody tr:first-child td {
+  border-top: 0;
+}
+/* A row cut by the pager fades out over the body's last 12 px rather than ending in a sliver against its edge; the
+   same 12 px of padding past the last row keeps it clear of the fade once scrolled to the end. */
+.dns-ws-left .dns-ws-body {
+  padding-bottom: 12px;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent);
+}
+/* Phones: the head scrolls with the cards; the switch spans the width and its choices wrap with large text. */
+.dns-ws[data-layout='phone'] .dns-ws-top {
+  padding: 12px 12px 10px;
+}
+.dns-ws[data-layout='phone'] .dns-search {
+  flex-basis: 100%;
+  max-width: none;
+}
+.dns-ws[data-layout='phone'] .dns-seg {
+  width: 100%;
+}
+.dns-ws[data-layout='phone'] .dns-select,
+.dns-ws[data-layout='phone'] .dns-select select {
+  flex: 1 1 100%;
+  width: 100%;
+}
+/* The picked record in a bottom sheet, inside the safe area, above the host's composer. */
+.dns-sheet-wrap {
+  position: absolute;
+  inset: var(--safe-top, 0) var(--safe-right, 0) var(--safe-bottom, 0) var(--safe-left, 0);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: oklch(0% 0 0 / 0.28);
+}
+.dns-sheet {
+  position: relative;
+  max-height: calc(100% - 32px);
+  margin: 0 6px 6px;
+  padding: 10px 12px 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 14px 14px var(--r-lg) var(--r-lg);
+  background: var(--solid);
+  box-shadow:
+    0 -6px 24px oklch(0% 0 0 / 0.18),
+    0 0 0 1px var(--line);
+}
+.dns-sheet .dns-detail-l1 {
+  padding-inline-end: 48px;
+  min-height: 44px;
+}
+.dns-close {
+  position: absolute;
+  top: 10px;
+  right: 8px;
+}
+
+/* ---------- focus ----------
+   Kumo's controls keep Kumo's own focus indicator: the search field's InputGroup rings its container (1.5 px of the
+   focus token at 50 %, round the magnifier and the field, the input none), and Kumo's Buttons, segmented Tabs and
+   Pagination draw theirs. The view's own controls (rows, phone cards, chips, the band's buttons, sort headers) draw
+   the same visual as Kumo's container ring: 1.5 px of the focus token at 50 %, just inside the edge, so no card or
+   scroll box clips it. Only :focus-visible draws it, so a click draws none. Last in the file, so no rule above (the
+   empty chip's dashed outline) can override it. */
+.dns
+  :focus-visible:not(
+    :where(.dns-search *, .dns-seg *, [data-slot='pagination-controls'] *, .dns-k, .dns-select *)
+  ) {
+  outline: 1.5px solid color-mix(in oklch, var(--color-kumo-focus) 50%, transparent);
+  outline-offset: -1.5px;
+}
+/* Kumo's pager marks its focused button for the keyboard only (:focus-visible), but a host can carry keyboard
+   modality into a click (Claude's desktop app did): after a pointer press in the view (data-pointer), no mark. */
+.dns-ws[data-pointer] [data-slot='pagination-controls'] button:focus-visible {
+  border-color: var(--color-kumo-line);
+}
+/* A phone's record card: the ring takes the place of its line, which sits outside the box. */
+.dns .dns-mcard:focus-visible {
+  box-shadow: none;
+}
+/* The picked type is filled in the focus colour's own tone: a gap of the opaque surface between the ring and the fill
+   keeps the ring readable, in the same place as on every other chip. */
+.dns .dns-chip[aria-pressed='true']:focus-visible {
+  box-shadow: inset 0 0 0 3.5px var(--solid);
+}
+/* A tapped record focuses its sheet, for the screen reader; the sheet is the frame, so it draws no ring of its own. */
+.dns .dns-sheet:focus-visible {
+  outline: none;
+}

@@ -251,6 +251,36 @@ describe('generated direct tools (?codemode=false)', () => {
     expect(deleted.result?.isError).toBeFalsy()
   })
 
+  it("sends the DNS records App's reads again after a network error, as any GET", async () => {
+    let listCalls = 0
+    let exportCalls = 0
+    server.use(
+      http.get(`${API_BASE}/zones/${ZONE_ID}/dns_records`, () => {
+        listCalls++
+        return listCalls === 1 ? HttpResponse.error() : HttpResponse.json(cfSuccess([]))
+      }),
+      http.get(`${API_BASE}/zones/${ZONE_ID}/dns_records/export`, () => {
+        exportCalls++
+        return exportCalls === 1
+          ? HttpResponse.error()
+          : new HttpResponse('example.com.\t1\tIN\tA\t192.0.2.10\n', {
+              headers: { 'Content-Type': 'text/plain' }
+            })
+      })
+    )
+
+    const listed = await callForgeTool(ACCOUNT_TOKEN, 'dns_records_list', {
+      path: { zone_id: ZONE_ID }
+    })
+    const exported = await callForgeTool(ACCOUNT_TOKEN, 'dns_records_export', {
+      path: { zone_id: ZONE_ID }
+    })
+
+    expect([listCalls, exportCalls]).toEqual([2, 2])
+    expect(listed.result?.isError).toBeFalsy()
+    expect(exported.result?.isError).toBeFalsy()
+  })
+
   it('fills in the account for a merged path called with accounts, and needs the ID for zones', async () => {
     server.use(
       http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/access/apps`, () =>
