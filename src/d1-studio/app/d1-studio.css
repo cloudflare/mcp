@@ -1735,11 +1735,6 @@ button.dq-diff {
   font-weight: 500;
   color: var(--text-color-kumo-subtle);
 }
-.cx-labeln {
-  font-variant-numeric: tabular-nums;
-  font-weight: 400;
-  color: var(--text-color-kumo-inactive);
-}
 .cx-mini {
   width: 22px !important;
   height: 22px !important;

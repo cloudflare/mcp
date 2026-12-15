@@ -248,11 +248,6 @@ body {
   color: var(--wd-warn);
 }
 
-.wd-badge[data-tone='empty'] {
-  background: var(--wd-bg3);
-  color: var(--wd-fg2);
-}
-
 .wd-pill {
   display: inline-flex;
   align-items: center;
