@@ -1,6 +1,6 @@
 /*
- * ShortState (short-state.tsx): a state with little to say, composed like the usage alert's empty and failed
- * reads. The copy at the top start at a reading width, an optional action under it, and the dashed cloud standing
+ * ShortState (short-state.tsx): a state with little to say, composed for an empty or failed
+ * read. The copy at the top start at a reading width, an optional action under it, and the dashed cloud standing
  * on the card's floor at the end, a step back in tone, behind the copy's end so it never takes width from the
  * words. base.css imports this; an App that doesn't use base.css (the Worker diagram) imports it itself, and may
  * set the --mcp-ss-* colours to its own tokens.
