@@ -197,6 +197,56 @@ never see, so other failures belong in an error result. As the client retries
 the request, the call runs again: throw before anything that mustn't happen
 twice.
 
+### Application-owned sign-in
+
+On Workers, use `createResourceAuth()` when your application already owns
+sign-in. For example, an application might verify a site installation before
+issuing an MCP grant instead of exchanging an upstream authorization code.
+
+Pair the resource helper with an authorization server. Use the same MCP
+resource URL in both configurations:
+
+```ts
+import { createResourceAuth } from '@cloudflare/mcp/oauth'
+import { OAuthAuthorizationServer } from '@cloudflare/workers-oauth-provider'
+
+interface Env {
+  OAUTH_KV: KVNamespace
+}
+
+const issuer = 'https://mcp.example.com'
+const resource = `${issuer}/mcp`
+const scopes = ['mcp:read']
+
+const authorizationServer = new OAuthAuthorizationServer<Env>({
+  issuer,
+  resources: [resource],
+  scopesSupported: scopes
+})
+
+const resourceAuth = createResourceAuth<Env>({
+  resource,
+  authorizationServers: [issuer],
+  scopes,
+  requiredScopes: scopes,
+  validateToken: (env) => (audience, token) =>
+    authorizationServer.validateToken(audience, token, env)
+})
+```
+
+Use `resourceAuth.handle(request)` to serve protected-resource metadata.
+Delegate authorization-server metadata and token routes to
+`authorizationServer.fetch(request, env, ctx)`, along with any registration
+route you enable. On the MCP route, call `resourceAuth.authenticate(request,
+env)`. Return the failure response or pass the verified context to
+`server.fetch(request, { context: auth.context })`.
+
+Keep sign-in, consent, callbacks, and browser CORS in your Worker router.
+Use `authorizationServer.getOAuthApi(env)` to carry the authorization request
+through sign-in and complete the grant after verifying the user and obtaining
+consent. Follow the [Workers OAuth Provider sign-in guide](https://github.com/cloudflare/workers-oauth-provider/blob/main/docs/upstream-sign-in.md)
+for transaction handling.
+
 ## Development
 
 ```sh
