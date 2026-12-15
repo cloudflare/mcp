@@ -182,13 +182,13 @@ const PAGE_FONT_LINKS = `<link rel="preconnect" href="https://fonts.googleapis.c
  * Cloudflare's Aerospace Orange, the colour the marketing site and dashboard
  * use for filled brand surfaces.
  *
- * `color-scheme: light` selects the light side of every `light-dark()` token.
- * Cloudflare's authorization screen, which follows the consent page, is always
- * light, so a dark consent page would flash between the two.
+ * `color-scheme: light dark` selects the side of every `light-dark()` token that
+ * matches the system preference, so these standalone pages follow the
+ * dashboard in both light and dark mode.
  */
 const PAGE_CHROME_CSS = `
     :root {
-      color-scheme: light;
+      color-scheme: light dark;
       --kumo-canvas: light-dark(oklch(98.75% 0 0), oklch(10% 0 0));
       --kumo-elevated: light-dark(oklch(98% 0 0), oklch(12% 0 0));
       --kumo-base: light-dark(#fff, oklch(17% 0 0));
@@ -549,7 +549,8 @@ export function renderApprovalDialog(request: Request, options: ApprovalDialogOp
       padding: 0.15rem 0.55rem;
       border-radius: 9999px;
       background: var(--kumo-warning-tint);
-      color: oklch(42% 0.11 57.5);
+      /* Darker than Kumo's text-warning in light mode so the small text keeps its contrast. */
+      color: light-dark(oklch(42% 0.11 57.5), oklch(75% 0.183 55.934));
       font-size: 12px;
       font-weight: 600;
     }
