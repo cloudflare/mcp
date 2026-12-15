@@ -139,8 +139,7 @@ function useArtBelow(card: RefObject<HTMLElement | null>): boolean {
 }
 
 /**
- * The dashed cloud of circles the usage alert draws for an empty or failed
- * read, in the text colour at low ink; its dashes crawl unless the user
+ * The dashed cloud of circles drawn for an empty or failed read, in the text colour at low ink; its dashes crawl unless the user
  * prefers reduced motion.
  */
 function ShortStateArt() {
