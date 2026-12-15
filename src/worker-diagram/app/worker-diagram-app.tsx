@@ -16,6 +16,7 @@ import { hostAbilities } from './host-abilities'
 import type { HostAbilities } from './host-abilities'
 import { errorAdvice, resultView } from './result-view'
 import type { ErrorKind } from './result-view'
+import { retryDiagram } from './retry'
 import '../../mcp-apps/app-shell/short-state.css'
 import './worker-diagram.css'
 
@@ -228,25 +229,16 @@ function WorkerDiagramApp() {
         onRetry={
           canRetry
             ? () => {
-                events.record('retry')
-                setState({ kind: 'pending', scriptName: state.scriptName })
-                void callServerTool({ name: DIAGRAM_TOOL_NAME, arguments: lastArgs ?? {} })
-                  .then((res) => {
-                    const view = resultView(res)
-                    setState(
-                      view.kind === 'ready' ? view : { ...view, scriptName: state.scriptName }
-                    )
-                    recordView(res, view.kind === 'ready')
-                  })
-                  .catch((error: unknown) => {
-                    recordView({ isError: true, content: [] }, false)
-                    setState({
-                      kind: 'error',
-                      scriptName: state.scriptName,
-                      errorKind: 'failed',
-                      message: error instanceof Error ? error.message : 'Retry failed.'
-                    })
-                  })
+                const scriptName = state.scriptName
+                setState({ kind: 'pending', scriptName })
+                void retryDiagram({
+                  call: () =>
+                    callServerTool({ name: DIAGRAM_TOOL_NAME, arguments: lastArgs ?? {} }),
+                  recordRetry: () => events.record('retry'),
+                  recordView
+                }).then((view) => {
+                  setState(view.kind === 'ready' ? view : { ...view, scriptName })
+                })
               }
             : undefined
         }
