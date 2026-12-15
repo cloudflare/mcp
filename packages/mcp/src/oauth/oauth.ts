@@ -1,5 +1,5 @@
 import { OAuthAuthorizationServer } from '@cloudflare/workers-oauth-provider'
-import type { RememberConsentOptions } from '@cloudflare/workers-oauth-provider'
+import type { OAuthHelpers, RememberConsentOptions } from '@cloudflare/workers-oauth-provider'
 import type { Context } from '../index.js'
 import type { OAuth2Client, OAuth2Config, OAuth2Token } from './client.js'
 import { createResourceAuth } from './resource.js'
@@ -25,11 +25,7 @@ export interface OAuthEndpoints {
   readonly register?: string
 }
 
-/** Options for {@link createOAuth}. */
-export interface OAuthOptions<
-  Env extends { readonly OAUTH_KV: object } = { readonly OAUTH_KV: object },
-  Props = unknown
-> {
+interface SharedOAuthOptions<Env extends { readonly OAUTH_KV: object }> {
   /**
    * Public URL of the MCP endpoint, such as `https://mcp.example.com/mcp`.
    * Defaults to `/mcp` on the incoming request's origin for local development. Set this in production.
@@ -43,14 +39,22 @@ export interface OAuthOptions<
   readonly issuer?: string
   /** Display name published as `resource_name` in protected-resource metadata. */
   readonly resourceName?: string
-  /** Upstream OAuth 2.0 config, {@link OAuth2Client}, or a function returning one from `env`. */
-  readonly upstream: OAuth2Config | OAuth2Client | ((env: Env) => OAuth2Config | OAuth2Client)
   /** All scopes clients can be granted. */
   readonly scopes: ReadonlyArray<string>
   /** Minimum scopes requested on first sign-in. Every scope must appear in `scopes`. */
   readonly requiredScopes?: ReadonlyArray<string>
   /** Custom OAuth endpoint paths (defaults: `/authorize`, `/callback`, `/token`, `/register`). */
   readonly endpoints?: OAuthEndpoints
+  /**
+   * Pre-configured `OAuthAuthorizationServer` for custom TTLs, redirect URI rules,
+   * or error hooks. Requires `resource` to be set.
+   */
+  readonly authorizationServer?: OAuthAuthorizationServer<Env>
+}
+
+interface UpstreamOAuthOptions<Env, Props> {
+  /** Upstream OAuth 2.0 config, {@link OAuth2Client}, or a function returning one from `env`. */
+  readonly upstream: OAuth2Config | OAuth2Client | ((env: Env) => OAuth2Config | OAuth2Client)
   /** Upstream token refresh settings passed to {@link refreshUpstream}. */
   readonly refresh?: RefreshUpstreamOptions
   /**
@@ -68,12 +72,31 @@ export interface OAuthOptions<
     readonly render?: ConsentRenderer
     readonly remember?: (env: Env) => RememberConsentOptions
   }
-  /**
-   * Pre-configured `OAuthAuthorizationServer` for custom TTLs, redirect URI rules,
-   * or error hooks. Requires `resource` to be set.
-   */
-  readonly authorizationServer?: OAuthAuthorizationServer<Env>
+  readonly handleSignIn?: never
 }
+
+interface CustomSignInOptions<Env> {
+  /**
+   * Handles the authorization endpoint and application sign-in callbacks with
+   * the provider's helpers. Verify the user and obtain consent before calling
+   * `completeAuthorization()`. Return `null` for requests owned by the Worker router.
+   */
+  readonly handleSignIn: (
+    request: Request,
+    oauth: OAuthHelpers,
+    env: Env
+  ) => Response | null | Promise<Response | null>
+  readonly upstream?: never
+  readonly refresh?: never
+  readonly resolveGrant?: never
+  readonly consent?: never
+}
+
+/** Options for {@link createOAuth}, with either upstream OAuth or application-owned sign-in. */
+export type OAuthOptions<
+  Env extends { readonly OAUTH_KV: object } = { readonly OAUTH_KV: object },
+  Props = unknown
+> = SharedOAuthOptions<Env> & (UpstreamOAuthOptions<Env, Props> | CustomSignInOptions<Env>)
 
 /**
  * Single-worker OAuth handler returned by {@link createOAuth}. Call `handle()` on
@@ -155,8 +178,9 @@ export function createOAuth<
   const tokenPath = options.endpoints?.token ?? DEFAULT_TOKEN_PATH
   const registerPath = options.endpoints?.register ?? DEFAULT_REGISTER_PATH
 
-  const resolveUpstream = (env: Env): OAuth2Config | OAuth2Client =>
-    typeof options.upstream === 'function' ? options.upstream(env) : options.upstream
+  const { upstream } = options
+  const resolveUpstream =
+    typeof upstream === 'function' ? upstream : upstream === undefined ? undefined : () => upstream
 
   function buildPair(canonicalResource: string): OriginPair<Env, Props> {
     const resourceUrl = new URL(canonicalResource)
@@ -173,8 +197,10 @@ export function createOAuth<
         clientRegistrationEndpoint: registerPath,
         clientIdMetadataDocumentEnabled: true,
         scopesSupported: [...options.scopes],
-        tokenExchangeCallback: (exchangeOptions) =>
-          refreshUpstream(resolveUpstream(exchangeOptions.env), exchangeOptions, options.refresh)
+        ...(resolveUpstream && {
+          tokenExchangeCallback: (exchangeOptions) =>
+            refreshUpstream(resolveUpstream(exchangeOptions.env), exchangeOptions, options.refresh)
+        })
       })
     const resourceAuth = createResourceAuth<Env, Props>({
       resource: resourceUrl.href,
@@ -225,32 +251,34 @@ export function createOAuth<
         return metadata
       }
 
-      const remember = options.consent?.remember?.(env)
-      const consent =
-        options.consent?.render !== undefined || remember !== undefined
-          ? {
-              ...(options.consent?.render !== undefined && { render: options.consent.render }),
-              ...(remember !== undefined && { remember })
-            }
-          : undefined
+      if (resolveUpstream) {
+        const remember = options.consent?.remember?.(env)
+        const consent =
+          options.consent?.render !== undefined || remember !== undefined
+            ? {
+                ...(options.consent?.render !== undefined && { render: options.consent.render }),
+                ...(remember !== undefined && { remember })
+              }
+            : undefined
 
-      const resolveGrant = options.resolveGrant
-      const interactive = await handleUpstream<Props>(
-        request,
-        pair.authServer.getOAuthApi(env),
-        resolveUpstream(env),
-        {
-          authorizePath,
-          callbackPath,
-          callbackUrl: pair.callbackUrl,
-          ...(resolveGrant !== undefined && {
-            resolveGrant: (input) => resolveGrant({ ...input, env })
-          }),
-          ...(consent !== undefined && { consent })
+        const resolveGrant = options.resolveGrant
+        const interactive = await handleUpstream<Props>(
+          request,
+          pair.authServer.getOAuthApi(env),
+          resolveUpstream(env),
+          {
+            authorizePath,
+            callbackPath,
+            callbackUrl: pair.callbackUrl,
+            ...(resolveGrant !== undefined && {
+              resolveGrant: (input) => resolveGrant({ ...input, env })
+            }),
+            ...(consent !== undefined && { consent })
+          }
+        )
+        if (interactive) {
+          return interactive
         }
-      )
-      if (interactive) {
-        return interactive
       }
 
       const { pathname } = new URL(request.url)
@@ -258,7 +286,7 @@ export function createOAuth<
         return pair.authServer.fetch(request, env, ctx)
       }
 
-      return null
+      return options.handleSignIn?.(request, pair.authServer.getOAuthApi(env), env) ?? null
     },
 
     authenticate(request, env, authenticateOptions) {

@@ -169,8 +169,8 @@ export function exampleServer(upstream: Upstream): Server {
 /** The options the example deployment serves with, plus `overrides`. */
 export function exampleOptions(
   upstream: Upstream,
-  overrides: Partial<OAuthOptions<TestEnv>> = {}
-): OAuthOptions<TestEnv> {
+  overrides: Partial<Extract<OAuthOptions<TestEnv>, { upstream: unknown }>> = {}
+): Extract<OAuthOptions<TestEnv>, { upstream: unknown }> {
   return {
     resource: RESOURCE,
     upstream: {
