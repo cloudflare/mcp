@@ -75,6 +75,11 @@ export interface WorkspaceState {
    * inspector, but not the user's pick, so the chat isn't told until they pick one.
    */
   readonly jump?: string
+  /**
+   * The record `jump` landed on, once applied (and `jump` cleared, so a reopen
+   * keeps the user's search): still not their pick, so the chat isn't told.
+   */
+  readonly landed?: string
   /** The control that opened full screen, focused again when it closes. */
   readonly trigger?: string
 }

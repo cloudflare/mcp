@@ -1,5 +1,6 @@
 import type { McpServer, Tool } from '@modelcontextprotocol/server'
 import { cloudflareTool } from '../forge-tools/cloudflare'
+import { operation } from '../generated/forge-mcp/_/tool'
 import type { StaticResource } from '../skills/handlers'
 // App imports, one per line.
 import { workerDiagramApp } from '../worker-diagram/tool'
@@ -39,6 +40,19 @@ export function mcpAppNamed(name: string): McpApp | undefined {
 export const MCP_APP_GENERATED_TOOLS: ReadonlyArray<Tool> = [
   ...new Map(MCP_APPS.flatMap((app) => app.appTools).map((tool) => [tool.name, tool])).values()
 ].map((tool) => appOnly(cloudflareTool(tool)))
+
+/**
+ * The generated tools an App's view writes with: any method but GET or HEAD.
+ * They are never sent again after a network error (`resendsAfterNetworkError`).
+ * A view's reads, such as `dns_records_list`, are resent like any other GET.
+ */
+export const MCP_APP_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set(
+  MCP_APPS.flatMap((app) =>
+    app.appTools.flatMap((tool) =>
+      ['GET', 'HEAD'].includes(operation(tool).method.toUpperCase()) ? [] : [tool.name]
+    )
+  )
+)
 
 /**
  * Why Code Mode refuses a call to an App-only generated tool, or `undefined`

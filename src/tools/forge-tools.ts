@@ -28,6 +28,7 @@ import { WHOAMI_TOOL, WhoamiInputSchema, runWhoamiTool } from './whoami'
 import { SUBMIT_FEEDBACK_TOOL, feedbackTools, runSubmitFeedbackTool } from './submit-feedback'
 import {
   MCP_APP_GENERATED_TOOLS,
+  MCP_APP_WRITE_TOOL_NAMES,
   appToolAnswers,
   appToolCallRefusal,
   MCP_APP_TEXT_TOOLS,
@@ -52,11 +53,6 @@ import type { CallPlan } from '../forge-tools/plan'
 import { FORGE_ACCOUNT_DISCOVERY_GUIDANCE, PERMISSIONS_EXTENSION } from '../forge-tools/policy'
 import { policyRefusalHint, subscriptionCreate } from '../policy-guards'
 import { DECLINED_HINT, askToConfirm, canConfirm, confirmationOf } from '../charge-confirmation'
-
-/** The generated tools an App's view writes with, which are never resent after a network error. */
-const APP_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set(
-  MCP_APP_GENERATED_TOOLS.map((tool) => tool.name)
-)
 
 /**
  * The tools this Worker serves itself in direct mode, listed before the
@@ -368,7 +364,7 @@ async function callForgeTool(
     {
       caller: 'forge_tool_call',
       // Never a POST or PATCH, nor a tool an App's view writes with: see resendsAfterNetworkError.
-      retryNetworkErrors: resendsAfterNetworkError(plan.method, name, APP_WRITE_TOOL_NAMES)
+      retryNetworkErrors: resendsAfterNetworkError(plan.method, name, MCP_APP_WRITE_TOOL_NAMES)
     }
   )
   recordRequest(run, plan, outcomeOf(response, arrivedAt, Date.now()))

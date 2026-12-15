@@ -358,12 +358,9 @@ export function mailGroups(result: DnsRecordsResult): Array<MailGroup> {
   }))
 }
 
-/** A mail slot's count: "3 servers", "2 selectors", "1 record", or "none". */
-export function slotText({ role, records }: MailGroup): string {
-  if (!records.length) {
-    return 'none'
-  }
-  return plural(records.length, role === 'MX' ? 'server' : role === 'DKIM' ? 'selector' : 'record')
+/** A mail slot's word: "none" for a role the zone holds no record for, else nothing (the slot shows it's there). */
+export function slotText({ records }: MailGroup): string {
+  return records.length ? '' : 'none'
 }
 
 /** "SPF, DMARC and DKIM". */
@@ -395,6 +392,28 @@ export function coverageLine(result: DnsRecordsResult): string {
     : `First ${count(result.records.length)} of ${plural(result.totalCount, 'record')}`
 }
 
+/**
+ * The card's band, for the user: only what the card can't show itself. A whole
+ * zone, held in full, says nothing (the card shows it); a filter says what it
+ * read, without the count the rows already show; mail mode, only the roles it
+ * couldn't read; a large zone's first records keep "First 100 of 1,284
+ * records", since the list is partial. {@link coverageLine} stays for the model.
+ */
+export function bandCaption(result: DnsRecordsResult): string {
+  const f = result.filter
+  if (f.mail) {
+    return result.mail?.unread.length ? `${joinRoles(result.mail.unread)} not read` : ''
+  }
+  if (!result.complete) {
+    return coverageLine(result)
+  }
+  return isFiltered(f) ? filterWords(f) : ''
+}
+
+/** "CNAME records named shop.example.com matching “mail”, DNS only". */
+const filterWords = (f: DnsRecordsResult['filter']) =>
+  `${f.type ? `${f.type} ` : ''}records${f.name ? ` named ${toUnicode(f.name)}` : ''}${f.search ? ` matching “${f.search}”` : ''}${f.proxied === undefined ? '' : f.proxied ? ', proxied' : ', DNS only'}`
+
 /** "6 CNAME records named shop.example.com matching “mail”, DNS only". */
 const filteredCount = (n: number, f: DnsRecordsResult['filter']) =>
   `${plural(n, `${f.type ? `${f.type} ` : ''}record`)}${f.name ? ` named ${toUnicode(f.name)}` : ''}${f.search ? ` matching “${f.search}”` : ''}${f.proxied === undefined ? '' : f.proxied ? ', proxied' : ', DNS only'}`
@@ -418,12 +437,6 @@ export function hiddenByType(
     .map(([type, n]) => `${count(n)} ${type}`)
     .join(', ')
 }
-
-/** Types by count, most first: "A 1,181", … */
-export const typesByCount = (byType: Readonly<Record<string, number>>) =>
-  Object.entries(byType)
-    .filter(([, n]) => n > 0)
-    .sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1))
 
 export const typeCounts = (records: ReadonlyArray<DnsRecord>) => {
   const counts: Record<string, number> = {}
@@ -614,7 +627,7 @@ export const zoneFileRecords = (text: string) =>
 
 /** One record as a line of text: name, type, value (cut at {@link CONTEXT_VALUE}), priority, proxy status, TTL. */
 // One line per record: a value's own line breaks become spaces, so a TXT value can't pass for lines of its own.
-const oneLine = (v: string) => v.replaceAll(/[\r\n]+/g, ' ')
+export const oneLine = (v: string) => v.replaceAll(/[\r\n]+/g, ' ')
 
 const recordLine = (r: DnsRecord) =>
   [
@@ -643,12 +656,8 @@ const CONTEXT_VALUE = 160
  * search and filters, which page of how many, and the rows on that page (at
  * most a page, {@link PAGE_SIZE}), so "these" in the next question means them.
  */
-export function viewContext(
-  result: DnsRecordsResult,
-  q: Query,
-  rows: ReadonlyArray<DnsRecord>,
-  total: number
-): string {
+/** The view's query in words: "every record", or the filter and sort ("CNAME records matching “mail”, DNS only"). */
+function shownText(q: Query): string {
   const what = [
     `${q.mail ? 'mail ' : ''}${q.type ? `${q.type} ` : ''}records`,
     ...(q.name ? [`named ${toUnicode(q.name)}`] : []),
@@ -660,9 +669,18 @@ export function viewContext(
       ? [`sorted by ${SORT_NAMES[q.order]}, ${q.direction === 'desc' ? 'descending' : 'ascending'}`]
       : [])
   ]
-  const shown = isViewFiltered(q)
+  return isViewFiltered(q)
     ? `${what}${facets.length ? `, ${facets.join(', ')}` : ''}`
     : `every record${facets.length ? `, ${facets.join(', ')}` : ''}`
+}
+
+export function viewContext(
+  result: DnsRecordsResult,
+  q: Query,
+  rows: ReadonlyArray<DnsRecord>,
+  total: number
+): string {
+  const shown = shownText(q)
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const page = Math.min(q.page, pages)
   const where = !total
@@ -676,6 +694,21 @@ export function viewContext(
     ...rows.map(recordLine),
     ...(rows.length ? ['"These records" means them.'] : [])
   ].join('\n')
+}
+
+/**
+ * What the view tool answers while full screen's page is being read, or after
+ * its read failed: no records are on screen, so none are listed.
+ */
+export function readingContext(
+  result: DnsRecordsResult,
+  q: Query,
+  read: { readonly status: 'loading' } | { readonly status: 'error'; readonly text: string }
+): string {
+  const where = `The user is looking at ${toUnicode(result.zone.name)} in the DNS records view: ${shownText(q)}.`
+  return read.status === 'loading'
+    ? `${where} The view is still reading this page from Cloudflare, so no records are on screen yet.`
+    : `${where} Reading this page from Cloudflare failed (${oneLine(read.text)}), so no records are on screen; the view offers Try again.`
 }
 
 /** What the inline card shows, for the view tool: the answer as the tool returned it. */
@@ -708,9 +741,10 @@ export function recordsCsv(rows: ReadonlyArray<DnsRecord>): string {
 }
 
 /**
- * The full screen's head line: how many records the answer has, in the card's
- * words. Once the view reads past the answer's own filter, the pager's total
- * says how many match, so the line says nothing.
+ * The full screen's head line: the card's band ({@link bandCaption}), or a
+ * large zone's total, which the pager's own total (of what's read) can't say.
+ * Once the view reads past the answer's own filter, the pager's total says how
+ * many match, so the line says nothing.
  */
 export function countLine(result: DnsRecordsResult, plan: 'local' | 'held' | 'server'): string {
   const f = result.filter
@@ -718,5 +752,5 @@ export function countLine(result: DnsRecordsResult, plan: 'local' | 'held' | 'se
   if (plan === 'server' && (f.mail || isFiltered(f))) {
     return ''
   }
-  return result.complete || f.mail ? coverageLine(result) : plural(result.totalCount, 'record')
+  return result.complete || f.mail ? bandCaption(result) : plural(result.totalCount, 'record')
 }

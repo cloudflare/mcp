@@ -42,6 +42,8 @@ import {
   isViewFiltered,
   isWholeZone,
   jumpTarget,
+  oneLine,
+  readingContext,
   lengthLine,
   listArguments,
   localRows,
@@ -62,7 +64,6 @@ import {
 import type { Query } from './model'
 import {
   Breakable,
-  Cloud,
   Content,
   copyLater,
   copyStatus,
@@ -271,7 +272,7 @@ function Detail({ record, zone }: { record: DnsRecord; zone: string }) {
           {status.text}
         </p>
       )}
-      <span className="dns-sub">Value · {lengthLine(record)} · shown whole</span>
+      <span className="dns-sub">Value · {lengthLine(record)}</span>
       <pre ref={valueRef} className="dns-value">
         <Breakable text={record.content} />
       </pre>
@@ -301,8 +302,9 @@ function moveAlongChips(e: KeyboardEvent<HTMLButtonElement>) {
 }
 
 /** What the chat is told about the picked record. */
+// The record's own text on one line, as viewContext's, so a TXT value can't pass for lines of its own.
 const contextText = (r: DnsRecord, zone: string) =>
-  `In the DNS records view of ${zone}, the user selected this record: ${r.name} ${r.type} ${r.content}${r.priority === undefined ? '' : ` (priority ${r.priority})`}, ${r.proxied ? 'proxied' : 'DNS only'}, TTL ${ttlText(r.ttl)}, record ID ${r.id}. "This record" means it.`
+  `In the DNS records view of ${zone}, the user selected this record: ${oneLine(r.name)} ${r.type} ${oneLine(r.content)}${r.priority === undefined ? '' : ` (priority ${r.priority})`}, ${r.proxied ? 'proxied' : 'DNS only'}, TTL ${ttlText(r.ttl)}, record ID ${r.id}. "This record" means it.`
 
 /** What the footer says after a copy, in place of the range for a few seconds. */
 type CopyNote = { ok: boolean; text: string; busy?: boolean }
@@ -353,6 +355,7 @@ function CopyButtons({
   q,
   held,
   total,
+  searchedHere,
   compact,
   onNote
 }: {
@@ -362,6 +365,8 @@ function CopyButtons({
   held: ReadonlyArray<DnsRecord>
   /** How many records match. */
   total: number
+  /** The view searched the records it holds itself, which Cloudflare's search, and so the export, can disagree with. */
+  searchedHere: boolean
   /** Phones: the formats' names only. */
   compact: boolean
   onNote: (note: CopyNote) => void
@@ -397,8 +402,9 @@ function CopyButtons({
           : { ok, text: 'This chat app blocked the clipboard.' }
     )
   }
-  // The mail filter has no export filter, so a mail view offers CSV only.
-  const zoneFile = host.read && !q.mail
+  // CSV only for a mail view (the export has no mail filter) and for a search the view ran on the records it holds:
+  // Cloudflare's search also matches comments and not Unicode names, so the zone file could hold other records.
+  const zoneFile = host.read && !q.mail && !searchedHere
   return (
     <ButtonGroup className="dns-copy" aria-label={`Copy ${scope}`}>
       {zoneFile && (
@@ -478,15 +484,18 @@ export function Workspace({
     setTouched(true)
     setState((s) => ({ ...s, query: { ...s.query, page: 1, ...change } }))
   }
-  const pick = (r: DnsRecord) => setState((s) => ({ ...s, picked: r, jump: undefined }))
+  const pick = (r: DnsRecord) =>
+    setState((s) => ({ ...s, picked: r, jump: undefined, landed: undefined }))
   // The inspector's record is the user's own pick, not just where a "+N more" line opened.
-  const shared = !!picked && picked.id !== state.jump
+  const shared = !!picked && picked.id !== state.jump && picked.id !== state.landed
   const rows = data.status === 'ok' ? data.rows : []
   // A search or filter that matches nothing leaves no row to stand for the pick: the inspector lets it go too.
   const nothing = data.status === 'ok' && !data.rows.length
   useEffect(() => {
     if (nothing) {
-      setState((s) => (s.picked ? { ...s, picked: undefined, jump: undefined } : s))
+      setState((s) =>
+        s.picked ? { ...s, picked: undefined, jump: undefined, landed: undefined } : s
+      )
     }
   }, [nothing, setState])
   const rowEls = () => Array.from(ref.current?.querySelectorAll<HTMLElement>('[data-id]') ?? [])
@@ -505,7 +514,14 @@ export function Workspace({
     const target = state.jump ? jumpTarget(result, state.jump, host.read) : undefined
     if (target) {
       land.current = target
-      setState((s) => ({ ...s, picked: target.record, query: target.query }))
+      // Applied once: a reopen the host starts (ChatGPT's way back) keeps whatever the user searched since.
+      setState((s) => ({
+        ...s,
+        picked: target.record,
+        query: target.query,
+        jump: undefined,
+        landed: target.record.id
+      }))
     }
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- Once, when full screen opens.
   }, [])
@@ -571,37 +587,36 @@ export function Workspace({
     .join('\n\n')
   const waiting = touched && data.status !== 'ok'
   // The view tool answers with what's on screen, changed or not, whenever the model asks (Claude).
-  const onScreen =
+  const onScreen = [
     data.status === 'ok'
-      ? [
-          viewContext(result, q, rows, data.total),
-          picked && shared ? contextText(picked, zone) : ''
-        ]
-          .filter(Boolean)
-          .join('\n\n')
-      : ''
+      ? viewContext(result, q, rows, data.total)
+      : readingContext(result, q, data),
+    picked && shared ? contextText(picked, zone) : ''
+  ]
+    .filter(Boolean)
+    .join('\n\n')
   useEffect(() => {
-    if (onScreen) {
-      showing(onScreen)
-    }
+    showing(onScreen)
   }, [onScreen])
+  // The last text sent: a render that changes nothing the chat is told (a resize, the same row clicked) sends nothing.
+  const sent = useRef('')
+  const { app, share } = host
   useEffect(() => {
-    if (!told || waiting || !host.share) {
+    if (!told || waiting || !share || told === sent.current) {
       return undefined
     }
-    const timer = setTimeout(
-      () =>
-        void host.app
-          .updateModelContext({ content: [{ type: 'text', text: told }] })
-          .catch(() => undefined),
-      260
-    )
+    const timer = setTimeout(() => {
+      sent.current = told
+      void app
+        .updateModelContext({ content: [{ type: 'text', text: told }] })
+        .catch(() => undefined)
+    }, 260)
     return () => clearTimeout(timer)
-  }, [told, waiting, host])
+  }, [told, waiting, share, app])
 
-  // A copy's note stands in for the range for a few seconds.
+  // A copy's note stands in for the range for a few seconds. "Reading the zone file…" stays until the copy ends.
   useEffect(() => {
-    if (!note) {
+    if (!note || note.busy) {
       return undefined
     }
     const timer = setTimeout(() => setNote(undefined), COPY_NOTE_MS)
@@ -676,16 +691,7 @@ export function Workspace({
       ? picked?.id
       : rows[0]?.id
 
-  // Head: the zone's proxied share and mail slots, when they are known.
-  const counts = isWholeZone(result)
-    ? {
-        byType: typeCounts(result.records),
-        proxied: result.records.filter((r) => r.proxied).length
-      }
-    : !result.filter.mail && !result.complete
-      ? result.counts
-      : undefined
-  const zoneTotal = counts ? Object.values(counts.byType).reduce((a, b) => a + b, 0) : 0
+  // Head: the mail roles, when they are known.
   const mailKnown = (isWholeZone(result) || result.filter.mail) && !result.stopped
 
   // Type chips: the types the zone holds (or this answer, when that's all that is known), counted where the count is true.
@@ -739,13 +745,11 @@ export function Workspace({
   if (data.status === 'loading') {
     banner = 'Reading from Cloudflare…'
   } else if (data.status === 'ok' && searched.length && data.total) {
-    // What was searched, not how many matched: the pager says that (and an empty result says it itself).
+    // Only a search that didn't cover the zone says so: that it covered every record goes without saying.
     banner =
-      plan === 'server'
-        ? `Cloudflare searched every record in ${zoneU} for ${searched.join(' · ')}.`
-        : isWholeZone(result)
-          ? `Searched every record in ${zoneU} for ${searched.join(' · ')}.`
-          : `Searched the ${plural(result.records.length, 'record')} in this answer for ${searched.join(' · ')}.`
+      plan === 'server' || isWholeZone(result)
+        ? ''
+        : `Searched the ${plural(result.records.length, 'record')} in this answer for ${searched.join(' · ')}.`
   }
 
   const pages = data.status === 'ok' ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1
@@ -801,20 +805,8 @@ export function Workspace({
             {facts}
           </span>
         </span>
-        {((counts && zoneTotal > 0) || mailKnown) && (
+        {mailKnown && (
           <span className="dns-glance dns-sub">
-            {counts && zoneTotal > 0 && (
-              <span className="dns-legend">
-                <span>
-                  <Cloud on size={16} />
-                  {/* The facts already say the total. */}
-                  {count(counts.proxied)} proxied
-                </span>
-                <span className="dns-bar" aria-hidden="true">
-                  <i style={{ width: `${(counts.proxied / zoneTotal) * 100}%` }} />
-                </span>
-              </span>
-            )}
             {mailKnown && (
               <span className="dns-chips-mail">
                 <span className="sr-only">Mail: </span>
@@ -824,12 +816,8 @@ export function Workspace({
                     className="dns-mslot"
                     data-empty={!g.records.length || undefined}
                   >
-                    {g.role}{' '}
-                    {g.records.length ? (
-                      <span className="dns-subtle">{g.records.length}</span>
-                    ) : (
-                      <span className="sr-only">none</span>
-                    )}
+                    {g.role}
+                    {!g.records.length && <span className="sr-only"> none</span>}
                   </span>
                 ))}
               </span>
@@ -1076,12 +1064,9 @@ export function Workspace({
               ? `${zoneU} has no DNS records.`
               : 'No DNS records here.'}
         </h3>
-        {searched.length > 0 && (
-          <p>
-            {plan === 'server' || isWholeZone(result)
-              ? `Every record in ${zoneU} was searched.`
-              : 'Only the records in this answer were searched.'}
-          </p>
+        {/* Only a search that didn't cover the zone says what it covered. */}
+        {searched.length > 0 && plan !== 'server' && !isWholeZone(result) && (
+          <p>Only the records in this answer were searched.</p>
         )}
         {/* An empty zone, as its card shows it; a search that matches nothing gets no drawing. */}
         {isWholeZone(result) && !result.records.length && <EmptyArt />}
@@ -1249,6 +1234,7 @@ export function Workspace({
           q={q}
           held={plan === 'local' ? localRows(result, q) : rows}
           total={data.total}
+          searchedHere={plan === 'local' && !!q.search}
           compact={layout === 'phone'}
           onNote={setNote}
         />

@@ -26,6 +26,7 @@ import {
   branchSummary,
   cardContext,
   count,
+  bandCaption,
   coverageLine,
   dateText,
   hasPriority,
@@ -47,11 +48,10 @@ import {
   toUnicode,
   txtStrings,
   typeCounts,
-  typesByCount,
   valueText,
   zoneMap
 } from './model'
-import type { MailGroup, MapBranch, MapName, ProxyState } from './model'
+import type { MailGroup, MapBranch, MapName } from './model'
 import {
   Breakable,
   Cloud,
@@ -262,31 +262,16 @@ function BranchRow({ node, last }: { node: MapBranch; last: boolean }) {
           <b>{plural(names, 'name')}</b> <span className="dns-subtle">{span}</span>
         </span>
       </span>
-      <span className="dns-px">
-        <Cloud on={proxied > 0} />
-        {count(proxied)} of {count(names)} proxied
-      </span>
+      {/* All or none proxied reads as a name row's cloud; only a mix needs the count. */}
+      {proxied === 0 || proxied === names ? (
+        <Proxy state={proxied ? 'on' : 'off'} />
+      ) : (
+        <span className="dns-px">
+          <Cloud on />
+          {count(proxied)} of {count(names)} proxied
+        </span>
+      )}
     </li>
-  )
-}
-
-function Legend({ names }: { names: Record<ProxyState, number> }) {
-  return (
-    <span className="dns-legend">
-      {names.on > 0 && (
-        <span>
-          <Cloud on size={16} />
-          {plural(names.on, 'name')} proxied
-        </span>
-      )}
-      {names.off > 0 && (
-        <span>
-          <Cloud on={false} size={16} />
-          {count(names.off)} DNS only
-        </span>
-      )}
-      {names.delegated > 0 && <span>{count(names.delegated)} delegated</span>}
-    </span>
   )
 }
 
@@ -308,14 +293,6 @@ function Names({
   const recordControl = useDnsControl()
   const zone = result.zone.name
   const { shown, hidden } = shownNodes(map.nodes, cap)
-  const heldTypes = typesOf(result.records)
-  const grouped = map.nodes.some((n) => n.kind === 'branch')
-  const sub = [
-    heldTypes.length === 1 ? `all ${heldTypes[0]}` : '',
-    grouped ? 'grouped by shared label' : ''
-  ]
-    .filter(Boolean)
-    .join(', ')
   const firstHidden = hidden[0]
   // A group reads as in the map: `.eu-west-1`, with its count.
   const hiddenText = hidden
@@ -330,12 +307,9 @@ function Names({
   )
   return (
     <div className="dns-sec">
-      {/* A whole zone's names say their proxy split in the card's head; the band has the totals. */}
       {!result.complete && (
         <div className="dns-sec-h">
           <b>Names</b>
-          {sub && <span>{sub}</span>}
-          {!result.counts && <Legend names={map.names} />}
         </div>
       )}
       <ul className="dns-map" aria-label={`Names in ${toUnicode(zone)} and where each points`}>
@@ -398,7 +372,9 @@ function MailSlots({ groups }: { groups: ReadonlyArray<MailGroup> }) {
           <li key={g.role} className="dns-slot" data-empty={!g.records.length || undefined}>
             <b>{g.role}</b>
             <span>
-              {!g.records.length && <span className="sr-only">no {g.role} record, </span>}
+              <span className="sr-only">
+                {g.records.length ? 'present' : `no ${g.role} record, `}
+              </span>
               {slotText(g)}
             </span>
           </li>
@@ -414,16 +390,19 @@ function Also({
   zone,
   label,
   narrow,
+  all,
   onMore
 }: {
   records: ReadonlyArray<DnsRecord>
   zone: string
   label: string
   narrow: boolean
+  /** Every record, for a host that refused full screen after "+N more". */
+  all?: boolean
   onMore?: (id: string) => void
 }) {
   const recordControl = useDnsControl()
-  const cap = narrow ? 2 : 3
+  const cap = all ? records.length : narrow ? 2 : 3
   const shown = records.length <= cap + 1 ? records : records.slice(0, cap)
   const rest = records.slice(shown.length)
   const restText = hiddenByType(typeCounts(rest), [])
@@ -469,55 +448,17 @@ function Also({
   )
 }
 
-/** Proxied share bar. */
-const Share = ({ proxied, total }: { proxied: number; total: number }) => (
-  <span className="dns-bar" aria-hidden="true">
-    <i style={{ width: `${total ? (proxied / total) * 100 : 0}%` }} />
-  </span>
-)
-
-/** A large zone's proxied share, from Cloudflare's counts: every record, not just those held. */
-function ZoneLegend({ counts }: { counts: NonNullable<DnsRecordsResult['counts']> }) {
-  const total = Object.values(counts.byType).reduce((a, b) => a + b, 0)
-  return (
-    <span className="dns-legend">
-      <span>
-        <Cloud on size={16} />
-        {plural(counts.proxied, 'record')} proxied
-      </span>
-      <span>
-        <Cloud on={false} size={16} />
-        {count(total - counts.proxied)} DNS only
-      </span>
-      <Share proxied={counts.proxied} total={total} />
-    </span>
-  )
-}
-
-/** A large zone's records by type, from Cloudflare's counts. */
-function ZoneWide({ counts }: { counts: NonNullable<DnsRecordsResult['counts']> }) {
-  return (
-    <div className="dns-sec">
-      <div className="dns-types-all">
-        <b className="dns-label">Zone-wide</b>
-        {typesByCount(counts.byType).map(([type, n]) => (
-          <span key={type}>
-            <b>{type}</b> {count(n)}
-          </span>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 function ZoneCard({
   result,
   width,
-  open
+  open,
+  expanded
 }: {
   result: DnsRecordsResult
   width: number
   open?: (trigger: string, change?: Partial<WorkspaceState>) => void
+  /** The list "+N more" opened in the card, when the host refused full screen. */
+  expanded?: 'names' | 'also'
 }) {
   const zone = result.zone.name
   const narrow = width < 480
@@ -528,25 +469,24 @@ function ZoneCard({
   const rest = whole ? map.also : [...map.mail, ...map.also]
   return (
     <section className="dns-card">
-      <Head
-        title={toUnicode(zone)}
-        sub={isIdn(zone) ? `stored as ${zone}` : undefined}
-        aside={
-          result.complete ? (
-            <Legend names={map.names} />
-          ) : (
-            result.counts && <ZoneLegend counts={result.counts} />
-          )
-        }
-      />
+      <Head title={toUnicode(zone)} sub={isIdn(zone) ? `stored as ${zone}` : undefined} />
       <div className="dns-box">
-        {!result.complete && result.counts && <ZoneWide counts={result.counts} />}
         {hasNames && (
           <Names
             result={result}
             map={map}
             narrow={narrow}
-            cap={narrow ? (result.complete ? 4 : 3) : width < 540 ? 5 : 6}
+            cap={
+              expanded === 'names'
+                ? map.nodes.length
+                : narrow
+                  ? result.complete
+                    ? 4
+                    : 3
+                  : width < 540
+                    ? 5
+                    : 6
+            }
             onMore={open ? (id) => open('more', { jump: id }) : undefined}
           />
         )}
@@ -557,19 +497,20 @@ function ZoneCard({
             zone={zone}
             label={hasNames || whole ? 'Also' : 'Records'}
             narrow={narrow}
+            all={expanded === 'also'}
             onMore={open ? (id) => open('more-also', { jump: id }) : undefined}
           />
         )}
       </div>
       <Band
-        caption={coverageLine(result)}
-        title={readTitle(coverageLine(result), result.readAt)}
+        caption={bandCaption(result)}
+        title={readTitle(bandCaption(result), result.readAt)}
         expand={
           open && (
             <Expand
               label={
                 result.complete
-                  ? `Open all ${count(result.totalCount)} records in full screen`
+                  ? 'Open in full screen'
                   : `Browse all ${count(result.totalCount)} records in full screen`
               }
               onClick={() => open('expand')}
@@ -609,12 +550,11 @@ function MailTile({ group, zone }: { group: MailGroup; zone: string }) {
   const ttls = new Set(records.map((r) => r.ttl))
   const sharedTtl = records.length > 1 && ttls.size === 1 ? records[0] : undefined
   const head = [
+    // MX lines carry their priority, and DKIM lists its selectors: the head says only where the records live.
     group.role === 'MX'
-      ? records.length > 1
-        ? 'by priority'
-        : ''
+      ? ''
       : group.role === 'DKIM'
-        ? `${plural(group.records.length, 'selector')} under _domainkey`
+        ? 'under _domainkey'
         : WHERE[group.role](toUnicode(zone)),
     sharedTtl && sharedTtl.ttl !== 1 ? `TTL ${ttlText(sharedTtl.ttl)}` : ''
   ]
@@ -733,8 +673,8 @@ function MailCard({
         </ul>
       </div>
       <Band
-        caption={coverageLine(result)}
-        title={readTitle(coverageLine(result), result.readAt)}
+        caption={bandCaption(result)}
+        title={readTitle(bandCaption(result), result.readAt)}
         action={
           missing.length > 0 &&
           host.send && (
@@ -756,14 +696,7 @@ function MailCard({
             </button>
           )
         }
-        expand={
-          open && (
-            <Expand
-              label={`Open the ${plural(result.totalCount, 'mail record')} in full screen`}
-              onClick={() => open('expand')}
-            />
-          )
-        }
+        expand={open && <Expand label="Open in full screen" onClick={() => open('expand')} />}
       />
     </section>
   )
@@ -830,7 +763,7 @@ function SingleCard({
       <div className="dns-box">
         {box ? (
           <div className="dns-sheet-top">
-            <span className="dns-sub">{lengthLine(record)} · shown whole</span>
+            <span className="dns-sub">{lengthLine(record)}</span>
             {strings.length > 1 && (
               <span className="dns-strs" aria-hidden="true">
                 {strings.map((n, i) => (
@@ -919,21 +852,18 @@ function EmptyCard({
   const map = name && !name.apex
   // The title names the name looked up: the line says only what was read. A whole zone's sentence already says
   // it holds none, so its line says nothing ("0 records" under "No DNS records in this zone." is filler).
-  const line = f.name
-    ? `No ${f.type ? `${f.type} ` : ''}records`
-    : Object.keys(f).length
-      ? coverageLine(result)
-      : ''
+  const line = map
+    ? '' // The name's row already says "no records".
+    : f.name
+      ? `No ${f.type ? `${f.type} ` : ''}records`
+      : Object.keys(f).length
+        ? coverageLine(result)
+        : ''
   const head = <Head title={f.name ? toUnicode(f.name) : zoneU} />
-  const para = (
-    <p className="dns-para">
-      {f.name
-        ? `Only this exact name was looked up; other names in ${zoneU} weren’t part of this read.`
-        : Object.keys(f).length
-          ? `Only this filter was read; the rest of ${zoneU} wasn’t part of it.`
-          : // The title is the zone: the sentence doesn't name it again.
-            'No DNS records in this zone.'}
-    </p>
+  // Only an empty zone needs a sentence (the title is the zone, so it isn't named again): a name's or filter's title
+  // and line already say what was looked up, and the Search button is the way on.
+  const para = !f.name && !Object.keys(f).length && (
+    <p className="dns-para">No DNS records in this zone.</p>
   )
   return (
     <section className="dns-card">
@@ -953,14 +883,13 @@ function EmptyCard({
                 <span className="dns-gap">{f.type ? `no ${f.type} records` : 'no records'}</span>
               </li>
             </ul>
-            {para}
           </div>
         </>
       ) : (
         // Without the map, the card is a title and a sentence: the short states' cloud fills the room beside them.
         <div className="dns-empty-body">
           {head}
-          <div className="dns-box">{para}</div>
+          {para && <div className="dns-box">{para}</div>}
           <EmptyArt />
         </div>
       )}
@@ -1044,14 +973,44 @@ function Pending({ zone }: { zone?: string }) {
   )
 }
 
+/** How long a tap waits for the host to answer its ask for full screen, as D1 Studio's. */
+const FULLSCREEN_WAIT_MS = 4000
+const fullscreenAsks = new WeakSet<App>()
+
+/**
+ * A tap's ask for full screen, as D1 Studio's `askFullscreenOnce`: the host's answer is read, with a timeout, and
+ * `onRefused` runs once when it isn't full screen. A repeat tap while the ask waits is ignored.
+ */
+function askFullscreenOnce(app: App, onRefused: () => void) {
+  if (fullscreenAsks.has(app)) {
+    return
+  }
+  fullscreenAsks.add(app)
+  void app
+    .requestDisplayMode({ mode: 'fullscreen' }, { timeout: FULLSCREEN_WAIT_MS })
+    .then(
+      (answer) => answer?.mode === 'fullscreen',
+      () => false
+    )
+    .then((ok) => {
+      fullscreenAsks.delete(app)
+      if (!ok) {
+        onRefused()
+      }
+    })
+}
+
 function DnsRecords({ result, app }: { result: DnsRecordsResult; app: App }) {
   const width = useLayoutWidth()
   const ref = useRef<HTMLDivElement>(null)
   const [ws, setWs] = useState<WorkspaceState>(() => ({ query: initialQuery(result) }))
+  // A host can list full screen and still refuse it: then the card stops offering it and does the tap's work itself.
+  const [refused, setRefused] = useState(false)
+  const [expanded, setExpanded] = useState<'names' | 'also'>()
   const caps = app.getHostCapabilities()
   const host: Host = {
     app,
-    fullscreen: !!app.getHostContext()?.availableDisplayModes?.includes('fullscreen'),
+    fullscreen: !refused && !!app.getHostContext()?.availableDisplayModes?.includes('fullscreen'),
     read: !!caps?.serverTools,
     send: !!caps?.message,
     share: !!caps?.updateModelContext
@@ -1090,15 +1049,24 @@ function DnsRecords({ result, app }: { result: DnsRecordsResult; app: App }) {
   if (fullscreen) {
     return <Workspace result={result} host={host} state={ws} setState={setWs} width={width} />
   }
-  const open = host.fullscreen
-    ? (trigger: string, change: Partial<WorkspaceState> = {}) => {
-        setWs((s) => ({ ...s, jump: undefined, ...change, trigger }))
-        void app.requestDisplayMode({ mode: 'fullscreen' }).catch(() => undefined)
-      }
-    : undefined
   const ask = (text: string) => {
     void app.sendMessage({ role: 'user', content: [{ type: 'text', text }] }).catch(() => undefined)
   }
+  const open = host.fullscreen
+    ? (trigger: string, change: Partial<WorkspaceState> = {}) => {
+        setWs((s) => ({ ...s, jump: undefined, ...change, trigger }))
+        askFullscreenOnce(app, () => {
+          setRefused(true)
+          if (trigger === 'more' || trigger === 'more-also') {
+            setExpanded(trigger === 'more' ? 'names' : 'also')
+          } else if (trigger === 'search' && change.query?.search && host.send) {
+            ask(
+              `Search the DNS records of ${toUnicode(result.zone.name)} for “${change.query.search}”.`
+            )
+          }
+        })
+      }
+    : undefined
   const f = result.filter
   let card: ReactNode
   if (!result.records.length && !f.mail) {
@@ -1108,7 +1076,7 @@ function DnsRecords({ result, app }: { result: DnsRecordsResult; app: App }) {
   } else if (result.complete && result.totalCount === 1 && f.name && result.records[0]) {
     card = <SingleCard record={result.records[0]} result={result} width={width} open={open} />
   } else {
-    card = <ZoneCard result={result} width={width} open={open} />
+    card = <ZoneCard result={result} width={width} open={open} expanded={expanded} />
   }
   return (
     <div ref={ref} className="dns" data-narrow={width < 480 || undefined}>

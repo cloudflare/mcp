@@ -21,15 +21,18 @@ const clip = (text: string) =>
 const count = (n: number) => n.toLocaleString('en-US')
 const plural = (n: number, one: string, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`
 
+/** A value on one line: its own line breaks become spaces, so a TXT value or comment can't pass for lines of its own. */
+const oneLine = (v: string) => v.replaceAll(/[\r\n]+/g, ' ')
+
 /** One record on one line: name, type, content, priority, proxy status, TTL, then comment and tags when set. */
 export function recordLine(record: DnsRecord): string {
   return [
-    `${record.name} ${record.type} ${clip(record.content)}`,
+    `${oneLine(record.name)} ${record.type} ${oneLine(clip(record.content))}`,
     ...(record.priority !== undefined ? [`priority ${record.priority}`] : []),
     record.proxied ? 'proxied' : 'DNS only',
     `TTL ${ttlText(record.ttl)}`,
-    ...(record.comment ? [`comment: ${clip(record.comment)}`] : []),
-    ...(record.tags.length ? [`tags: ${record.tags.join(', ')}`] : [])
+    ...(record.comment ? [`comment: ${oneLine(clip(record.comment))}`] : []),
+    ...(record.tags.length ? [`tags: ${oneLine(record.tags.join(', '))}`] : [])
   ].join(' · ')
 }
 

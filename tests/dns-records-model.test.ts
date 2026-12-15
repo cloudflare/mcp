@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   branchSummary,
   breakParts,
+  bandCaption,
   countLine,
   coverageLine,
   exportArguments,
@@ -15,11 +16,13 @@ import {
   ownIdn,
   planOf,
   readTitle,
+  slotText,
   recordsCsv,
   relativeName,
   shownNodes,
   toUnicode,
   viewContext,
+  readingContext,
   cardContext,
   workspaceLayout,
   zoneFileRecords,
@@ -123,7 +126,8 @@ describe('lines', () => {
       filter: { type: 'CNAME', search: 'www', proxied: false }
     })
     expect(coverageLine(cnames)).toBe('1 CNAME record matching “www”, DNS only')
-    expect(countLine(answer([rec('A', ZONE, '192.0.2.1')]), 'local')).toBe('1 record')
+    // The whole zone, held: the pager says how many, so the head says nothing.
+    expect(countLine(answer([rec('A', ZONE, '192.0.2.1')]), 'local')).toBe('')
     expect(countLine(partial, 'held')).toBe('2,000 records')
     expect(countLine(cnames, 'server')).toBe('')
     // An incomplete filtered answer's count is stale too once the view reads past its filter.
@@ -133,6 +137,21 @@ describe('lines', () => {
       complete: false
     })
     expect(countLine(manyCnames, 'server')).toBe('')
+  })
+
+  it("says on the card's band only what the card can't show", () => {
+    expect(bandCaption(answer([rec('A', ZONE, '192.0.2.1')]))).toBe('')
+    const partial = answer([rec('A', ZONE, '192.0.2.1')], { totalCount: 2000, complete: false })
+    expect(bandCaption(partial)).toBe('First 1 of 2,000 records')
+    const cnames = answer([rec('CNAME', `www.${ZONE}`, ZONE)], {
+      filter: { type: 'CNAME', search: 'www', proxied: false }
+    })
+    expect(bandCaption(cnames)).toBe('CNAME records matching “www”, DNS only')
+  })
+
+  it('marks a mail slot only when the zone holds none for its role', () => {
+    expect(slotText({ role: 'MX', records: [rec('MX', ZONE, 'mx1.mailhost.example')] })).toBe('')
+    expect(slotText({ role: 'DMARC', records: [] })).toBe('none')
   })
 
   it('keeps when the records were read for the tooltip', () => {
@@ -323,6 +342,18 @@ describe('what the chat is told about the view', () => {
       `www.${ZONE}  CNAME  ${ZONE}  proxied  TTL Auto`,
       '"These records" means them.'
     ])
+  })
+
+  it('says no records are on screen while the page is read, or when its read failed', () => {
+    const q = { ...initialQuery(result), search: 'host3' }
+    expect(readingContext(result, q, { status: 'loading' })).toBe(
+      'The user is looking at example.com in the DNS records view: records matching “host3”. The view is still reading this page from Cloudflare, so no records are on screen yet.'
+    )
+    expect(
+      readingContext(result, q, { status: 'error', text: 'Couldn’t read this page\nof records.' })
+    ).toBe(
+      'The user is looking at example.com in the DNS records view: records matching “host3”. Reading this page from Cloudflare failed (Couldn’t read this page of records.), so no records are on screen; the view offers Try again.'
+    )
   })
 
   it('names the page of a long answer, and says when nothing matches', () => {
