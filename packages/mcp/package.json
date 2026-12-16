@@ -12,6 +12,10 @@
     "./openapi": {
       "types": "./dist/openapi/index.d.ts",
       "default": "./dist/openapi/index.js"
+    },
+    "./oauth": {
+      "types": "./dist/oauth/index.d.ts",
+      "default": "./dist/oauth/index.js"
     }
   },
   "files": [
@@ -29,6 +33,7 @@
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run test"
   },
   "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.4.0",
     "@modelcontextprotocol/server": "^2.4.0",
     "@scalar/openapi-parser": "^0.29.35",
     "@scalar/openapi-types": "^0.9.10"

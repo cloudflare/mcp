@@ -57,9 +57,9 @@ authenticated and bound to the subscription), reads the KV record, checks the
 expiry and that the secret's hash matches the record, then signs and forwards.
 Recovering a signing secret needs both `MCP_COOKIE_ENCRYPTION_KEY` and ANS's store.
 
-ANS ignores updates to a destination's secret. A refresh with the same signing
-secret only rewrites the KV record. A new signing secret gets a new destination;
-the policy is pointed at it and the old destination is deleted. A destination
+ANS can't change a destination's URL, type or secret after it is created. A refresh
+with the same signing secret only rewrites the KV record. A new signing secret gets a
+new destination; the policy is pointed at it and the old destination is deleted. A destination
 whose secret no longer matches the record is acknowledged without forwarding,
 which also covers ANS's probe of a new destination. Because the previous secret is
 not kept, deliveries are signed with the current secret only (no dual-signing).
@@ -163,23 +163,29 @@ expects; `delivery.mode` is optional there.
 
 ## Delivery behavior
 
-Each ANS request makes at most one outbound attempt. A `2xx` is acknowledged. As
-the extension requires, `410` and `413` are non-retryable for that delivery only: ANS
-gets a `204` and the subscription stays active. Every other outcome (network
-failures, timeouts, redirects, other `4xx` and `5xx`) returns `503` so ANS retries
-with its own backoff. Expired, disabled, removed or unauthorized subscriptions are
-acknowledged without forwarding.
+Real-time issue alerts come from the Workers Observability issue store, which sends
+them to ANS's edge delivery Worker. Each ANS request makes at most one outbound attempt.
+A `2xx` is acknowledged. As the extension requires, `410` and `413` are non-retryable for
+that delivery only: ANS gets a `204` and the subscription stays active. Every other
+outcome (network failures, timeouts, redirects, other `4xx` and `5xx`) returns `503` so
+ANS retries. ANS tries a delivery up to 10 times while it gets a `408`, `425`, `429`,
+`5xx`, network failure or timeout, waiting between 15 seconds and 10 minutes between
+attempts, and gives up after two hours at most. It treats
+every other `3xx` and `4xx` as final, including the `400`, `401`, `403`, `404`, `405`
+and `413` this server answers. Expired, disabled, removed or unauthorized subscriptions
+are acknowledged without forwarding.
 
-The entire callback path has a four-second deadline, below ANS's five-second default.
+The subscriber's fetch must finish within four seconds of ANS's request arriving, below
+ANS's five-second timeout.
 There is no background delivery or second retry scheduler. Event IDs are built from
 ANS's `event_id` and the subscription ID. ANS gives every alert its own `event_id`, so
 an alert's START and END get different event IDs, even though they share
 `alert_correlation_id`. The same `event_id` always gives the same event ID and body,
 with a fresh signature. ANS sets `event_id` once per alert and keeps it when it retries
-a delivery, so a retry reaches the subscriber with the same event ID. In rare cases ANS
-can still send the same alert again under a new `event_id`, for example when it falls
-back to a second delivery path after a partial failure, so a subscriber may see it twice
-under different event IDs.
+a delivery, so a retry reaches the subscriber with the same event ID. The issue store sends
+alerts without an `event_id`, so ANS gives each send a new one. When a send fails on
+the issue store's side after ANS has already accepted the alert, the issue store sends it
+again, and a subscriber may see the same issue twice under different event IDs.
 An alert without an `event_id` can't be given an event ID, and a retry
 won't add one, so it is acknowledged with a `204` and dropped, and its shape (key
 names and value types, no values) is logged as `mcp_events_alert_dropped`.
@@ -191,6 +197,23 @@ Internet network restricts connections to public addresses. Redirects are handle
 manually and never followed. Preserve those restrictions in other runtimes.
 Payloads are limited to 256 KiB. Events have no replay support (`cursor: null`).
 Callback acceptance acknowledges receipt, not completion of an investigation.
+
+Some alerts are acknowledged with a `204` and never reach the subscriber, and ANS doesn't
+retry them:
+
+- Workers KV caches a read, a missing record included, for up to a minute where it was
+  read. `events/subscribe` and ANS's check message both read the record before
+  `events/subscribe` writes it, so for up to a minute after a subscription starts, or
+  after it changes its signing secret, an alert handled in the same location can be
+  `no_subscription` or `stale_destination`. Likewise, for up to a minute after a refresh
+  close to expiry, an alert can still be `expired`.
+- When a refresh changes the signing secret, the policy points at the new destination
+  before the record holds the new secret's hash. An alert in that gap is
+  `stale_destination`, and so is a retry of an alert ANS accepted before the change,
+  since a retry keeps the old destination's secret.
+- A subscription lasts at most an hour, and ANS retries for up to two. A retry that
+  arrives after expiry is `expired`, or `no_subscription` once the record is gone a
+  minute later.
 
 ## Observability
 
@@ -220,7 +243,7 @@ MCP Events, is `destination_check`.
 | `no_subscription` | 204 | No record: ANS probing a new destination, or the subscription ended. |
 | `expired` | 204 | The record has expired. |
 | `stale_destination` | 204 | The destination's signing secret is not the record's. |
-| `destination_check` | 204 | ANS's check message: exactly `name`, `text`, `ts` and `severity: "INFO"`, which no alert matches, since every alert has `policy_id` and `alert_type`. |
+| `destination_check` | 204 | ANS's check message: a JSON object without `policy_id` or `alert_type`. ANS delivers alerts only through a policy and names it and the alert type in every one, so no alert matches, whatever other keys ANS adds to the check message. |
 | `invalid_payload` | 400 | The body is not JSON, fails the payload schema, or has a bad `ts`. |
 | `too_large` | 413 | The inbound body or the outgoing event is over 256 KiB. |
 | `mismatch` | 403 | The alert's account, policy or alert type differs from the subscription's. `blob5` names the field: `account_id`, `policy_id` or `alert_type`. |

@@ -40,7 +40,7 @@ A failing cell names the mode, the client and the rule. `[known finding]` cells 
 ## What it leaves out
 
 - The App tools' own results (`modelText` for a view, the whole JSON otherwise). `tests/mcp-apps.test.ts` covers that for a fixture App.
-- Every App's view tools one by one. S4 and S5 use D1 Studio's `d1_raw`; another App's tools go through the same `registerAppGeneratedTools` and `appToolCallRefusal`, and its own tests cover its guard (`tests/dns-records.test.ts`, `tests/d1-studio.test.ts`).
+- Every App's view tools one by one. S4 and S5 use D1 Studio's `d1_raw`; another App's tools go through the same `registerAppGeneratedTools` and `appToolCallRefusal`, and its own tests cover its guard (`tests/d1-studio.test.ts`).
 - A host that declares Apps on `tools/list` but not on its view's `tools/call`. That is the undeclared S4 row: the view's call is not served.
 - Batches: `declaresMcpApps` treats a batch as undeclared, which `tests/mcp-apps-capability.test.ts` covers.
 

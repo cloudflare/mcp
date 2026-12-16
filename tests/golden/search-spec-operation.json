@@ -1,0 +1,18 @@
+{
+  "tool": "search",
+  "arguments": {
+    "code": "async () => ({ paths: typeof spec.paths, workersScripts: '/accounts/{account_id}/workers/scripts' in spec.paths })"
+  },
+  "expected": {
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\n  \"paths\": \"object\",\n  \"workersScripts\": true\n}"
+        }
+      ],
+      "resultType": "complete"
+    },
+    "requests": []
+  }
+}

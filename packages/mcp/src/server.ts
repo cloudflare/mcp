@@ -29,6 +29,7 @@ import type { Resource, ResourceTemplate } from './resource.js'
 import { lazyValidator, toJsonSchema } from './schema.js'
 import type { JsonSchema, Validation } from './schema.js'
 import type { Source } from './source.js'
+import { ToolError } from './tool.js'
 import type { Tool } from './tool.js'
 
 /**
@@ -424,6 +425,9 @@ export function createServer(options: ServerOptions): Server {
       // oxlint-disable-next-line @nkzw/no-instanceof -- A thrown Response answers the HTTP request, and only its class identifies it.
       if (context.signal.aborted || ProtocolError.isInstance(error) || error instanceof Response) {
         throw error
+      }
+      if (error instanceof ToolError) {
+        return error.result
       }
       return errorResult(error instanceof Error ? error.message : String(error))
     }

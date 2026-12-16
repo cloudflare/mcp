@@ -295,8 +295,8 @@ export class EventService {
       const url = new URL(`/events/ans/${id}`, this.env.MCP_RESOURCE).href
       CallbackUrl.parse(url)
       // The signing secret lives only in the ANS destination's secret, sealed
-      // with the callback URL. ANS ignores updates to a destination's secret,
-      // so a new signing secret (or a half-finished subscribe) gets a new
+      // with the callback URL. ANS can't change a destination's secret, so a
+      // new signing secret (or a half-finished subscribe) gets a new
       // destination; the old ones are
       // deleted once the policy points at the new one. ANS probes a new
       // destination on creation; the callback acknowledges the probe as

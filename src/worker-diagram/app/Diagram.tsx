@@ -28,6 +28,7 @@ import { shortStateCopy } from './result-view'
 import type { ErrorKind } from './result-view'
 import { actionAvailable } from './host-abilities'
 import type { HostAbilities } from './host-abilities'
+import { expandControl, useDiagramControl } from './controls'
 
 export interface HostBridge extends HostAbilities {
   readonly openLink: (url: string) => Promise<void>
@@ -158,13 +159,20 @@ function DisclosureButton({
   openLabel: string
   onToggle: () => void
 }) {
+  const record = useDiagramControl()
   return (
     <button
       type="button"
       className="wd-disc-btn"
       data-disclosure={id}
       aria-expanded={open}
-      onClick={onToggle}
+      onClick={() => {
+        const control = expandControl(id)
+        if (!open && control) {
+          record(control)
+        }
+        onToggle()
+      }}
     >
       <span>{open ? openLabel : label}</span>
       <CaretDownIcon
@@ -532,6 +540,7 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
 
 /** Fullscreen Workbench: full Stratus diagram + docked collapsible inspector sidebar (responsive by container width). */
 function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host: HostBridge }) {
+  const record = useDiagramControl()
   // Open on entry with the Worker selected, so the inspector is never empty.
   const [inspectorOpen, setInspectorOpen] = useState(true)
   const [inputsOpen, setInputsOpen] = useState(false)
@@ -573,19 +582,23 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
     return () => window.removeEventListener('keydown', onKey)
   }, [inspectorOpen, draftState])
 
-  const selectAndInspect = useCallback((next: FullscreenSelection) => {
-    const active = document.querySelector<HTMLElement>(':focus')
-    if (active && !sidebarRef.current?.contains(active)) {
-      returnFocusRef.current = active
-    }
-    setFocusTick((n) => n + 1)
-    setSelection(next)
-    setDraftState(null)
-    setToolError(null)
-    // Selecting a node tells the model nothing: a tap is looking, not asking, and hosts show what a view sends
-    // as an unexplained attachment ("Context · 1" in ChatGPT). Asking goes through the drafts (sendMessage).
-    setInspectorOpen(true)
-  }, [])
+  const selectAndInspect = useCallback(
+    (next: FullscreenSelection) => {
+      record(`inspect_${next.kind}`)
+      const active = document.querySelector<HTMLElement>(':focus')
+      if (active && !sidebarRef.current?.contains(active)) {
+        returnFocusRef.current = active
+      }
+      setFocusTick((n) => n + 1)
+      setSelection(next)
+      setDraftState(null)
+      setToolError(null)
+      // Selecting a node tells the model nothing: a tap is looking, not asking, and hosts show what a view sends
+      // as an unexplained attachment ("Context · 1" in ChatGPT). Asking goes through the drafts (sendMessage).
+      setInspectorOpen(true)
+    },
+    [record]
+  )
 
   // Entering fullscreen from the card's Full map button remounts the view and drops focus to the
   // body. Hand it to the inspector heading, but only when this frame has focus: a host's own expand
@@ -625,6 +638,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
         return
       }
       if (action.kind === 'draft' && action.draft) {
+        record('draft')
         setInspectorOpen(true)
         setDraftState({ draft: action.draft, status: 'preview' })
         setFocusTick((n) => n + 1)
@@ -637,7 +651,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
         })
       }
     },
-    [host]
+    [host, record]
   )
 
   const sendDraft = useCallback(async () => {
@@ -757,7 +771,6 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
     }
 
     if (selection.kind === 'coverage') {
-      const completeCount = model.coverage.items.filter((i) => !i.isGap && !i.isUnsupported).length
       return (
         <div className="wd-sb-content" data-inspector="coverage">
           <div className="wd-sb-head">
@@ -765,11 +778,6 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
               <h2 className="wd-sb-title" tabIndex={-1} data-insp-heading="">
                 Coverage
               </h2>
-              <CountBadge
-                text={`${completeCount}/${model.coverage.items.length}`}
-                count={completeCount}
-                incomplete={model.coverage.hasGaps}
-              />
             </div>
             <button
               type="button"
@@ -782,8 +790,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
             </button>
           </div>
           <p className="wd-sb-note">
-            {model.reads.operations} reads · {formatShortDate(model.fetchedAt)}. Denied or partial
-            checks never mean absence.
+            Read {formatShortDate(model.fetchedAt)}. Denied or partial checks never mean absence.
           </p>
           <CoverageTable model={model} />
         </div>
@@ -1070,6 +1077,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
             data-disclosure="toggle-inspector"
             aria-expanded={inspectorOpen}
             onClick={(event) => {
+              record('inspector')
               const sidebar = sidebarRef.current
               if (sidebar && sidebar.getBoundingClientRect().top < window.innerHeight) {
                 setInspectorOpen(false)
