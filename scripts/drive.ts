@@ -17,7 +17,7 @@
  * with "handled": false.
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { DriveFixture, DriveOutput } from '../tests/helpers/drive'
@@ -42,27 +42,35 @@ function readJson<T>(arg: string): T {
 
 /** Run one input in the workerd pool and return what the test put in its task metadata. */
 function runInPool(input: unknown): unknown {
-  const report = join(mkdtempSync(join(tmpdir(), 'drive-')), 'report.json')
-  const run = spawnSync(
-    VITEST,
-    [
-      'run',
-      '--config',
-      'scripts/drive.vitest.config.ts',
-      '--reporter=json',
-      `--outputFile=${report}`
-    ],
-    { cwd: ROOT, env: { ...process.env, DRIVE_INPUT: JSON.stringify(input) }, encoding: 'utf8' }
-  )
-  const meta = existsSync(report)
-    ? (
-        JSON.parse(readFileSync(report, 'utf8')) as {
-          testResults: { assertionResults: { meta?: { drive?: unknown } }[] }[]
-        }
-      ).testResults[0]?.assertionResults[0]?.meta?.drive
-    : undefined
-  if (meta === undefined) fail(`vitest run failed:\n${run.stdout}\n${run.stderr}`)
-  return meta
+  const dir = mkdtempSync(join(tmpdir(), 'drive-'))
+  let meta: unknown
+  let failure: string | undefined
+  try {
+    const report = join(dir, 'report.json')
+    const run = spawnSync(
+      VITEST,
+      [
+        'run',
+        '--config',
+        'scripts/drive.vitest.config.ts',
+        '--reporter=json',
+        `--outputFile=${report}`
+      ],
+      { cwd: ROOT, env: { ...process.env, DRIVE_INPUT: JSON.stringify(input) }, encoding: 'utf8' }
+    )
+    meta = existsSync(report)
+      ? (
+          JSON.parse(readFileSync(report, 'utf8')) as {
+            testResults: { assertionResults: { meta?: { drive?: unknown } }[] }[]
+          }
+        ).testResults[0]?.assertionResults[0]?.meta?.drive
+      : undefined
+    if (meta === undefined) failure = `vitest run failed:\n${run.stdout}\n${run.stderr}`
+  } finally {
+    // Before fail(): process.exit skips finally blocks.
+    rmSync(dir, { recursive: true, force: true })
+  }
+  return failure === undefined ? meta : fail(failure)
 }
 
 function writeGolden(name: string, fixture: DriveFixture): string {
@@ -79,16 +87,27 @@ function goldenNames(): string[] {
 
 function call(args: string[]): void {
   const [tool, ...rest] = args
+  if (!tool || tool.startsWith('--'))
+    fail('usage: drive.ts <tool> [args] [--endpoint] [--http <file>] [--record <name>]')
   const positional: string[] = []
   let endpoint = false
   let httpFile: string | undefined
   let record: string | undefined
-  for (let i = 0; i < rest.length; i++) {
-    if (rest[i] === '--endpoint') endpoint = true
-    else if (rest[i] === '--http') httpFile = rest[++i]
-    else if (rest[i] === '--record') record = rest[++i]
-    else positional.push(rest[i])
+  /** The value after a flag; a missing one, or another flag, is an error rather than undefined. */
+  const value = (i: number): string => {
+    const next = rest[i + 1]
+    if (next === undefined || next.startsWith('--')) fail(`${rest[i]} needs a value`)
+    return next
   }
+  for (let i = 0; i < rest.length; i++) {
+    const arg = rest[i] ?? ''
+    if (arg === '--endpoint') endpoint = true
+    else if (arg === '--http') httpFile = value(i++)
+    else if (arg === '--record') record = value(i++)
+    else if (arg.startsWith('--')) fail(`unknown flag ${arg}`)
+    else positional.push(arg)
+  }
+  if (positional.length > 1) fail(`expected one arguments value, got: ${positional.join(' ')}`)
   const fixture: DriveFixture = {
     tool,
     arguments: positional[0] ? readJson(positional[0]) : {},
@@ -111,8 +130,17 @@ function rerecord(name: string | undefined): void {
   console.error(`recorded ${writeGolden(name, { ...fixture, expected: output })}`)
 }
 
+/** `text` as a regular expression that matches only itself. */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 function check(name: string | undefined): void {
-  const filter = name ? ['-t', `golden tool calls ${name}$`] : []
+  // A typo would match no test, and vitest exits 0 when a filter matches nothing.
+  if (name && !existsSync(join(GOLDEN, `${name}.json`))) {
+    fail(`no golden file ${join(GOLDEN, `${name}.json`)} (have: ${goldenNames().join(', ')})`)
+  }
+  const filter = name ? ['-t', `golden tool calls ${escapeRegExp(name)}$`] : []
   const run = spawnSync(VITEST, ['run', 'tests/golden.test.ts', ...filter], {
     cwd: ROOT,
     stdio: 'inherit'
