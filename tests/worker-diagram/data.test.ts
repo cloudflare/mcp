@@ -172,7 +172,7 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
       versionPath(SECOND)
     ])
     expect(JSON.stringify(result)).not.toMatch(/latest|LATEST_UPLOAD_ONLY|not-deployed/)
-    expect(presented(result)).toContain('25% · version 20000000')
+    expect(presented(result)).toContain('"label":"Version","value":"20000000 · 25%"')
   })
 
   describe.each(['root', 'reverse'] as const)('%s deployment page provenance', (scope) => {
@@ -555,7 +555,12 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
     expect(
       modelOf(result).bindings.items.find((item) => item.primaryText === 'Campaign state')
         ?.qualifiers
-    ).toEqual(['script state-worker', 'env: staging', 'class SameClass', 'id namespace-id'])
+    ).toEqual([
+      { label: 'Script', value: 'state-worker' },
+      { label: 'Environment', value: 'staging' },
+      { label: 'Class', value: 'SameClass' },
+      { label: 'ID', value: 'namespace-id' }
+    ])
   })
 
   it.each(['denied', 'missing', 'paginated', 'ambiguous'])(
@@ -666,7 +671,10 @@ describe('deployed Worker diagram data through the real Forge planner', () => {
     expect(
       modelOf(result).outputs.items.find((item) => item.primaryText === 'jobs → failed-jobs')
         ?.qualifiers
-    ).toEqual(['source queue-source', 'target queue-target'])
+    ).toEqual([
+      { label: 'Source ID', value: 'queue-source' },
+      { label: 'Target ID', value: 'queue-target' }
+    ])
   })
 
   it('marks missing dead-letter identity and missing preview state unknown rather than none', async () => {

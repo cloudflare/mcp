@@ -315,6 +315,14 @@ describe('card machine', () => {
     expect(run(start(), { type: 'fold' }).rows).toBe('closed')
   })
 
+  it('pane.open opens the editor once: a second open never folds it again', () => {
+    const once = run(start(), { type: 'pane.open' })
+    const twice = run(once, { type: 'pane.open' })
+
+    expect(once.pane).toBe('full')
+    expect(twice).toBe(once)
+  })
+
   it('folds the editor when the chevron closes the rows, keeping the draft', () => {
     const draft = 'SELECT name FROM t'
     const open = run(

@@ -55,14 +55,10 @@
   --wd-r-xl: var(--border-radius-xl, 12px);
   --wd-r-full: var(--border-radius-full, 9999px);
   /*
-   * Nested corners are concentric: a rounded box inset in another has the outer radius less the
-   * inset (Stratus's ServiceArchitecture: rounded-xl p-1 around rounded-lg, 12 = 8 + 4). The outer
-   * radii are pinned to the dashboard's, not the host's xl (Claude sends 16 px, which left the 8 px
-   * headers too tight inside), and every inner one is derived from them.
+   * The node and card radii are pinned to the dashboard's 12 px, not the host's xl (Claude sends
+   * 16 px), and a rounded box inset in another takes the outer radius less the inset.
    */
   --wd-node-r: 12px;
-  --wd-node-pad: 4px;
-  --wd-node-inner-r: max(0px, calc(var(--wd-node-r) - var(--wd-node-pad)));
   --wd-card-r: 12px;
   --wd-bw: max(var(--border-width-regular, 1px), 0.5px);
   /* Cloudflare's accent: the rollout bar and the Worker node's dot. */
@@ -76,17 +72,14 @@
   --wd-primary: light-dark(#0b5cff, #045ede);
   --wd-primary-hover: light-dark(#0a4fdb, #1447e6);
   /*
-   * Diagram nodes, as the dashboard's (Stratus ServiceArchitecture): a tinted shell holding a
-   * raised white face, each with its own border, so every node reads as a double border. The face
-   * takes Tailwind's shadow-md at 7% (the Worker card shadow-lg), as Kumo's Flow nodes do.
+   * Diagram nodes: one tinted shell with one border, its header a plain row on the shell, inset as
+   * its rows are. The Worker is one raised card with Tailwind's shadow-lg at 7%, as Kumo's Flow
+   * nodes do. A header boxed inside its node (a card in a card) read as two borders too close.
    */
   --wd-node-line: var(
     --color-border-secondary,
     light-dark(rgb(0 0 0 / 0.15), rgb(255 255 255 / 0.14))
   );
-  --wd-node-shadow:
-    0 4px 6px -1px light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.3)),
-    0 2px 4px -2px light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.3));
   --wd-card-shadow:
     0 10px 15px -3px light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.3)),
     0 4px 6px -4px light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.3));
@@ -133,7 +126,7 @@ body {
   --ok-ink: var(--wd-ok);
   --ok-bg: color-mix(in srgb, var(--wd-ok) 8%, var(--wd-bg));
   --ok-border: color-mix(in srgb, var(--wd-ok) 32%, var(--wd-line2));
-  --wire: var(--wd-line2);
+  --wire: var(--wd-fg3);
   --face-shadow: var(--shadow-hairline, 0 0 #0000);
 
   container: wd / inline-size;
@@ -587,7 +580,7 @@ body {
   display: grid;
   grid-template-columns: minmax(44px, max-content) minmax(0, 1fr);
   column-gap: 8px;
-  row-gap: 1px;
+  row-gap: 12px;
 }
 
 /* One grid for the list, rows on its subgrid: the label column fits its longest label. */
@@ -632,74 +625,37 @@ body {
 }
 
 .wd-rx-val {
+  text-wrap: pretty;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.wd-rx-trig {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  margin-top: 1px;
-  padding-top: 2px;
+.wd-rx:empty {
+  display: none;
+}
+
+.wd-rx-empty {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.wd-rx-empty.wd-warn-inline {
+  color: var(--warn-ink);
+}
+
+.wd-bind-out {
+  padding-top: 8px;
   border-top: var(--wd-bw) solid var(--wd-line);
 }
 
-.wd-rx-line {
+/* One version takes all traffic: "Deployed 7a77735e · Dec 11", with no bar. */
+.wd-deployed {
+  min-width: 0;
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
   color: var(--wd-fg);
   overflow-wrap: anywhere;
-}
-
-.wd-rx-line.wd-warn-inline {
-  color: var(--warn-ink);
-  font-weight: var(--wd-w-em);
-}
-
-.wd-rx-tgroup {
-  display: inline-block;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-
-.wd-rx-tk {
-  font-size: var(--wd-t-body);
-  color: var(--muted);
-}
-
-/* Bindings overflow (in-place disclosure) and outbound line */
-.wd-bind-more {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-  margin-top: 1px;
-}
-
-.wd-bind-more .wd-disc-btn {
-  flex: none;
-  margin-left: -6px;
-}
-
-.wd-bind-more-sum {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: var(--wd-t-body);
-  line-height: var(--wd-lh-body);
-  color: var(--muted);
-}
-
-.wd-bind-out {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  column-gap: 12px;
-  align-items: baseline;
-  margin-top: 1px;
-  padding-top: 2px;
-  border-top: var(--wd-bw) solid var(--wd-line);
-  font-size: var(--wd-t-body);
-  line-height: var(--wd-lh-body);
 }
 
 /* Health strip: Logs + Traces + Deployment rollout */
@@ -754,7 +710,7 @@ body {
 
 .wd-deploy-vers {
   font-size: var(--wd-t-body);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .wd-rollout-label {
@@ -786,11 +742,11 @@ body {
   background: var(--wd-accent2);
 }
 
-/* Bindings subgrid table (Type | NAME → target) */
+/* Bindings subgrid table (Type | NAME → target), one 32 px row each, as on the full map. */
 .wd-bind-list {
   display: grid;
-  grid-template-columns: max-content max-content auto minmax(0, 1fr);
-  row-gap: 1px;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  row-gap: 12px;
   column-gap: 6px;
 }
 
@@ -802,7 +758,8 @@ body {
   min-height: 17px;
 }
 
-.wd-b-target-cell {
+/* Move the arrow and destination together when the pair doesn't fit on one line. */
+.wd-b-pair {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -810,30 +767,29 @@ body {
   min-width: 0;
 }
 
-.wd-b-target-cell > .wd-b-target {
-  max-width: 100%;
+.wd-b-target-cell {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 6px;
+  min-width: 0;
 }
 
 .wd-b-type {
-  font-size: var(--wd-t-body);
+  font-size: max(12px, var(--wd-t-cap));
   line-height: var(--wd-lh-body);
   color: var(--muted);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   padding-right: 6px;
 }
 
 .wd-b-name {
-  /* A long binding name is cut (its title has it whole), so the arrow and target stay on the card. */
-  min-width: 0;
-  max-width: 40cqi;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 7ch;
   font-family: var(--wd-mono);
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
   font-weight: var(--wd-w-em);
   color: var(--wd-fg);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .wd-b-arrow {
@@ -843,17 +799,14 @@ body {
 }
 
 .wd-b-target {
-  min-width: 0;
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
   color: var(--wd-fg);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .wd-b-unk {
-  flex: none;
+  grid-column: 2;
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
   font-weight: var(--wd-w-em);
@@ -865,13 +818,6 @@ body {
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
   color: var(--muted);
-}
-
-/* Outbound (a line inside Bindings) */
-.wd-outbound-text {
-  min-width: 0;
-  color: var(--wd-fg);
-  overflow-wrap: anywhere;
 }
 
 /* Coverage list (inline disclosure + fullscreen sidebar) */
@@ -945,22 +891,26 @@ body {
   text-overflow: ellipsis;
 }
 
-.wd-narrow-only {
-  display: none;
-}
-
 .wd-footer-acts {
   display: flex;
   align-items: center;
   gap: 6px;
   flex: none;
+  margin-left: auto;
 }
 
 /* ── Fullscreen Workbench (Full Stratus Diagram + Docked Collapsible Inspector Sidebar) ── */
+/* Size through the frame, not 100vh. If the host resizes after accepting fullscreen,
+ * Chrome can otherwise give the reopened inspector a zero-sized box. */
+html[data-display='fullscreen'],
+html[data-display='fullscreen'] :is(body, #root, .wd-root-wrap) {
+  height: 100%;
+}
+
 .wd-fs-root {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  min-height: 100%;
 }
 
 .wd-fs-layout {
@@ -987,6 +937,11 @@ body {
   column-gap: 30px;
   align-items: start;
   padding: 12px 14px 14px;
+}
+
+/* No input group to draw: the Worker and its bindings take the two columns. */
+.wd-fs-canvas[data-inputs='none'] {
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.14fr);
 }
 
 .wd-fs-wires {
@@ -1017,12 +972,21 @@ body {
   align-self: center;
 }
 
-.wd-fs-shell,
-.wd-service-shell {
-  padding: var(--wd-node-pad);
+/* Centering against a tall binding list can put the Worker entirely below the fold. */
+@media (height < 480px) {
+  .wd-fs-col-mid {
+    align-self: start;
+  }
+}
+
+.wd-fs-shell {
   border-radius: var(--wd-node-r);
   background: var(--tray);
   box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-node-line);
+  min-width: 0;
+}
+
+.wd-service-shell {
   min-width: 0;
 }
 
@@ -1030,6 +994,7 @@ body {
   box-shadow: inset 0 0 0 var(--wd-bw) var(--warn-border);
 }
 
+/* A plain row: its title starts where the rows' text does, 12 px in from the node's border. */
 .wd-fs-head {
   display: flex;
   align-items: center;
@@ -1037,12 +1002,7 @@ body {
   gap: 6px;
   box-sizing: border-box;
   min-height: 40px;
-  padding: 4px 6px 4px 10px;
-  border-radius: var(--wd-node-inner-r);
-  background: var(--bg);
-  box-shadow:
-    inset 0 0 0 var(--wd-bw) var(--wd-node-line),
-    var(--wd-node-shadow);
+  padding: 4px 6px 0 12px;
 }
 
 .wd-fs-title {
@@ -1081,17 +1041,17 @@ body {
   }
 }
 
+/* Rows are inset 6 px and pad their text 6 px more, so a selected row's ring clears the border. */
 .wd-fs-body {
-  padding: 5px 4px 3px;
+  padding: 0 6px 6px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 
-.wd-fs-empty,
-.wd-fs-note {
-  padding: 2px 4px;
+.wd-fs-empty {
+  padding: 6px;
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
   color: var(--muted);
@@ -1100,17 +1060,18 @@ body {
 .wd-fs-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
 }
 
+/* One density for every row, inline and on the full map: 32 px, a 24 px target at least. */
 .wd-fs-row-flat {
+  box-sizing: border-box;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 6px;
   width: 100%;
-  min-height: 23px;
-  padding: 2px 5px;
+  min-height: 32px;
+  padding: 6px;
   border-radius: var(--wd-r-sm);
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
@@ -1124,32 +1085,46 @@ body {
 }
 
 .wd-fs-meta {
-  /* The binding name beside a calling Worker: cut (title has it), never squeezing the Worker. */
-  flex: 0 1 auto;
   min-width: 0;
   max-width: 50%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   font-size: var(--wd-t-body);
   color: var(--muted);
 }
 
 .wd-fs-brow {
   box-sizing: border-box;
-  display: grid;
-  /* Stratus BindingsGroup: the same 2fr / arrow / 3fr on every row, so the arrows line up. */
-  grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr);
-  align-items: baseline;
-  gap: 5px;
+  text-align: left;
   width: 100%;
-  min-height: 23px;
-  padding: 2px 5px;
+  min-height: 32px;
+  padding: 6px;
   border-radius: var(--wd-r-sm);
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
   color: var(--wd-fg);
   transition: background-color 120ms ease;
+}
+
+/*
+ * On a touch screen a row is drawn 32 px but taps over 44 px: an invisible 6 px reaches above and below it, except
+ * towards a row right next to it, where the two would overlap and a tap could land on the wrong one.
+ */
+@media (pointer: coarse) {
+  button:is(.wd-fs-row-flat, .wd-fs-brow) {
+    position: relative;
+  }
+  button:is(.wd-fs-row-flat, .wd-fs-brow)::before {
+    content: '';
+    position: absolute;
+    inset: -6px 0;
+  }
+  /* Rows sit in a list's items: an item after another doesn't reach up, one before another doesn't reach down. */
+  .wd-fs-list > li + li > button:is(.wd-fs-row-flat, .wd-fs-brow)::before {
+    top: 0;
+  }
+  .wd-fs-list > li:has(+ li) > button:is(.wd-fs-row-flat, .wd-fs-brow)::before {
+    bottom: 0;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1166,17 +1141,20 @@ body {
 .wd-fs-bsec {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+}
+
+.wd-fs-bsec > .wd-sec-label {
+  padding: 2px 6px 0;
 }
 
 .wd-fs-bsec + .wd-fs-bsec {
-  padding-top: 5px;
+  padding-top: 4px;
   border-top: var(--wd-bw) solid var(--wd-line);
 }
 
 /* Fullscreen Worker ServiceCard */
 .wd-service-card {
-  border-radius: var(--wd-node-inner-r);
+  border-radius: var(--wd-node-r);
   background: var(--bg);
   box-shadow:
     inset 0 0 0 var(--wd-bw) var(--wd-node-line),
@@ -1225,7 +1203,11 @@ body {
   color: var(--wd-fg);
 }
 
-/* Stratus ServiceCard: a 14 px blue dot in a 3 px light-blue ring, at the end of the header. */
+/*
+ * Stratus ServiceCard's 14 px blue dot in a 3 px light-blue ring, at the end of the header. It
+ * marks the Worker as the inspected node on the full map, as a ring marks any other; inline,
+ * where nothing is selected, it isn't drawn.
+ */
 .wd-live-dot {
   flex: none;
   box-sizing: border-box;
@@ -1428,19 +1410,20 @@ body {
   color: var(--warn-ink);
 }
 
+/* One label column for every row, as wide as its longest label ("Caller binding"), at most 45%. */
 .wd-detail-dl {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  gap: 5px 12px;
   padding-top: 6px;
   border-top: var(--wd-bw) solid var(--wd-line);
 }
 
 .wd-detail-kv {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 56px minmax(0, 1fr);
+  grid-template-columns: subgrid;
   align-items: baseline;
-  gap: 6px;
   font-size: var(--wd-t-body);
   line-height: var(--wd-lh-body);
 }
@@ -1496,11 +1479,6 @@ body {
   color: var(--ok-ink);
 }
 
-.wd-meta-inline {
-  font-size: var(--wd-t-body);
-  white-space: nowrap;
-}
-
 .wd-tool-err {
   margin: 0 12px 8px var(--text) !important;
   padding: 5px 8px;
@@ -1511,12 +1489,74 @@ body {
   color: var(--wd-danger);
 }
 
+/* Keep all the input controls mounted across resizes. The compact overview toggles
+ * the same groups on phones; a wider map always shows the groups directly. */
+.wd-input-summary,
+.wd-map-connector {
+  display: none;
+}
+
 /* Fullscreen stage responsive reflow (when sidebar opens at 820px, or in Claude's ~320px side panel) */
 @container fsstage (width < 640px) {
   .wd-fs-canvas {
     grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.25fr);
     gap: 8px;
     padding: 8px 10px 10px;
+  }
+
+  /* The single-column map uses the two in-flow arrows, not horizontal SVG wires. */
+  .wd-fs-wires {
+    display: none;
+  }
+
+  .wd-input-summary {
+    grid-column: 1 / -1;
+    display: grid;
+    gap: 6px;
+    min-height: 44px;
+    padding: 10px 12px;
+    border-radius: var(--wd-node-r);
+    background: var(--tray);
+    box-shadow: inset 0 0 0 1px var(--wd-node-line);
+    color: var(--wd-fg);
+    font-size: var(--wd-t-body);
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+
+  .wd-input-summary[aria-expanded='false'] + .wd-fs-col-in {
+    display: none;
+  }
+
+  .wd-summary-row {
+    display: grid;
+    grid-template-columns: 5em minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .wd-map-connector {
+    display: block;
+    grid-column: 1 / -1;
+    justify-self: center;
+    color: var(--wire);
+  }
+
+  .wd-fs-col .wd-fs-title {
+    font-weight: 600;
+  }
+
+  .wd-fs-col-mid .wd-service-card {
+    border-radius: var(--wd-node-r);
+    box-shadow: inset 0 0 0 1px var(--wd-accent2);
+  }
+
+  .wd-fs-col-mid .wd-service-head {
+    background: color-mix(in srgb, var(--wd-accent) 7%, transparent);
+  }
+
+  .wd-fs-col-mid .wd-service-name {
+    font-size: max(16px, var(--wd-t-body));
+    font-weight: 600;
   }
 
   .wd-fs-col {
@@ -1538,28 +1578,6 @@ body {
 
   .wd-fs-col-mid {
     align-self: start;
-  }
-
-  .wd-fs-row-flat,
-  .wd-fs-brow {
-    min-height: 20px;
-    padding: 1px 5px;
-  }
-
-  /* Inspector open: each per-type header sits left of its rows, so a binding stays one line. */
-  .wd-fs-bsec-bind {
-    display: grid;
-    grid-template-columns: 90px minmax(0, 1fr);
-    align-items: baseline;
-    column-gap: 4px;
-  }
-
-  .wd-fs-bsec-bind > .wd-sec-label {
-    padding-top: 2px;
-  }
-
-  .wd-fs-bsec-bind + .wd-fs-bsec-bind {
-    padding-top: 2px;
   }
 
   /* Nodes size to their content instead of stretching to the tallest neighbour. */
@@ -1585,6 +1603,9 @@ body {
   }
 
   .wd-fs-sidebar {
+    /* Give the stacked inspector a full scroll landing area. Its heading then stays
+     * at the top even if the host expands the composer after the selection. */
+    min-height: calc(100dvh - var(--wd-safe-top) - var(--wd-safe-bottom));
     border-left: 0;
     border-top: var(--wd-bw) solid var(--wd-line);
   }
@@ -1605,14 +1626,14 @@ body {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding: var(--wd-node-pad) var(--wd-node-pad) 10px;
+  padding: 0 0 10px;
   border-radius: var(--wd-node-r);
   background: var(--tray);
   box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-node-line);
 }
 
 .wd-skel-node > .wd-skel-line {
-  margin-inline: 8px;
+  margin-inline: 12px;
 }
 
 .wd-skel-node[data-skel='urls'] {
@@ -1635,10 +1656,7 @@ body {
   display: flex;
   align-items: center;
   height: 36px;
-  padding: 0 10px;
-  border-radius: var(--wd-node-inner-r);
-  background: var(--bg);
-  box-shadow: inset 0 0 0 var(--wd-bw) var(--wd-node-line);
+  padding: 0 12px;
 }
 
 .wd-skel-head > .wd-skel-line {
@@ -1646,7 +1664,7 @@ body {
   max-width: 40%;
 }
 
-@container wd (width < 440px) {
+@container wd (width < 520px) {
   .wd-skel-flow {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: 'urls' 'triggers' 'worker' 'bindings';
@@ -1753,8 +1771,8 @@ body {
   }
 }
 
-/* ── Narrow container (< 440px — S3 at 352px, >= 44pt real tap targets, zero overflow) ── */
-@container wd (width < 440px) {
+/* Match the inline receipt breakpoint in Diagram. */
+@container wd (width < 520px) {
   .wd:not(.wd-state) .wd-count {
     display: none;
   }
@@ -1762,7 +1780,19 @@ body {
   /* Inset at least the frame's 11 px corner, so no nested corner sits in its curve (H7-02). */
   .wd-receipt-body {
     padding: 12px 12px 8px;
-    gap: 6px;
+    gap: 4px;
+  }
+
+  /* Keep Full map beside the Worker, before a potentially long list of bindings. */
+  .wd-health-strip .wd-full-map {
+    flex: 1 0 auto;
+    margin-left: auto;
+    padding-inline: 10px;
+    font-size: max(12px, var(--wd-t-cap));
+  }
+
+  .wd-health-obs {
+    flex-grow: 10;
   }
 
   .wd-health-deploy {
@@ -1778,11 +1808,10 @@ body {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  /* Real >= 44px touch targets on mobile (measured directly on button bounding rect) */
+  /* The entire touch target participates in layout, clear of the rows above and below. */
   .wd-disc-btn {
     min-height: 44px;
     min-width: 44px;
-    margin-block: -12px;
     padding-inline: 8px;
   }
 
@@ -1798,20 +1827,9 @@ body {
     white-space: normal;
   }
 
-  .wd-footer-acts {
-    margin-left: auto;
-  }
-
-  .wd-wide-only {
-    display: none;
-  }
-
-  .wd-narrow-only {
-    display: inline;
-  }
-
-  .wd-footer-acts {
-    gap: 6px;
+  .wd-sec-head,
+  .wd-deploy-line {
+    flex-wrap: wrap;
   }
 
   .wd-tap-target {
@@ -1820,16 +1838,18 @@ body {
     padding: 0 10px;
     border-radius: var(--wd-r-md);
   }
-}
 
-/* Narrow: both actions share one row, each half of it. */
-@container wd (width < 440px) {
+  /* The dashboard action can wrap when the host enlarges its font. */
   .wd-footer-acts {
     flex-basis: 100%;
+    flex-wrap: wrap;
+    min-width: 0;
   }
 
   .wd-footer-acts > .wd-tap-target {
-    flex: 1 1 0;
+    flex: 1 1 auto;
+    height: auto;
+    white-space: normal;
   }
 
   /* The inline card's corner button sits 6 px in from its 12 px corner, so it takes 6 px (H7-02). */
@@ -1843,7 +1863,6 @@ body {
   .wd-disc-btn {
     min-height: 44px;
     min-width: 44px;
-    margin-block: -12px;
     padding-inline: 8px;
   }
 
@@ -1869,21 +1888,15 @@ body {
   .wd-fs-root .wd-mini-add {
     width: 44px;
     height: 44px;
-    margin-block: -9px;
-    margin-inline-end: -8px;
   }
 
-  .wd-fs-root :is(.wd-fs-row-flat, .wd-fs-brow, .wd-fs-title, .wd-service-head) {
+  /* Map rows keep their 32 px: a list of 44 px rows spread the map too thin to read. */
+  .wd-fs-root :is(.wd-fs-title, .wd-service-head) {
     min-height: 44px;
   }
 
-  /* A taller row keeps its text and arrow on one centred line. */
   .wd-fs-root .wd-fs-row-flat {
     align-items: center;
-  }
-
-  .wd-fs-root .wd-fs-brow {
-    align-content: center;
   }
 
   .wd-fs-root .wd-sb-actions {
@@ -1895,6 +1908,10 @@ body {
  * Fullscreen: nothing interactive under the host's nav bar, composer or notch. The toolbar sits
  * below safeAreaInsets.top, both sides inside left and right, the last row above bottom.
  */
+html[data-display='fullscreen'] {
+  scroll-padding-block: var(--wd-safe-top) var(--wd-safe-bottom);
+}
+
 .wd-fs-root {
   /* The insets are inside the 100vh, or the last row is pushed back under the composer. */
   box-sizing: border-box;
@@ -1903,7 +1920,7 @@ body {
   padding-left: var(--wd-safe-left);
 }
 
-.wd-fs-root > .wd-footer {
+.wd-fs-root {
   padding-bottom: var(--wd-safe-bottom);
 }
 
@@ -2034,7 +2051,8 @@ body {
 
 .wd-fl-brow {
   display: grid;
-  grid-template-columns: 62px max-content auto minmax(0, 1fr);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: baseline;
   column-gap: 6px;
   min-height: 23px;
@@ -2074,11 +2092,11 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 4px;
+  padding: 0 6px;
 }
 
 .wd-fl-sub > .wd-sec-label {
-  padding: 0 4px;
+  padding: 0 6px;
 }
 
 .wd-fl[data-narrow] {
@@ -2100,88 +2118,21 @@ body {
 }
 
 /* Tightened flow: list-like row rhythm inside dashboard shells. */
-.wd-fl .wd-fs-body {
-  padding: 3px 4px 2px;
-  gap: 4px;
-}
-
-.wd-fl .wd-fs-list {
-  gap: 0;
-}
-
-.wd-fl .wd-fl-row {
-  min-height: 20px;
-  padding: 1px 5px;
-}
-
+/* The full map's 32 px rows, so the card and the map share one density. */
+.wd-fl .wd-fl-row,
 .wd-fl .wd-fl-brow {
-  min-height: 20px;
-  padding: 1px 5px;
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 6px;
 }
 
-/*
- * One grid for the whole list, rows on its subgrid: the name column is as wide as the longest
- * name (up to 40%), so every arrow sits in one column, as in the dashboard's Bindings node.
- */
-.wd-fl-binds {
+.wd-fl .wd-fl-binds {
   display: grid;
-  grid-template-columns: max-content fit-content(40%) auto minmax(0, 1fr);
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
 }
 
-.wd-fl[data-narrow] .wd-fl-binds {
-  grid-template-columns: max-content fit-content(40%) auto minmax(0, 1fr);
-}
-
-.wd-fl .wd-fl-binds > .wd-fl-brow {
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-}
-
-/*
- * A narrow Bindings node (a ~560 px card in a chat column): the target is what a row says, so its
- * column takes its natural width first, up to half the node, and the name truncates instead; a
- * one-letter target ("→ p.") says nothing. Too narrow even for that, the target goes and both stay
- * in the titles.
- */
-.wd-fl-node[data-fl='bindings'] > .wd-fs-body {
-  container: wd-binds / inline-size;
-}
-
-@container wd-binds (width < 320px) {
-  .wd-fl .wd-fl-binds {
-    grid-template-columns: max-content minmax(4ch, 1fr) auto fit-content(50%);
-  }
-}
-
-@container wd-binds (width < 160px) {
-  .wd-fl .wd-fl-binds {
-    grid-template-columns: max-content minmax(0, 1fr);
-  }
-
-  .wd-fl .wd-fl-brow > :is(svg, .wd-fl-btarget) {
-    display: none;
-  }
-}
-
-/* Triggers and Tails & DLQ rows stay one line too. */
-.wd-fl-trow > .wd-fs-val {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* One line per binding, both sides truncated as in the dashboard, so the arrows stay in a column. */
-:is(.wd-fl-bname, .wd-fl-btarget, .wd-fs-bname, .wd-fs-btarget) {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.wd-fl-brow > svg,
-.wd-fs-brow > svg {
-  align-self: center;
+.wd-fl-btype {
+  overflow-wrap: anywhere;
 }
 
 .wd-fl .wd-fs-head {
@@ -2198,20 +2149,8 @@ body {
   padding: 6px 10px;
 }
 
-.wd-fl-wname {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .wd-fl-host {
   font-size: var(--wd-t-body);
-}
-
-.wd-fl-unk {
-  font-family: inherit;
-  font-size: var(--wd-t-body);
-  color: var(--warn-ink);
 }
 
 .wd-fl-wire[data-empty] {
@@ -2219,52 +2158,42 @@ body {
   opacity: 0.6;
 }
 
-/* Narrow receipt in dashboard node shells, joined by short down-arrows. */
-.wd-shelled .wd-receipt-body {
-  gap: 16px;
+/* A connector occupies its own row so neither end can overlap a node. */
+.wd-connector {
+  align-self: center;
+  color: var(--wire);
 }
 
-.wd-shelled :is(.wd-section, .wd-health-strip) {
-  position: relative;
-}
-
-/* The Worker node is one face, with the shells' 12 px outline so the column matches. */
-.wd-shelled .wd-health-strip {
-  border-radius: var(--wd-node-r);
-}
-
-/* The narrow list's shells are the wide diagram's: 12 px around a concentric 8 px face (H7-02). */
 .wd-shelled .wd-section {
-  padding: var(--wd-node-pad);
+  padding: 6px 12px 12px;
+  gap: 8px;
   border-radius: var(--wd-node-r);
-}
-
-.wd-shelled .wd-section > :not(.wd-sec-head) {
-  margin-inline: calc(9px - var(--wd-node-pad));
 }
 
 .wd-shelled .wd-sec-head {
-  min-height: 28px;
-  padding: 2px 4px 2px 8px;
-  border-radius: var(--wd-node-inner-r);
-  background: var(--bg);
-  box-shadow:
-    inset 0 0 0 var(--wd-bw) var(--wd-line2),
-    var(--face-shadow);
+  min-height: 32px;
+}
+
+.wd-sec-title {
+  font-weight: 600;
+}
+
+.wd-shelled
+  :is(.wd-footer-note, .wd-rx-k, .wd-rx-empty, .wd-disc-btn, .wd-health-lbl, .wd-deploy-vers) {
+  font-size: max(12px, var(--wd-t-cap));
 }
 
 .wd-shelled .wd-health-strip {
-  box-shadow:
-    inset 0 0 0 var(--wd-bw) var(--wd-line2),
-    var(--face-shadow);
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--wd-node-r);
+  background: color-mix(in srgb, var(--wd-accent) 5%, var(--bg));
+  box-shadow: inset 0 0 0 1px var(--wd-accent2);
 }
 
 .wd-health-mark {
-  display: none;
-}
-
-.wd-shelled .wd-health-mark {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
   flex-basis: 100%;
@@ -2272,71 +2201,23 @@ body {
   color: var(--wd-fg);
 }
 
-/* A long name is cut, never the Worker glyph beside it. */
+/* A long name wraps without shrinking the Worker glyph. */
 .wd-shelled .wd-health-mark > svg {
   flex: none;
 }
 
 .wd-health-name {
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-weight: var(--wd-w-em);
-}
-
-.wd-shelled .wd-receipt-body > :is(.wd-health-strip, [data-section='bindings'])::before {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: -15px;
-  width: 1.35px;
-  height: 12px;
-  background: var(--wire);
-}
-
-.wd-shelled .wd-receipt-body > :is(.wd-health-strip, [data-section='bindings'])::after {
-  content: '';
-  position: absolute;
-  left: calc(50% - 3px);
-  top: -8px;
-  width: 6px;
-  height: 6px;
-  border-right: 1.35px solid var(--wire);
-  border-bottom: 1.35px solid var(--wire);
-  rotate: 45deg;
-}
-
-.wd-shelled .wd-receipt-body {
-  gap: 13px;
-}
-
-.wd-shelled .wd-sec-head {
-  min-height: 24px;
-}
-
-.wd-shelled .wd-health-strip {
-  justify-content: flex-start;
-}
-
-.wd-shelled .wd-receipt-body > :is(.wd-health-strip, [data-section='bindings'])::before {
-  top: -12px;
-  height: 10px;
-}
-
-.wd-shelled .wd-receipt-body > :is(.wd-health-strip, [data-section='bindings'])::after {
-  top: -7px;
-}
-
-.wd-shelled .wd-section {
-  padding-bottom: var(--wd-node-pad);
+  overflow-wrap: anywhere;
+  font-size: max(16px, var(--wd-t-body));
+  font-weight: 600;
 }
 
 /*
  * Inline cards are Kumo's layered LayerCard: the card is the elevated surface, the content is the
  * Primary layer (base background, 8 px radius, its own ring) and the footer is the Secondary layer
  * on the elevated surface below it. The card draws its own frame, a 1 px inset ring in Kumo's line
- * at 12 px, as the usage alert, D1 and the short states do: Codex and ChatGPT draw no frame for
+ * at 12 px, as D1 and the short states do: Codex and ChatGPT draw no frame for
  * prefersBorder, so a card that left it to the host had no edges there (the resource no longer asks
  * for one, so Claude doesn't draw a second). Full screen has no frame.
  */
@@ -2372,6 +2253,17 @@ body {
   border-radius: calc(var(--wd-card-r) - 1px) calc(var(--wd-card-r) - 1px) var(--wd-r-md)
     var(--wd-r-md);
   box-shadow: inset 0 -1px 0 var(--wd-frame-line);
+}
+
+/* With no action bar below (a host with neither fullscreen nor links), the layer is the card's bottom too. */
+.wd:not(.wd-fs-root) > :is(.wd-layer, .wd-receipt-body):only-child {
+  border-radius: calc(var(--wd-card-r) - 1px);
+  box-shadow: none;
+}
+
+.wd-fl-card > header.wd-footer + .wd-layer {
+  border-radius: var(--wd-r-md) var(--wd-r-md) 0 0;
+  box-shadow: inset 0 1px 0 var(--wd-frame-line);
 }
 
 .wd:not(.wd-fs-root) > .wd-footer {

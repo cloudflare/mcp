@@ -1,30 +1,58 @@
 import { Fragment, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowRightIcon, CaretDownIcon, CornersOutIcon } from '@phosphor-icons/react'
-import { CountBadge, GapIcon, OpenInCloudflare, StatusPill, WorkerDot, WorkerIcon } from './badges'
-import { formatBadgeCount } from './model'
-import type { CompactItem, CompactWorkerModel } from './model'
+import { CaretDownIcon, CornersOutIcon } from '@phosphor-icons/react'
+import { CountBadge, GapIcon, OpenInCloudflare, StatusPill, WorkerIcon } from './badges'
+import { formatBadgeCount, formatDeployedOn } from './model'
+import { WIRE_INSET } from './wires'
+import type { CompactItem, CompactWorkerModel, DeploymentSummary } from './model'
 import type { HostBridge } from './Diagram'
+import { expandControl, useDiagramControl } from './controls'
 
 /*
  * Inline card drawn as the dashboard's Worker flow diagram (Stratus ServiceArchitecture):
  * traffic in → the Worker → bindings, with the dashboard's node shells and connectors.
- * Nodes are pictures, not controls: only the disclosures and the two footer actions are interactive.
+ * Nodes are pictures, not controls: only the disclosures and the two card actions are interactive.
  */
 
-function Host({ text }: { text: string }) {
+/** Prefer breaks at identifier boundaries. Long unbroken segments can still wrap in CSS. */
+export function BreakableText({ text }: { text: string }) {
+  return text.split(/(?<=[./_-])/).map((part, index) => (
+    <Fragment key={index}>
+      {index > 0 ? <wbr /> : null}
+      {part}
+    </Fragment>
+  ))
+}
+
+export function BindingPair({ item }: { item: CompactItem }) {
   return (
-    <>
-      {text.split(/([./])/).map((part, idx) =>
-        part === '.' || part === '/' ? (
-          <Fragment key={idx}>
-            {part}
-            <wbr />
-          </Fragment>
-        ) : (
-          <Fragment key={idx}>{part}</Fragment>
-        )
-      )}
-    </>
+    <span className="wd-b-pair">
+      <span className="wd-b-name">
+        <BreakableText text={item.bindingName ?? ''} />
+      </span>
+      <span className="wd-b-target-cell">
+        <span className="wd-b-arrow" aria-hidden="true">
+          →
+        </span>
+        <span className={item.unresolvedName ? 'wd-b-target wd-mono' : 'wd-b-target'}>
+          <BreakableText text={item.primaryText} />
+        </span>
+        {item.unresolvedName ? <span className="wd-b-unk">name unread</span> : null}
+      </span>
+    </span>
+  )
+}
+
+/**
+ * The deployment as one line, "Deployed 7a77735e · Dec 11", when one version takes all traffic:
+ * a split bar at 100% says nothing. A split deployment keeps its bar.
+ */
+export function DeployedLine({ deployment }: { deployment: DeploymentSummary }) {
+  return (
+    <span className="wd-deployed" data-deployed="">
+      <span className="wd-muted">Deployed</span>{' '}
+      <span className="wd-mono">{deployment.versions[0]?.shortId}</span>
+      <span className="wd-muted"> · {formatDeployedOn(deployment.createdOn)}</span>
+    </span>
   )
 }
 
@@ -41,6 +69,7 @@ function Disclosure({
   ariaLabel?: string
   onToggle: () => void
 }) {
+  const record = useDiagramControl()
   return (
     <button
       type="button"
@@ -48,7 +77,13 @@ function Disclosure({
       data-disclosure={id}
       aria-expanded={open}
       aria-label={open ? undefined : ariaLabel}
-      onClick={onToggle}
+      onClick={() => {
+        const control = expandControl(id)
+        if (!open && control) {
+          record(control)
+        }
+        onToggle()
+      }}
     >
       <span>{open ? 'Show less' : label}</span>
       <CaretDownIcon
@@ -97,7 +132,8 @@ const TRIGGER_LABEL: Record<(typeof TRIGGER_KINDS)[number], string> = {
 type Edge = { from: string; to: string; side: 'down' | 'right'; empty?: boolean }
 type Wire = { id: string; d: string; arrow: string; empty: boolean }
 
-const R = 6
+// Leave a straight run into the arrowhead in a 26px gutter with two 5px insets.
+const R = 3
 const snap = (v: number) => Math.round(v * 2) / 2
 
 function rect(root: HTMLElement, id: string) {
@@ -171,19 +207,19 @@ function computeWires(root: HTMLElement, edges: ReadonlyArray<Edge>): Array<Wire
     if (e.side === 'down') {
       const x1 = a.cx
       const x2 = Math.min(Math.max(b.cx, b.left + 24), b.right - 24)
-      const y2 = b.top - 2
+      const y2 = b.top - WIRE_INSET
       wires.push({
         id: `${e.from}-${e.to}`,
         empty: Boolean(e.empty),
-        d: elbowDown(x1, a.bottom, x2, y2, ((busY.get(e.to) ?? a.bottom) + b.top) / 2),
+        d: elbowDown(x1, a.bottom + WIRE_INSET, x2, y2, ((busY.get(e.to) ?? a.bottom) + b.top) / 2),
         arrow: `M${snap(x2 - 3.5)} ${snap(y2 - 6)}L${snap(x2)} ${snap(y2)}L${snap(x2 + 3.5)} ${snap(y2 - 6)}`
       })
     } else {
-      const x2 = b.left - 2
+      const x2 = b.left - WIRE_INSET
       wires.push({
         id: `${e.from}-${e.to}`,
         empty: Boolean(e.empty),
-        d: elbowRight(a.right, a.my, x2, b.my),
+        d: elbowRight(a.right + WIRE_INSET, a.my, x2, b.my),
         arrow: `M${snap(x2 - 6)} ${snap(b.my - 3.5)}L${snap(x2)} ${snap(b.my)}L${snap(x2 - 6)} ${snap(b.my + 3.5)}`
       })
     }
@@ -332,8 +368,12 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
     traffic.schedulesIncomplete ? (traffic.schedulesCoverageNote ?? 'Crons: not fully read') : null
   ].filter((x): x is string => Boolean(x))
 
+  // Nothing configured and nothing unread: the card says nothing, rather than "no triggers".
+  const hasTriggers = triggerKinds.length > 0 || triggerGaps.length > 0
+  // With triggers and no URL, the card leaves URLs out; with neither, it says no URL reaches it.
+  const showUrls = narrow || urlCount > 0 || urlsIncomplete || !hasTriggers
+
   const visibleBindings = bindOpen ? bindings.items : bindings.inlineItems
-  const hasUnk = visibleBindings.some((b) => b.unresolvedName)
   const hasOutputs = outputs.count > 0 || outputs.incomplete
 
   // ── Nodes ──
@@ -345,7 +385,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
             className="wd-fs-val wd-mono wd-fl-host"
             data-off={item.status === 'disabled' ? '' : undefined}
           >
-            <Host text={item.primaryText} />
+            <BreakableText text={item.primaryText} />
           </span>
           <StatusPill state={item.status ?? 'unknown'} onLabel="On" offLabel="Off" />
         </li>
@@ -353,7 +393,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
       {shownRoutes.map((item) => (
         <li key={item.id} className="wd-fs-row-flat wd-fl-row">
           <span className="wd-fs-val wd-mono wd-fl-route">
-            <Host text={item.primaryText} />
+            <BreakableText text={item.primaryText} />
           </span>
           <span className="wd-fl-tag">Route</span>
         </li>
@@ -362,7 +402,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
         ? previews.map((p) => (
             <li key={p.url} className="wd-fs-row-flat wd-fl-row">
               <span className="wd-fs-val wd-mono">
-                <Host text={p.hostPath} />
+                <BreakableText text={p.hostPath} />
               </span>
               <span className="wd-fl-tag">Preview</span>
             </li>
@@ -404,9 +444,6 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
           </li>
         ))
       )}
-      {triggerKinds.length === 0 && triggerGaps.length === 0 ? (
-        <li className="wd-fs-empty">No crons, queues or calling Workers</li>
-      ) : null}
       {triggerGaps.map((g) => (
         <li key={g} className="wd-fs-empty wd-warn-inline">
           {g}
@@ -415,7 +452,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
     </ul>
   )
 
-  const urlsNode = (
+  const urlsNode = showUrls ? (
     <div
       className="wd-fs-shell wd-fl-node"
       data-fl="urls"
@@ -441,7 +478,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
       </NodeHead>
       <div className="wd-fs-body">
         {urlRows}
-        {narrow ? (
+        {narrow && hasTriggers ? (
           <div className="wd-fl-sub">
             <div className="wd-fl-subhead">
               <span className="wd-sec-label">Triggers</span>
@@ -460,45 +497,45 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
         ) : null}
       </div>
     </div>
-  )
+  ) : null
 
-  const triggersNode = narrow ? null : (
-    <div
-      className="wd-fs-shell wd-fl-node"
-      data-fl="triggers"
-      data-incomplete={trigIncomplete ? '' : undefined}
-    >
-      <NodeHead
-        label="Triggers"
-        count={{
-          text: formatBadgeCount(triggerItems.length, trigIncomplete),
-          n: triggerItems.length,
-          incomplete: trigIncomplete
-        }}
+  const triggersNode =
+    narrow || !hasTriggers ? null : (
+      <div
+        className="wd-fs-shell wd-fl-node"
+        data-fl="triggers"
+        data-incomplete={trigIncomplete ? '' : undefined}
       >
-        {hiddenTriggers > 0 ? (
-          <Disclosure
-            id="triggers"
-            open={trigOpen}
-            label={`+${hiddenTriggers}`}
-            ariaLabel={`Show ${hiddenTriggers} more triggers`}
-            onToggle={() => setTrigOpen((v) => !v)}
-          />
-        ) : null}
-      </NodeHead>
-      <div className="wd-fs-body">{triggerRows}</div>
-    </div>
-  )
+        <NodeHead
+          label="Triggers"
+          count={{
+            text: formatBadgeCount(triggerItems.length, trigIncomplete),
+            n: triggerItems.length,
+            incomplete: trigIncomplete
+          }}
+        >
+          {hiddenTriggers > 0 ? (
+            <Disclosure
+              id="triggers"
+              open={trigOpen}
+              label={`+${hiddenTriggers}`}
+              ariaLabel={`Show ${hiddenTriggers} more triggers`}
+              onToggle={() => setTrigOpen((v) => !v)}
+            />
+          ) : null}
+        </NodeHead>
+        <div className="wd-fs-body">{triggerRows}</div>
+      </div>
+    )
 
   const workerNode = (
     <div className="wd-service-shell wd-fl-node" data-fl="worker">
       <div className="wd-service-card">
         <div className="wd-service-head wd-fl-whead" data-fl-anchor="">
           <WorkerIcon className="wd-code-ico" />
-          <span className="wd-service-name wd-fl-wname" title={model.workerName}>
+          <span className="wd-service-name" title={model.workerName}>
             {model.workerName}
           </span>
-          <WorkerDot />
         </div>
         <div className="wd-service-sec wd-fl-obs">
           <span className="wd-kv-row">
@@ -511,13 +548,13 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
           </span>
         </div>
         <div className="wd-service-sec">
-          {deployment ? (
+          {deployment && !deployment.isGradual ? (
+            <DeployedLine deployment={deployment} />
+          ) : deployment ? (
             <>
               <div className="wd-deploy-top">
                 <span className="wd-sec-label">Deployment</span>
-                <span className={deployment.isGradual ? 'wd-rollout-label' : 'wd-muted wd-tabnum'}>
-                  {deployment.isGradual ? `Gradual ${deployment.splitLabel}` : '100%'}
-                </span>
+                <span className="wd-rollout-label">Gradual {deployment.splitLabel}</span>
               </div>
               <div className="wd-split-bar" aria-hidden="true">
                 {deployment.versions.map((v, idx) => (
@@ -589,25 +626,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
             {visibleBindings.map((item) => (
               <li key={item.id} className="wd-fl-brow">
                 <span className="wd-fl-btype">{item.typeShort}</span>
-                <span className="wd-mono wd-strong wd-fl-bname" title={item.bindingName}>
-                  {item.bindingName}
-                </span>
-                <ArrowRightIcon size={12} className="wd-muted" aria-hidden="true" />
-                <span
-                  className="wd-fs-val wd-fl-btarget"
-                  title={
-                    hasUnk && item.unresolvedName
-                      ? `${item.primaryText} (name unread)`
-                      : item.primaryText
-                  }
-                >
-                  <span className={item.unresolvedName ? 'wd-mono' : undefined}>
-                    {item.primaryText}
-                  </span>
-                  {hasUnk && item.unresolvedName ? (
-                    <span className="wd-fl-unk"> name unread</span>
-                  ) : null}
-                </span>
+                <BindingPair item={item} />
               </li>
             ))}
           </ul>
@@ -655,12 +674,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
       ]
     : [
         { from: 'urls', to: 'worker', side: 'down', empty: urlCount === 0 && !urlsIncomplete },
-        {
-          from: 'triggers',
-          to: 'worker',
-          side: 'down',
-          empty: triggerItems.length === 0 && !trigIncomplete
-        },
+        ...(hasTriggers ? [{ from: 'triggers', to: 'worker', side: 'down' as const }] : []),
         {
           from: 'worker',
           to: 'bindings',
@@ -669,6 +683,35 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
         },
         ...(hasOutputs ? [{ from: 'worker', to: 'outputs', side: 'down' as const }] : [])
       ]
+
+  // A host can size the inline frame to the whole diagram, so its height doesn't tell
+  // us how much of the card fits on a phone. Keep visual and tab order together.
+  const actionsFirst = host.canFullscreen && window.matchMedia('(pointer: coarse)').matches
+  const Bar = actionsFirst ? 'header' : 'footer'
+  // The bar holds only the two actions: with neither, there is no bar.
+  const actions = (host.canFullscreen || host.canOpenLinks) && (
+    <Bar className="wd-footer">
+      <div className="wd-footer-acts">
+        {host.canFullscreen ? (
+          <button
+            type="button"
+            className="wd-btn wd-btn-ghost wd-tap-target"
+            data-action="displayMode"
+            onClick={() => void host.requestDisplayMode('fullscreen').catch(() => undefined)}
+          >
+            <CornersOutIcon size={12} weight="bold" aria-hidden="true" />
+            Full map
+          </button>
+        ) : null}
+        {host.canOpenLinks ? (
+          <OpenInCloudflare
+            workerName={model.workerName}
+            onOpen={() => void host.openLink(model.workerUrls.overview).catch(() => undefined)}
+          />
+        ) : null}
+      </div>
+    </Bar>
+  )
 
   return (
     <section
@@ -679,7 +722,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
       data-gap-tone={coverage.tone ?? undefined}
       aria-label={`Worker architecture: ${model.workerName}`}
     >
-      {/* Kumo LayerCard: the diagram is the Primary layer, the footer the Secondary one below it. */}
+      {actionsFirst && actions}
       <div className="wd-layer">
         {coverage.hasGaps ? (
           <div className="wd-warn-block wd-fl-warn" data-coverage-banner="">
@@ -731,31 +774,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
         </div>
       </div>
 
-      <footer className="wd-footer">
-        <span className="wd-footer-note">
-          <span className="wd-wide-only">{coverage.footerPrimary}</span>
-          <span className="wd-narrow-only">{coverage.footerNarrow}</span>
-        </span>
-        <div className="wd-footer-acts">
-          {host.canFullscreen ? (
-            <button
-              type="button"
-              className="wd-btn wd-btn-ghost wd-tap-target"
-              data-action="displayMode"
-              onClick={() => void host.requestDisplayMode('fullscreen').catch(() => undefined)}
-            >
-              <CornersOutIcon size={12} weight="bold" aria-hidden="true" />
-              Full map
-            </button>
-          ) : null}
-          {host.canOpenLinks ? (
-            <OpenInCloudflare
-              workerName={model.workerName}
-              onOpen={() => void host.openLink(model.workerUrls.overview).catch(() => undefined)}
-            />
-          ) : null}
-        </div>
-      </footer>
+      {!actionsFirst && actions}
     </section>
   )
 }

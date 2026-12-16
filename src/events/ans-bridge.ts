@@ -149,7 +149,9 @@ export const AlertPayload = z.object({
   alert_type: z.string(),
   alert_correlation_id: z.string().optional(),
   alert_event: z.string().optional(),
-  event_id: z.string().optional(),
+  // A null event_id is dropped like a missing one, but deliveries never carry
+  // it, so the advertised schema keeps event_id a string.
+  event_id: z.preprocess((value) => value ?? undefined, z.string().optional()),
   severity: z.string().optional(),
   ts: z.number().int().nonnegative(),
   data: z.record(z.string(), z.unknown()).optional()
@@ -186,10 +188,31 @@ function descriptorSchema(schema: z.ZodType) {
   return rest
 }
 
+function availableAlerts(catalog: unknown) {
+  const products = z.record(z.string(), z.array(z.unknown())).parse(catalog)
+  return Object.entries(products).flatMap(([product, entries]) =>
+    entries.flatMap((entry) => {
+      const alert = AvailableAlert.safeParse(entry)
+      if (alert.success) {
+        return [alert.data]
+      }
+      console.warn(
+        JSON.stringify({
+          event: 'mcp_events_catalog_entry_skipped',
+          product,
+          issues: alert.error.issues.map((issue) => ({
+            path: issue.path.join('.'),
+            code: issue.code
+          }))
+        })
+      )
+      return []
+    })
+  )
+}
+
 export function alertEventDefinitions(catalog: unknown) {
-  const groups = z.record(z.string(), z.array(AvailableAlert)).parse(catalog)
-  return Object.values(groups)
-    .flat()
+  return availableAlerts(catalog)
     .filter((alert) => SUPPORTED_ALERT_TYPES.has(alert.type))
     .map((alert) => ({
       name: `cloudflare.alert.${alert.type}`,
@@ -217,7 +240,6 @@ export interface Subscription {
 /** What `forwardAnsWebhook` needs from its caller. */
 export interface BridgeDependencies {
   loadSubscription(id: string): Promise<Subscription | null>
-  eventIdentity(subscription: Subscription, alert: NotificationPayload): Promise<string>
   webhookFetch: typeof fetch
   now(): number
 }
@@ -481,10 +503,10 @@ const DASHED_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 const COMPACT_UUID = /^[0-9a-f]{32}$/i
 
 /**
- * Alerting API responses return 32-char compact hex policy IDs while ANS
- * webhook payloads deliver the same UUID in dashed 8-4-4-4-12 form.
+ * The alerting API returns account and policy IDs as 32-char compact hex, while
+ * ANS webhook payloads deliver the same UUIDs in dashed 8-4-4-4-12 form.
  */
-function normalizePolicyId(value: string): string {
+function normalizeUuid(value: string): string {
   if (DASHED_UUID.test(value)) {
     return value.replaceAll('-', '').toLowerCase()
   }
@@ -498,10 +520,13 @@ function mismatchedField(
   subscription: Subscription,
   alert: { account_id?: string; policy_id: string; alert_type: string }
 ): MismatchField | undefined {
-  if (alert.account_id !== undefined && alert.account_id !== subscription.accountId) {
+  if (
+    alert.account_id !== undefined &&
+    normalizeUuid(alert.account_id) !== normalizeUuid(subscription.accountId)
+  ) {
     return 'account_id'
   }
-  if (normalizePolicyId(alert.policy_id) !== normalizePolicyId(subscription.policyId)) {
+  if (normalizeUuid(alert.policy_id) !== normalizeUuid(subscription.policyId)) {
     return 'policy_id'
   }
   if (
@@ -512,6 +537,18 @@ function mismatchedField(
   }
   return undefined
 }
+
+/**
+ * The message ANS POSTs to a webhook URL before it creates a destination for
+ * it, refusing the create unless it gets a 2xx. It has exactly these keys;
+ * a real alert always carries `policy_id` and `alert_type` as well.
+ */
+const DestinationCheck = z.strictObject({
+  name: z.string(),
+  text: z.string(),
+  ts: z.number(),
+  severity: z.literal('INFO')
+})
 
 export async function forwardAnsWebhook(
   request: Request,
@@ -568,6 +605,9 @@ export async function forwardAnsWebhook(
   } catch {
     return { outcome: 'invalid_payload' }
   }
+  if (DestinationCheck.safeParse(raw).success) {
+    return { outcome: 'destination_check' }
+  }
   const parsed = (EventPayloadSchemas[subscription.alertType] ?? AlertPayload).safeParse(raw)
   if (!parsed.success) {
     // Shape and failing paths only: alert values can hold customer data.
@@ -593,11 +633,20 @@ export async function forwardAnsWebhook(
   if (!Number.isFinite(occurrenceTime.getTime())) {
     return { outcome: 'invalid_payload' }
   }
-  const identity = await dependencies.eventIdentity(subscription, alert)
-  if (!identity) {
+  // ANS sets event_id once per alert and keeps it when it retries. A retry
+  // won't add a missing one, so such an alert is acknowledged and dropped.
+  if (!alert.event_id) {
+    // Shape only: alert values can hold customer data.
+    console.log(
+      JSON.stringify({
+        event: 'mcp_events_alert_dropped',
+        subscription: subscription.id,
+        shape: payloadShape(raw)
+      })
+    )
     return { outcome: 'missing_event_id' }
   }
-  const eventId = `evt_${await digest(JSON.stringify([subscription.id, identity]))}`
+  const eventId = `evt_${await digest(JSON.stringify([subscription.id, alert.event_id]))}`
   const body = JSON.stringify({
     eventId,
     name: `cloudflare.alert.${subscription.alertType}`,

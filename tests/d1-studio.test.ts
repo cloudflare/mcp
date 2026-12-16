@@ -11,6 +11,7 @@ import { appToolAnswers } from '../src/mcp-apps/registry'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, modernMcpRequest, parseMcpResult } from './helpers/mcp'
+import { connectWithOAuth } from './helpers/oauth'
 import { clearSpec, seedSpec } from './helpers/spec'
 import released from './fixtures/d1-studio-output-schema.json'
 import { server } from './setup/msw'
@@ -49,9 +50,12 @@ function mockD1(answer: (sql: string) => Response) {
   )
 }
 
-async function call(args: Record<string, unknown>, { mcpApps = false, url = MCP_URL } = {}) {
+async function call(
+  args: Record<string, unknown>,
+  { mcpApps = false, url = MCP_URL, token = TOKEN } = {}
+) {
   const response = await exports.default.fetch(
-    modernMcpRequest(TOKEN, 'tools/call', { name: 'd1_studio', arguments: args }, { url, mcpApps })
+    modernMcpRequest(token, 'tools/call', { name: 'd1_studio', arguments: args }, { url, mcpApps })
   )
   return (
     (await parseMcpResult(response)) as {
@@ -285,6 +289,127 @@ describe('d1_studio', () => {
     expect(result.content![0]!.text).toContain('D1 Read')
   })
 
+  describe('refused D1 reads on OAuth connections (feedback board, December 2026)', () => {
+    // Measured December 2026: D1 refuses SQL from a credential holding only D1 Metadata Read, and from
+    // one whose OAuth grant doesn't include the database's account, with 403 7403. That account's
+    // database GET answers 401 10000, while /user still answers.
+    const SQL_REFUSED = () =>
+      HttpResponse.json(
+        cfError([
+          {
+            code: 7403,
+            message: 'The given account is not valid or is not authorized to access this service'
+          }
+        ]),
+        { status: 403 }
+      )
+    const GET_REFUSED = () =>
+      HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+        status: 401
+      })
+    const SESSION_ACCOUNT = { id: ACCOUNT, name: 'D1 Co' }
+    const OTHER = '9f0e2d1c4b3a29180716253443526170'
+    const OTHER_DATABASE = `${API_BASE}/accounts/${OTHER}/d1/database/${DB}`
+
+    /** d1_studio through an OAuth connection, with the step-up in the tool result (`scopeChallenge=tool`). */
+    async function callWithOAuth(scopes: string[], args: Record<string, unknown>) {
+      const token = await connectWithOAuth(
+        ['user:read', 'account:read', ...scopes],
+        SESSION_ACCOUNT
+      )
+      const result = await call(args, { token, url: `${MCP_URL}?scopeChallenge=tool` })
+      const challenges = (result._meta?.['mcp/www_authenticate'] ?? []) as string[]
+      return { result, text: result.content![0]!.text, challenges }
+    }
+
+    it('steps a connection holding only d1.metadata_read up to d1.read', async () => {
+      // As the pinned spec lists /raw: D1 Metadata Read among the accepted permissions.
+      const listed = {
+        'x-api-token-group': ['D1 Metadata Read', 'AI Search Index Engine', 'D1 Read', 'D1 Write']
+      }
+      await seedSpec(
+        {
+          '/accounts/{account_id}/d1/database/{database_id}': { get: listed },
+          '/accounts/{account_id}/d1/database/{database_id}/raw': { post: listed }
+        },
+        ['d1']
+      )
+      server.use(
+        http.get(DATABASE, () =>
+          HttpResponse.json(cfSuccess({ uuid: DB, name: 'partner_scheduling' }))
+        ),
+        http.post(`${DATABASE}/raw`, SQL_REFUSED)
+      )
+
+      const { result, challenges } = await callWithOAuth(['d1.metadata_read'], {
+        account_id: ACCOUNT,
+        database_id: DB,
+        sql: 'SELECT 1'
+      })
+
+      // A challenge at all means the scope counted as missing: a held scope is never challenged.
+      expect(result.isError).toBe(true)
+      expect(challenges).toHaveLength(1)
+      expect(challenges[0]).toMatch(/\bd1\.read\b/)
+      expect(challenges[0]).not.toMatch(/\bd1\.write\b/)
+    })
+
+    it('names the session’s accounts for a database in an account the grant doesn’t include', async () => {
+      server.use(
+        http.get(OTHER_DATABASE, GET_REFUSED),
+        http.post(`${OTHER_DATABASE}/raw`, SQL_REFUSED)
+      )
+
+      const { result, text, challenges } = await callWithOAuth(['d1.read'], {
+        account_id: OTHER,
+        database_id: DB,
+        sql: 'SELECT 1'
+      })
+
+      expect(result.isError).toBe(true)
+      // The session's account, by name, appears only in the list of accounts it was given.
+      expect(text).toContain(`${SESSION_ACCOUNT.id} (${SESSION_ACCOUNT.name})`)
+      expect(text).toMatch(/reconnect/i)
+      // It already holds d1.read, so a step-up would change nothing.
+      expect(challenges).toEqual([])
+    })
+
+    it('lists no accounts when the refused database is in one of the session’s', async () => {
+      server.use(
+        http.get(DATABASE, GET_REFUSED),
+        http.post(`${DATABASE}/raw`, () => HttpResponse.json(raw([], [])))
+      )
+
+      const { result, text } = await callWithOAuth(['d1.read'], {
+        account_id: ACCOUNT,
+        database_id: DB,
+        sql: 'SELECT 1'
+      })
+
+      expect(result.isError).toBe(true)
+      expect(text).not.toContain(SESSION_ACCOUNT.name)
+    })
+  })
+
+  it('states the step limit the schema enforces in every description', () => {
+    const steps = (
+      d1StudioApp.tool.inputSchema.properties as Record<
+        string,
+        { maxItems?: number; description?: string }
+      >
+    ).steps!
+    // The limit comes from the schema, so the descriptions can't drift from what is enforced.
+    expect(steps.maxItems).toEqual(expect.any(Number))
+    const limit = `at most ${steps.maxItems}`
+    for (const description of [
+      d1StudioApp.tool.description,
+      d1StudioApp.textTool.description,
+      steps.description
+    ]) {
+      expect(description?.toLowerCase()).toContain(limit)
+    }
+  })
+
   it('gives the model at most 20 rows when the view shows the rest', async () => {
     const many = [...Array(150)].map((_, i) => [`p${i}`, i])
     mockD1(() => HttpResponse.json(raw(['partner', 'n'], many)))
@@ -409,7 +534,7 @@ describe('re-runs from the view (Code Mode)', () => {
   })
 
   it('lists no outputSchema for the tools Apps’ views call, so no client checks the body sent as structuredContent', async () => {
-    // Arrange: every tool a view calls (app-only in Code Mode: d1_raw, the usage alert's alerting_policies_*).
+    // Arrange: every tool a view calls (app-only in Code Mode: d1_raw).
     const response = await exports.default.fetch(
       modernMcpRequest(TOKEN, 'tools/list', {}, { mcpApps: true })
     )
@@ -421,9 +546,7 @@ describe('re-runs from the view (Code Mode)', () => {
 
     // Assert: a client validates structuredContent against a listed outputSchema (Claude does, against the one it
     // cached), and these tools send the API's body there for the view, which no generated schema promises to match.
-    expect(viewTools.map((t) => t.name)).toEqual(
-      expect.arrayContaining(['d1_raw', 'alerting_policies_create'])
-    )
+    expect(viewTools.map((t) => t.name)).toEqual(expect.arrayContaining(['d1_raw']))
     expect(viewTools.filter((t) => t.outputSchema).map((t) => t.name)).toEqual([])
   })
 
@@ -517,10 +640,11 @@ describe('re-runs from the view (Code Mode)', () => {
 
     it('answers only for the Apps that declare the status: D1 Studio’s 400 on /raw, no write tool', () => {
       expect(appToolAnswers('d1_raw')).toEqual([
-        { template: '/accounts/{account_id}/d1/database/{database_id}/raw', answers: [400] }
+        expect.objectContaining({
+          template: '/accounts/{account_id}/d1/database/{database_id}/raw',
+          answers: [400]
+        })
       ])
-      expect(appToolAnswers('alerting_policies_create')).toEqual([])
-      expect(appToolAnswers('alerting_policies_update')).toEqual([])
     })
   })
 

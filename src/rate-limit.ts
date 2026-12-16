@@ -1,4 +1,5 @@
 import { findOperation } from './api-permissions'
+import { isPathParam, pathPrefixes, pathSegments } from './api-path-template'
 import { getPermissionPaths } from './isolate-cache'
 import { serverRetryDelayMs } from './utils/fetch-retry'
 
@@ -264,12 +265,12 @@ export function holdScope(
   if (limit === SHARED_LIMIT) {
     return {}
   }
-  const segments = path.replace(/\/+$/, '').split('/')
+  const segments = pathSegments(path)
   const scoped = segments[1] === 'accounts' || segments[1] === 'zones'
-  for (let length = segments.length; paths && length >= 2; length--) {
-    const whole = length === segments.length
-    const template = findOperation(paths, method, segments.slice(0, length).join('/'))?.template
-    if (!template || (!whole && !template.endsWith('}'))) {
+  for (const [shortening, prefix] of pathPrefixes(segments).entries()) {
+    const length = segments.length - shortening
+    const template = paths ? findOperation(paths, method, prefix)?.template : undefined
+    if (!template || (shortening > 0 && !template.endsWith('}'))) {
       continue
     }
     const parts = template.split('/').map((part, index) => {
@@ -277,7 +278,7 @@ export function holdScope(
       if (scoped && index <= 2) {
         return escapeRegExp(segments[index])
       }
-      if (!/^\{[^}]+\}$/.test(part)) {
+      if (!isPathParam(part)) {
         return escapeRegExp(part)
       }
       return index === length - 1 ? '.+' : '[^/]+'

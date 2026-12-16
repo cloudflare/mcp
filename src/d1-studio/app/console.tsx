@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import {
   ArrowClockwiseIcon,
   ArrowRightIcon,
+  CaretDownIcon,
   CaretRightIcon,
   ClockCounterClockwiseIcon,
   DatabaseIcon,
@@ -31,6 +32,7 @@ import {
 } from './d1-studio-app'
 import type { Env } from './d1-studio-app'
 import { toast } from './copy'
+import { useD1Control } from './controls'
 import { count } from './format'
 import { SCHEMA_SQL, schemaOf } from './schema'
 import type { SchemaTable } from './schema'
@@ -49,6 +51,8 @@ import {
 } from './machines'
 import type { CardEvent, CardState } from './machines'
 import { canReadMore, readRows, runRead, runViewRead } from './run'
+import { toggleFold } from './side-fold'
+import type { SideFold } from './side-fold'
 import { highlightSql } from './sql'
 import { hasIdentifier, quoteIdentifier, replaceIdentifier } from '../statement'
 import { markOf, verdictOf } from './verdict'
@@ -58,7 +62,8 @@ import { markOf, verdictOf } from './verdict'
  * when the host gives it the whole panel. On the left, the agent's queries in
  * order and the ones run here, then the database's tables; on the right,
  * Studio's editor over the result, 100 rows a page, and a foot with the
- * receipt, the pager and the copy trio. Everything runs through the same
+ * receipt, the pager and the copy trio. On a phone the history isn't shown
+ * and the tables fold into one button above the editor (`side-fold.ts`). Everything runs through the same
  * card machine as the inline card: reads with `d1_raw`, writes to the chat.
  */
 
@@ -205,9 +210,26 @@ export function Console({
   env: Env
   history: ConsoleHistory
 }) {
+  const record = useD1Control()
   const { entries, active, setActive, agentCount, pending, land, track } = history
   // oxlint-disable-next-line typescript/no-non-null-assertion -- The history always holds the agent's answer.
   const entry = entries[active] ?? entries.at(-1)!
+
+  const schema = useSchema(env)
+  // On a phone, whether the tables are unfolded above the editor; wider, the side is always shown and this is ignored.
+  const [fold, setFold] = useState<SideFold>('closed')
+  const tablesFoldRef = useRef<HTMLButtonElement>(null)
+  const ids = useId()
+  const histId = `${ids}-queries`
+  const schemaId = `${ids}-tables`
+  // Picking from an unfolded list folds it again, so the query or table it opened is in view, and focus goes back to
+  // the button that opened that list.
+  const folded = () => {
+    if (fold !== 'closed') {
+      setFold('closed')
+      tablesFoldRef.current?.focus({ preventScroll: true })
+    }
+  }
 
   const sideRef = useRef<HTMLElement>(null)
   const [sideMore, setSideMore] = useState(false)
@@ -249,6 +271,8 @@ export function Console({
     if (!env.host.run) {
       return
     }
+    record('console_table')
+    folded()
     // Always quoted, so a keyword (`index`) or a leading digit (`2024_orders`) still reads.
     const sql = `SELECT * FROM ${quoteIdentifier(t)} LIMIT 100;`
     track({
@@ -284,15 +308,46 @@ export function Console({
         </span>
       </header>
       <div className="cx-body">
-        <aside className="cx-side" ref={sideRef} data-more={sideMore ? '' : undefined}>
+        <aside
+          className="cx-side"
+          ref={sideRef}
+          data-more={sideMore ? '' : undefined}
+          data-fold={fold}
+        >
+          <div className="cx-fold">
+            {env.host.run && (
+              <button
+                ref={tablesFoldRef}
+                type="button"
+                className="cx-foldbtn"
+                aria-expanded={fold === 'tables'}
+                aria-controls={schemaId}
+                aria-busy={!schema.tables || undefined}
+                onClick={() => setFold((f) => toggleFold(f, 'tables'))}
+              >
+                <span className="cx-foldtext">Tables</span>
+                {Array.isArray(schema.tables) ? (
+                  <span className="cx-labeln">{count(schema.tables.length + schema.more)}</span>
+                ) : !schema.tables ? (
+                  <span className="dq-spin" aria-hidden="true" />
+                ) : null}
+                <CaretDownIcon size={12} weight="bold" aria-hidden="true" />
+              </button>
+            )}
+          </div>
           <History
+            id={histId}
             entries={entries}
             active={active}
-            open={setActive}
+            open={(i) => {
+              record('console_query')
+              folded()
+              setActive(i)
+            }}
             agentCount={agentCount}
             pending={pending}
           />
-          <Schema env={env} onPick={pick} />
+          <Schema id={schemaId} env={env} schema={schema} onPick={pick} />
         </aside>
         <Main
           key={entry.id}
@@ -305,7 +360,10 @@ export function Console({
             fixIndex >= 0
               ? {
                   n: fixIndex + 1,
-                  open: () => setActive(fixIndex),
+                  open: () => {
+                    record('console_query')
+                    setActive(fixIndex)
+                  },
                   with: fixedWith(entry.query.outcome, entries[fixIndex].query.sql)
                 }
               : undefined
@@ -348,6 +406,7 @@ function Main({
   onLetGo: (sql: string, outcome: Promise<D1Outcome>, startedAt: number) => void
   fixed?: { n: number; open: () => void; with?: string }
 }) {
+  const record = useD1Control()
   const [state, dispatch] = useReducer(consoleReducer, undefined, () => {
     const card = {
       ...initialCard(entry.query, { run: env.host.run, send: env.host.send }, Date.now()),
@@ -421,8 +480,12 @@ function Main({
   }, [latest])
 
   const taRef = useRef<HTMLTextAreaElement>(null)
+  // The editor takes focus on opening, except on a touch screen: there focus brings up the keyboard, which takes half
+  // a phone's screen from the result before the user has asked to type (AX-219).
   useEffect(() => {
-    taRef.current?.focus({ preventScroll: true })
+    if (!window.matchMedia('(pointer: coarse)').matches) {
+      taRef.current?.focus({ preventScroll: true })
+    }
   }, [])
 
   const outcome = shownOutcome(state)
@@ -435,7 +498,10 @@ function Main({
   const sorting = state.fetch.status === 'sorting'
   const paging =
     state.fetch.status === 'paging' ? (state.fetch.page > page ? 'next' : 'prev') : undefined
-  const goTo = (p: number) => dispatch({ type: 'page', page: p })
+  const goTo = (p: number) => {
+    record('page')
+    dispatch({ type: 'page', page: p })
+  }
   const range = (a: number, b: number) => `${count(a + 1)}–${count(Math.min(total, b))}`
 
   // The editor's height is set when the console opens and when a run lands, never while the user types.
@@ -478,7 +544,10 @@ function Main({
         dim={isBusy(state.run) || sorting || !!paging}
         sorting={sorting}
         fixed={fixed}
-        onFix={(sql) => dispatch({ type: 'draft.change', draft: sql })}
+        onFix={(sql) => {
+          record('use_fix')
+          dispatch({ type: 'draft.change', draft: sql })
+        }}
         onSpare={(px, shownExtra) =>
           setEdExtra(Math.max(0, Math.min(edSet - ED_LINES, shownExtra + Math.floor(px / ED_LH))))
         }
@@ -584,12 +653,14 @@ const countLine = (o: D1Outcome) =>
  * never reads like the step that fixed it.
  */
 function History({
+  id,
   entries,
   active,
   open,
   agentCount,
   pending
 }: {
+  id: string
   entries: ReadonlyArray<Entry>
   active: number
   open: (i: number) => void
@@ -638,7 +709,7 @@ function History({
     )
   }
   return (
-    <nav className="cx-sec cx-hist" aria-label="Queries">
+    <nav id={id} className="cx-sec cx-hist" aria-label="Queries">
       <p className="cx-label">
         <span>The agent’s queries</span>
         <span className="cx-labeln">{agentCount}</span>
@@ -686,12 +757,19 @@ function ErrWords({ text, token }: { text: string; token?: string }) {
   )
 }
 
-/** The database's tables (sqlite_master), each opening into its columns (pragma_table_info): one `d1_raw` read. */
-function Schema({ env, onPick }: { env: Env; onPick: (table: string) => void }) {
-  const [tables, setTables] = useState<ReadonlyArray<SchemaTable> | { error: string } | null>(null)
+/** The database's tables as the schema read found them: none yet while it reads, or why it failed. */
+interface SchemaRead {
+  readonly tables: ReadonlyArray<SchemaTable> | { error: string } | null
+  /** How many tables past the read's 200. */
+  readonly more: number
+  readonly readAgain: () => void
+}
+
+/** The schema read (sqlite_master, one `d1_raw` read), held in the console so its fold can count the tables. */
+function useSchema(env: Env): SchemaRead {
+  const [tables, setTables] = useState<SchemaRead['tables']>(null)
   const [reads, setReads] = useState(0)
   const [more, setMore] = useState(0)
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   useEffect(() => {
     if (!env.host.run) {
       return undefined
@@ -716,6 +794,23 @@ function Schema({ env, onPick }: { env: Env; onPick: (table: string) => void }) 
     return () => abort.abort()
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- Read on opening and on each Read again; the console's database doesn't change while it is open.
   }, [reads])
+  return { tables, more, readAgain: () => setReads((n) => n + 1) }
+}
+
+/** The database's tables, each opening into its columns (pragma_table_info). */
+function Schema({
+  id,
+  env,
+  schema,
+  onPick
+}: {
+  id: string
+  env: Env
+  schema: SchemaRead
+  onPick: (table: string) => void
+}) {
+  const { tables, more } = schema
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   if (!env.host.run) {
     return null
   }
@@ -730,7 +825,7 @@ function Schema({ env, onPick }: { env: Env; onPick: (table: string) => void }) 
   }
   const list = Array.isArray(tables) ? (tables as ReadonlyArray<SchemaTable>) : null
   return (
-    <div className="cx-sec cx-schema">
+    <div id={id} className="cx-sec cx-schema">
       <p className="cx-label">
         <span>Tables</span>
         {list ? (
@@ -743,11 +838,7 @@ function Schema({ env, onPick }: { env: Env; onPick: (table: string) => void }) 
           </span>
         ) : null}
         <span className="dq-grow" />
-        <IconButton
-          label="Read the tables again"
-          onClick={() => setReads((n) => n + 1)}
-          className="cx-mini"
-        >
+        <IconButton label="Read the tables again" onClick={schema.readAgain} className="cx-mini">
           <ArrowClockwiseIcon size={13} />
         </IconButton>
       </p>
@@ -869,6 +960,7 @@ function Editor({
   /** The SQL's lines as drawn (a long line wraps), measured when the step opens. */
   onMeasure: (lines: number) => void
 }) {
+  const record = useD1Control()
   const [pos, setPos] = useState<[number, number]>([1, 1])
   const draft = state.draft
   const edited = draft.trim() !== entry.query.sql.trim()
@@ -957,7 +1049,7 @@ function Editor({
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
               e.preventDefault()
-              submitKey(state, dispatch, e.currentTarget)
+              submitKey(state, dispatch, e.currentTarget, record)
             }
           }}
         />
@@ -977,7 +1069,12 @@ function Editor({
           {whose}
         </span>
         {edited && !running && (
-          <Ghost onClick={() => dispatch({ type: 'draft.change', draft: entry.query.sql })}>
+          <Ghost
+            onClick={() => {
+              record('revert')
+              dispatch({ type: 'draft.change', draft: entry.query.sql })
+            }}
+          >
             Revert
           </Ghost>
         )}
@@ -1045,6 +1142,7 @@ function Result({
   /** Page Down / Page Up, when the result has more than one page. */
   onPage?: (d: 1 | -1) => void
 }) {
+  const record = useD1Control()
   const ref = useRef<HTMLDivElement>(null)
   const extra = useRef(edExtra)
   extra.current = edExtra
@@ -1163,7 +1261,10 @@ function Result({
         dim={dim}
         padPx={lay.pad}
         label={`Rows ${count(offset + 1)}–${count(offset + rows.length)} of ${count(outcome.rowCount)}`}
-        onSort={(column) => dispatch({ type: 'sort', column })}
+        onSort={(column) => {
+          record('sort')
+          dispatch({ type: 'sort', column })
+        }}
         // Page Down and Page Up turn the console's pages, as the table's name says.
         onPage={onPage}
       />

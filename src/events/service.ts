@@ -215,7 +215,9 @@ export class EventService {
 
   private async available(accountId: string) {
     const api = this.api(accountId)
-    const events = alertEventDefinitions(await api.result('/alerting/v3/available_alerts'))
+    const events = alertEventDefinitions(
+      await api.result('/alerting/v3/available_alerts?destination_type=generic')
+    )
     if (events.length) {
       await api.result(AUTOMATIONS)
     }
@@ -297,8 +299,9 @@ export class EventService {
       // so a new signing secret (or a half-finished subscribe) gets a new
       // destination; the old ones are
       // deleted once the policy points at the new one. ANS probes a new
-      // destination on creation; the callback acknowledges the probe because
-      // the KV record does not match it yet.
+      // destination on creation; the callback acknowledges the probe as
+      // `no_subscription` or `stale_destination` while the KV record doesn't
+      // match it yet, else as `destination_check`.
       const record = await readSubscriptionRecord(this.env, id)
       const destinations = await api.findAll(WEBHOOKS, name)
       const reusable =
