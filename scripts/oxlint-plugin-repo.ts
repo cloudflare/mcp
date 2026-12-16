@@ -54,8 +54,14 @@ function isGlobalFetch(node: Node): boolean {
 /** The method name of a `vi.<method>(...)` call, if it is one. */
 function viMethod(callee: Node): string | undefined {
   if (callee.type !== 'MemberExpression') return undefined
-  const { object, property } = callee as Node & { object: Node; property: Identifier }
-  return isIdentifier(object) && object.name === 'vi' ? property.name : undefined
+  const { object, property, computed } = callee as Node & {
+    object: Node
+    property: Node
+    computed: boolean
+  }
+  if (!isIdentifier(object) || object.name !== 'vi') return undefined
+  // vi['stubGlobal'](...) is the same call; vi[fn](...) names no method we can know.
+  return computed ? stringValue(property) : (property as Identifier).name
 }
 
 function stringValue(node: Node | undefined): string | undefined {

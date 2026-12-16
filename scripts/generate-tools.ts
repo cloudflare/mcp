@@ -152,6 +152,8 @@ try {
     renameSync(out, OUT)
     writeFileSync(join(OUT, 'source.json'), sourceJson(commit))
 
+    // Start empty, so an artifact the generator no longer writes doesn't linger and fail generate:check.
+    rmSync(SPEC_OUT, { recursive: true, force: true })
     mkdirSync(SPEC_OUT, { recursive: true })
     const artifacts = buildSpecArtifacts(rawSpec)
     for (const [name, text] of Object.entries(artifacts)) {
