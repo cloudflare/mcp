@@ -523,9 +523,37 @@ button.pick::after {
   border-inline: 1px solid var(--line);
 }
 [data-display='fullscreen'] .axis {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   border-radius: 10px 10px 0 0;
   background: var(--base);
   min-height: 44px;
+}
+.time-readout {
+  --label-width: min(28ch, 100%);
+  left: clamp(0px, var(--cursor-x) - var(--label-width) / 2, 100% - var(--label-width));
+  width: var(--label-width);
+  top: 50%;
+  transform: translateY(-50%);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--base);
+  box-shadow: 0 1px 3px #0002;
+  color: var(--ink);
+  font: 500 12px/24px var(--font-mono, ui-monospace, monospace);
+  text-align: center;
+  pointer-events: none;
+}
+.axis div:has(.time-readout:not([hidden])) span:not(.time-readout) {
+  visibility: hidden;
+}
+.timeline:has(.time-readout:not([hidden])) .track::after {
+  content: '';
+  position: absolute;
+  inset: -12px auto -11px var(--cursor-x);
+  width: 1px;
+  background: light-dark(#26262699, #fafafac0);
 }
 [data-display='fullscreen'] .span {
   min-height: 44px;
@@ -587,6 +615,9 @@ button.pick::after {
   }
   .track {
     height: 17px;
+  }
+  .timeline:has(.time-readout:not([hidden])) .track::after {
+    inset-block: -4px;
   }
   .bar {
     line-height: 17px;

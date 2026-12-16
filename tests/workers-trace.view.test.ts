@@ -5,6 +5,8 @@ import {
   revealSpan,
   spanBar,
   timelineBounds,
+  timelineCursor,
+  timelineClock,
   timelineTicks,
   inlineSpanPage,
   visibleSpans
@@ -103,6 +105,27 @@ describe('Workers trace waterfall', () => {
     const point = { ...root, startMs: 170, durationMs: 0 }
     expect(spanBar(point, window)).toMatchObject({ left: 100, width: 0 })
     expect(spanBar(point, timelineBounds([point]))).toMatchObject({ left: 0, width: 0 })
+  })
+
+  it('reads the padded time axis and keeps the wall clock aligned when zooming', () => {
+    const full = { start: 1000, duration: 1050 }
+    const zoom = { start: 1400, duration: 100 }
+    expect(timelineCursor(full, 0, 210)).toEqual({ offset: 0, timestamp: 1000 })
+    expect(timelineCursor(full, 210, 210)).toEqual({ offset: 1050, timestamp: 2050 })
+    expect(timelineCursor(full, 85, 210)).toEqual({ offset: 425, timestamp: 1425 })
+    expect(timelineCursor(zoom, 50, 200)).toEqual({ offset: 25, timestamp: 1425 })
+    expect(timelineCursor(zoom, -1, 200)).toBeUndefined()
+    expect(timelineCursor(zoom, 201, 200)).toBeUndefined()
+    expect(timelineCursor(zoom, 0, 0)).toBeUndefined()
+    expect(timelineCursor({ start: 0, duration: 0 }, 50, 200)).toBeUndefined()
+    expect(timelineCursor({ start: 1e20, duration: 100 }, 50, 200)).toBeUndefined()
+  })
+
+  it('uses the host time zone and milliseconds, falling back to local time', () => {
+    const instant = Date.parse('2026-01-02T00:00:00.125Z')
+    expect(timelineClock('UTC').format(instant)).toBe('00:00:00.125')
+    expect(timelineClock('America/New_York').format(instant)).toBe('19:00:00.125')
+    expect(timelineClock('bad/zone').format(instant)).toBe(timelineClock().format(instant))
   })
 
   it('fits the time scale to the available width and handles an instantaneous trace', () => {

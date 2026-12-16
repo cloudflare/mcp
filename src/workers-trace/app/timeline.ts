@@ -13,7 +13,31 @@ export function elapsed(ms: number) {
 
 type Span = WorkersTrace['spans'][number]
 
-type TimeRange = { start: number; duration: number }
+export type TimeRange = { start: number; duration: number }
+
+export function timelineCursor(range: TimeRange, x: number, width: number) {
+  if (!range.duration || !width || x < 0 || x > width) {
+    return undefined
+  }
+  const offset = (x / width) * range.duration
+  const timestamp = range.start + offset
+  return Number.isNaN(new Date(timestamp).getTime()) ? undefined : { offset, timestamp }
+}
+
+export function timelineClock(timeZone?: string) {
+  const options: Intl.DateTimeFormatOptions = {
+    hourCycle: 'h23',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    fractionalSecondDigits: 3
+  }
+  try {
+    return new Intl.DateTimeFormat('en-GB', { ...options, timeZone })
+  } catch {
+    return new Intl.DateTimeFormat('en-GB', options)
+  }
+}
 
 /** Clip the bar, never the span's reported duration. A point at either edge is still visible. */
 export function spanBar(span: Span, range: TimeRange) {

@@ -1,6 +1,6 @@
 import { ChartPalette } from '@cloudflare/kumo'
-import type { CSSProperties } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties, PointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowsOutSimpleIcon,
   DatabaseIcon,
@@ -35,6 +35,8 @@ import {
   inlineSpanPage,
   spanBar,
   timelineBounds,
+  timelineClock,
+  timelineCursor,
   timelineTicks,
   visibleSpans
 } from './timeline'
@@ -98,6 +100,9 @@ function Waterfall({
   const [selected, select] = useState<string | null>()
   const [zoomId, setZoom] = useState<string>()
   const axis = useRef<HTMLDivElement>(null)
+  const readout = useRef<HTMLSpanElement>(null)
+  const timeZone = app.getHostContext()?.timeZone
+  const clock = useMemo(() => timelineClock(timeZone), [timeZone])
   const [width, setWidth] = useState(0)
   const [folded, fold] = useState(new Set<string>())
   const [search, setSearch] = useState('')
@@ -115,6 +120,12 @@ function Waterfall({
     observer.observe(element)
     return () => observer.disconnect()
   }, [spans])
+  function hideCursor() {
+    if (readout.current) {
+      readout.current.hidden = true
+    }
+  }
+  useEffect(hideCursor, [width, fullscreen, zoomId, search, folded, spans])
   if (!fullscreen && (zoomId !== undefined || search || selected === null)) {
     setZoom(undefined)
     setSearch('')
@@ -149,6 +160,25 @@ function Waterfall({
   const range = zoomed
     ? { start: zoomed.startMs, duration: zoomed.durationMs }
     : { start, duration: duration * 1.05 }
+  // Update only the guide and its label, not every span on each pointer move.
+  function moveCursor(event: PointerEvent<HTMLDivElement>) {
+    const label = readout.current
+    const scale = axis.current
+    if (!scale || !label || event.buttons || event.pointerType === 'touch') {
+      hideCursor()
+      return
+    }
+    const bounds = scale.getBoundingClientRect()
+    const x = event.clientX - bounds.left
+    const cursor = timelineCursor(range, x, bounds.width)
+    if (!cursor || event.clientY < bounds.top) {
+      hideCursor()
+      return
+    }
+    event.currentTarget.style.setProperty('--cursor-x', `${x}px`)
+    label.textContent = `${elapsed(cursor.offset)} · ${clock.format(cursor.timestamp)}`
+    label.hidden = false
+  }
   function navigate(id: string) {
     setSearch('')
     select(id)
@@ -208,7 +238,13 @@ function Waterfall({
         </p>
       )}
       <div className="workspace">
-        <div className="timeline">
+        <div
+          className="timeline"
+          onPointerMove={fullscreen && shown.length ? moveCursor : undefined}
+          onPointerDown={hideCursor}
+          onPointerLeave={hideCursor}
+          onPointerCancel={hideCursor}
+        >
           {fullscreen && (
             <div className="tools">
               <label className="search">
@@ -253,6 +289,9 @@ function Waterfall({
                   {elapsed(tick).replace(' ', '')}
                 </span>
               ))}
+              {fullscreen && (
+                <span className="time-readout" ref={readout} aria-hidden="true" hidden />
+              )}
             </div>
           </div>
           {shown.map((span) => {
@@ -319,7 +358,6 @@ function Waterfall({
                       type="button"
                       className="pick"
                       aria-pressed={span.id === active?.id}
-                      title={span.name}
                       aria-label={`${span.name}, ${elapsed(span.durationMs)}, ${span.status}`}
                       onClick={() => select(span.id)}
                     >
