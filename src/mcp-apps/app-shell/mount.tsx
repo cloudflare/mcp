@@ -29,7 +29,11 @@ export interface MountOptions<Output extends z.ZodType> {
   /** The tool's output schema; a result that doesn't match is shown as malformed, never guessed at. */
   readonly output: Output
   /** Render a validated result. */
-  readonly render: (value: z.output<Output>, mounted: MountedApp) => ReactNode
+  readonly render: (
+    value: z.output<Output>,
+    mounted: MountedApp,
+    meta: CallToolResult['_meta']
+  ) => ReactNode
   /**
    * Render while the tool runs. Defaults to `copy.pending` as text. `toolName`
    * is the host's `toolInfo`, for an App one view serves for several tools;
@@ -290,7 +294,9 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
       return
     }
     const parsed = options.output.safeParse(result.structuredContent)
-    draw(() => (parsed.success ? options.render(parsed.data, mounted) : state('malformed')))
+    draw(() =>
+      parsed.success ? options.render(parsed.data, mounted, result._meta) : state('malformed')
+    )
     events.record('view', { outcome: viewOutcome(result, parsed.success) })
   }
 

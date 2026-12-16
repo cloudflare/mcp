@@ -15,6 +15,7 @@
 import { useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { CheckIcon, WarningCircleIcon } from '@phosphor-icons/react'
+import { writeClipboard } from '../../mcp-apps/app-shell/clipboard'
 import { MAX_ROWS } from '../contract'
 import type { D1Cell } from '../contract'
 import { readBlocks } from './blocks'
@@ -104,36 +105,6 @@ export function toast(text: string, from?: HTMLElement | null, failed?: boolean)
 
 const insideOf = (from?: HTMLElement | null) => from?.closest<HTMLElement>('.cx') ?? null
 
-/** Write text that may still be on its way. False when the host's sandbox refuses the clipboard. */
-async function write(text: Promise<string>): Promise<boolean> {
-  try {
-    await navigator.clipboard.write([
-      new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })
-    ])
-    return true
-  } catch {
-    // Older sandboxes allow the selection-based copy when the async API is blocked.
-    const value = await text.catch(() => undefined)
-    if (value === undefined) {
-      return false
-    }
-    try {
-      await navigator.clipboard.writeText(value)
-      return true
-    } catch {
-      const area = document.createElement('textarea')
-      area.value = value
-      area.setAttribute('readonly', '')
-      area.style.cssText = 'position:fixed;opacity:0'
-      document.body.append(area)
-      area.select()
-      const ok = document.execCommand('copy')
-      area.remove()
-      return ok
-    }
-  }
-}
-
 /** Copy text (the SQL) and say so in the toast. */
 /** `undefined`: a newer copy has already spoken, so this one says nothing. */
 export async function copyText(
@@ -142,7 +113,7 @@ export async function copyText(
   from?: HTMLElement | null
 ): Promise<boolean | undefined> {
   const copy = start()
-  const ok = await write(Promise.resolve(text))
+  const ok = await writeClipboard(Promise.resolve(text))
   if (!speaks(copy)) {
     return undefined
   }
@@ -219,7 +190,7 @@ export async function copyAllRows({
     }
     return serializeRows(format, columns, out)
   })()
-  const written = await write(text)
+  const written = await writeClipboard(text)
   const read = await text.then(
     () => true as const,
     (error: unknown) => error
@@ -270,7 +241,7 @@ export function copyRows({
   const label = FORMAT_LABEL[format]
   const inside = insideOf(from)
   const copy = start()
-  return write(Promise.resolve(serializeRows(format, columns, rows))).then((ok) => {
+  return writeClipboard(Promise.resolve(serializeRows(format, columns, rows))).then((ok) => {
     if (!speaks(copy)) {
       return undefined
     }
@@ -313,7 +284,7 @@ export function copyRows({
         }
         return serializeRows(format, columns, out)
       })()
-      void write(text).then(async (written) => {
+      void writeClipboard(text).then(async (written) => {
         const read = await text.then(
           () => true,
           (error: unknown) => (error instanceof Error ? error.message : String(error))
