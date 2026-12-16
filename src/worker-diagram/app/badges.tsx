@@ -4,7 +4,7 @@ import type { CoverageTone } from './model'
 
 /*
  * The card's small pieces, drawn with host colours: an On/Off pill with a status dot, the
- * dashboard's square count badge (only for a partial read), its Worker glyph and blue dot, and the Open in Cloudflare button.
+ * dashboard's square count badge, its Worker glyph and blue dot, and the Open in Cloudflare button.
  * The button names where it goes with Cloudflare's cloud glyph, drawn in one colour, the button's
  * text colour: a destination mark on a link out to cloudflare.com, not branding on the response.
  * Both hosts ask for monochrome icons in their text colour, so it is never orange.
@@ -31,18 +31,16 @@ export function StatusPill({
 
 export function CountBadge({
   text,
+  count,
   incomplete
 }: {
   text: string
   count: number
   incomplete: boolean
 }) {
-  // A whole read's count only restates the list under it; a partial one ("3+", "?") says more may be unread.
-  if (!incomplete) {
-    return null
-  }
+  const tone = incomplete ? 'warn' : count > 0 ? undefined : 'empty'
   return (
-    <span className="wd-badge" data-tone="warn" aria-hidden="true">
+    <span className="wd-badge" data-tone={tone} aria-hidden="true">
       {text}
     </span>
   )
