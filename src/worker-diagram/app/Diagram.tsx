@@ -771,7 +771,6 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
     }
 
     if (selection.kind === 'coverage') {
-      const completeCount = model.coverage.items.filter((i) => !i.isGap && !i.isUnsupported).length
       return (
         <div className="wd-sb-content" data-inspector="coverage">
           <div className="wd-sb-head">
@@ -779,11 +778,6 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
               <h2 className="wd-sb-title" tabIndex={-1} data-insp-heading="">
                 Coverage
               </h2>
-              <CountBadge
-                text={`${completeCount}/${model.coverage.items.length}`}
-                count={completeCount}
-                incomplete={model.coverage.hasGaps}
-              />
             </div>
             <button
               type="button"
@@ -796,8 +790,7 @@ function FullscreenWorkbench({ model, host }: { model: CompactWorkerModel; host:
             </button>
           </div>
           <p className="wd-sb-note">
-            {model.reads.operations} reads · {formatShortDate(model.fetchedAt)}. Denied or partial
-            checks never mean absence.
+            Read {formatShortDate(model.fetchedAt)}. Denied or partial checks never mean absence.
           </p>
           <CoverageTable model={model} />
         </div>

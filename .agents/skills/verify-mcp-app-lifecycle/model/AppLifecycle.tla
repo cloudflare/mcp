@@ -15,7 +15,7 @@ CONSTANTS
     HostSendsInput,  \* the host sends tool-input before the result (ext-apps: "sent after a tool call begins and before the tool result")
     MaxRetries,      \* bound on Try again clicks
     AppGatesRetry,   \* the App's renderError hides Try again on an error another try can't change
-                     \* (D1: a missing database, a refused write; the threshold view: a refusal)
+                     \* (D1: a lasting error, such as a missing database or a refused write)
     RetryCancelled   \* mount's cancelled view offers Try again (MountOptions.retryCancelled, default true)
 
 VARIABLES
