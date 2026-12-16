@@ -27,29 +27,53 @@ const only = process.argv.slice(2).filter((arg) => !arg.startsWith('--'))
 const SHIPPED_JS = path.resolve('.mcp-apps-build/shipped')
 
 /**
- * Kumo's `Button` imports its `Tooltip` for a `title` prop, and the tooltip
- * brings floating-ui and Base UI's popup stores: about 80 KB of the view's
- * JavaScript, for a prop no App passes. This swaps it for a stub that throws,
- * so a `title` on a Button fails loudly in the view rather than quietly
- * rendering no tooltip. Any other import of the tooltip is left alone.
+ * Kumo popups no App opens, swapped for stubs that throw. Each brings
+ * floating-ui and Base UI's popup stores (the tooltip alone is about 80 KB of
+ * the view's JavaScript), and each comes in through a component for a prop no
+ * App passes: `Button` imports the tooltip for `title`, `InputGroup` for a
+ * button's `tooltip` and its `labelTooltip`, `Label` for `tooltip`, and
+ * `Pagination` imports `Select` for `pageSelector="dropdown"` and `PageSize`.
+ * Passing one fails loudly in the view rather than quietly rendering nothing.
+ * Any other import of these popups is left alone.
  */
-function withoutButtonTooltip(): Plugin {
-  const stub = '\0mcp-apps:kumo-button-tooltip'
+const UNUSED_KUMO_POPUPS = [
+  {
+    importers: /\/@cloudflare\/kumo\/dist\/chunks\/button-[a-z0-9]+\.js$/,
+    popup: /\/tooltip-[a-z0-9]+\.js$/,
+    error:
+      'MCP Apps build Kumo Button without Tooltip: pass aria-label or aria-description, not title.'
+  },
+  {
+    importers: /\/@cloudflare\/kumo\/dist\/chunks\/(input-group|label)-[a-z0-9]+\.js$/,
+    popup: /\/tooltip-[a-z0-9]+\.js$/,
+    error: 'MCP Apps build Kumo InputGroup and Label without Tooltip: no tooltip or labelTooltip.'
+  },
+  {
+    importers: /\/@cloudflare\/kumo\/dist\/chunks\/pagination-[a-z0-9]+\.js$/,
+    popup: /\/select-[a-z0-9]+\.js$/,
+    error:
+      'MCP Apps build Kumo Pagination without Select: no pageSelector="dropdown" or Pagination.PageSize.'
+  }
+]
+
+function withoutUnusedKumoPopups(): Plugin {
+  const stub = '\0mcp-apps:kumo-popup:'
   return {
-    name: 'mcp-apps:without-button-tooltip',
+    name: 'mcp-apps:without-unused-kumo-popups',
     enforce: 'pre',
     resolveId(source, importer) {
-      if (
-        importer?.includes('/@cloudflare/kumo/dist/chunks/button-') &&
-        /\/tooltip-[a-z0-9]+\.js$/.test(source)
+      const i = UNUSED_KUMO_POPUPS.findIndex(
+        ({ importers, popup }) => importer && importers.test(importer) && popup.test(source)
       )
-        return stub
+      if (i >= 0) return `${stub}${i}`
     },
     load(id) {
-      if (id === stub)
+      if (id.startsWith(stub)) {
+        const { error } = UNUSED_KUMO_POPUPS[Number(id.slice(stub.length))]!
         return `export const t = () => {
-  throw new Error('MCP Apps build Kumo Button without Tooltip: pass aria-label or aria-description, not title.')
+  throw new Error(${JSON.stringify(error)})
 }`
+      }
     }
   }
 }
@@ -77,7 +101,7 @@ for (const name of apps) {
     configFile: false,
     logLevel: 'error',
     root,
-    plugins: [withoutButtonTooltip(), tailwindcss()],
+    plugins: [withoutUnusedKumoPopups(), tailwindcss()],
     build: { write: false, minify: false }
   })
   const chunks = output(scan).filter((o): o is Rollup.OutputChunk => o.type === 'chunk')
@@ -88,7 +112,7 @@ for (const name of apps) {
     configFile: false,
     logLevel: 'error',
     root,
-    plugins: [withoutButtonTooltip(), tailwindcss(), viteSingleFile()],
+    plugins: [withoutUnusedKumoPopups(), tailwindcss(), viteSingleFile()],
     build: { outDir, emptyOutDir: true, minify: true }
   })
   const html = await readFile(path.join(outDir, 'index.html'), 'utf8')
