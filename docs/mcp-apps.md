@@ -63,6 +63,14 @@ Anonymous counts of what people do with the cards, for the product team: into Sp
 - **Reading the numbers.** The counts are exploratory, not proof. `/apps/events` needs no credential (a card can't hold one), so anyone can post well-formed events for this server's Apps with fresh view IDs. The vocabulary, the 16 KB cap and the 60-a-minute limit per IP bound what a forger can add, but they don't stop it. The same per-IP limit undercounts real cards behind one shared address (a corporate NAT): about 12 open cards a minute fit, and events past that are refused. Before the counts drive a product decision, bind events to a real tool result (a short-lived signed token in the result's `_meta`, with unbound events accepted only at a lower rate).
 - **Sparrow's side** is the `MCP Apps` and `MCP Apps Staging` server sources. Set the key with `npx wrangler secret put SPARROW_SOURCE_KEY --env staging` (or `--env production`) once Sparrow has them.
 
+## Workers trace
+
+Use `workers_trace` with a 32-character hexadecimal `trace_id` or ask the host to extract it from a Workers Observability trace link. The tool reads one page of up to 100 events. If the page is full, the result warns that spans may be missing.
+
+The card shows up to five spans in trace order. Its time scale and error count cover the whole result. A child can outlive its parent, and a single failed request can mark several nested spans as errors. Select **View full trace** to inspect a span, search, or zoom.
+
+The view receives the dashboard destination and selected invocation fields in tool result `_meta`, the third argument to `mountMcpApp`'s `render` callback. The model receives the span hierarchy, names, services, timings, and statuses, not the inspector fields. **Open in Cloudflare** requires a host that supports opening links.
+
 ## Build and check
 
 `npm run app:build` builds every App (`npm run app:build -- <app>` for one). `npm run check` runs `app:check`, which fails when a committed `app-html.generated.ts` is stale, and type-checks the browser code with `tsconfig.app.json`.
