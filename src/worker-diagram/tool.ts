@@ -13,6 +13,7 @@ import {
 import type { WorkerDiagram } from './contract'
 import { appHtml } from './app-html.generated'
 import { workerDiagramText } from './summary'
+import { WORKER_DIAGRAM_CONTROLS } from './usage-controls'
 
 /** workers_diagram: one Worker's configured connections, triggers and bindings. */
 export const workerDiagramApp = defineMcpApp({
@@ -30,6 +31,7 @@ export const workerDiagramApp = defineMcpApp({
   },
   // A client without MCP Apps sees nothing drawn: a plain summary to answer from, then the whole
   // result as JSON for follow-up questions (H8-01).
+  controls: WORKER_DIAGRAM_CONTROLS,
   textResult: (value) =>
     `${workerDiagramText(value)}\n\nFull result as JSON:\n${JSON.stringify(value)}`,
   // Only a client that renders the card gets this text; the model otherwise retells or redraws

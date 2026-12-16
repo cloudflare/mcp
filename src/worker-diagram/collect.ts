@@ -4,6 +4,7 @@ import type { CallToolResult } from '@modelcontextprotocol/server'
 import type { AuthProps } from '../auth/types'
 import { authorize, isCatalogScope } from '../api-permissions'
 import type { Connection } from '../api-permissions'
+import { fillPathParams } from '../api-path-template'
 import type { CallPlan } from '../forge-tools/plan'
 import { ApiReadError, apiReader } from '../mcp-apps/api-read'
 import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
@@ -598,9 +599,7 @@ export async function collectWorkerDiagram(
     }
     const base = new URL(env.CLOUDFLARE_API_BASE)
     const url = new URL(plan.url)
-    const expectedPath = template.replaceAll(/\{([^}]+)\}/g, (_match, key: string) =>
-      encodeURIComponent(path[key] ?? '')
-    )
+    const expectedPath = fillPathParams(template, (key) => encodeURIComponent(path[key] ?? ''))
     const expectedPathname = base.pathname.replace(/\/$/, '') + expectedPath
     const expected = new URL(base.origin + expectedPathname)
     for (const [key, value] of Object.entries(query ?? {})) {

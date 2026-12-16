@@ -5,6 +5,7 @@ import { formatBadgeCount, formatDeployedOn } from './model'
 import { WIRE_INSET } from './wires'
 import type { CompactItem, CompactWorkerModel, DeploymentSummary } from './model'
 import type { HostBridge } from './Diagram'
+import { expandControl, useDiagramControl } from './controls'
 
 /*
  * Inline card drawn as the dashboard's Worker flow diagram (Stratus ServiceArchitecture):
@@ -68,6 +69,7 @@ function Disclosure({
   ariaLabel?: string
   onToggle: () => void
 }) {
+  const record = useDiagramControl()
   return (
     <button
       type="button"
@@ -75,7 +77,13 @@ function Disclosure({
       data-disclosure={id}
       aria-expanded={open}
       aria-label={open ? undefined : ariaLabel}
-      onClick={onToggle}
+      onClick={() => {
+        const control = expandControl(id)
+        if (!open && control) {
+          record(control)
+        }
+        onToggle()
+      }}
     >
       <span>{open ? 'Show less' : label}</span>
       <CaretDownIcon
