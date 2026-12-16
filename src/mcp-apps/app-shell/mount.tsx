@@ -10,8 +10,8 @@ import { isChatGptHost } from './host-name'
 import { ShortState } from './short-state'
 import type { ShortStateAction } from './short-state'
 import { resolveLocale } from './locale'
-import { USAGE_EVENTS_TAG_NAME, usageHost, usageLanguage, usageWidth } from './usage-event-fields'
-import { recordHostCalls, usageEvents, viewOutcome } from './usage-events'
+import { recordHostCalls, viewOutcome } from './usage-events'
+import { pageUsageEvents } from './page-usage-events'
 import { RecordControlContext } from './record-control'
 import type { RecordControl } from './record-control'
 import { followTheme } from './theme'
@@ -218,30 +218,10 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
   options.viewTools?.(app)
   // Anonymous usage events: off unless the HTML's tag or a tool result turns them on. Recorded from the host calls the view makes
   // and from what mount draws; recording never throws, waits or redraws.
-  const events = usageEvents({
-    tag: () =>
-      document.querySelector(`meta[name="${USAGE_EVENTS_TAG_NAME}"]`)?.getAttribute('content'),
-    context: () => {
-      const context = app.getHostContext()
-      return {
-        app: toolName() ?? '',
-        host: usageHost(app.getHostVersion()?.name, context?.userAgent),
-        display: context?.displayMode,
-        theme: context?.theme,
-        width: usageWidth(window.innerWidth),
-        language: usageLanguage(context?.locale)
-      }
-    }
-  })
+  const events = pageUsageEvents(app, () => toolName())
   const callServerTool = recordHostCalls(app, events)
   // The App's own controls, through `useRecordControl` in whatever is drawn.
   const recordControl: RecordControl<string> = (control) => events.record('control', { control })
-  window.addEventListener('pagehide', () => events.flush())
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-      events.flush()
-    }
-  })
 
   // The last thing drawn, so a locale change re-renders it in the new formats and direction.
   let last: () => ReactNode = drawNothing

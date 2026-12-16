@@ -4,6 +4,7 @@ import { ProtocolErrorCode } from '@modelcontextprotocol/server'
 import type { CallToolResult } from '@modelcontextprotocol/server'
 import { connect } from './helpers.js'
 import {
+  ToolError,
   createContextKey,
   createContext,
   createServer,
@@ -206,6 +207,24 @@ describe('tools', () => {
     it('returns an error result as it is', async () => {
       const failed = { ...text('it broke'), isError: true }
       expect(await callCount(failed)).toEqual(failed)
+    })
+
+    it('returns a thrown ToolError with its _meta and content intact', async () => {
+      const withMeta = tool({
+        name: 'count',
+        outputSchema: z.object({ n: z.number() }),
+        handle: () => {
+          throw new ToolError('needs approval', {
+            _meta: { 'mcp/www_authenticate': ['Bearer error="insufficient_scope"'] }
+          })
+        }
+      })
+      const client = await connect(createServer({ name: 't', version: '1', tools: [withMeta] }))
+      expect(await client.callTool({ name: 'count', arguments: {} })).toEqual({
+        content: [{ type: 'text', text: 'needs approval' }],
+        isError: true,
+        _meta: { 'mcp/www_authenticate': ['Bearer error="insufficient_scope"'] }
+      })
     })
   })
 })
