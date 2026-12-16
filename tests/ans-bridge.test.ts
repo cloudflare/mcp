@@ -396,6 +396,70 @@ describe('ANS synchronous delivery bridge', () => {
     }
   })
 
+  it('describes nested Tunnel filters and omits unsupported or unvalidated types', () => {
+    const health = {
+      type: 'tunnel_health_event',
+      display_name: 'Tunnel health',
+      description: 'Connection status',
+      payload_schema: { type: 'object', properties: { data: { type: 'object' } } },
+      filters_schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['new_status'],
+        properties: {
+          new_status: {
+            type: 'array',
+            description: 'Use the catalog statuses',
+            items: { type: 'string', enum: ['down', 'healthy'] },
+            minItems: 1,
+            maxItems: 1
+          }
+        }
+      }
+    }
+    const events = alertEventDefinitions({
+      Tunnel: [
+        { ...health, type: 'test_internal' },
+        { ...health, type: 'tunnel_update_event', filters_schema: undefined },
+        {
+          ...health,
+          type: 'tunnel_update_event',
+          filters_schema: { ...health.filters_schema, additionalProperties: true }
+        },
+        health
+      ]
+    })
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      name: 'cloudflare.alert.tunnel_health_event',
+      inputSchema: {
+        required: ['account_id', 'filters'],
+        additionalProperties: false,
+        properties: {
+          filters: { ...health.filters_schema }
+        }
+      },
+      payloadSchema: health.payload_schema
+    })
+  })
+
+  it('keeps the Tunnel subscription key across reordered filters but not changed values', async () => {
+    const key = {
+      name: 'cloudflare.alert.tunnel_health_event',
+      delivery: params.delivery,
+      arguments: { account_id: accountId, filters: { tunnel_id: ['one'], new_status: ['down'] } }
+    }
+    const id = await subscriptionId('user:123', key)
+    const unsubscribe = (tunnel: string) =>
+      subscriptionId('user:123', {
+        ...key,
+        delivery: { url: params.delivery.url },
+        arguments: { account_id: accountId, filters: { new_status: ['down'], tunnel_id: [tunnel] } }
+      })
+    expect(await unsubscribe('one')).toBe(id)
+    expect(await unsubscribe('two')).not.toBe(id)
+  })
+
   it('still rejects a catalog that is not a map of products to lists', () => {
     expect(() => alertEventDefinitions([])).toThrow()
     expect(() => alertEventDefinitions({ Workers: { type: 'x' } })).toThrow()

@@ -9,8 +9,14 @@ import type { EventsCallError, EventsMethod, RequestClient } from '../metrics'
 import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
 import type { ScopeChallenge } from '../scope-challenge'
 import { EventApiError } from './api'
-import { SubscribeParams, UnsubscribeParams } from './ans-bridge'
-import { CallbackError, EventNotFound, EventService, SubscriptionForbidden } from './service'
+import { SubscribeParams, UnsubscribeParams, SUPPORTED_ALERT_TYPES } from './ans-bridge'
+import {
+  CallbackError,
+  EventNotFound,
+  EventService,
+  SubscriptionForbidden,
+  InvalidEventArguments
+} from './service'
 import type { EventEnvironment } from './state'
 import { eventsStepUp } from './step-up'
 
@@ -21,7 +27,14 @@ const ListParams = z
   .object({
     cursor: z
       .string()
-      .regex(/^[1-9][0-9]{0,3}$/)
+      .max(256)
+      .regex(/^[1-9][0-9]{0,3}(:[a-z0-9_]+)*$/)
+      .refine((value) =>
+        value
+          .split(':')
+          .slice(1)
+          .every((type) => SUPPORTED_ALERT_TYPES.has(type))
+      )
       .optional(),
     _meta: Meta
   })
@@ -58,6 +71,13 @@ function classify(
   codes: EventErrorCodes,
   challenge: string | undefined
 ): ClassifiedFailure {
+  // oxlint-disable-next-line @nkzw/no-instanceof -- The event service reports these failures through its error classes.
+  if (error instanceof InvalidEventArguments) {
+    return {
+      error: { kind: 'invalid_params' },
+      protocol: new ProtocolError(-32_602, error.message)
+    }
+  }
   if (error instanceof CallbackError) {
     return {
       error: { kind: 'callback_endpoint', reason: error.reason },
@@ -146,7 +166,7 @@ export function registerEventMethods(
     } catch (error) {
       const challenge =
         error instanceof EventApiError && error.refused
-          ? eventsStepUp(method, error.status, error.refused, connection, scopeChallenge)
+          ? eventsStepUp(method, error.status, error.refused, connection, scopeChallenge, eventName)
           : undefined
       const { error: failure, protocol } = classify(
         error,
@@ -164,7 +184,7 @@ export function registerEventMethods(
     recordMcpEventsCall(props, { method, client, eventName })
     return result
   }
-  // The catalogue is fixed per deployment, so no notifications/events/list_changed.
+  // We don't keep a stream open to notify clients of catalog changes.
   // ChatGPT reads the earlier draft's top-level `events` key, so it is
   // declared next to the extension. The SDK's capability type
   // does not know `events`: a named value skips the excess-property check,

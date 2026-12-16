@@ -15,6 +15,11 @@ import {
 } from './api'
 import {
   CallbackUrl,
+  AlertArguments,
+  ISSUE_EVENT,
+  ISSUE_TYPE,
+  SUPPORTED_ALERT_TYPES,
+  catalogEvents,
   SubscribeParams,
   UnsubscribeParams,
   alertEventDefinitions,
@@ -44,6 +49,7 @@ export const ManagedPolicy = z.object({
   description: z.string().default(''),
   enabled: z.boolean(),
   alert_type: z.string(),
+  filters: z.record(z.string(), z.unknown()).nullish(),
   mechanisms: z.object({ webhooks: z.array(z.object({ id: z.string() })).default([]) })
 })
 export type ManagedPolicy = z.infer<typeof ManagedPolicy>
@@ -57,17 +63,50 @@ const MANAGED_SUBSCRIPTION_NAME = /^MCP Events (sub_[a-f0-9]{64})$/
 const mutations = new Map<string, Promise<unknown>>()
 const lastSweepAt = isolate.map<string, number>({ maxEntries: MOST_SWEEP_COOLDOWNS })
 
-/** The ids of an account's issue automations and webhook destinations, by name. */
-interface ManagedResources {
-  readonly automations: Map<string, Array<string>>
-  readonly webhooks: Map<string, Array<string>>
+/** One listing per sweep. A failed Vega listing must not prevent ANS-only teardown. */
+async function listManagedResources(api: EventApi) {
+  let automations: ReturnType<EventApi['idsByName']> | undefined
+  return {
+    webhooks: await api.idsByName(WEBHOOKS),
+    automations: () => (automations ??= api.idsByName(AUTOMATIONS, AUTOMATIONS_LISTING))
+  }
+}
+type ManagedResources = Awaited<ReturnType<typeof listManagedResources>>
+
+const CATALOG = '/alerting/v3/available_alerts?destination_type=generic'
+
+function inaccessible(error: unknown) {
+  return error instanceof EventApiError && [401, 403, 404].includes(error.status)
 }
 
-async function listManagedResources(api: EventApi): Promise<ManagedResources> {
-  return {
-    automations: await api.idsByName(AUTOMATIONS, AUTOMATIONS_LISTING),
-    webhooks: await api.idsByName(WEBHOOKS)
+export class InvalidEventArguments extends Error {}
+
+async function subscriptionPlan(api: EventApi, params: z.infer<typeof SubscribeParams>) {
+  const entry = catalogEvents(await api.result(CATALOG)).find(
+    ({ alert }) => `cloudflare.alert.${alert.type}` === params.name
+  )
+  if (!entry) {
+    throw new EventNotFound(params.name)
   }
+  const parsed = entry.argumentsSchema.safeParse(params.arguments)
+  if (!parsed.success) {
+    throw new InvalidEventArguments(
+      'Arguments do not match the event inputSchema. Check events/list for supported filters.'
+    )
+  }
+  if (entry.alert.type !== ISSUE_TYPE) {
+    return {
+      kind: 'policy' as const,
+      filters: 'filters' in parsed.data ? parsed.data.filters : undefined
+    }
+  }
+  await api.result(AUTOMATIONS)
+  const { account_id: _accountId, ...options } = AlertArguments.parse(parsed.data)
+  const trigger =
+    options.afterInactivitySeconds === undefined
+      ? { ...options, afterOccurrences: options.afterOccurrences ?? 1 }
+      : options
+  return { kind: 'issue' as const, trigger }
 }
 
 async function serialized<T>(id: string, operation: () => Promise<T>): Promise<T> {
@@ -168,12 +207,14 @@ export class EventService {
   }
 
   async list(cursor?: string) {
+    const [pageNumber, ...previous] = (cursor ?? '1').split(':')
+    const seen = new Set(previous)
     let accounts: Array<{ id: string }>
     let nextCursor: string | undefined
     if (this.props.type === 'account_token') {
       accounts = [this.props.account]
     } else {
-      const page = Number(cursor ?? '1')
+      const page = Number(pageNumber)
       const response = await fetchWithRetry(
         `${this.env.CLOUDFLARE_API_BASE}/accounts?page=${page}&per_page=20`,
         {
@@ -198,30 +239,41 @@ export class EventService {
         nextCursor = String(page + 1)
       }
     }
+    const events: ReturnType<typeof alertEventDefinitions> = []
     for (const account of accounts) {
+      const api = this.api(account.id)
+      let available: ReturnType<typeof alertEventDefinitions>
       try {
-        const events = await this.available(account.id)
-        if (events.length) {
-          return { events }
-        }
+        available = alertEventDefinitions(await api.result(CATALOG))
       } catch (error) {
-        if (!(error instanceof EventApiError && [401, 403, 404].includes(error.status))) {
-          throw error
+        if (inaccessible(error)) {
+          continue
         }
+        throw error
+      }
+      for (const event of available) {
+        const type = event.name.slice('cloudflare.alert.'.length)
+        if (seen.has(type)) {
+          continue
+        }
+        if (type === ISSUE_TYPE) {
+          try {
+            await api.result(AUTOMATIONS)
+          } catch (error) {
+            if (inaccessible(error)) {
+              continue
+            }
+            throw error
+          }
+        }
+        events.push(event)
+        seen.add(type)
+      }
+      if (seen.size === SUPPORTED_ALERT_TYPES.size) {
+        return { events }
       }
     }
-    return nextCursor ? { events: [], nextCursor } : { events: [] }
-  }
-
-  private async available(accountId: string) {
-    const api = this.api(accountId)
-    const events = alertEventDefinitions(
-      await api.result('/alerting/v3/available_alerts?destination_type=generic')
-    )
-    if (events.length) {
-      await api.result(AUTOMATIONS)
-    }
-    return events
+    return nextCursor ? { events, nextCursor: [nextCursor, ...seen].join(':') } : { events }
   }
 
   async subscribe(input: unknown) {
@@ -231,14 +283,8 @@ export class EventService {
     }
     const id = await subscriptionId(`${this.env.MCP_RESOURCE}:${this.principal}`, params)
     const result = await serialized(id, async () => {
-      if (
-        !(await this.available(params.arguments.account_id)).some(
-          (event) => event.name === params.name
-        )
-      ) {
-        throw new EventNotFound(params.name)
-      }
       const api = this.api(params.arguments.account_id)
+      const plan = await subscriptionPlan(api, params)
       const name = managedName(id)
       const policyId = await api.find(POLICIES, name)
       const previousPolicy = policyId
@@ -322,47 +368,49 @@ export class EventService {
       }
       const policyBody = {
         name,
+        filters: plan.kind === 'policy' ? plan.filters : undefined,
         enabled: false,
         alert_type: params.name.slice('cloudflare.alert.'.length),
         description: await encryptState(this.env, `policy:${id}`, state),
         mechanisms: { webhooks: [{ id: state.webhookId }] }
       }
       const resolvedPolicyId = policyId ?? (await api.create(POLICIES, policyBody))
-      const { account_id: _accountId, ...options } = params.arguments
-      // With no trigger given, notify on new issues (first occurrence).
-      const trigger =
-        options.afterInactivitySeconds === undefined
-          ? { ...options, afterOccurrences: options.afterOccurrences ?? 1 }
-          : options
-      const automationBody = { ...trigger, name, policyId: resolvedPolicyId, enabled: false }
-      const automationId =
-        (await api.find(AUTOMATIONS, name, AUTOMATIONS_LISTING)) ??
-        (await api.create(AUTOMATIONS, automationBody, 'automation'))
-      await api.result(`${POLICIES}/${encodeURIComponent(resolvedPolicyId)}`, 'PUT', {
-        ...policyBody,
-        enabled: true
-      })
-      // Write the record only once Cloudflare accepts the policy change. A
-      // refresh that reuses every resource changes nothing in Cloudflare before
-      // this, so a caller that may only read could otherwise extend delivery.
-      // Write it before enabling the automation, so the first alert finds it.
-      await writeSubscriptionRecord(
-        this.env,
-        {
-          id,
-          accountId: params.arguments.account_id,
-          policyId: resolvedPolicyId,
-          alertType: params.name.slice('cloudflare.alert.'.length),
-          webhookId: state.webhookId,
-          signingSecretHash,
-          expiresAt
-        },
-        now
-      )
-      await api.result(`${AUTOMATIONS}/${encodeURIComponent(automationId)}`, 'PUT', {
-        ...automationBody,
-        enabled: true
-      })
+      const policyPath = `${POLICIES}/${encodeURIComponent(resolvedPolicyId)}`
+      const saveRecord = () =>
+        writeSubscriptionRecord(
+          this.env,
+          {
+            id,
+            accountId: params.arguments.account_id,
+            policyId: resolvedPolicyId,
+            alertType: policyBody.alert_type,
+            webhookId: state.webhookId,
+            signingSecretHash,
+            expiresAt
+          },
+          now
+        )
+      const enablePolicy = () => api.result(policyPath, 'PUT', { ...policyBody, enabled: true })
+      if (plan.kind === 'issue') {
+        const automationBody = { ...plan.trigger, name, policyId: resolvedPolicyId, enabled: false }
+        const automationId =
+          (await api.find(AUTOMATIONS, name, AUTOMATIONS_LISTING)) ??
+          (await api.create(AUTOMATIONS, automationBody, 'automation'))
+        await enablePolicy()
+        await saveRecord()
+        await api.result(`${AUTOMATIONS}/${encodeURIComponent(automationId)}`, 'PUT', {
+          ...automationBody,
+          enabled: true
+        })
+      } else if (!policyId) {
+        // The disabled create proved write access. There is no automation to hold back the first delivery.
+        await saveRecord()
+        await enablePolicy()
+      } else {
+        // Never extend an existing lease until ANS accepts this caller's write.
+        await enablePolicy()
+        await saveRecord()
+      }
       for (const stale of destinations.filter((destination) => destination !== state.webhookId)) {
         await api.remove(`${WEBHOOKS}/${encodeURIComponent(stale)}`)
       }
@@ -396,7 +444,7 @@ export class EventService {
           throw new SubscriptionForbidden()
         }
       }
-      await this.teardown(api, id, policy, await listManagedResources(api))
+      await this.teardown(api, id, policy, await listManagedResources(api), params.name)
       return {}
     })
     this.sweepInBackground(params.arguments.account_id, id)
@@ -489,7 +537,7 @@ export class EventService {
     if (state.principal !== this.principal || state.expiresAt > Date.now() - SWEEP_GRACE_MS) {
       return false
     }
-    await this.teardown(api, id, policy, managed)
+    await this.teardown(api, id, policy, managed, state.params.name)
     return true
   }
 
@@ -497,9 +545,12 @@ export class EventService {
     api: EventApi,
     id: string,
     policy: ManagedPolicy | undefined,
-    managed: ManagedResources
+    managed: ManagedResources,
+    eventName: string
   ) {
     const name = managedName(id)
+    const automationIds =
+      eventName === ISSUE_EVENT ? (await managed.automations()).get(name) : undefined
     if (policy) {
       const { id: policyId, ...body } = policy
       await api.result(`${POLICIES}/${encodeURIComponent(policyId)}`, 'PUT', {
@@ -513,7 +564,7 @@ export class EventService {
       // record, and it expires on its own.
       await deleteSubscriptionRecord(this.env, id)
     }
-    for (const automationId of managed.automations.get(name) ?? []) {
+    for (const automationId of automationIds ?? []) {
       await api.remove(`${AUTOMATIONS}/${encodeURIComponent(automationId)}`)
     }
     for (const webhookId of managed.webhooks.get(name) ?? []) {

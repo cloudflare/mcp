@@ -1,4 +1,4 @@
-# MCP Events for real-time issues
+# MCP Events for Workers issues and Cloudflare Tunnel
 
 The authenticated `/mcp` endpoint implements webhook delivery from the
 [MCP Events extension](https://github.com/modelcontextprotocol/ext-events/blob/main/specification/beta/events/events.mdx)
@@ -9,17 +9,22 @@ The authenticated `/mcp` endpoint implements webhook delivery from the
 where ChatGPT, built on the earlier
 [draft](https://github.com/modelcontextprotocol/experimental-ext-triggers-events/blob/main/docs/design-sketch-proposal.md),
 looks for it. Poll and push
-(`events/poll`, `events/stream`) are not offered. The supported event is
-`cloudflare.alert.workers_observability_real_time_issue`.
+(`events/poll`, `events/stream`) are not offered. Supported webhook events:
+
+- `cloudflare.alert.workers_observability_real_time_issue` — new or recurring Workers issues.
+- `cloudflare.alert.tunnel_update_event` — Tunnel creation and deletion.
+- `cloudflare.alert.tunnel_health_event` — Tunnel connection status changes.
 
 `events/list` describes event types and argument/payload schemas, not previous
 notifications. Each payload schema is this server's own for the alert type when
 it has one, since deliveries are checked against it. A type without one takes the
 ANS catalog's `payload_schema`, or the generic alert schema when the catalog has
 no usable one; its deliveries are checked only against the generic schema, so
-they match the catalog's only as long as ANS does. Discovery checks ANS eligibility
-and Vega issue automation access. User-account discovery is paginated with
-`nextCursor`.
+they match the catalog's only as long as ANS does.
+
+Discovery lists each type once across the accounts the connection can read.
+Follow `nextCursor` for more types. Only Workers issues require
+access to Vega issue automations. Subscribe checks the specified account again.
 
 ## Subscription mapping
 
@@ -27,13 +32,14 @@ and Vega issue automation access. User-account discovery is paginated with
 | --- | --- |
 | Subscription | ANS notification policy |
 | Callback destination | ANS generic webhook destination |
-| Worker and trigger settings | Vega issue automation |
+| Worker and trigger settings (Workers issues only) | Vega issue automation |
+| Tunnel filters | ANS policy filters |
 | Delivery attempts and retries | ANS webhook delivery |
 
 The MCP Worker is stateless. Resources have a deterministic `MCP Events sub_…` name
 derived from the server, principal, event, arguments and callback URL. Refresh reuses
 them. Unsubscribe disables the policy first, then deletes the subscription record
-and removes the automation, policy and destination. Retry a failed subscribe to
+and removes the automation (if any), destination and policy. Retry a failed subscribe to
 resume partial provisioning, or unsubscribe to remove it. No Durable Object, queue or new binding is used; the only
 state outside ANS is a short-lived subscription record (no secrets) in the existing
 `OAUTH_KV`.
@@ -43,7 +49,7 @@ ANS's generic webhook format differs from MCP Events, so its destination targets
 credential, translates the notification, signs it and awaits acceptance:
 
 ```text
-Vega → ANS policy/destination → MCP callback adapter → subscriber
+Vega or Tunnel → ANS policy/destination → MCP callback adapter → subscriber
 ```
 
 ### Metadata and credentials
@@ -115,7 +121,9 @@ creation requires backend idempotency support.
 
 ## Arguments and permissions
 
-Provide `account_id`, optional Worker `service`, and exactly one trigger:
+### Workers issues
+
+Provide `account_id`, optional Worker `service`, and at most one trigger. The default is `afterOccurrences: 1`.
 
 - `afterOccurrences`: positive occurrence count; use `1` for new issues.
 - `afterInactivitySeconds`: recurrence after 3,600–31,536,000 inactive seconds.
@@ -141,6 +149,47 @@ not read, so it never challenges.
 ChatGPT supplies its callback URL and signing secret when the user asks it to
 monitor an event. The server verifies the signed callback challenge before creating
 resources. Refresh and unsubscribe use the original identity and arguments.
+
+### Tunnel events
+
+For `tunnel_update_event`, pass only `account_id`. For `tunnel_health_event`,
+you can restrict notifications by `tunnel_id`, `new_status`, or both. Put each
+filter inside `arguments.filters`. Use Tunnel UUIDs and the status strings
+`TUNNEL_STATUS_TYPE_DOWN`, `TUNNEL_STATUS_TYPE_DEGRADED` or
+`TUNNEL_STATUS_TYPE_HEALTHY`. Omit `filters` for all health changes.
+
+```json
+{
+  "name": "cloudflare.alert.tunnel_health_event",
+  "arguments": {
+    "account_id": "<account ID>",
+    "filters": {
+      "tunnel_id": ["<tunnel UUID>"],
+      "new_status": ["TUNNEL_STATUS_TYPE_DOWN"]
+    }
+  }
+}
+```
+
+The server checks keys, required fields, array bounds and enums against the
+account's ANS `filters_schema`. When the catalog gives only a string array,
+`events/list` describes the Tunnel UUIDs and status names in the input schema.
+Each filter must be a nonempty array of
+nonblank strings. ANS checks resource IDs and status values. If the server
+can't validate the schema, it omits the event rather than drop a filter.
+
+- **Discovery:** a type is offered only if the requested account's live ANS catalog
+  lists it. A type missing from the catalog is hidden, and subscribe or refresh returns
+  NotFound (`kind: event`); existing leases expire. Tunnel types stay listed when Vega
+  is inaccessible.
+- **Permissions:** only `notifications.write`. No Workers Observability scope or issue
+  automation is needed.
+- **Lifecycle:** the subscription is a disabled ANS policy and destination with no
+  automation, enabled once the callback record is saved after the authorized create.
+  Refresh keeps the policy-write gate. Unsubscribe and the sweep use the stored
+  identity, never current catalog eligibility, and a denied Workers automation list
+  doesn't block Tunnel cleanup. Filters survive disabling the policy. KV reads are
+  not strongly consistent, so a first delivery can still beat the record.
 
 ## Errors
 
@@ -227,7 +276,7 @@ say what happens to MCP Events. Their column layout is in `src/metrics.ts`.
 
 - `mcp_events_call`: one per `events/list`, `events/subscribe` and `events/unsubscribe`.
   It names the method, the client (as `tool_call` does), the event and, for a failure,
-  its kind (`not_found`, `forbidden`, `callback_endpoint`, `api_error`, `internal`),
+  its kind (`not_found`, `invalid_params`, `forbidden`, `callback_endpoint`, `api_error`, `internal`),
   the callback failure reason, the JSON-RPC code and the Cloudflare API status.
   Params the SDK rejects before the method runs are not recorded.
 - `mcp_events_callback`: one per request ANS makes to `/events/ans/{id}`. `blob4` is the
@@ -292,6 +341,43 @@ subscriber HTTP endpoint are simulated with MSW. It covers discovery, ANS's crea
 probe, provisioning, signatures, retry responses, refresh, expiry, revocation,
 partial provisioning and unsubscribe. No credentials or deployment are required.
 
+## Check catalog and filter compatibility
+
+Save the JSON response from
+`GET /accounts/{account_id}/alerting/v3/available_alerts?destination_type=generic`
+outside the repository. Pass the full response or its `result` to:
+
+```sh
+npm run --silent report:events-catalog < /path/to/catalog.json
+```
+
+This offline check uses the same filter compiler as subscription creation. It
+distinguishes no filters from optional, required, missing and unsupported filter
+schemas. Each row lists the accepted and required keys when known. It flags
+`zones`, differences from the legacy `filter_options` keys, and whether the
+catalog payload schema passes the server's checks. Malformed entries count
+separately. No filter values or payload examples appear in the report.
+
+`allowlisted` only means the server supports the event name. A schema alone
+doesn't establish that a producer is enabled, that it needs no extra setup, or
+that this account can subscribe. Workers issues use their own trigger arguments
+rather than ANS filters.
+
+If you have a matching ANS registry snapshot, compare it with the catalog:
+
+```sh
+npm run --silent report:events-catalog -- --registry /path/to/registry < /path/to/catalog.json
+```
+
+The optional directory contains YAML files with `producers[].alerts[]` definitions.
+The report matches each catalog entry by type and counts it once, in this order:
+missing definition, internal only, not production ready, no webhook handler,
+monitor review, or general review. A missing production flag counts as not ready.
+Neither review category proves a policy will produce an alert. Check what starts
+the producer, whether another product must configure it and what filter values
+the API accepts. The server never loads the registry or changes its allowlist
+based on this report.
+
 ## Live test with a local Worker
 
 This creates real resources in your selected account. Keep the original identity
@@ -315,22 +401,37 @@ and arguments for cleanup.
    Run `npm run events:receiver` in that environment. Expose port 8788 through another
    HTTPS tunnel; set `MCP_EVENT_CALLBACK_URL=https://<receiver-tunnel>/events`.
 4. In the client terminal set `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
-   `MCP_EVENT_CALLBACK_URL`, the same `MCP_EVENT_SIGNING_SECRET`, and optionally
-   `MCP_EVENT_WORKER`. Set `MCP_URL=https://<worker-tunnel>/mcp`, the URL ANS and
+   `MCP_EVENT_CALLBACK_URL`, the same `MCP_EVENT_SIGNING_SECRET`, and optionally the
+   variables below. Set `MCP_URL=https://<worker-tunnel>/mcp`, the URL ANS and
    ChatGPT use.
+   - `MCP_EVENT_TYPE`: `workers_observability_real_time_issue`
+     (default), `tunnel_update_event` or `tunnel_health_event`. Any other value is
+     refused.
+   - Workers issues only: `MCP_EVENT_WORKER` selects one Worker. The client uses `afterOccurrences: 1`.
+   - `MCP_EVENT_FILTERS`: a JSON object sent as `arguments.filters`, for
+     `tunnel_health_event` only, e.g. `{"tunnel_id":["<uuid>"]}` (keys per the
+     catalog's `filters_schema`). Invalid JSON or a non-object is refused.
+   - A Tunnel type takes a token with `notifications.write` only. Use the same type
+     and filters for `unsubscribe`.
 5. Run `node scripts/mcp-events-client.mjs list`, then
    `node scripts/mcp-events-client.mjs subscribe`. The receiver prints
    `Callback verified`; the client returns the subscription ID and expiry.
-6. Trigger a new issue in the selected Worker, or send ANS's test alert to the
-   subscription's policy, which is named `MCP Events <subscription id>`:
-   `POST /accounts/{account_id}/alerting/v3/policies/{policy_id}/test` with the body
-   `{}`. ANS refuses an empty body (error `15000`) and allows one test per minute per
-   policy. The receiver verifies the signature and prints the event. To exercise ANS
-   retries, restart the receiver with `MCP_EVENT_RESPONSE_STATUS=503`, trigger an alert,
-   then restart with its default status. ANS redelivers with the same event ID.
-7. Run `node scripts/mcp-events-client.mjs unsubscribe` with the same account,
-   Worker, callback URL and identity. Confirm removal in ANS. Unsubscribe even if
-   an earlier provisioning request failed.
+6. To check delivery, find the policy named `MCP Events <subscription id>`.
+   Send `POST /accounts/{account_id}/alerting/v3/policies/{policy_id}/test` with
+   the body `{}`. ANS refuses an empty body (error `15000`) and allows one test
+   per minute per policy. Confirm the receiver verifies the signature and prints
+   the expected event name. A successful API response alone doesn't prove delivery.
+7. To check filtering, use real events. **ANS policy tests bypass filters** and
+   use sample data, so the test alert can name a different tunnel. For a health
+   subscription restricted to one test tunnel, compare a matching status change
+   with the same change on a different test tunnel. Only the first should arrive.
+   For Workers issues, trigger a new issue in the selected test Worker.
+8. To exercise ANS retries, restart the receiver with `MCP_EVENT_RESPONSE_STATUS=503`,
+   trigger an alert, then restart with its default status. ANS redelivers with the
+   same event ID.
+9. Run `node scripts/mcp-events-client.mjs unsubscribe` with the same identity,
+   callback URL, event type and arguments. Confirm ANS removed the policy and
+   destination. Unsubscribe even if an earlier provisioning request failed.
 
 To use ChatGPT instead of the receiver, connect the HTTPS `/mcp` endpoint through
 your plugin and ask it to monitor issues. ChatGPT supplies its own callback and key.

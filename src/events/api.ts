@@ -25,9 +25,9 @@ export class EventApiError extends Error {
   ) {
     super(
       status === 401 || status === 403
-        ? 'Cloudflare permission required: allow Notifications Edit and Workers Observability Edit for the selected account.'
+        ? 'Cloudflare permission required: allow Notifications Edit for the selected account. Workers issues also require Workers Observability Edit.'
         : status === 404
-          ? 'Issue automations are unavailable for this account.'
+          ? 'The requested notification resource or issue automation is unavailable for this account.'
           : 'Cloudflare could not complete the subscription operation. Retry the request.'
     )
   }
