@@ -1,4 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/server'
+import { REQUEST_STATE_OPTIONS } from './ask-user'
 import { registerDocsTool } from './tools/docs-search'
 import { registerAppGeneratedTools, registerForgeTools } from './tools/forge-tools'
 import { registerSearchTool } from './tools/search'
@@ -111,7 +112,8 @@ export function createServer(
   }
   const server = new McpServer(SERVER_INFO, {
     instructions: codemode ? CODE_MODE_INSTRUCTIONS : DIRECT_TOOLS_INSTRUCTIONS,
-    cacheHints: CACHE_HINTS
+    cacheHints: CACHE_HINTS,
+    requestState: REQUEST_STATE_OPTIONS
   })
   // Before any tool is registered, so every tools/call result is repaired.
   replaceLoneSurrogatesInToolResults(server)

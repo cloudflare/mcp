@@ -51,6 +51,15 @@ function knownAccounts(props: AuthProps): Array<AccountSchema> | undefined {
   return props.accounts
 }
 
+/**
+ * The accounts the user can be asked to choose between: the session's complete
+ * list when it has more than one, else `undefined`.
+ */
+export function choosableAccounts(props: AuthProps): Array<AccountSchema> | undefined {
+  const accounts = knownAccounts(props)
+  return accounts && accounts.length > 1 ? accounts : undefined
+}
+
 function formatAccount(account: AccountSchema): string {
   return `${account.id} (${account.name})`
 }
