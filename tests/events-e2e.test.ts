@@ -500,7 +500,17 @@ describe('MCP Events through the real Worker', () => {
     })
     expect(capabilities?.events).toEqual({ listChanged: false })
     const list = await rpc('events/list')
-    expect(list.result?.events).toHaveLength(1)
+    // The fixture's one supported type has our own schema, which wins over the catalog's.
+    const [issueEntry] = genericCatalog.result['Workers Observability']
+    expect(list.result?.events).toEqual([
+      expect.objectContaining({
+        name: `cloudflare.alert.${issueEntry.type}`,
+        payloadSchema: expect.objectContaining({
+          required: expect.arrayContaining(['policy_id', 'alert_type', 'data'])
+        })
+      })
+    ])
+    expect(list.result?.events?.[0]).not.toMatchObject({ payloadSchema: issueEntry.payload_schema })
     expect(catalogDestinationTypes).toEqual(['generic'])
     expect(requests.every((request) => request.method === 'GET')).toBe(true)
   })

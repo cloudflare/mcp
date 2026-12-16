@@ -135,8 +135,25 @@ export const AvailableAlert = z.object({
       })
     )
     .nullish()
-    .transform((options) => options ?? [])
+    .transform((options) => options ?? []),
+  // Checked on its own by `advertisedPayloadSchema()`, so a bad one doesn't skip the entry.
+  payload_schema: z.unknown().optional()
 })
+
+/**
+ * The catalog's JSON Schema for the ANS webhook body, which deliveries carry
+ * as the event's `data`. Used only when it fits `descriptorSchema`'s subset.
+ */
+const CatalogPayloadSchema = z
+  .looseObject({
+    type: z.literal('object'),
+    $ref: z.never().optional(),
+    oneOf: z.never().optional(),
+    anyOf: z.never().optional(),
+    allOf: z.never().optional(),
+    not: z.never().optional()
+  })
+  .transform(({ $schema: _dialect, ...schema }) => schema)
 
 export const AlertPayload = z.object({
   name: z.string(),
@@ -188,6 +205,11 @@ function descriptorSchema(schema: z.ZodType) {
   return rest
 }
 
+/** Where and how a value failed to parse, without the value: catalog and alert values can hold customer data. */
+function issueLocations(error: z.ZodError) {
+  return error.issues.map((issue) => ({ path: issue.path.join('.'), code: issue.code }))
+}
+
 function availableAlerts(catalog: unknown) {
   const products = z.record(z.string(), z.array(z.unknown())).parse(catalog)
   return Object.entries(products).flatMap(([product, entries]) =>
@@ -200,15 +222,43 @@ function availableAlerts(catalog: unknown) {
         JSON.stringify({
           event: 'mcp_events_catalog_entry_skipped',
           product,
-          issues: alert.error.issues.map((issue) => ({
-            path: issue.path.join('.'),
-            code: issue.code
-          }))
+          issues: issueLocations(alert.error)
         })
       )
       return []
     })
   )
+}
+
+/**
+ * The payload schema `events/list` advertises for an alert type: ours when
+ * `EventPayloadSchemas` has one, since deliveries are checked against it;
+ * else the catalog's when it is usable; else the generic `AlertPayload`.
+ *
+ * Deliveries of a type without our own schema are checked only against
+ * `AlertPayload`, so their data matches the catalog's schema only as long as
+ * ANS sends what its catalog says.
+ */
+export function advertisedPayloadSchema(alert: z.infer<typeof AvailableAlert>) {
+  const ours = EventPayloadSchemas[alert.type]
+  if (ours) {
+    return descriptorSchema(ours)
+  }
+  if (alert.payload_schema === undefined || alert.payload_schema === null) {
+    return descriptorSchema(AlertPayload)
+  }
+  const catalog = CatalogPayloadSchema.safeParse(alert.payload_schema)
+  if (catalog.success) {
+    return catalog.data
+  }
+  console.warn(
+    JSON.stringify({
+      event: 'mcp_events_catalog_payload_schema_ignored',
+      type: alert.type,
+      issues: issueLocations(catalog.error)
+    })
+  )
+  return descriptorSchema(AlertPayload)
 }
 
 export function alertEventDefinitions(catalog: unknown) {
@@ -219,7 +269,7 @@ export function alertEventDefinitions(catalog: unknown) {
       description: `${alert.display_name}: ${alert.description}`,
       delivery: ['webhook'],
       inputSchema: descriptorSchema(AlertArguments),
-      payloadSchema: descriptorSchema(EventPayloadSchemas[alert.type])
+      payloadSchema: advertisedPayloadSchema(alert)
     }))
 }
 
@@ -619,10 +669,7 @@ export async function forwardAnsWebhook(
       JSON.stringify({
         event: 'mcp_events_payload_rejected',
         subscription: subscription.id,
-        issues: parsed.error.issues.map((issue) => ({
-          path: issue.path.join('.'),
-          code: issue.code
-        })),
+        issues: issueLocations(parsed.error),
         shape: payloadShape(raw)
       })
     )

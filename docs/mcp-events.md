@@ -13,8 +13,13 @@ looks for it. Poll and push
 `cloudflare.alert.workers_observability_real_time_issue`.
 
 `events/list` describes event types and argument/payload schemas, not previous
-notifications. Discovery checks ANS eligibility and Vega issue automation access.
-User-account discovery is paginated with `nextCursor`.
+notifications. Each payload schema is this server's own for the alert type when
+it has one, since deliveries are checked against it. A type without one takes the
+ANS catalog's `payload_schema`, or the generic alert schema when the catalog has
+no usable one; its deliveries are checked only against the generic schema, so
+they match the catalog's only as long as ANS does. Discovery checks ANS eligibility
+and Vega issue automation access. User-account discovery is paginated with
+`nextCursor`.
 
 ## Subscription mapping
 
