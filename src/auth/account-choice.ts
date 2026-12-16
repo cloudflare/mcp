@@ -26,12 +26,16 @@ const Answer = z.object({ account_id: z.string() })
 
 /**
  * The account for this call: one carried from an earlier round of it, else the
- * user's answer to the question when it names an account the question offered.
+ * user's answer to the question. Either counts only while the session still
+ * offers that account, since the session can narrow within a carried state's TTL.
  */
 export function accountChoice(ctx: ServerContext, props: AuthProps, tool: string): AccountChoice {
-  const carried = carriedAnswers(ctx, props, tool)
-  if (carried) {
-    return { kind: 'chosen', accountId: carried.accountId }
+  const offered = (accountId: string | undefined): accountId is string =>
+    accountId !== undefined &&
+    (choosableAccounts(props)?.some((account) => account.id === accountId) ?? false)
+  const carried = carriedAnswers(ctx, props, tool)?.accountId
+  if (offered(carried)) {
+    return { kind: 'chosen', accountId: carried }
   }
   const answer = inputResponse(ctx.mcpReq.inputResponses, ACCOUNT_INPUT_KEY)
   if (answer.kind !== 'elicit') {
@@ -41,8 +45,7 @@ export function accountChoice(ctx: ServerContext, props: AuthProps, tool: string
     return { kind: 'declined' }
   }
   const accountId = Answer.safeParse(answer.content).data?.account_id
-  const offered = choosableAccounts(props)?.some((account) => account.id === accountId)
-  return accountId !== undefined && offered ? { kind: 'chosen', accountId } : { kind: 'unasked' }
+  return offered(accountId) ? { kind: 'chosen', accountId } : { kind: 'unasked' }
 }
 
 /**

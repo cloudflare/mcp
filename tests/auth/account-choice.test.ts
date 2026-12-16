@@ -109,6 +109,22 @@ describe('accountChoice', () => {
       })
     })
 
+    it('does not count once the session no longer offers that account', () => {
+      const narrowed = userToken({
+        accounts: [ACCOUNTS[1], { id: 'acct-3', name: 'Account 3' }]
+      })
+      expect(accountChoice(context({ requestState: carried }), narrowed, 'execute')).toEqual({
+        kind: 'unasked'
+      })
+    })
+
+    it('does not count when the session has no list to offer', () => {
+      const props = userToken({ accounts: [], accountCount: 137 })
+      expect(accountChoice(context({ requestState: carried }), props, 'execute')).toEqual({
+        kind: 'unasked'
+      })
+    })
+
     it('does not count when it is not a carried account', () => {
       expect(accountChoice(context({ requestState: 'abc' }), userToken(), 'execute')).toEqual({
         kind: 'unasked'
