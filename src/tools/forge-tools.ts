@@ -124,7 +124,7 @@ export function registerForgeTools(
       if (name === DOCS_TOOL.name) {
         const parsed = z.object({ query: z.string() }).safeParse(args)
         result = parsed.success
-          ? await runDocsTool(parsed.data.query)
+          ? await runDocsTool(parsed.data.query, { props, client: callClient })
           : toolError(
               `Invalid arguments for tool ${name}: ${parsed.error.message}`,
               'invalid_arguments'

@@ -27,6 +27,7 @@ Telemetry lets us find bugs and see how the server's tools are used across all c
 - When you sign in with OAuth: your Cloudflare user ID, or a description of the error when sign-in fails
 - For MCP Events (`events/list`, `events/subscribe`, `events/unsubscribe`): the method, the event name, the same client details as a tool call, your user ID when you use a user credential, and a fixed label and status when the call fails
 - For each MCP Events delivery: the outcome, the alert type, the subscription ID (a hash), and the HTTP status and response time of your callback endpoint
+- For each documentation search (the `docs` tool): how many results it found, the first result's URL (a public Cloudflare documentation page, without its query string), how long it took, the length of the query, a fixed label when it fails, and the same client details and user ID as a tool call. Never the query's text.
 - When a direct tool's response doesn't match its OpenAPI response schema: the tool, the HTTP method and path template, the status, the number of mismatches, and the first one's location in the schema and the response (e.g. `/result/*/id`), never its value, and your user ID as for a tool call
 
 - For the interactive cards (MCP Apps) a client like ChatGPT or Claude draws, when usage events are on: an anonymous event when a card shows a result (and whether it was a result, an error or a malformed result), and when you press Try again, open a link (never which link), send a message to the chat (never its text), ask for another display mode, or the card calls a server tool (which tool and whether it worked, never its arguments). When you use one of a card's own controls, such as Run, Sort or Copy as CSV, the event names which control, from a fixed list per card, never what it showed or what you typed. Each event also carries the App's tool name, the host's family (`chatgpt`, `claude`, `vscode`, `cursor` or `other`), the theme, a width range, the language (e.g. `en`, never the region) and a random ID for the card, made when it opens and kept only in memory. The card posts its events to this server, which checks each one against a fixed list, forwards it to Cloudflare's event gateway and records the same fields in Cloudflare's Workers Analytics Engine, so neither sees your IP address or browser.
@@ -39,7 +40,7 @@ Cloudflare will receive the IP address associated with the MCP client's connecti
 
 The telemetry above does not include:
 
-- Tool arguments or tool results, including the code an agent runs with `search` or `execute`
+- Tool arguments or tool results, including the code an agent runs with `search` or `execute` and the text of a `docs` query. A documentation search records only the query's length and its first result's URL, as listed above.
 - Request or response bodies, header values or query strings of Cloudflare API requests
 - Account, zone or resource IDs, or raw request paths
 - Error messages from tool calls or the Cloudflare API requests they send
@@ -55,7 +56,7 @@ The `submit_feedback` tool sends a report only when an agent calls it: at your r
 
 The telemetry code is in this repository:
 
-- [`src/metrics.ts`](./src/metrics.ts): tool calls, sign-ins, MCP Events, response schema mismatches and the cards' usage events
+- [`src/metrics.ts`](./src/metrics.ts): tool calls, sign-ins, MCP Events, documentation searches, response schema mismatches and the cards' usage events
 - [`src/api-requests.ts`](./src/api-requests.ts): Cloudflare API requests, with the row schema in [`src/api-requests.schema.json`](./src/api-requests.schema.json)
 - [`src/tool-errors.ts`](./src/tool-errors.ts): the fixed labels for why a call failed
 - [`src/tools/submit-feedback.ts`](./src/tools/submit-feedback.ts): feedback reports
