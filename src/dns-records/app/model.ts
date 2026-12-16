@@ -393,10 +393,11 @@ export function coverageLine(result: DnsRecordsResult): string {
 }
 
 /**
- * The card's band, for the user: a whole zone's count ("29 records"); a filter
- * says what it read, without the count the rows already show; mail mode, only
- * the roles it couldn't read; a large zone's first records keep "First 100 of
- * 1,284 records", since the list is partial. {@link coverageLine} stays for the model.
+ * The card's band, for the user: only what the card can't show itself. A whole
+ * zone, held in full, says nothing (the card shows it); a filter says what it
+ * read, without the count the rows already show; mail mode, only the roles it
+ * couldn't read; a large zone's first records keep "First 100 of 1,284
+ * records", since the list is partial. {@link coverageLine} stays for the model.
  */
 export function bandCaption(result: DnsRecordsResult): string {
   const f = result.filter
@@ -406,7 +407,7 @@ export function bandCaption(result: DnsRecordsResult): string {
   if (!result.complete) {
     return coverageLine(result)
   }
-  return isFiltered(f) ? filterWords(f) : plural(result.totalCount, 'record')
+  return isFiltered(f) ? filterWords(f) : ''
 }
 
 /** "CNAME records named shop.example.com matching “mail”, DNS only". */
@@ -436,12 +437,6 @@ export function hiddenByType(
     .map(([type, n]) => `${count(n)} ${type}`)
     .join(', ')
 }
-
-/** Types by count, most first: "A 1,181", … */
-export const typesByCount = (byType: Readonly<Record<string, number>>) =>
-  Object.entries(byType)
-    .filter(([, n]) => n > 0)
-    .sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1))
 
 export const typeCounts = (records: ReadonlyArray<DnsRecord>) => {
   const counts: Record<string, number> = {}
@@ -755,10 +750,6 @@ export function countLine(result: DnsRecordsResult, plan: 'local' | 'held' | 'se
   const f = result.filter
   // Complete or not, the answer's count is its own filter's: stale once the user clears it.
   if (plan === 'server' && (f.mail || isFiltered(f))) {
-    return ''
-  }
-  if (result.complete && !f.mail && !isFiltered(f)) {
-    // The whole zone: the pager's own total says how many.
     return ''
   }
   return result.complete || f.mail ? bandCaption(result) : plural(result.totalCount, 'record')
