@@ -1,14 +1,18 @@
 import { ProtocolError } from '@modelcontextprotocol/server'
 import type { McpServer, ServerContext } from '@modelcontextprotocol/server'
 import { z } from 'zod'
+import type { Connection } from '../api-permissions'
 import type { AuthProps } from '../auth/types'
 import type { ClientBehavior } from '../clients'
 import { recordMcpEventsCall, toolCallClient } from '../metrics'
 import type { EventsCallError, EventsMethod, RequestClient } from '../metrics'
+import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
+import type { ScopeChallenge } from '../scope-challenge'
 import { EventApiError } from './api'
 import { SubscribeParams, UnsubscribeParams } from './ans-bridge'
 import { CallbackError, EventNotFound, EventService, SubscriptionForbidden } from './service'
 import type { EventEnvironment } from './state'
+import { eventsStepUp } from './step-up'
 
 const Meta = z.record(z.string(), z.unknown()).optional()
 
@@ -43,8 +47,17 @@ interface ClassifiedFailure {
   protocol: ProtocolError
 }
 
-/** Project a service failure onto the client's JSON-RPC error codes. */
-function classify(error: unknown, codes: EventErrorCodes): ClassifiedFailure {
+/**
+ * Project a service failure onto the client's JSON-RPC error codes.
+ *
+ * A refusal carries its step-up `challenge` in the error's data, under the key
+ * tool results use, for clients that don't take the HTTP `403`.
+ */
+function classify(
+  error: unknown,
+  codes: EventErrorCodes,
+  challenge: string | undefined
+): ClassifiedFailure {
   if (error instanceof CallbackError) {
     return {
       error: { kind: 'callback_endpoint', reason: error.reason },
@@ -70,7 +83,10 @@ function classify(error: unknown, codes: EventErrorCodes): ClassifiedFailure {
   if (error instanceof EventApiError && (error.status === 401 || error.status === 403)) {
     return {
       error: { kind: 'forbidden', status: error.status },
-      protocol: new ProtocolError(codes.forbidden, 'Forbidden', { reason: error.message })
+      protocol: new ProtocolError(codes.forbidden, 'Forbidden', {
+        reason: error.message,
+        ...(challenge && { [WWW_AUTHENTICATE_META_KEY]: [challenge] })
+      })
     }
   }
   if (error instanceof EventApiError) {
@@ -94,6 +110,11 @@ export interface EventContext {
   readonly lookupErrorCodes: () => Promise<ClientBehavior['eventErrorCodes']>
 }
 
+export interface EventStepUp {
+  readonly connection: Connection
+  readonly scopeChallenge: ScopeChallenge
+}
+
 /**
  * Register the MCP Events webhook methods (`events/list`, `events/subscribe`,
  * `events/unsubscribe`) and advertise the extension.
@@ -102,12 +123,14 @@ export interface EventContext {
  * @param events - The request's bindings, bearer token and client error codes.
  * @param props - The authenticated principal.
  * @param request - What the HTTP request says about its client, for the metrics.
+ * @param stepUp - The request's connection and step-up challenge.
  */
 export function registerEventMethods(
   server: McpServer,
   { env, bearer, lookupErrorCodes }: EventContext,
   props: AuthProps,
-  request: RequestClient
+  request: RequestClient,
+  { connection, scopeChallenge }: EventStepUp
 ) {
   const service = new EventService(env, props, bearer)
   const operation = async <T>(
@@ -121,9 +144,14 @@ export function registerEventMethods(
     try {
       result = await run()
     } catch (error) {
+      const challenge =
+        error instanceof EventApiError && error.refused
+          ? eventsStepUp(method, error.status, error.refused, connection, scopeChallenge)
+          : undefined
       const { error: failure, protocol } = classify(
         error,
-        EVENT_ERROR_CODES[await lookupErrorCodes()]
+        EVENT_ERROR_CODES[await lookupErrorCodes()],
+        challenge
       )
       recordMcpEventsCall(props, {
         method,

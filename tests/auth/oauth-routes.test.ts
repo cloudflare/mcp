@@ -1210,4 +1210,44 @@ describe('GET /oauth/callback', () => {
     expect(await res.text()).toContain('invalid_request')
     expect(writtenEvents(metricsSpy)).toContain('auth_user')
   })
+
+  it('rejects whitespace-prefixed or handle-derived upstream cookies without consuming the transaction', async () => {
+    const { state, sessionCookie } = await beginAuthorization({ state: 'client-state' })
+    const upstreamCookie = sessionCookie
+      .split('; ')
+      .find((cookie) => cookie.startsWith('__Host-oauth-upstream-'))!
+    const callbackUrl = `${MCP_ORIGIN}/oauth/callback?code=authcode&state=${encodeURIComponent(state)}`
+
+    for (const prefix of ['\x0b', '\x0c', '\xa0', '\u2000']) {
+      const res = await exports.default.fetch(
+        new Request(callbackUrl, {
+          headers: { Cookie: `other=1; ${prefix}${upstreamCookie}` },
+          redirect: 'manual'
+        })
+      )
+      expect(res.status).toBe(400)
+      expect(await res.text()).toContain('Error code: invalid_request')
+    }
+
+    const eq = upstreamCookie.indexOf('=')
+    const cookieName = upstreamCookie.slice(0, eq)
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(state))
+    const stateHash = [...new Uint8Array(digest)]
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('')
+    const forgedHashRes = await exports.default.fetch(
+      new Request(callbackUrl, {
+        headers: { Cookie: `${cookieName}=${stateHash}` },
+        redirect: 'manual'
+      })
+    )
+    expect(forgedHashRes.status).toBe(400)
+    expect(await forgedHashRes.text()).toContain('Error code: invalid_request')
+
+    useCloudflareAuthSuccess()
+    const validRes = await exports.default.fetch(
+      new Request(callbackUrl, { headers: { Cookie: upstreamCookie }, redirect: 'manual' })
+    )
+    expect(validRes.status).toBe(302)
+  })
 })

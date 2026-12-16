@@ -36,6 +36,19 @@ export interface HostAbilities {
   readonly editInFullscreen: boolean
 }
 
+export {
+  askFullscreenOnce,
+  enterFullscreen,
+  FULLSCREEN_WAIT_MS
+} from '../../mcp-apps/app-shell/fullscreen'
+
+/** A host that refused fullscreen: no ⛶, and the card edits its SQL in place. */
+export const withoutFullscreen = (host: HostAbilities): HostAbilities => ({
+  ...host,
+  fullscreen: false,
+  editInFullscreen: false
+})
+
 /** Claude (claude.ai, the desktop and mobile apps), by the name it gives in `ui/initialize`. */
 export const isClaudeHost = (name: string | undefined) => !!name && /claude/i.test(name)
 

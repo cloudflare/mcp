@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const mount = readFileSync(`${root}src/mcp-apps/app-shell/mount.tsx`, 'utf8')
-const view = readFileSync(`${root}src/workers-usage-alert/app/usage-alert-app.tsx`, 'utf8')
+const view = readFileSync(`${root}src/d1-studio/app/d1-studio-app.tsx`, 'utf8')
 
 const lines: ReadonlyArray<[string, string, string]> = [
   ['Draw: `last` records the tool it drew for', mount, 'drawnFor = toolName()'],
@@ -22,7 +22,11 @@ const lines: ReadonlyArray<[string, string, string]> = [
     mount,
     'if (relocalised || redisplayed || toolName() !== drawnFor) {'
   ],
-  ['Connected: connect() then followHost', mount, '    () => {\n      followHost()\n      if (options.measure) {'],
+  [
+    'Connected: connect() then followHost',
+    mount,
+    '    () => {\n      followHost()\n      if (options.measure) {'
+  ],
   [
     'ConnectFails: draws disconnected, unless answered',
     mount,
@@ -58,17 +62,17 @@ const lines: ReadonlyArray<[string, string, string]> = [
   [
     'Draw(error): retryFor re-evaluated at each draw',
     mount,
-    'return draw(() => renderError(text, retryFor(toolName()), toolName(), input))'
+    'draw(() => renderError(text, retryFor(toolName()), toolName(), input))'
   ],
   [
     'Draw(cancelled) / RetryCancelled: the cancelled view offers retryFor unless the App set retryCancelled: false',
     mount,
-    "const retry = options.retryCancelled === false ? undefined : retryFor(toolName())"
+    'const retry = options.retryCancelled === false ? undefined : retryFor(toolName())'
   ],
   [
     'YouClickTryAgain: pending, then the call with `input ?? {}`',
     mount,
-    'pending()\n          app\n            .callServerTool({ name, arguments: input ?? {} })'
+    "pending()\n          // Unwrapped: Try again is recorded as itself, not as one of the view's own tool calls.\n          callServerTool({ name, arguments: input ?? {} })"
   ],
   [
     'RetryAnswers: a result or a rejection is shown',
@@ -76,14 +80,9 @@ const lines: ReadonlyArray<[string, string, string]> = [
     '.then(show)\n            .catch((error: unknown) =>'
   ],
   [
-    'the threshold view keys its pending and error placeholders by tool name',
+    'the D1 Studio view shows Try again only when mount gives a retry (and not on a lasting error)',
     view,
-    'renderPending: (toolName, input) => ('
-  ],
-  [
-    'the threshold view shows Try again only when mount gives a retry (and not on a refusal)',
-    view,
-    '{pending.retry && !pending.failure.refused && ('
+    '{retry && !said.lasting && ('
   ]
 ]
 

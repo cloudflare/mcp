@@ -1,3 +1,5 @@
+import { productAfterScope } from './api-path-template'
+
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const
 
 /**
@@ -6,17 +8,7 @@ const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const
  * e.g. /zones/{zone_id}/dns_records → "dns_records"
  */
 export function extractProduct(path: string): string | undefined {
-  const accountMatch = path.match(/\/accounts\/\{[^}]+\}\/([^/]+)/)
-  if (accountMatch) {
-    return accountMatch[1]
-  }
-
-  const zoneMatch = path.match(/\/zones\/\{[^}]+\}\/([^/]+)/)
-  if (zoneMatch) {
-    return zoneMatch[1]
-  }
-
-  return undefined
+  return productAfterScope(path)
 }
 
 /**

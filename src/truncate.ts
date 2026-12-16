@@ -38,7 +38,7 @@ export type FormatToolResult = (content: unknown) => string
  * which `?truncateToolResult=false` can turn off.
  */
 export const TRUNCATE_ARGUMENT_DESCRIPTION =
-  'Cap the result at ~6,000 tokens. Set to false only when the result goes straight to a file or pipe, not into the conversation: without the cap, a broad query can return megabytes.'
+  'Caps the result at ~6,000 tokens. Without the cap, a broad query can return megabytes, which suits a file or pipe more than the conversation.'
 
 /**
  * The formatter for one tool call: capped unless `truncate` is `false`. An

@@ -1,0 +1,44 @@
+{
+  "tool": "workers_domains_list",
+  "arguments": {},
+  "mode": "endpoint",
+  "http": [
+    {
+      "method": "GET",
+      "url": "https://api.cloudflare.com/client/v4/accounts/023e105f4ecef8ad9ca31a8372d0c353/workers/domains",
+      "body": {
+        "success": true,
+        "errors": [],
+        "messages": [],
+        "result": [
+          {
+            "id": "dbe10b4bc17c295377eabd600e1787fd",
+            "hostname": "api.example.com",
+            "service": "api-gateway",
+            "environment": "production",
+            "zone_id": "593c9c94de529bbbfaac7c53ced0447d",
+            "zone_name": "example.com"
+          }
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\n  \"success\": true,\n  \"errors\": [],\n  \"messages\": [],\n  \"result\": [\n    {\n      \"id\": \"dbe10b4bc17c295377eabd600e1787fd\",\n      \"hostname\": \"api.example.com\",\n      \"service\": \"api-gateway\",\n      \"environment\": \"production\",\n      \"zone_id\": \"593c9c94de529bbbfaac7c53ced0447d\",\n      \"zone_name\": \"example.com\"\n    }\n  ]\n}"
+        }
+      ],
+      "resultType": "complete"
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "url": "https://api.cloudflare.com/client/v4/accounts/023e105f4ecef8ad9ca31a8372d0c353/workers/domains",
+        "handled": true
+      }
+    ]
+  }
+}

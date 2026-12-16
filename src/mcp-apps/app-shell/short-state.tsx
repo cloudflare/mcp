@@ -139,11 +139,11 @@ function useArtBelow(card: RefObject<HTMLElement | null>): boolean {
 }
 
 /**
- * The dashed cloud of circles the usage alert draws for an empty or failed
- * read, in the text colour at low ink; its dashes crawl unless the user
- * prefers reduced motion.
+ * The dashed cloud of circles drawn for an empty or failed read, in the text colour at low ink; its dashes crawl unless
+ * the user prefers reduced motion. Exported for an App's own empty card (DNS records), which sizes and colours
+ * `.mcp-ss-art` itself.
  */
-function ShortStateArt() {
+export function ShortStateArt() {
   const line = { stroke: 'currentColor', strokeWidth: 1.5 }
   const dash = { ...line, strokeDasharray: '3 3' }
   return (

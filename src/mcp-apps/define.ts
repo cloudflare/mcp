@@ -14,6 +14,12 @@ import type { FormatToolResult } from '../truncate'
 import type { ApiReader } from './api-read'
 import { withCachedJsonSchema } from '../lib/isolate-json-schema'
 import type { Tool as GeneratedTool } from '../generated/forge-mcp/_/tool'
+import {
+  usageEventsConfig,
+  usageEventsMeta,
+  withUsageEventsTag,
+  workerOrigin
+} from './usage-events-config'
 
 /** The MIME type MCP Apps hosts render as an App. */
 export const MCP_APP_MIME = 'text/html;profile=mcp-app'
@@ -58,6 +64,13 @@ export interface ReadPost {
    * tool error, explained like the direct tools'. Defaults to none.
    */
   readonly answers?: ReadonlyArray<number>
+  /**
+   * The permissions a refused read steps up to, when narrower than every one the endpoint accepts.
+   * The step-up otherwise picks for a POST as for a write: on D1's `/raw` it asks for `d1.write`,
+   * which a read-only App doesn't need. An App that only reads names the read permission here.
+   * Defaults to the endpoint's own choice.
+   */
+  readonly askFor?: ReadonlyArray<string>
 }
 
 /** Code Mode's refusal of an App-only generated tool call no App's view would send. */
@@ -112,6 +125,8 @@ export interface McpApp {
   readonly appToolCallRefusal: AppToolCallRefusal
   /** The POSTs the App reads with, and the error statuses that are their answer; see {@link McpAppDefinition.readPosts}. */
   readonly readPosts: ReadonlyArray<ReadPost>
+  /** The App's own controls its view records; see {@link McpAppDefinition.controls}. */
+  readonly controls: ReadonlyArray<string>
   /** The zod schemas Code Mode registers, JSON Schema conversion cached per isolate. */
   readonly inputSchema: z.ZodObject
   readonly outputSchema: z.ZodType
@@ -182,6 +197,15 @@ export interface McpAppDefinition<Input extends z.ZodObject, Output extends z.Zo
    * view only this way.
    */
   readonly readPosts?: ReadonlyArray<ReadPost>
+  /**
+   * The App's own controls (Run, Sort, Copy as CSV) its view records as
+   * anonymous usage events, through `useRecordControl`, each a name matching
+   * `USAGE_CONTROL` (`run`, `copy_csv`). The Worker drops a `control` event
+   * whose name isn't in this list. Keep the list next to the App
+   * (`src/<app>/usage-controls.ts`), so the view types its calls with it.
+   * Defaults to none.
+   */
+  readonly controls?: ReadonlyArray<string>
   /**
    * The result's text for a client without the view, which has nothing else:
    * what the result says, with no view to refer to ("the card above"), and
@@ -284,8 +308,10 @@ export function toolSignal(ctx: ServerContext): AbortSignal {
  * `structuredContent`.
  *
  * Call it once at module scope. The App's HTML holds no account data or
- * credentials and makes no network requests (its CSP allows none); everything
- * it shows comes from the tool result.
+ * credentials, and everything it shows comes from the tool result. When usage
+ * events are on, its CSP allows one connection, to this Worker, for them, which the
+ * Worker turns on with a `<meta>` tag in the HTML it serves and a result's
+ * `_meta` (`./usage-events-config.ts`).
  *
  * @param definition - The tool's contract, its HTML and its collector.
  * @returns The App, for `MCP_APPS` in `src/mcp-apps/registry.ts`.
@@ -310,14 +336,21 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
   const textTool: Tool = { ...plain, description: definition.descriptionWithoutView }
   const resource: StaticResource = {
     descriptor: { uri, name: resourceName, mimeType: MCP_APP_MIME },
-    content: {
-      uri,
-      mimeType: MCP_APP_MIME,
-      text: html,
-      _meta: {
-        ui: {
-          csp: { connectDomains: [], resourceDomains: [] },
-          ...(prefersBorder !== undefined && { prefersBorder })
+    // Read per request: the usage events tag follows the Worker's configuration.
+    get content() {
+      return {
+        uri,
+        mimeType: MCP_APP_MIME,
+        text: withUsageEventsTag(html, definition.name),
+        _meta: {
+          ui: {
+            // A connection only when usage events are on, the view's only requests.
+            csp: {
+              connectDomains: usageEventsConfig() ? [workerOrigin()] : [],
+              resourceDomains: []
+            },
+            ...(prefersBorder !== undefined && { prefersBorder })
+          }
         }
       }
     }
@@ -332,6 +365,7 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
     appToolCallRefusal:
       definition.appToolCallRefusal ?? (async (name) => APP_TOOL_CALL_REFUSED(name)),
     readPosts: definition.readPosts ?? [],
+    controls: definition.controls ?? [],
     inputSchema: withCachedJsonSchema(definition.input, asListed),
     outputSchema: withCachedJsonSchema(definition.output, asListed),
     async call(args, context, ctx) {
@@ -352,7 +386,10 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
         { ...context, readPosts: definition.readPosts ?? [] },
         toolSignal(ctx)
       )
-      const meta = outcome.meta ? { _meta: outcome.meta } : {}
+      // A view that renders the result may send anonymous usage events, when they are on.
+      const events = context.view ? usageEventsMeta(definition.name) : undefined
+      const merged = outcome.meta || events ? { ...outcome.meta, ...events } : undefined
+      const meta = merged ? { _meta: merged } : {}
       if (!outcome.ok) {
         return { isError: true, content: [{ type: 'text', text: outcome.text }], ...meta }
       }

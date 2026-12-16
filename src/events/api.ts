@@ -1,9 +1,28 @@
 import { z } from 'zod'
+import { isRefusal } from '../api-permissions'
 import { fetchWithRetry } from '../utils/fetch-retry'
 import { readJson } from './ans-bridge'
 
+/** A Cloudflare API request an events method sent, and the body of Cloudflare's refusal. */
+export interface RefusedRequest {
+  readonly method: string
+  /** The request path below the API base, without its query. */
+  readonly path: string
+  /** The parsed body of a 401 or 403, which says whether it refused the credential. */
+  readonly body?: unknown
+}
+
+const MAX_REFUSAL_BYTES = 64 * 1024
+
 export class EventApiError extends Error {
-  constructor(readonly status: number) {
+  /**
+   * @param status - Cloudflare's HTTP status, or the one this server answers with.
+   * @param refused - The request Cloudflare refused, for a step-up challenge.
+   */
+  constructor(
+    readonly status: number,
+    readonly refused?: RefusedRequest
+  ) {
     super(
       status === 401 || status === 403
         ? 'Cloudflare permission required: allow Notifications Edit and Workers Observability Edit for the selected account.'
@@ -46,8 +65,16 @@ export class EventApi {
       caller: 'mcp_events_api'
     })
     if (!response.ok) {
-      await response.body?.cancel()
-      throw new EventApiError(response.status)
+      if (!isRefusal(response.status)) {
+        await response.body?.cancel()
+        throw new EventApiError(response.status)
+      }
+      const body = await readJson(response, MAX_REFUSAL_BYTES).catch(() => undefined)
+      throw new EventApiError(response.status, {
+        method,
+        path: `/accounts/${this.accountId}${path.split('?', 1)[0]}`,
+        body
+      })
     }
     const envelope = Envelope.parse(await readJson(response, 2 * 1024 * 1024))
     if (!envelope.success) {

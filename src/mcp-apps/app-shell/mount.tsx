@@ -10,6 +10,10 @@ import { isChatGptHost } from './host-name'
 import { ShortState } from './short-state'
 import type { ShortStateAction } from './short-state'
 import { resolveLocale } from './locale'
+import { recordHostCalls, viewOutcome } from './usage-events'
+import { pageUsageEvents } from './page-usage-events'
+import { RecordControlContext } from './record-control'
+import type { RecordControl } from './record-control'
 import { followTheme } from './theme'
 
 /** How the host's state reaches the App's view. */
@@ -86,6 +90,12 @@ export interface MountOptions<Output extends z.ZodType> {
    * `ui/initialize` (see `./app-capabilities.ts`). Absent, none are declared.
    */
   readonly displayModes?: ReadonlyArray<McpUiDisplayMode>
+  /**
+   * Registers the tools the view offers the host's model (`app.registerTool`), before it connects, so
+   * `ui/initialize` declares them. Claude calls them to read what the view shows, for a remote connector
+   * only; a host that doesn't call view tools ignores them.
+   */
+  readonly viewTools?: (app: App) => void
   /**
    * The view's height to report to the host, in px. Defaults to the SDK's
    * (the document at `max-content`). An App whose view stretches to fill a
@@ -181,8 +191,10 @@ const drawNothing = (): ReactNode => null
  * Mount an MCP App into `#root`: connect to the host, follow its theme and locale, and
  * render each tool result that matches the output schema.
  *
- * Apps hold no credentials and make no network requests; everything they show
- * comes from the tool result. A result that fails validation, a cancelled call
+ * Apps hold no credentials, and everything they show comes from the tool
+ * result. Their only network requests are anonymous usage events to this
+ * Worker, when the Worker turns them on (`./usage-events.ts`): what the user did
+ * with the card, never what it shows. A result that fails validation, a cancelled call
  * and a lost host connection each get a plain message pointing at the tool's
  * text result, which every host shows ({@link ShortState}).
  */
@@ -203,13 +215,20 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
     { autoResize: !options.measure }
   )
   const mounted: MountedApp = { app }
+  options.viewTools?.(app)
+  // Anonymous usage events: off unless the HTML's tag or a tool result turns them on. Recorded from the host calls the view makes
+  // and from what mount draws; recording never throws, waits or redraws.
+  const events = pageUsageEvents(app, () => toolName())
+  const callServerTool = recordHostCalls(app, events)
+  // The App's own controls, through `useRecordControl` in whatever is drawn.
+  const recordControl: RecordControl<string> = (control) => events.record('control', { control })
 
   // The last thing drawn, so a locale change re-renders it in the new formats and direction.
   let last: () => ReactNode = drawNothing
   const draw = (node: () => ReactNode) => {
     last = () => {
       drawnFor = toolName()
-      return node()
+      return <RecordControlContext value={recordControl}>{node()}</RecordControlContext>
     }
     root.render(last())
   }
@@ -255,10 +274,11 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
   const retryFor = (name: string | undefined) =>
     name && input && app.getHostCapabilities()?.serverTools
       ? () => {
+          events.record('retry')
           settled = false
           pending()
-          app
-            .callServerTool({ name, arguments: input ?? {} })
+          // Unwrapped: Try again is recorded as itself, not as one of the view's own tool calls.
+          callServerTool({ name, arguments: input ?? {} })
             .then(show)
             .catch((error: unknown) =>
               show({ isError: true, content: [{ type: 'text', text: String(error) }] })
@@ -268,13 +288,17 @@ export function mountMcpApp<Output extends z.ZodType>(options: MountOptions<Outp
   const show = (result: CallToolResult) => {
     settled = true
     answered = true
+    events.enable(result)
     const { renderError } = options
     if (result.isError && renderError) {
       const text = result.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('\n')
-      return draw(() => renderError(text, retryFor(toolName()), toolName(), input))
+      draw(() => renderError(text, retryFor(toolName()), toolName(), input))
+      events.record('view', { outcome: 'error' })
+      return
     }
     const parsed = options.output.safeParse(result.structuredContent)
     draw(() => (parsed.success ? options.render(parsed.data, mounted) : state('malformed')))
+    events.record('view', { outcome: viewOutcome(result, parsed.success) })
   }
 
   pending()

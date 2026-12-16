@@ -234,34 +234,51 @@ describe('generated direct tools (?codemode=false)', () => {
     expect(result.result?.isError).toBe(true)
   })
 
-  it('sends a DELETE again after a network error, unless an App view writes with the tool', async () => {
+  it('sends a DELETE again after a network error (#453)', async () => {
     let d1 = 0
-    let alerting = 0
     server.use(
       http.delete(`${API_BASE}/accounts/${ACCOUNT_ID}/d1/database/db-1`, () => {
         d1++
         return d1 === 1 ? HttpResponse.error() : HttpResponse.json(cfSuccess(null))
-      }),
-      http.delete(`${API_BASE}/accounts/${ACCOUNT_ID}/alerting/v3/policies/p-1`, () => {
-        alerting++
-        return HttpResponse.error()
       })
     )
 
-    // Any other DELETE is resent, as before (#453).
     const deleted = await callForgeTool(ACCOUNT_TOKEN, 'd1_delete', {
       path: { database_id: 'db-1' }
-    })
-    // The threshold alert card reads its Undo's answer: a resent DELETE would answer 404 for a
-    // policy it did delete, so an App's write tool is sent once (resendsAfterNetworkError).
-    const undone = await callForgeTool(ACCOUNT_TOKEN, 'alerting_policies_delete', {
-      path: { policy_id: 'p-1' }
     })
 
     expect(d1).toBe(2)
     expect(deleted.result?.isError).toBeFalsy()
-    expect(alerting).toBe(1)
-    expect(undone.result?.isError).toBe(true)
+  })
+
+  it("sends the DNS records App's reads again after a network error, as any GET", async () => {
+    let listCalls = 0
+    let exportCalls = 0
+    server.use(
+      http.get(`${API_BASE}/zones/${ZONE_ID}/dns_records`, () => {
+        listCalls++
+        return listCalls === 1 ? HttpResponse.error() : HttpResponse.json(cfSuccess([]))
+      }),
+      http.get(`${API_BASE}/zones/${ZONE_ID}/dns_records/export`, () => {
+        exportCalls++
+        return exportCalls === 1
+          ? HttpResponse.error()
+          : new HttpResponse('example.com.\t1\tIN\tA\t192.0.2.10\n', {
+              headers: { 'Content-Type': 'text/plain' }
+            })
+      })
+    )
+
+    const listed = await callForgeTool(ACCOUNT_TOKEN, 'dns_records_list', {
+      path: { zone_id: ZONE_ID }
+    })
+    const exported = await callForgeTool(ACCOUNT_TOKEN, 'dns_records_export', {
+      path: { zone_id: ZONE_ID }
+    })
+
+    expect([listCalls, exportCalls]).toEqual([2, 2])
+    expect(listed.result?.isError).toBeFalsy()
+    expect(exported.result?.isError).toBeFalsy()
   })
 
   it('fills in the account for a merged path called with accounts, and needs the ID for zones', async () => {
