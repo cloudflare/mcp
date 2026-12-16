@@ -4,6 +4,10 @@ import { defineConfig } from 'oxlint'
 export default defineConfig({
   ...cloudflare,
   categories: { ...cloudflare.categories, correctness: 'warn' },
+  jsPlugins: [
+    ...(cloudflare.jsPlugins ?? []),
+    { name: 'path-template', specifier: './scripts/oxlint-path-template-plugin.mjs' }
+  ],
   rules: {
     ...cloudflare.rules,
     // The Worker writes operational logs at these levels.
@@ -13,6 +17,16 @@ export default defineConfig({
   },
   overrides: [
     ...(cloudflare.overrides ?? []),
+    // Path templates are read by src/api-path-template.ts only. packages/mcp is
+    // a separate package that lints with this config and can't import from src/.
+    {
+      files: ['src/**'],
+      rules: { 'path-template/no-path-param-regex': 'error' }
+    },
+    {
+      files: ['src/api-path-template.ts'],
+      rules: { 'path-template/no-path-param-regex': 'off' }
+    },
     {
       // MCP App views aren't built with React Compiler, and their charts animate
       // imperatively: each frame writes transforms through refs, outside render.
