@@ -269,7 +269,7 @@ To check it in production, search Workers Logs for `fetchWithRetry: failed calle
 
 ### Isolate caching
 
-A warm isolate serves many requests, so anything that doesn't depend on the request is built once and reused. Use `isolate` from `src/lib/isolate.ts` rather than a module-level `let` or `Map`. `npm run lint` fails a module-scope `let` that starts empty and is assigned in a function. It can't tell a cache from a lock table, a tag or a constant lookup, so a module-scope `Map` or `Set` is still yours to judge:
+A warm isolate serves many requests, so anything that doesn't depend on the request is built once and reused. Use `isolate` from `src/lib/isolate.ts` rather than a module-level `let` or `Map`. `npm run lint` fails a module-scope `let` that starts empty and is assigned anywhere but the module's own top level: in a function, a block or a callback. It can't tell a cache from a lock table, a tag or a constant lookup, so a module-scope `Map` or `Set` is still yours to judge:
 
 - `isolate.value(load, { ttlMs })`: an async load shared by concurrent requests (one read from the forge tools service on a cold isolate, not one per request), reloaded after `ttlMs`. A failed load is not cached. A load belongs to the request that started it: if that request ends first, workerd rejects every other request's wait on it and the promise never settles. A request whose wait fails, or lasts 15 seconds, takes the load over in its own request, and later requests share that one.
 - `isolate.lazy(build)`: a synchronous value built on first use.
@@ -373,8 +373,9 @@ isolate and is forwarded through the real `GlobalOutbound` proxy. MSW intercepts
 auth-guard `/user`+`/accounts` probes and the GlobalOutbound-forwarded API call.
 Auth, MCP transport, tool dispatch and Worker Loader all run for real.
 
-**Mocking outbound fetch:** MSW is the only outbound mock, and `npm run lint` fails a test that mocks
-`src/utils/fetch-retry` or assigns to, spies on or stubs `fetch`. `tests/setup/msw.ts` is a
+**Mocking outbound fetch:** MSW is the only outbound mock, and `npm run lint` fails a test that
+`vi.mock`s or `vi.doMock`s `src/utils/fetch-retry`, calls `vi.spyOn(globalThis, 'fetch')` or
+`vi.stubGlobal('fetch', …)`, or assigns to `globalThis.fetch` (or `global`, `self`, `window`). `tests/setup/msw.ts` is a
 `setupFiles` entry that starts one `msw/node` server for every file with
 `onUnhandledRequest: 'error'` and resets handlers after each test. Import `{ server }`
 from it and register responses with `server.use(http.get(...))`. Assert on the request the
@@ -397,11 +398,12 @@ CI (`.github/workflows/ci.yml`) runs on every PR:
 
 1. `npm ci` — Clean install
 2. `npm run app:check` — MCP App HTML is fresh
-3. `npm run format:check` — oxfmt formatting check
-4. `npm run lint` — oxlint
-5. `npm run typecheck` — TypeScript type checking
-6. `npm run test` — Vitest test suite
-7. `npm run check --workspaces --if-present` — each workspace package's own check
+3. `npm run generate:check` — `src/generated` is what the pinned spec generates (downloads the spec)
+4. `npm run format:check` — oxfmt formatting check
+5. `npm run lint` — oxlint, the repo rules and their fixtures (`scripts/check-lint-rules.ts`), and doc paths
+6. `npm run typecheck` — TypeScript type checking
+7. `npm run test` — Vitest test suite
+8. `npm run check --workspaces --if-present` — each workspace package's own check
 
 All checks must pass before merge.
 
