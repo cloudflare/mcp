@@ -1700,8 +1700,8 @@ button.dns-also-more {
 }
 
 /* ---------- focus ----------
-   Kumo's controls keep Kumo's own focus indicator: the search field's InputGroup rings its container (1.5 px of the
-   focus token at 50 %, round the magnifier and the field, the input none), and Kumo's Buttons, segmented Tabs and
+   Kumo's controls keep Kumo's own focus indicator: the search field's InputGroup rings its container (1.5 px round
+   the magnifier and the field, the input none; in the brand blue, below), and Kumo's Buttons, segmented Tabs and
    Pagination draw theirs. The view's own controls (rows, phone cards, chips, the band's buttons, sort headers) draw
    the same visual as Kumo's container ring: 1.5 px of the focus token at 50 %, just inside the edge, so no card or
    scroll box clips it. Only :focus-visible draws it, so a click draws none. Last in the file, so no rule above (the
@@ -1712,6 +1712,11 @@ button.dns-also-more {
   ) {
   outline: 1.5px solid color-mix(in oklch, var(--color-kumo-focus) 50%, transparent);
   outline-offset: -1.5px;
+}
+/* A field you type into rings in the brand blue, as D1 Studio's editor and row field: Kumo's 1.5 px InputGroup ring,
+   its colour only, so the field being typed in reads apart from a focused button's neutral ring. */
+.dns .dns-search:focus-within {
+  --tw-ring-color: var(--color-kumo-brand);
 }
 /* Kumo's pager marks its focused button for the keyboard only (:focus-visible), but a host can carry keyboard
    modality into a click (Claude's desktop app did): after a pointer press in the view (data-pointer), no mark. */
