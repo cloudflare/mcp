@@ -302,7 +302,7 @@ function isCoverageGap(entry: CoverageEntry): boolean {
 function describeCoverage(entry: CoverageEntry): string {
   switch (entry.state) {
     case 'complete':
-      return `Complete (${entry.reads} ${entry.reads === 1 ? 'read' : 'reads'})`
+      return 'Complete'
     case 'partial':
       return `Partial (${entry.reasons.join(', ')}${entry.omittedVersions ? `, ${entry.omittedVersions} omitted` : ''})`
     case 'denied':
@@ -400,8 +400,8 @@ function capitalised(text: string): string {
 }
 
 /**
- * The banner over a partial diagram: what wasn't read, grouped by why, and that everything else
- * was. A refusal names the sign-in, so nobody reads it as a broken Worker.
+ * The banner over a partial diagram: what wasn't read, grouped by why. A refusal names the
+ * sign-in, so nobody reads it as a broken Worker.
  */
 export function coverageBannerText(graph: WorkerDiagram): string {
   const byCause = new Map<GapCause, Array<string>>()
@@ -464,8 +464,7 @@ export function coverageBannerText(graph: WorkerDiagram): string {
       ? [sentence(cause, names), ...grants(names)]
       : [sentence(cause, names)]
   })
-  const anyReadInFull = Object.values(graph.coverage).some((entry) => entry.state === 'complete')
-  return [...sentences, ...(anyReadInFull ? ['Everything else was read in full.'] : [])].join(' ')
+  return sentences.join(' ')
 }
 
 interface CoverageCheck {

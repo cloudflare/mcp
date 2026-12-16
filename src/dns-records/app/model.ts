@@ -43,7 +43,15 @@ function decodeLabel(input: string): string {
     const old = i
     for (let w = 1, k = 36; ; k += 36) {
       const c = input.charCodeAt(idx++)
-      const digit = c - 48 < 10 ? c - 22 : c - 65 < 26 ? c - 65 : c - 97 < 26 ? c - 97 : 36
+      // Both ends of each range, so a character outside them (_, *) is no digit and the label stays as it is.
+      const digit =
+        c >= 48 && c <= 57
+          ? c - 22
+          : c >= 65 && c <= 90
+            ? c - 65
+            : c >= 97 && c <= 122
+              ? c - 97
+              : 36
       if (Number.isNaN(c) || digit >= 36) {
         throw new Error('not punycode')
       }
@@ -228,8 +236,6 @@ export interface ZoneMap {
   readonly nodes: ReadonlyArray<MapNode>
   readonly mail: ReadonlyArray<DnsRecord>
   readonly also: ReadonlyArray<DnsRecord>
-  /** Names (apex included) by proxy state. */
-  readonly names: Record<ProxyState, number>
 }
 
 const POINTS = new Set(['A', 'AAAA', 'CNAME'])
@@ -284,11 +290,7 @@ export function zoneMap(records: ReadonlyArray<DnsRecord>, zone: string): ZoneMa
     }
   }
   nodes.sort((a, b) => nodeRank(a) - nodeRank(b) || (a.label < b.label ? -1 : 1))
-  const names: Record<ProxyState, number> = { on: 0, off: 0, delegated: 0 }
-  for (const recs of hosts.values()) {
-    names[proxyState(recs)]++
-  }
-  return { apex: hosts.get(zone) ?? [], nodes, mail, also, names }
+  return { apex: hosts.get(zone) ?? [], nodes, mail, also }
 }
 
 /**
@@ -556,12 +558,19 @@ function sortRows(rows: ReadonlyArray<DnsRecord>, q: Query): Array<DnsRecord> {
     .map(({ r }) => r)
 }
 
-/** The records held that match, sorted: what a local query pages through. */
-export const localRows = (result: DnsRecordsResult, q: Query) =>
-  sortRows(
-    result.records.filter((r) => matches(r, q, result.zone.name)),
+/**
+ * The records held that match, sorted: what a local query pages through. The
+ * answer's own search was Cloudflare's, which matches more than {@link matches}
+ * does (a comment, say), so its rows are trusted rather than searched again; a
+ * host that can't read keeps every record the tool returned.
+ */
+export const localRows = (result: DnsRecordsResult, q: Query) => {
+  const own = !!result.filter.search && q.search === result.filter.search
+  return sortRows(
+    result.records.filter((r) => matches(r, own ? { ...q, search: '' } : q, result.zone.name)),
     q
   )
+}
 
 /**
  * Where full screen opens for a "+N more" line: the record and the page of the
@@ -628,10 +637,10 @@ export function exportArguments(result: DnsRecordsResult, q?: Query) {
 export const zoneFileRecords = (text: string) =>
   text.split('\n').filter((line) => /^[^\s;$]/.test(line) || /^\s+[^\s;]/.test(line)).length
 
-/** One record as a line of text: name, type, value (cut at {@link CONTEXT_VALUE}), priority, proxy status, TTL. */
-// One line per record: a value's own line breaks become spaces, so a TXT value can't pass for lines of its own.
+/** One line per record: a value's own line breaks become spaces, so a TXT value can't pass for lines of its own. */
 export const oneLine = (v: string) => v.replaceAll(/[\r\n]+/g, ' ')
 
+/** One record as a line of text: name, type, value (cut at {@link CONTEXT_VALUE}), priority, proxy status, TTL. */
 const recordLine = (r: DnsRecord) =>
   [
     oneLine(r.name),
@@ -654,11 +663,6 @@ const SORT_NAMES = {
 /** The most of a value the chat is told per record: a long TXT is cut, the user can pick it for the whole. */
 const CONTEXT_VALUE = 160
 
-/**
- * What the chat is told about full screen once the user changes it: the
- * search and filters, which page of how many, and the rows on that page (at
- * most a page, {@link PAGE_SIZE}), so "these" in the next question means them.
- */
 /** The view's query in words: "every record", or the filter and sort ("CNAME records matching “mail”, DNS only"). */
 function shownText(q: Query): string {
   const what = [
@@ -677,6 +681,11 @@ function shownText(q: Query): string {
     : `every record${facets.length ? `, ${facets.join(', ')}` : ''}`
 }
 
+/**
+ * What the chat is told about full screen once the user changes it: the
+ * search and filters, which page of how many, and the rows on that page (at
+ * most a page, {@link PAGE_SIZE}), so "these" in the next question means them.
+ */
 export function viewContext(
   result: DnsRecordsResult,
   q: Query,
@@ -700,8 +709,9 @@ export function viewContext(
 }
 
 /**
- * What the view tool answers while full screen's page is being read, or after
- * its read failed: no records are on screen, so none are listed.
+ * What the chat is told (pushed, and the view tool's answer) while full
+ * screen's page is being read, or after its read failed: no records are on
+ * screen, so none are listed.
  */
 export function readingContext(
   result: DnsRecordsResult,
@@ -719,8 +729,16 @@ export function cardContext(result: DnsRecordsResult): string {
   return `The user is looking at the DNS records card for ${toUnicode(result.zone.name)}. It shows the dns_records result you have: ${coverageLine(result)}. Full screen isn't open, and no record is selected.`
 }
 
-/** A CSV cell, quoted when it holds a quote, a comma or a line break. */
-const csvCell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v)
+/**
+ * A CSV cell, quoted when it holds a quote, a comma or a line break. A record's
+ * value, comment and tags come from whoever can edit the zone, so a cell a
+ * spreadsheet would read as a formula (one starting with =, +, -, @, a tab or a
+ * CR) is prefixed with ' first, as CSV-injection guidance recommends.
+ */
+export const csvCell = (v: string) => {
+  const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v
+  return /[",\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe
+}
 
 /** CSV of records, one per line: name, type, content, priority, proxied, TTL, comment, tags (RFC 4180 quoting). */
 export function recordsCsv(rows: ReadonlyArray<DnsRecord>): string {

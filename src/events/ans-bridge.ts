@@ -540,15 +540,19 @@ function mismatchedField(
 
 /**
  * The message ANS POSTs to a webhook URL before it creates a destination for
- * it, refusing the create unless it gets a 2xx. It has exactly these keys;
- * a real alert always carries `policy_id` and `alert_type` as well.
+ * it, refusing the create unless it gets a 2xx. ANS delivers alerts to a
+ * destination only through a policy and names it and the alert type, so the
+ * check message is the one body with neither, whatever other keys ANS adds.
  */
-const DestinationCheck = z.strictObject({
-  name: z.string(),
-  text: z.string(),
-  ts: z.number(),
-  severity: z.literal('INFO')
-})
+function isDestinationCheck(body: unknown): boolean {
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    !Array.isArray(body) &&
+    !('policy_id' in body) &&
+    !('alert_type' in body)
+  )
+}
 
 export async function forwardAnsWebhook(
   request: Request,
@@ -605,7 +609,7 @@ export async function forwardAnsWebhook(
   } catch {
     return { outcome: 'invalid_payload' }
   }
-  if (DestinationCheck.safeParse(raw).success) {
+  if (isDestinationCheck(raw)) {
     return { outcome: 'destination_check' }
   }
   const parsed = (EventPayloadSchemas[subscription.alertType] ?? AlertPayload).safeParse(raw)

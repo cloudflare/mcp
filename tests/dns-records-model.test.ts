@@ -4,6 +4,7 @@ import {
   breakParts,
   bandCaption,
   countLine,
+  csvCell,
   coverageLine,
   exportArguments,
   hiddenByType,
@@ -71,6 +72,11 @@ describe('names', () => {
     expect(relativeName('EXAMPLE.com', ZONE).apex).toBe(true)
     expect(ownIdn('menu.xn--caf-dma.example', 'xn--caf-dma.example')).toBe(false)
     expect(ownIdn('xn--men-0ra.xn--caf-dma.example', 'xn--caf-dma.example')).toBe(true)
+  })
+  it('shows a malformed xn-- label as it is, rather than as wrong characters', () => {
+    // _ and * sit below the digit and letter ranges, so they are no punycode digits.
+    expect(toUnicode('xn--a_b.example.com')).toBe('xn--a_b.example.com')
+    expect(toUnicode('xn--*.xn--bcher-kva.example.com')).toBe('xn--*.bücher.example.com')
   })
 })
 
@@ -276,6 +282,27 @@ describe('full screen', () => {
   })
 })
 
+describe('the answer’s own search', () => {
+  it('keeps every record Cloudflare matched, as a host that can’t read shows them', () => {
+    // Arrange: Cloudflare's search matched one record by its comment, which the view's own search doesn't read.
+    const byName = rec('A', `shop.${ZONE}`, '192.0.2.1')
+    const byComment = rec('A', `api.${ZONE}`, '192.0.2.2', { comment: 'shop backend' })
+    const result = answer([byName, byComment], { filter: { search: 'shop' } })
+    const start = initialQuery(result)
+
+    // Act
+    const rows = localRows(result, start)
+    const target = jumpTarget(result, byComment.id, false)
+
+    // Assert
+    expect(planOf(result, start, false)).toBe('local')
+    expect(rows.map((r) => r.id).sort()).toEqual([byName.id, byComment.id].sort())
+    expect(target?.record).toBe(byComment)
+    // A search the user types is the view's own, over what is held.
+    expect(localRows(result, { ...start, search: 'api' }).map((r) => r.id)).toEqual([byComment.id])
+  })
+})
+
 describe('jumpTarget', () => {
   it('lands a local answer on the page full screen sorts it onto', () => {
     const a = Array.from({ length: 49 }, (_, i) => rec('A', `h${i}.${ZONE}`, '192.0.2.1'))
@@ -415,6 +442,29 @@ describe('copy formats', () => {
       'example.com,TXT,"""v=spf1 include:_spf.mailhost.example ~all""",,false,1,"mail, outbound",team:mail prod',
       'example.com,MX,mx1.mailhost.example,10,false,1,,'
     ])
+  })
+
+  it('neutralizes a cell a spreadsheet would read as a formula, then quotes it as usual', () => {
+    // Arrange: values anyone who can edit the zone could set.
+    const risky = ['=HYPERLINK("https://example.net")', '+1', '-2+3', '@SUM(A1)', '\tx', '\rx']
+
+    // Act
+    const cells = risky.map(csvCell)
+
+    // Assert
+    expect(cells).toEqual([
+      `"'=HYPERLINK(""https://example.net"")"`,
+      "'+1",
+      "'-2+3",
+      "'@SUM(A1)",
+      "'\tx",
+      `"'\rx"`
+    ])
+    expect(csvCell('v=spf1 -all')).toBe('v=spf1 -all')
+    const comment = rec('TXT', ZONE, 'v=spf1 -all', { comment: '=cmd|"/C calc"!A0' })
+    expect(recordsCsv([comment]).split('\r\n')[1]).toBe(
+      `example.com,TXT,v=spf1 -all,,false,1,"'=cmd|""/C calc""!A0",`
+    )
   })
 
   it('counts the records in a zone file, not its comments, directives or blank lines', () => {

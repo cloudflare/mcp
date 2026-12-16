@@ -213,7 +213,11 @@ function Detail({ record, zone }: { record: DnsRecord; zone: string }) {
     setStatus({ ok, text: copyStatus(ok, what, text.length) })
   }
   const facts: Array<[string, string, boolean?]> = [
-    ['TTL', `${ttlText(record.ttl)}${record.ttl === 1 ? '' : ` (${count(record.ttl)} s)`}`],
+    // The seconds too, unless ttlText already says them (Auto, or a TTL that isn't whole minutes: "90 s").
+    [
+      'TTL',
+      `${ttlText(record.ttl)}${record.ttl === 1 || ttlText(record.ttl).endsWith(' s') ? '' : ` (${count(record.ttl)} s)`}`
+    ],
     ...(hasPriority(record) ? [['Priority', String(record.priority)] as [string, string]] : []),
     ['Modified', dateText(record.modifiedOn)],
     ['Tags', record.tags.join(', ') || '—'],
@@ -578,15 +582,19 @@ export function Workspace({
   }, [picked, layout])
 
   // What the chat is told: the view once the user has changed it (what's on screen), and the picked record. Sent
-  // once they settle (typing and the arrow keys pass through several), each time replacing the last. Nothing
-  // goes while a page is still being read, and the record a "+N more" line opened at waits for the user's own pick.
+  // once they settle (typing and the arrow keys pass through several), each time replacing the last. While a page
+  // is being read, or after its read failed, the chat is told that, as the view tool says it, so the last update
+  // never lists rows that are gone. The record a "+N more" line opened at waits for the user's own pick.
   // The view never claims the chat sees it: ChatGPT shows its own Context chip, and Claude desktop accepts the
   // update without giving it to the model (a local connector, December 2026).
-  const viewText = touched && data.status === 'ok' ? viewContext(result, q, rows, data.total) : ''
+  const viewText = !touched
+    ? ''
+    : data.status === 'ok'
+      ? viewContext(result, q, rows, data.total)
+      : readingContext(result, q, data)
   const told = [viewText, picked && shared ? contextText(picked, zone) : '']
     .filter(Boolean)
     .join('\n\n')
-  const waiting = touched && data.status !== 'ok'
   // The view tool answers with what's on screen, changed or not, whenever the model asks (Claude).
   const onScreen = [
     data.status === 'ok'
@@ -603,7 +611,7 @@ export function Workspace({
   const sent = useRef('')
   const { app, share } = host
   useEffect(() => {
-    if (!told || waiting || !share || told === sent.current) {
+    if (!told || !share || told === sent.current) {
       return undefined
     }
     const timer = setTimeout(() => {
@@ -613,7 +621,7 @@ export function Workspace({
         .catch(() => undefined)
     }, 260)
     return () => clearTimeout(timer)
-  }, [told, waiting, share, app])
+  }, [told, share, app])
 
   // A copy's note stands in for the range for a few seconds. "Reading the zone file…" stays until the copy ends.
   useEffect(() => {

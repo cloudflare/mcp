@@ -1,0 +1,47 @@
+{
+  "tool": "execute",
+  "arguments": {
+    "code": "async () => (await cloudflare.request({ method: \"GET\", path: \"/accounts/023e105f4ecef8ad9ca31a8372d0c353/workers/scripts\" })).result.map((s) => s.id)"
+  },
+  "http": [
+    {
+      "method": "GET",
+      "url": "https://api.cloudflare.com/client/v4/accounts/023e105f4ecef8ad9ca31a8372d0c353/workers/scripts",
+      "body": {
+        "success": true,
+        "errors": [],
+        "messages": [],
+        "result": [
+          {
+            "id": "hello-worker",
+            "created_on": "2026-11-02T18:00:00Z",
+            "modified_on": "2026-12-01T09:30:00Z"
+          },
+          {
+            "id": "api-gateway",
+            "created_on": "2026-10-15T12:00:00Z",
+            "modified_on": "2026-12-10T16:45:00Z"
+          }
+        ]
+      }
+    }
+  ],
+  "expected": {
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "[\n  \"hello-worker\",\n  \"api-gateway\"\n]"
+        }
+      ],
+      "resultType": "complete"
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "url": "https://api.cloudflare.com/client/v4/accounts/023e105f4ecef8ad9ca31a8372d0c353/workers/scripts",
+        "handled": true
+      }
+    ]
+  }
+}

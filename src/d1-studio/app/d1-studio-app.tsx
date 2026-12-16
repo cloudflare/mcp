@@ -1057,8 +1057,7 @@ function Band({
   const meta = outcome.status === 'rows' ? outcome.meta : undefined
   const time = typeof meta?.durationMs === 'number' ? duration(meta.durationMs) : undefined
   // A narrow band drops the caption's least useful parts first, while they don't fit (useCaptionFit): the time,
-  // then a row count the title line already says, then how long ago it was read (or why the rows are dim),
-  // then the folded columns. The tooltip has it all.
+  // then how long ago it was read (or why the rows are dim), then the folded columns. The tooltip has it all.
   const editLead = changed ? 'Edited' : 'Editing'
   const editWhy = rowsOpen ? ' · rows below are from the last run' : ''
   const staleLead = stale ? `Read ${ageWords(now - state.shown.readAt, now)}` : null
@@ -1067,14 +1066,11 @@ function Band({
     : editing
       ? `${editLead}${editWhy}`
       : staleLead
+  // "10 rows" and "No rows" are the title line's; "10 of 1,284 rows" says the table isn't all of it.
   const rowsWords =
-    kind === 'none'
-      ? 'No rows'
-      : kind !== 'rows'
-        ? undefined
-        : rowsOpen && total > shown
-          ? `${count(shown)} of ${count(total)} rows`
-          : `${count(total)} ${total === 1 ? 'row' : 'rows'}`
+    kind === 'rows' && rowsOpen && total > shown
+      ? `${count(shown)} of ${count(total)} rows`
+      : undefined
   const columnsWords = hidden > 0 ? `+${hidden} ${hidden === 1 ? 'column' : 'columns'}` : undefined
   const fullTail = editing && !ranOk ? [] : [rowsWords, columnsWords, time]
   const caption = [leadText, ...fullTail].filter(Boolean).join(' · ')
@@ -1097,12 +1093,7 @@ function Band({
   const tail = (
     editing && !ranOk
       ? []
-      : [
-          // "2 rows" is on the title line too; "10 of 1,284 rows" says what the table holds, and stays.
-          drop >= 2 && !(rowsOpen && total > shown) ? undefined : rowsWords,
-          drop >= 4 ? undefined : columnsWords,
-          drop >= 1 ? undefined : time
-        ]
+      : [rowsWords, drop >= 4 ? undefined : columnsWords, drop >= 1 ? undefined : time]
   ).filter((p): p is string => !!p)
   const copies = copyScope(held.length, total, !!readRest)
   const hint =

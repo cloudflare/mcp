@@ -14,7 +14,7 @@
     "deploy:prod": "wrangler deploy --env production",
     "types": "wrangler types --env-file .env_example -c wrangler.jsonc -c wrangler.forge-tools.jsonc",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.app.json",
-    "lint": "oxlint src/ --ignore-pattern 'src/generated/**'",
+    "lint": "oxlint src/ --ignore-pattern 'src/generated/**' && tsx scripts/check-agent-paths.ts",
     "format": "oxfmt --write src/ tests/ scripts/ vitest.config.ts",
     "generate:tools": "tsx scripts/generate-tools.ts",
     "format:check": "oxfmt --check src/ tests/ scripts/ vitest.config.ts",

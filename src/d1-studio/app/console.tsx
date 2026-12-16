@@ -326,11 +326,7 @@ export function Console({
                 onClick={() => setFold((f) => toggleFold(f, 'tables'))}
               >
                 <span className="cx-foldtext">Tables</span>
-                {Array.isArray(schema.tables) ? (
-                  <span className="cx-labeln">{count(schema.tables.length + schema.more)}</span>
-                ) : !schema.tables ? (
-                  <span className="dq-spin" aria-hidden="true" />
-                ) : null}
+                {!schema.tables && <span className="dq-spin" aria-hidden="true" />}
                 <CaretDownIcon size={12} weight="bold" aria-hidden="true" />
               </button>
             )}
@@ -353,7 +349,6 @@ export function Console({
           key={entry.id}
           entry={entry}
           env={env}
-          step={entry.who === 'agent' ? [active + 1, agentCount] : undefined}
           onRan={ran}
           onLetGo={letGo}
           fixed={
@@ -393,14 +388,12 @@ function consoleReducer(state: CardState, event: CardEvent): CardState {
 function Main({
   entry,
   env,
-  step,
   onRan,
   onLetGo,
   fixed
 }: {
   entry: Entry
   env: Env
-  step?: readonly [number, number]
   onRan: (query: D1Query, startedAt: number) => void
   /** A read still running when this editor goes (another entry opened, fullscreen left): it lands in the history. */
   onLetGo: (sql: string, outcome: Promise<D1Outcome>, startedAt: number) => void
@@ -530,7 +523,6 @@ function Main({
         dispatch={dispatch}
         env={env}
         entry={entry}
-        step={step}
         lines={edLines}
         focusToken={outcome.status === 'failed' ? outcome.token : undefined}
         onMeasure={setEdSet}
@@ -712,14 +704,12 @@ function History({
     <nav id={id} className="cx-sec cx-hist" aria-label="Queries">
       <p className="cx-label">
         <span>The agent’s queries</span>
-        <span className="cx-labeln">{agentCount}</span>
       </p>
       <ol className="cx-hlist">{entries.slice(0, agentCount).map((e, i) => item(e, i))}</ol>
       {mine.length + pending.length > 0 && (
         <>
           <p className="cx-label">
             <span>Run here</span>
-            <span className="cx-labeln">{mine.length + pending.length}</span>
           </p>
           <ol className="cx-hlist">
             {mine.map((e, i) => item(e, agentCount + i))}
@@ -828,9 +818,7 @@ function Schema({
     <div id={id} className="cx-sec cx-schema">
       <p className="cx-label">
         <span>Tables</span>
-        {list ? (
-          <span className="cx-labeln">{count(list.length + more)}</span>
-        ) : !tables ? (
+        {!tables ? (
           // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An explicit live region is announced in every screen reader; <output>'s implicit one isn't.
           <span className="cx-reading" role="status">
             <span className="dq-spin" aria-hidden="true" />
@@ -943,7 +931,6 @@ function Editor({
   dispatch,
   env,
   entry,
-  step,
   lines: edLines,
   focusToken,
   onMeasure
@@ -953,7 +940,6 @@ function Editor({
   dispatch: Dispatch<CardEvent>
   env: Env
   entry: Entry
-  step?: readonly [number, number]
   lines: number
   /** A failed step's marked name, scrolled into view when the step opens. */
   focusToken?: string
@@ -983,9 +969,7 @@ function Editor({
       ? 'Edited'
       : entry.who === 'you'
         ? 'Your query'
-        : step
-          ? `The agent’s query ${step[0]} of ${step[1]}`
-          : 'The agent’s query'
+        : 'The agent’s query'
   const reasonId = 'cx-why'
   const edBox = useRef<HTMLDivElement>(null)
   // The lines as drawn, not as typed: a one-line read that wraps to three gets three, so its mark is in view.

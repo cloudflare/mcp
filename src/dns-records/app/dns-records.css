@@ -1232,7 +1232,8 @@ button.dns-also-more {
   }
   /* 16 px text fields on touch screens: below that, iOS zooms the page on focus and doesn't zoom back. */
   .dns-ws .dns-search input,
-  .dns-ws .dns-select select {
+  .dns-ws .dns-select select,
+  .dns-ws [data-slot='pagination-controls'] input {
     font-size: 16px;
   }
   .dns-ws .dns-k {
@@ -1700,37 +1701,48 @@ button.dns-also-more {
 }
 
 /* ---------- focus ----------
-   Kumo's controls keep Kumo's own focus indicator: the search field's InputGroup rings its container (1.5 px round
-   the magnifier and the field, the input none; in the brand blue, below), and Kumo's Buttons, segmented Tabs and
-   Pagination draw theirs. The view's own controls (rows, phone cards, chips, the band's buttons, sort headers) draw
-   the same visual as Kumo's container ring: 1.5 px of the focus token at 50 %, just inside the edge, so no card or
-   scroll box clips it. Only :focus-visible draws it, so a click draws none. Last in the file, so no rule above (the
-   empty chip's dashed outline) can override it. */
-.dns
-  :focus-visible:not(
-    :where(.dns-search *, .dns-seg *, [data-slot='pagination-controls'] *, .dns-k, .dns-select *)
-  ) {
-  outline: 1.5px solid color-mix(in oklch, var(--color-kumo-focus) 50%, transparent);
-  outline-offset: -1.5px;
+   One ring in every App (D1 Studio, the Worker diagram, DNS records): 2 px of the host's ring colour. Claude sends
+   --color-ring-primary; the fallback is @openai/apps-sdk-ui's own --color-ring-primary (blue-500 / blue-400), so in
+   ChatGPT it is ChatGPT's ring. 2 px is Kumo's ring width. Controls (rows, chips, phone cards, the band's buttons, sort
+   headers, and Kumo's Buttons, segmented Tabs and pager) ring on :focus-visible only, so a click draws none. Fields
+   (the search, the type select, the page number) ring on any :focus, on the field's own box: the search's InputGroup,
+   round the magnifier. Every ring sits just inside the edge, so no card or scroll box clips it, and Kumo's own rings
+   (Tailwind's --tw-ring-shadow, brand blue or the neutral focus token) are turned off where this one draws. Kumo's
+   utilities are in a cascade layer, so these unlayered rules win. Last in the file, so no rule above (the empty chip's
+   dashed outline) can override it. */
+.dns {
+  --ring: var(--color-ring-primary, light-dark(#0169cc, #0285ff));
 }
-/* A field you type into rings in the brand blue, as D1 Studio's editor and row field: Kumo's 1.5 px InputGroup ring,
-   its colour only, so the field being typed in reads apart from a focused button's neutral ring. */
-.dns .dns-search:focus-within {
-  --tw-ring-color: var(--color-kumo-brand);
+.dns :focus-visible {
+  --tw-ring-shadow: 0 0 #0000;
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }
-/* Kumo's pager marks its focused button for the keyboard only (:focus-visible), but a host can carry keyboard
-   modality into a click (Claude's desktop app did): after a pointer press in the view (data-pointer), no mark. */
+/* Fields: the ring on the field's box, for a click too. The search's input draws none; its InputGroup does. */
+.dns :is(.dns-search, .dns-select select, [data-slot='pagination-controls'] input):focus-within {
+  --tw-ring-shadow: 0 0 #0000;
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+/* (Its Kumo ring is 0 px, !important in Kumo's layer, so it draws nothing beside this one.) */
+.dns .dns-search input:focus {
+  outline: none;
+}
+/* The pager's buttons ring for the keyboard only (:focus-visible), but a host can carry keyboard modality into a
+   click (Claude's desktop app did): after a pointer press in the view (data-pointer), no ring, and Kumo's focus border
+   stays its line. */
 .dns-ws[data-pointer] [data-slot='pagination-controls'] button:focus-visible {
   border-color: var(--color-kumo-line);
+  outline: none;
 }
 /* A phone's record card: the ring takes the place of its line, which sits outside the box. */
 .dns .dns-mcard:focus-visible {
   box-shadow: none;
 }
 /* The picked type is filled in the focus colour's own tone: a gap of the opaque surface between the ring and the fill
-   keeps the ring readable, in the same place as on every other chip. */
+   keeps the ring readable, in the same place as on every other chip: 2 px of surface inside the 2 px ring. */
 .dns .dns-chip[aria-pressed='true']:focus-visible {
-  box-shadow: inset 0 0 0 3.5px var(--solid);
+  box-shadow: inset 0 0 0 4px var(--solid);
 }
 /* A tapped record focuses its sheet, for the screen reader; the sheet is the frame, so it draws no ring of its own. */
 .dns .dns-sheet:focus-visible {

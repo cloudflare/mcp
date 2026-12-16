@@ -17,6 +17,7 @@ import {
   MagnifyingGlassIcon,
   WarningIcon
 } from '@phosphor-icons/react'
+import { askFullscreenOnce } from '../../mcp-apps/app-shell/fullscreen'
 import { mountMcpApp } from '../../mcp-apps/app-shell/mount'
 import { ShortState } from '../../mcp-apps/app-shell/short-state'
 import { DnsRecordsResultSchema } from '../contract'
@@ -27,7 +28,6 @@ import {
   cardContext,
   count,
   bandCaption,
-  coverageLine,
   dateText,
   hasPriority,
   hiddenByType,
@@ -70,13 +70,12 @@ import { Workspace } from './workspace'
 import './dns-records.css'
 import { useDnsControl } from './controls'
 
-/** The card's one header row: the title, a quieter word on it, and a summary on the right (under it when narrow). */
-function Head({ title, sub, aside }: { title: ReactNode; sub?: ReactNode; aside?: ReactNode }) {
+/** The card's one header row: the title and a quieter word on it. */
+function Head({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
   return (
     <div className="dns-head">
       <h2 className="dns-title">{title}</h2>
       {sub && <span className="dns-sub">{sub}</span>}
-      {aside}
     </div>
   )
 }
@@ -266,8 +265,10 @@ function BranchRow({ node, last }: { node: MapBranch; last: boolean }) {
           <b>{plural(names, 'name')}</b> <span className="dns-subtle">{span}</span>
         </span>
       </span>
-      {/* All or none proxied reads as a name row's cloud; only a mix needs the count. */}
-      {proxied === 0 || proxied === names ? (
+      {/* All or none proxied reads as a name row's cloud; only a mix needs the count. Names delegated elsewhere have
+          no proxy status, as their own rows show none. */}
+      {node.names.every((n) => proxyState(n.records) === 'delegated') ? null : proxied === 0 ||
+        proxied === names ? (
         <Proxy state={proxied ? 'on' : 'off'} />
       ) : (
         <span className="dns-px">
@@ -285,18 +286,22 @@ function Names({
   map,
   narrow,
   cap,
+  all,
   onMore
 }: {
   result: DnsRecordsResult
   map: ReturnType<typeof zoneMap>
   narrow: boolean
   cap: number
+  /** Every name, groups opened into their names: a host refused full screen. */
+  all?: boolean
   /** Open full screen at a record: the first one "+N more" hides. */
   onMore?: (id: string) => void
 }) {
   const recordControl = useDnsControl()
   const zone = result.zone.name
-  const { shown, hidden } = shownNodes(map.nodes, cap)
+  const nodes = all ? map.nodes.flatMap((n) => (n.kind === 'branch' ? n.names : [n])) : map.nodes
+  const { shown, hidden } = shownNodes(nodes, all ? nodes.length : cap)
   const firstHidden = hidden[0]
   // A group reads as in the map: `.eu-west-1`, with its count.
   const hiddenText = hidden
@@ -311,7 +316,12 @@ function Names({
   )
   return (
     <div className="dns-sec">
-      <ul className="dns-map" aria-label={`Names in ${toUnicode(zone)} and where each points`}>
+      <ul
+        className="dns-map"
+        aria-label={`Names in ${toUnicode(zone)} and where each points`}
+        tabIndex={all ? -1 : undefined}
+        data-opened={all || undefined}
+      >
         {map.apex.length ? (
           <NameRow
             node={{ kind: 'name', name: zone, label: toUnicode(zone), records: map.apex }}
@@ -394,7 +404,7 @@ function Also({
   zone: string
   label: string
   narrow: boolean
-  /** Every record, for a host that refused full screen after "+N more". */
+  /** Every record: a host refused full screen. */
   all?: boolean
   onMore?: (id: string) => void
 }) {
@@ -407,7 +417,12 @@ function Also({
   return (
     <div className="dns-sec dns-line">
       <span className="dns-label">{label}</span>
-      <div className="dns-also">
+      <div
+        className="dns-also"
+        tabIndex={all ? -1 : undefined}
+        data-opened={all || undefined}
+        aria-label={all ? `${label}: every record` : undefined}
+      >
         {shown.map((r) => (
           <Fragment key={r.id}>
             <span className="dns-subtle">{r.type}</span>
@@ -449,13 +464,13 @@ function ZoneCard({
   result,
   width,
   open,
-  expanded
+  opened
 }: {
   result: DnsRecordsResult
   width: number
   open?: (trigger: string, change?: Partial<WorkspaceState>) => void
-  /** The list "+N more" opened in the card, when the host refused full screen. */
-  expanded?: 'names' | 'also'
+  /** Everything the card holds, opened in place: the host refused full screen. */
+  opened?: boolean
 }) {
   const zone = result.zone.name
   const narrow = width < 480
@@ -474,17 +489,8 @@ function ZoneCard({
               result={result}
               map={map}
               narrow={narrow}
-              cap={
-                expanded === 'names'
-                  ? map.nodes.length
-                  : narrow
-                    ? result.complete
-                      ? 4
-                      : 3
-                    : width < 540
-                      ? 5
-                      : 6
-              }
+              all={opened}
+              cap={narrow ? (result.complete ? 4 : 3) : width < 540 ? 5 : 6}
               onMore={open ? (id) => open('more', { jump: id }) : undefined}
             />
           )}
@@ -495,7 +501,7 @@ function ZoneCard({
               zone={zone}
               label={hasNames || whole ? 'Also' : 'Records'}
               narrow={narrow}
-              all={expanded === 'also'}
+              all={opened}
               onMore={open ? (id) => open('more-also', { jump: id }) : undefined}
             />
           )}
@@ -837,11 +843,14 @@ function SingleCard({
 function EmptyCard({
   result,
   width,
-  open
+  open,
+  search
 }: {
   result: DnsRecordsResult
   width: number
   open?: (trigger: string, change?: Partial<WorkspaceState>) => void
+  /** Search the zone for a name: in full screen, or by asking the chat when full screen isn't there. */
+  search?: (term: string) => void
 }) {
   const recordControl = useDnsControl()
   const f = result.filter
@@ -856,7 +865,7 @@ function EmptyCard({
     : f.name
       ? `No ${f.type ? `${f.type} ` : ''}records`
       : Object.keys(f).length
-        ? coverageLine(result)
+        ? `No ${bandCaption(result)}`
         : ''
   const head = <Head title={f.name ? toUnicode(f.name) : zoneU} />
   // Only an empty zone needs a sentence (the title is the zone, so it isn't named again): a name's or filter's title
@@ -899,14 +908,14 @@ function EmptyCard({
         title={readTitle(line, result.readAt)}
         action={
           term &&
-          open && (
+          search && (
             <button
               type="button"
               className="dns-btn"
               data-trigger="search"
               onClick={() => {
                 recordControl('search_zone')
-                open('search', { query: { ...initialQuery(result), name: '', search: term } })
+                search(term)
               }}
             >
               <MagnifyingGlassIcon size={16} aria-hidden="true" />
@@ -976,40 +985,16 @@ function Pending({ zone }: { zone?: string }) {
   )
 }
 
-/** How long a tap waits for the host to answer its ask for full screen, as D1 Studio's. */
-const FULLSCREEN_WAIT_MS = 4000
-const fullscreenAsks = new WeakSet<App>()
-
-/**
- * A tap's ask for full screen, as D1 Studio's `askFullscreenOnce`: the host's answer is read, with a timeout, and
- * `onRefused` runs once when it isn't full screen. A repeat tap while the ask waits is ignored.
- */
-function askFullscreenOnce(app: App, onRefused: () => void) {
-  if (fullscreenAsks.has(app)) {
-    return
-  }
-  fullscreenAsks.add(app)
-  void app
-    .requestDisplayMode({ mode: 'fullscreen' }, { timeout: FULLSCREEN_WAIT_MS })
-    .then(
-      (answer) => answer?.mode === 'fullscreen',
-      () => false
-    )
-    .then((ok) => {
-      fullscreenAsks.delete(app)
-      if (!ok) {
-        onRefused()
-      }
-    })
-}
-
 function DnsRecords({ result, app }: { result: DnsRecordsResult; app: App }) {
   const width = useLayoutWidth()
   const ref = useRef<HTMLDivElement>(null)
   const [ws, setWs] = useState<WorkspaceState>(() => ({ query: initialQuery(result) }))
-  // A host can list full screen and still refuse it: then the card stops offering it and does the tap's work itself.
+  // A host can list full screen and still refuse it: then the card stops offering it and opens everything it holds
+  // in place, whichever way in was tapped, and a search tapped meanwhile goes to the chat.
   const [refused, setRefused] = useState(false)
-  const [expanded, setExpanded] = useState<'names' | 'also'>()
+  const [opened, setOpened] = useState(false)
+  const pendingSearch = useRef<string>(undefined)
+  const tapped = useRef('')
   const caps = app.getHostCapabilities()
   const host: Host = {
     app,
@@ -1026,6 +1011,28 @@ function DnsRecords({ result, app }: { result: DnsRecordsResult; app: App }) {
       showing(cardContext(result))
     }
   }, [fullscreen, result])
+  // A host that grants full screen after all (later than the wait) offers it again from then on: adjusted while
+  // rendering, when the display changes (React's pattern for state that follows a prop).
+  const [shownFullscreen, setShownFullscreen] = useState(fullscreen)
+  if (fullscreen !== shownFullscreen) {
+    setShownFullscreen(fullscreen)
+    if (fullscreen) {
+      setRefused(false)
+      setOpened(false)
+    }
+  }
+  // Opened in place, focus goes to the list the tapped control opened (the names, unless it was the Also list's
+  // "+N more"; on an empty card, its Search) when that control has gone with the refusal.
+  useEffect(() => {
+    if (opened && (!document.activeElement || document.activeElement === document.body)) {
+      const card = ref.current
+      const to =
+        (tapped.current === 'more-also' &&
+          card?.querySelector<HTMLElement>('.dns-also[data-opened]')) ||
+        card?.querySelector<HTMLElement>('[data-opened], [data-trigger="search"]')
+      to?.focus({ preventScroll: true })
+    }
+  }, [opened])
   // Back inline, focus returns to the control that opened full screen.
   useEffect(() => {
     if (!fullscreen && ws.trigger) {
@@ -1055,31 +1062,50 @@ function DnsRecords({ result, app }: { result: DnsRecordsResult; app: App }) {
   const ask = (text: string) => {
     void app.sendMessage({ role: 'user', content: [{ type: 'text', text }] }).catch(() => undefined)
   }
+  const askSearch = (term: string) =>
+    ask(`Search the DNS records of ${toUnicode(result.zone.name)} for “${term}”.`)
   const open = host.fullscreen
     ? (trigger: string, change: Partial<WorkspaceState> = {}) => {
         setWs((s) => ({ ...s, jump: undefined, ...change, trigger }))
-        askFullscreenOnce(app, () => {
+        tapped.current = trigger
+        if (trigger === 'search') {
+          pendingSearch.current = change.query?.search
+        }
+        // A repeat tap while the host decides is ignored; the refusal opens everything, so nothing it asked is lost.
+        askFullscreenOnce(app, (answer) => {
+          const term = pendingSearch.current
+          pendingSearch.current = undefined
+          // Granted after the wait: the view is already full screen, with the search in it. Nothing to fall back to.
+          if (document.documentElement.dataset.display === 'fullscreen') {
+            return
+          }
           setRefused(true)
-          if (trigger === 'more' || trigger === 'more-also') {
-            setExpanded(trigger === 'more' ? 'names' : 'also')
-          } else if (trigger === 'search' && change.query?.search && host.send) {
-            ask(
-              `Search the DNS records of ${toUnicode(result.zone.name)} for “${change.query.search}”.`
-            )
+          setOpened(true)
+          // A chat turn can't be taken back, so only a host that said no gets one. One that hasn't answered may still
+          // open full screen with the search in it; its Search button now asks the chat, for the user to tap.
+          if (term && host.send && answer === 'refused') {
+            askSearch(term)
           }
         })
       }
     : undefined
+  const search =
+    open || host.send
+      ? (term: string) =>
+          open
+            ? open('search', { query: { ...initialQuery(result), name: '', search: term } })
+            : askSearch(term)
+      : undefined
   const f = result.filter
   let card: ReactNode
   if (!result.records.length && !f.mail) {
-    card = <EmptyCard result={result} width={width} open={open} />
+    card = <EmptyCard result={result} width={width} open={open} search={search} />
   } else if (f.mail) {
     card = <MailCard result={result} width={width} host={host} open={open} ask={ask} />
   } else if (result.complete && result.totalCount === 1 && f.name && result.records[0]) {
     card = <SingleCard record={result.records[0]} result={result} width={width} open={open} />
   } else {
-    card = <ZoneCard result={result} width={width} open={open} expanded={expanded} />
+    card = <ZoneCard result={result} width={width} open={open} opened={opened} />
   }
   return (
     <div ref={ref} className="dns" data-narrow={width < 480 || undefined}>

@@ -36,50 +36,11 @@ export interface HostAbilities {
   readonly editInFullscreen: boolean
 }
 
-/** How long a tap waits for the host's answer to fullscreen before the card edits in place. */
-export const FULLSCREEN_WAIT_MS = 4000
-
-/**
- * Ask the host for fullscreen. True only when the host answers that the view
- * is now fullscreen: a host can list fullscreen in `availableDisplayModes`
- * and still refuse it, answer with another mode, or not answer (the Claude iOS
- * app, December 2026: a tap on the SQL did nothing at all). An answer later
- * than FULLSCREEN_WAIT_MS counts as a refusal, so the tap is never left
- * hanging.
- */
-export async function enterFullscreen(app: Pick<App, 'requestDisplayMode'>): Promise<boolean> {
-  try {
-    const answer = await app.requestDisplayMode(
-      { mode: 'fullscreen' },
-      { timeout: FULLSCREEN_WAIT_MS }
-    )
-    return answer?.mode === 'fullscreen'
-  } catch {
-    return false
-  }
-}
-
-const fullscreenAsks = new WeakSet<object>()
-
-/**
- * A tap's ask for fullscreen. While an earlier ask on the same app still waits (up to FULLSCREEN_WAIT_MS), a
- * repeat tap is ignored, so its fallback can't run twice. `onRefused` runs once, when the host refuses.
- */
-export function askFullscreenOnce(
-  app: Pick<App, 'requestDisplayMode'>,
-  onRefused: () => void
-): void {
-  if (fullscreenAsks.has(app)) {
-    return
-  }
-  fullscreenAsks.add(app)
-  void enterFullscreen(app).then((ok) => {
-    fullscreenAsks.delete(app)
-    if (!ok) {
-      onRefused()
-    }
-  })
-}
+export {
+  askFullscreenOnce,
+  enterFullscreen,
+  FULLSCREEN_WAIT_MS
+} from '../../mcp-apps/app-shell/fullscreen'
 
 /** A host that refused fullscreen: no ⛶, and the card edits its SQL in place. */
 export const withoutFullscreen = (host: HostAbilities): HostAbilities => ({

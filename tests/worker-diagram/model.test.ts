@@ -270,7 +270,7 @@ async function fullyReadDiagram() {
 }
 
 describe('the coverage banner and gap notes', () => {
-  it('names what was not read and why, and says everything else was read in full', async () => {
+  it('names what was not read and why', async () => {
     const diagram = await fullyReadDiagram()
     const denied = {
       ...diagram,
@@ -284,7 +284,7 @@ describe('the coverage banner and gap notes', () => {
     const model = buildCompactModel(denied)
 
     expect(model.coverage.bannerText).toBe(
-      'Queues and dead-letter queues aren’t shown: this sign-in can’t read them. Everything else was read in full.'
+      'Queues and dead-letter queues aren’t shown: this sign-in can’t read them.'
     )
     expect(model.traffic.incomingQueuesCoverageNote).toBe('Queues: no access')
     expect(model.outputs.coverageNote).toBe('Dead-letter queues: no access')
@@ -305,7 +305,7 @@ describe('the coverage banner and gap notes', () => {
     const model = buildCompactModel(denied)
 
     expect(model.coverage.bannerText).toBe(
-      'Queues, dead-letter queues and D1 names aren’t shown: this sign-in can’t read them. Grant queues.read to see queues and dead-letter queues. Grant d1.read to see D1 names. Everything else was read in full.'
+      'Queues, dead-letter queues and D1 names aren’t shown: this sign-in can’t read them. Grant queues.read to see queues and dead-letter queues. Grant d1.read to see D1 names.'
     )
   })
 
@@ -329,10 +329,10 @@ describe('the coverage banner and gap notes', () => {
     }
 
     expect(buildCompactModel(mixed).coverage.bannerText).toBe(
-      'D1 names and KV names aren’t shown: this sign-in can’t read them. Grant d1.read to see D1 names. Everything else was read in full.'
+      'D1 names and KV names aren’t shown: this sign-in can’t read them. Grant d1.read to see D1 names.'
     )
     expect(buildCompactModel(onlyD1).coverage.bannerText).toBe(
-      'D1 names aren’t shown: this sign-in can’t read them. Grant d1.read to see them. Everything else was read in full.'
+      'D1 names aren’t shown: this sign-in can’t read them. Grant d1.read to see them.'
     )
   })
 
@@ -355,7 +355,7 @@ describe('the coverage banner and gap notes', () => {
     const model = buildCompactModel(mixed)
 
     expect(model.coverage.bannerText).toBe(
-      'Routes aren’t shown: this sign-in can’t read them. Couldn’t read custom domains. Stopped early: part of calling Workers wasn’t read. Everything else was read in full.'
+      'Routes aren’t shown: this sign-in can’t read them. Couldn’t read custom domains. Stopped early: part of calling Workers wasn’t read.'
     )
     expect(model.traffic.customDomainsCoverageNote).toBe('Custom domains: couldn’t read')
   })
@@ -369,9 +369,7 @@ describe('the coverage banner and gap notes', () => {
 
     const model = buildCompactModel({ ...diagram, coverage })
 
-    expect(model.coverage.bannerText).toBe(
-      'Some reads failed: part of bindings wasn’t read. Everything else was read in full.'
-    )
+    expect(model.coverage.bannerText).toBe('Some reads failed: part of bindings wasn’t read.')
     expect(model.bindings.coverageNote).toBe('Bindings: not fully read')
   })
 
@@ -399,7 +397,7 @@ describe('the coverage banner and gap notes', () => {
     }
 
     expect(buildCompactModel(one).coverage.bannerText).toBe(
-      'workers.dev isn’t shown: this sign-in can’t read it. Everything else was read in full.'
+      'workers.dev isn’t shown: this sign-in can’t read it.'
     )
   })
 
