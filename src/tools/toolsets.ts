@@ -31,7 +31,7 @@ export const TOOLSETS: Readonly<Record<ToolsetId, ToolsetDefinition>> = {
   core: {
     description:
       'Everyday Cloudflare operations across Workers, storage, DNS, Pages, observability, WAF reads, and Zero Trust.',
-    apps: ['d1_studio', 'usage_alert'],
+    apps: ['d1_studio', 'workers_diagram'],
     exact: [
       'accounts_list',
       'accounts_subscriptions_get',
@@ -111,9 +111,6 @@ export const TOOLSETS: Readonly<Record<ToolsetId, ToolsetDefinition>> = {
       'analytics_sql_accounts_post',
       'analytics_sql_accounts_introspection_get',
       'analytics_sql_get',
-      'alerting_policies_create',
-      'alerting_policies_update',
-      'alerting_policies_delete',
       'rulesets_list',
       'rulesets_get',
       'rulesets_entrypoint_get',
@@ -134,12 +131,9 @@ export const TOOLSETS: Readonly<Record<ToolsetId, ToolsetDefinition>> = {
   workers: {
     description:
       'Workers scripts, deployments, versions, routes, domains, secrets, Durable Objects, and Workers Builds.',
-    apps: ['usage_alert'],
+    apps: ['workers_diagram'],
     exact: [
       ...ZONE_DISCOVERY,
-      'alerting_policies_create',
-      'alerting_policies_update',
-      'alerting_policies_delete',
       'workers_list',
       'workers_get',
       'workers_create',
@@ -240,7 +234,6 @@ export const TOOLSETS: Readonly<Record<ToolsetId, ToolsetDefinition>> = {
   observability: {
     description:
       'Workers Observability telemetry, Analytics Engine SQL, Logs, Audit Logs, and Alerting.',
-    apps: ['usage_alert'],
     exact: [
       ...ZONE_DISCOVERY,
       'accounts_logs_audit_list',

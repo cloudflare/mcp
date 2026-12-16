@@ -15,8 +15,8 @@
 
 | Toolset | Tools | Raw `tools/list` | Slim `tools/list` | Drop |
 |---|---:|---:|---:|---:|
-| `core` | 96 | 280.9 KB (~76K tok) | **117.6 KB (~32K tok)** | **-58%** |
-| `workers` | 86 | 394.3 KB (~106K tok) | **129.1 KB (~35K tok)** | **-67%** |
+| `core` | 93 | 252.6 KB (~68K tok) | **102.0 KB (~27K tok)** | **-60%** |
+| `workers` | 83 | 366.0 KB (~99K tok) | **113.4 KB (~31K tok)** | **-69%** |
 | `storage` | 78 | 144.9 KB (~39K tok) | **76.1 KB (~20K tok)** | **-48%** |
 | `pages` | 24 | 48.7 KB (~13K tok) | **29.4 KB (~8K tok)** | **-40%** |
 | `workflows` | 51 | 64.4 KB (~17K tok) | **43.7 KB (~12K tok)** | **-32%** |

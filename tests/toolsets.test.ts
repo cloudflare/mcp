@@ -162,7 +162,7 @@ describe('toolsets over HTTP', () => {
     expect(names.has('kv_keys_get')).toBe(true)
     expect(names.has('r2_buckets_list')).toBe(true)
     expect(names.has('accounts_list')).toBe(true)
-    expect(names.has('usage_alert')).toBe(false)
+    expect(names.has('workers_diagram')).toBe(false)
     expect(names.has('dns_records_list')).toBe(false)
     expect(names.has('search')).toBe(false)
     expect(names.has('execute')).toBe(false)
@@ -200,7 +200,7 @@ describe('toolsets over HTTP', () => {
       'not available in toolset "storage"'
     )
 
-    const refusedApp = await callTool('?toolset=storage', 'usage_alert', {})
+    const refusedApp = await callTool('?toolset=storage', 'workers_diagram', {})
     expect(refusedApp.response.status).toBe(200)
     expect(refusedApp.message.result?.isError).toBe(true)
     expect(refusedApp.message.result?.content?.[0]?.text).toContain(
