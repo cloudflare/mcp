@@ -6,8 +6,10 @@
  * Scans AGENTS.md, CLAUDE.md, README.md, TELEMETRY.md, docs/*.md and every
  * text file under .agents/. A path is a token that starts with a top-level
  * repo folder (src/, tests/, scripts/, docs/, packages/, bench/, .agents/,
- * .github/), optionally after ../ segments. Paths inside URLs, globs and
- * <placeholders> are skipped, and so are extensionless tokens that name no
+ * .github/), optionally after ../ segments, and ends before whitespace, a
+ * backtick, #, ?, : or a bracket, so `a.ts`/`b.ts`, x.md#anchor and
+ * src/a.ts:42 name a.ts, b.ts, x.md and src/a.ts. Paths inside URLs, globs and
+ * <placeholders> are skipped whole, and so are extensionless tokens that name no
  * file, such as the prose "tests/local dev". Relative paths resolve from the
  * file that names them; an import without its extension matches .ts, .tsx,
  * .json, .mjs or /index.ts.
@@ -23,7 +25,7 @@ const TEXT = /\.(md|ts|tsx|mjs|js|sh|tla|cfg|json|txt)$|(^|\/)(expected|mutants)
 const PATH = new RegExp(
   '(?<![\\w./:@-])((?:\\.\\./)*(?:' +
     ROOTS.map((r) => r.replace('.', '\\.')).join('|') +
-    ')/[^\\s\'"()\\[\\]{},;|<>*]*)',
+    ')/[^\\s\'"`#?:()\\[\\]{},;|>]*)',
   'g'
 )
 
@@ -50,7 +52,9 @@ for (const file of files) {
     .split('\n')
     .forEach((line, i) => {
       for (const match of line.matchAll(PATH)) {
-        const token = match[1].replace(/[.:`]+$/, '')
+        // A glob or a <placeholder> names no one file.
+        if (/[*<]/.test(match[1])) continue
+        const token = match[1].replace(/\.+$/, '')
         const base = token.startsWith('../') ? dirname(file) : root
         if (resolves(normalize(join(base, token)))) continue
         // "tests/local dev": prose, not a path, unless it has an extension, ends in /,
