@@ -430,6 +430,8 @@ npm run test          # Single run
 npm run test:watch    # Watch mode
 ```
 
+To call a tool through the real worker with fixture HTTP, or replay the recorded calls in `tests/golden/`, run `npx tsx scripts/drive.ts --help`.
+
 **Unit/integration coverage areas:**
 - Scheduled handler (spec fetching & processing, skills sync)
 - Skills: tar reading, frontmatter, manifests and digests, and the skills extension end to end
