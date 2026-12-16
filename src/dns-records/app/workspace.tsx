@@ -64,6 +64,7 @@ import {
 import type { Query } from './model'
 import {
   Breakable,
+  Cloud,
   Content,
   copyLater,
   copyStatus,
@@ -691,7 +692,16 @@ export function Workspace({
       ? picked?.id
       : rows[0]?.id
 
-  // Head: the mail roles, when they are known.
+  // Head: the zone's proxied share and mail slots, when they are known.
+  const counts = isWholeZone(result)
+    ? {
+        byType: typeCounts(result.records),
+        proxied: result.records.filter((r) => r.proxied).length
+      }
+    : !result.filter.mail && !result.complete
+      ? result.counts
+      : undefined
+  const zoneTotal = counts ? Object.values(counts.byType).reduce((a, b) => a + b, 0) : 0
   const mailKnown = (isWholeZone(result) || result.filter.mail) && !result.stopped
 
   // Type chips: the types the zone holds (or this answer, when that's all that is known), counted where the count is true.
@@ -805,8 +815,20 @@ export function Workspace({
             {facts}
           </span>
         </span>
-        {mailKnown && (
+        {((counts && zoneTotal > 0) || mailKnown) && (
           <span className="dns-glance dns-sub">
+            {counts && zoneTotal > 0 && (
+              <span className="dns-legend">
+                <span>
+                  <Cloud on size={16} />
+                  {/* The facts already say the total. */}
+                  {count(counts.proxied)} proxied
+                </span>
+                <span className="dns-bar" aria-hidden="true">
+                  <i style={{ width: `${(counts.proxied / zoneTotal) * 100}%` }} />
+                </span>
+              </span>
+            )}
             {mailKnown && (
               <span className="dns-chips-mail">
                 <span className="sr-only">Mail: </span>
@@ -816,8 +838,12 @@ export function Workspace({
                     className="dns-mslot"
                     data-empty={!g.records.length || undefined}
                   >
-                    {g.role}
-                    {!g.records.length && <span className="sr-only"> none</span>}
+                    {g.role}{' '}
+                    {g.records.length ? (
+                      <span className="dns-subtle">{g.records.length}</span>
+                    ) : (
+                      <span className="sr-only">none</span>
+                    )}
                   </span>
                 ))}
               </span>

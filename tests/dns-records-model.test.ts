@@ -139,8 +139,8 @@ describe('lines', () => {
     expect(countLine(manyCnames, 'server')).toBe('')
   })
 
-  it("says on the card's band only what the card can't show", () => {
-    expect(bandCaption(answer([rec('A', ZONE, '192.0.2.1')]))).toBe('')
+  it("says on the card's band the whole zone's count, and otherwise only what the card can't show", () => {
+    expect(bandCaption(answer([rec('A', ZONE, '192.0.2.1')]))).toBe('1 record')
     const partial = answer([rec('A', ZONE, '192.0.2.1')], { totalCount: 2000, complete: false })
     expect(bandCaption(partial)).toBe('First 1 of 2,000 records')
     const cnames = answer([rec('CNAME', `www.${ZONE}`, ZONE)], {
@@ -149,8 +149,16 @@ describe('lines', () => {
     expect(bandCaption(cnames)).toBe('CNAME records matching “www”, DNS only')
   })
 
-  it('marks a mail slot only when the zone holds none for its role', () => {
-    expect(slotText({ role: 'MX', records: [rec('MX', ZONE, 'mx1.mailhost.example')] })).toBe('')
+  it("counts a mail slot's records in the role's own word, or says none", () => {
+    expect(slotText({ role: 'MX', records: [rec('MX', ZONE, 'mx1.mailhost.example')] })).toBe(
+      '1 server'
+    )
+    const keys = [
+      rec('TXT', `s1._domainkey.${ZONE}`, 'v=DKIM1'),
+      rec('TXT', `s2._domainkey.${ZONE}`, 'v=DKIM1')
+    ]
+    expect(slotText({ role: 'DKIM', records: keys })).toBe('2 selectors')
+    expect(slotText({ role: 'SPF', records: [rec('TXT', ZONE, 'v=spf1 -all')] })).toBe('1 record')
     expect(slotText({ role: 'DMARC', records: [] })).toBe('none')
   })
 

@@ -179,8 +179,10 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-/* Kumo's LayerCard (LayerCard.Primary on its root): everything above the band is a card of its own, with the card's
-   corners and a hairline, on the band's fill, which shows in its rounded bottom corners. The layer is opaque (the
+/* Kumo's LayerCard, as the Worker diagram's and D1 Studio's cards: with a band, the card's surface is the band's fill,
+   and everything above the band is a primary layer flush with the frame's top and sides. Its top corners follow the
+   frame's (12 px less its 1 px ring), its bottom ones are Kumo's 8 px over the band, and it draws only the line that
+   parts it from the band, in the frame's colour, so the card has one ring weight all round. The layer is opaque (the
    host's primary background), so the band's fill under it never tints it. Without a band (a whole zone in ChatGPT,
    whose band would hold only the ⛶ it hides) the layer is the whole card. */
 .dns-layer {
@@ -189,7 +191,7 @@
   flex: 1 0 auto;
   flex-direction: column;
   overflow: hidden;
-  border-radius: inherit;
+  border-radius: 11px 11px var(--r-md) var(--r-md);
 }
 .dns-card:is(:has(> .dns-band:not([data-bare])), :root:not([data-host='chatgpt']) *):has(
     > .dns-band
@@ -211,7 +213,7 @@
   inset: 0;
   z-index: 2;
   border-radius: inherit;
-  box-shadow: inset 0 0 0 1px var(--line);
+  box-shadow: inset 0 -1px 0 var(--color-kumo-line);
   pointer-events: none;
 }
 /* The sections fill the layer down to the band; the band stays the last line. */
@@ -349,6 +351,14 @@
 .dns-sec-h b {
   color: var(--fg);
 }
+.dns-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  margin-inline-start: auto;
+}
+.dns-legend > span,
 .dns-px {
   display: inline-flex;
   align-items: center;
@@ -370,6 +380,20 @@
 }
 .dns-cloud[data-on] path {
   stroke: var(--orange-edge);
+}
+.dns-bar {
+  display: inline-flex;
+  flex: none;
+  width: 96px;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  /* Its track from the text colour: a host's tertiary background can be the page's own. */
+  background: color-mix(in oklch, var(--fg) 12%, transparent);
+}
+.dns-bar i {
+  align-self: stretch;
+  background: var(--orange);
 }
 
 /* The map: apex, then the names under it. Wide cards share one grid (name, type, where it points, proxy), so
@@ -1115,6 +1139,12 @@ button.dns-also-more {
   flex: none;
   align-items: center;
   gap: 4px 12px;
+}
+.dns-glance .dns-legend {
+  margin-inline-start: 0;
+}
+.dns-glance .dns-bar {
+  width: 64px;
 }
 /* A phone's head: everything starts at the left edge, and the mail roles may wrap under the share. */
 @container dns-top (max-width: 560px) {

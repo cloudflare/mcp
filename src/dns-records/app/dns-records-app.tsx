@@ -371,9 +371,7 @@ function MailSlots({ groups }: { groups: ReadonlyArray<MailGroup> }) {
           <li key={g.role} className="dns-slot" data-empty={!g.records.length || undefined}>
             <b>{g.role}</b>
             <span>
-              <span className="sr-only">
-                {g.records.length ? 'present' : `no ${g.role} record, `}
-              </span>
+              {!g.records.length && <span className="sr-only">no {g.role} record, </span>}
               {slotText(g)}
             </span>
           </li>

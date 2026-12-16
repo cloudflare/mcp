@@ -358,9 +358,12 @@ export function mailGroups(result: DnsRecordsResult): Array<MailGroup> {
   }))
 }
 
-/** A mail slot's word: "none" for a role the zone holds no record for, else nothing (the slot shows it's there). */
-export function slotText({ records }: MailGroup): string {
-  return records.length ? '' : 'none'
+/** A mail slot's count: "3 servers", "2 selectors", "1 record", or "none". */
+export function slotText({ role, records }: MailGroup): string {
+  if (!records.length) {
+    return 'none'
+  }
+  return plural(records.length, role === 'MX' ? 'server' : role === 'DKIM' ? 'selector' : 'record')
 }
 
 /** "SPF, DMARC and DKIM". */
@@ -407,7 +410,7 @@ export function bandCaption(result: DnsRecordsResult): string {
   if (!result.complete) {
     return coverageLine(result)
   }
-  return isFiltered(f) ? filterWords(f) : ''
+  return isFiltered(f) ? filterWords(f) : plural(result.totalCount, 'record')
 }
 
 /** "CNAME records named shop.example.com matching “mail”, DNS only". */
@@ -750,6 +753,10 @@ export function countLine(result: DnsRecordsResult, plan: 'local' | 'held' | 'se
   const f = result.filter
   // Complete or not, the answer's count is its own filter's: stale once the user clears it.
   if (plan === 'server' && (f.mail || isFiltered(f))) {
+    return ''
+  }
+  if (result.complete && !f.mail && !isFiltered(f)) {
+    // The whole zone: the pager's own total says how many.
     return ''
   }
   return result.complete || f.mail ? bandCaption(result) : plural(result.totalCount, 'record')
