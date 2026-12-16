@@ -53,6 +53,28 @@ describe('endpointPermissions', () => {
     expect(endpointPermissions('POST', `${database}/raw`, undefined).permissions).toBeUndefined()
   })
 
+  it('corrects only the stale write-only list for telemetry queries', () => {
+    const base = `${ACCOUNT}/workers/observability/telemetry`
+    const listed = ['Observability Write', 'Workers Observability Write']
+    const query = `${base}/query`
+    const corrected = endpointPermissions('POST', query, listed)
+    expect(corrected.permissions).toHaveLength(5)
+    expect(corrected.permissions).toEqual(
+      expect.arrayContaining([
+        ...listed,
+        'Observability Read',
+        'Workers Metadata Read-Only',
+        'Workers Observability Read'
+      ])
+    )
+    expect(corrected.askFor).toBeUndefined()
+    expect(endpointPermissions('POST', `${base}/keys`, listed).permissions).toEqual(listed)
+    expect(endpointPermissions('GET', query, listed).permissions).toEqual(listed)
+    expect(endpointPermissions('POST', query, undefined).permissions).toBeUndefined()
+    const updated = ['Workers Observability Read', 'Workers Observability Write']
+    expect(endpointPermissions('POST', query, updated).permissions).toEqual(updated)
+  })
+
   it('leaves an endpoint without permissions unlisted', () => {
     expect(endpointPermissions('GET', `${ACCOUNT}/billing/bad-debt`, undefined)).toEqual({
       permissions: undefined,
