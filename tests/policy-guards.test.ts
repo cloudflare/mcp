@@ -1,7 +1,12 @@
 import { env, exports } from 'cloudflare:workers'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it } from 'vitest'
-import { policyRefusalHint, subscriptionCreate, subscriptionFromBody } from '../src/policy-guards'
+import {
+  ACCOUNTLESS_ANALYTICS_SQL_HINT,
+  policyRefusalHint,
+  subscriptionCreate,
+  subscriptionFromBody
+} from '../src/policy-guards'
 import { API_BASE, cfAccountsSuccess, cfSuccess } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, callTool, modernMcpRequest, parseMcpResult, toolText } from './helpers/mcp'
@@ -196,6 +201,23 @@ describe('policyRefusalHint', () => {
     expect(await policyRefusalHint(apiRequest(method, path))).toBeUndefined()
   })
 
+  it.each([
+    ['GET', '/client/v4/analytics/sql'],
+    ['POST', '/client/v4/analytics/sql'],
+    ['GET', '/client/v4/analytics/sql/introspection'],
+    ['GET', '/client/v4/analytics/sql/introspection/']
+  ])('refuses the account-less Analytics SQL route %s %s', async (method, path) => {
+    expect(await policyRefusalHint(apiRequest(method, path))).toBe(ACCOUNTLESS_ANALYTICS_SQL_HINT)
+  })
+
+  it.each([
+    ['GET', `${ACCOUNT}/analytics/sql/introspection`],
+    ['POST', `${ACCOUNT}/analytics/sql`],
+    ['POST', `${ACCOUNT}/analytics_engine/sql`]
+  ])('allows the account-scoped SQL route %s %s', async (method, path) => {
+    expect(await policyRefusalHint(apiRequest(method, path))).toBeUndefined()
+  })
+
   describe('a confirmed account subscription', () => {
     const R2_BODY = { rate_plan: { id: 'r2_paid' } }
     const create = (ratePlan: string, account = ACCOUNT) =>
@@ -272,6 +294,32 @@ describe('execute', () => {
     expect(toolText(result)).toContain(hint)
     expect(sent).toBe(false)
   })
+
+  it.each([
+    ['GET', '/analytics/sql'],
+    ['POST', '/analytics/sql'],
+    ['GET', '/analytics/sql/introspection']
+  ])(
+    'refuses the account-less Analytics SQL route %s %s without sending it',
+    async (method, path) => {
+      let sent = false
+      server.use(
+        http.get(`${API_BASE}/accounts`, () =>
+          HttpResponse.json(cfAccountsSuccess([{ id: ACCOUNT_ID, name: 'Policy Test Account' }]))
+        ),
+        http.all(`${API_BASE}/analytics/sql*`, () => {
+          sent = true
+          return HttpResponse.json({ data: [], rows: 0 })
+        })
+      )
+      const body = method === 'POST' ? ', body: { query: "SELECT 1" }' : ''
+      const code = `async () => cloudflare.request({ method: ${JSON.stringify(method)}, path: ${JSON.stringify(path)}${body} })`
+      const result = await callTool(API_TOKEN, 'execute', { code })
+      expect(result.result?.isError).toBe(true)
+      expect(toolText(result)).toContain(ACCOUNTLESS_ANALYTICS_SQL_HINT)
+      expect(sent).toBe(false)
+    }
+  )
 
   it('still sends a text model named in the body, with the body intact', async () => {
     let forwarded: unknown

@@ -82,7 +82,6 @@ import { tools as analytics_query_dataSecurity_findingsTools } from "./analytics
 import { tools as analytics_queryTools } from "./analytics/query/tools.js";
 import { tools as analytics_sql_accounts_introspectionTools } from "./analytics/sql/accounts/introspection/tools.js";
 import { tools as analytics_sql_accountsTools } from "./analytics/sql/accounts/tools.js";
-import { tools as analytics_sqlTools } from "./analytics/sql/tools.js";
 import { tools as analyticsEngine_sqlTools } from "./analyticsEngine/sql/tools.js";
 import { tools as apiSecurity_schemaValidation_schemas_hostsTools } from "./apiSecurity/schemaValidation/schemas/hosts/tools.js";
 import { tools as apiSecurity_schemaValidation_schemas_operationsTools } from "./apiSecurity/schemaValidation/schemas/operations/tools.js";
@@ -727,7 +726,6 @@ import { tools as speed_availabilitiesTools } from "./speed/availabilities/tools
 import { tools as speed_pages_testsTools } from "./speed/pages/tests/tools.js";
 import { tools as speed_pagesTools } from "./speed/pages/tools.js";
 import { tools as speed_scheduleTools } from "./speed/schedule/tools.js";
-import { tools as sqlTools } from "./sql/tools.js";
 import { tools as ssl_analyzeTools } from "./ssl/analyze/tools.js";
 import { tools as ssl_autoOriginTlsKexTools } from "./ssl/autoOriginTlsKex/tools.js";
 import { tools as ssl_automaticUpgraderTools } from "./ssl/automaticUpgrader/tools.js";
@@ -1138,7 +1136,6 @@ export const tools: readonly Tool[] = [
   ...analytics_queryTools,
   ...analytics_query_dataSecurity_contentFindingsTools,
   ...analytics_query_dataSecurity_findingsTools,
-  ...analytics_sqlTools,
   ...analytics_sql_accountsTools,
   ...analytics_sql_accounts_introspectionTools,
   ...analyticsEngine_sqlTools,
@@ -1785,7 +1782,6 @@ export const tools: readonly Tool[] = [
   ...speed_pagesTools,
   ...speed_pages_testsTools,
   ...speed_scheduleTools,
-  ...sqlTools,
   ...ssl_analyzeTools,
   ...ssl_autoOriginTlsKexTools,
   ...ssl_automaticUpgraderTools,

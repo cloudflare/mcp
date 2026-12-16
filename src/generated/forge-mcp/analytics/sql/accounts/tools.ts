@@ -9,14 +9,14 @@ import {
   analytics$$sql_LogExplorerQueryResponse,
   analytics$$sql_SqlQueryResponse,
   analytics$$sql_SqlQueryStatistics,
-} from "../../../outputs.js";
+} from "./outputs.js";
 import {
   analytics$$sql_SqlQueryAccountScope,
   analytics$$sql_SqlQueryRequest,
   analytics$$sql_SqlQueryScope,
   analytics$$sql_SqlQueryTimeRange,
   analytics$$sql_SqlQueryZoneScope,
-} from "../../../schemas.js";
+} from "./schemas.js";
 
 /**
  * The tools of `analytics.sql.accounts`.
