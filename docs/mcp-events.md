@@ -220,7 +220,7 @@ MCP Events, is `destination_check`.
 | `no_subscription` | 204 | No record: ANS probing a new destination, or the subscription ended. |
 | `expired` | 204 | The record has expired. |
 | `stale_destination` | 204 | The destination's signing secret is not the record's. |
-| `destination_check` | 204 | ANS's check message: exactly `name`, `text`, `ts` and `severity: "INFO"`, which no alert matches, since every alert has `policy_id` and `alert_type`. |
+| `destination_check` | 204 | ANS's check message: a JSON object without `policy_id` or `alert_type`. ANS delivers alerts only through a policy and names it and the alert type in every one, so no alert matches, whatever other keys ANS adds to the check message. |
 | `invalid_payload` | 400 | The body is not JSON, fails the payload schema, or has a bad `ts`. |
 | `too_large` | 413 | The inbound body or the outgoing event is over 256 KiB. |
 | `mismatch` | 403 | The alert's account, policy or alert type differs from the subscription's. `blob5` names the field: `account_id`, `policy_id` or `alert_type`. |
