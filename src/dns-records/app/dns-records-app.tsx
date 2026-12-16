@@ -117,9 +117,9 @@ function Band({
   action?: ReactNode
   expand?: ReactNode
 }) {
-  // Nothing to say and no action: no band, so no empty-looking row. The ⛶ alone sits in the card's top corner.
-  if (!caption && !action) {
-    return expand ? <span className="dns-corner">{expand}</span> : null
+  // Nothing at all: no band. A band with only the ⛶ stays, as the family's cards keep it as the band's last control.
+  if (!caption && !action && !expand) {
+    return null
   }
   return (
     <div className="dns-band">
@@ -310,11 +310,6 @@ function Names({
   )
   return (
     <div className="dns-sec">
-      {!result.complete && (
-        <div className="dns-sec-h">
-          <b>Names</b>
-        </div>
-      )}
       <ul className="dns-map" aria-label={`Names in ${toUnicode(zone)} and where each points`}>
         {map.apex.length ? (
           <NameRow

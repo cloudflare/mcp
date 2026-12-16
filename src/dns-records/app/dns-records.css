@@ -252,16 +252,6 @@
   background: var(--line-strong);
 }
 /* The ⛶: 32 px (44 on narrow and touch screens), the host's text colours, a tint on hover, a give on press. */
-/* The ⛶ alone, with no band to sit in: the card's top-right corner, the head kept clear of it. */
-.dns-corner {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  z-index: 4;
-}
-.dns-card:has(> .dns-corner) .dns-head {
-  padding-right: calc(var(--tap-band) + 8px);
-}
 .dns-ex {
   display: inline-flex;
   flex: none;
