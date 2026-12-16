@@ -179,7 +179,42 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-/* The sections fill the card down to the band; the band stays the last line. */
+/* Kumo's LayerCard (LayerCard.Primary on its root): everything above the band is a card of its own, with the card's
+   corners and a hairline, on the band's fill, which shows in its rounded bottom corners. The layer is opaque (the
+   host's primary background), so the band's fill under it never tints it. Without a band (a whole zone in ChatGPT,
+   whose band would hold only the ⛶ it hides) the layer is the whole card. */
+.dns-layer {
+  position: relative;
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.dns-card:is(:has(> .dns-band:not([data-bare])), :root:not([data-host='chatgpt']) *):has(
+    > .dns-band
+  ) {
+  background: linear-gradient(var(--tray), var(--tray)), var(--surface);
+}
+.dns-card:is(:has(> .dns-band:not([data-bare])), :root:not([data-host='chatgpt']) *):has(
+    > .dns-band
+  )
+  > .dns-layer {
+  background: var(--solid);
+}
+.dns-card:is(:has(> .dns-band:not([data-bare])), :root:not([data-host='chatgpt']) *):has(
+    > .dns-band
+  )
+  > .dns-layer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--line);
+  pointer-events: none;
+}
+/* The sections fill the layer down to the band; the band stays the last line. */
 .dns-box,
 .dns-pad {
   flex: 1 0 auto;
@@ -199,8 +234,6 @@
   column-gap: 8px;
   min-height: 44px;
   padding: 4px 4px 4px 12px;
-  border-top: 1px solid var(--line);
-  background: var(--tray);
 }
 /* ChatGPT draws its own </> control (the raw tool output) over the card's bottom-right corner on hover, where a
    click on the ⛶ opened that dialog instead, and it shows its own ⤢ expand next to the card's title. So in ChatGPT
@@ -211,6 +244,9 @@
 }
 :root[data-host='chatgpt'] .dns-band {
   padding-inline-end: 44px;
+}
+:root[data-host='chatgpt'] .dns-band[data-bare] {
+  display: none;
 }
 /* With only the ⛶ the band stays one line: the summary gives way with an ellipsis rather than drop the ⛶ a line. */
 .dns-band:not(:has(.dns-btn)) {
@@ -664,7 +700,7 @@ button.dns-also-more {
    card's width, --dns-art-max, and the card's height, its top never within 10 px of the card's), or under them (the
    height left below the sentence, in ChatGPT's 200 px frame), whichever is bigger. --dns-art-cut is the share of its
    width past the end edge; 2.177 is its aspect ratio; 62 px is the least the title and sentence take above the stage. */
-.dns-card:has(> .dns-empty-body) {
+.dns-card:has(> .dns-layer > .dns-empty-body) {
   container: dns-empty / inline-size;
 }
 .dns-empty-body {

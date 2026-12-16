@@ -122,7 +122,8 @@ function Band({
     return null
   }
   return (
-    <div className="dns-band">
+    // data-bare: only the ⛶, which ChatGPT doesn't show (it draws its own ⤢), so there the band isn't drawn.
+    <div className="dns-band" data-bare={!caption && !action ? '' : undefined}>
       <p
         className="dns-cap"
         data-status={status}
@@ -467,38 +468,40 @@ function ZoneCard({
   const rest = whole ? map.also : [...map.mail, ...map.also]
   return (
     <section className="dns-card">
-      <Head title={toUnicode(zone)} sub={isIdn(zone) ? `stored as ${zone}` : undefined} />
-      <div className="dns-box">
-        {hasNames && (
-          <Names
-            result={result}
-            map={map}
-            narrow={narrow}
-            cap={
-              expanded === 'names'
-                ? map.nodes.length
-                : narrow
-                  ? result.complete
-                    ? 4
-                    : 3
-                  : width < 540
-                    ? 5
-                    : 6
-            }
-            onMore={open ? (id) => open('more', { jump: id }) : undefined}
-          />
-        )}
-        {whole && <MailSlots groups={mailGroups(result)} />}
-        {rest.length > 0 && (
-          <Also
-            records={rest}
-            zone={zone}
-            label={hasNames || whole ? 'Also' : 'Records'}
-            narrow={narrow}
-            all={expanded === 'also'}
-            onMore={open ? (id) => open('more-also', { jump: id }) : undefined}
-          />
-        )}
+      <div className="dns-layer">
+        <Head title={toUnicode(zone)} sub={isIdn(zone) ? `stored as ${zone}` : undefined} />
+        <div className="dns-box">
+          {hasNames && (
+            <Names
+              result={result}
+              map={map}
+              narrow={narrow}
+              cap={
+                expanded === 'names'
+                  ? map.nodes.length
+                  : narrow
+                    ? result.complete
+                      ? 4
+                      : 3
+                    : width < 540
+                      ? 5
+                      : 6
+              }
+              onMore={open ? (id) => open('more', { jump: id }) : undefined}
+            />
+          )}
+          {whole && <MailSlots groups={mailGroups(result)} />}
+          {rest.length > 0 && (
+            <Also
+              records={rest}
+              zone={zone}
+              label={hasNames || whole ? 'Also' : 'Records'}
+              narrow={narrow}
+              all={expanded === 'also'}
+              onMore={open ? (id) => open('more-also', { jump: id }) : undefined}
+            />
+          )}
+        </div>
       </div>
       <Band
         caption={bandCaption(result)}
@@ -629,46 +632,48 @@ function MailCard({
   const askedAt = useRef(0)
   return (
     <section className="dns-card">
-      <Head
-        title={
-          <>
-            {zoneU} <span className="dns-subtle dns-normal">mail</span>
-          </>
-        }
-      />
-      <div className="dns-pad">
-        {result.stopped && (
-          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An explicit live region is announced in every screen reader; <output>'s implicit one isn't.
-          <p className="dns-note" role="status">
-            <WarningIcon size={16} aria-hidden="true" />
-            <span>
-              <b>Stopped early.</b> {result.stopped.text}
-            </span>
-          </p>
-        )}
-        <ul className="dns-tiles" aria-label={`Mail records in ${zoneU}`}>
-          {mailGroups(result).map((g) => {
-            if (!g.records.length) {
-              const why = unread.includes(g.role)
-                ? 'Not read'
-                : missing.includes(g.role)
-                  ? ABSENT[g.role]
-                  : ''
-              return (
-                why && (
-                  <li key={g.role} className="dns-tile" data-empty>
-                    <div className="dns-tile-h">
-                      <b>{g.role}</b>
-                      <span>{WHERE[g.role](zoneU)}</span>
-                    </div>
-                    <p className="dns-subtle">{why}</p>
-                  </li>
+      <div className="dns-layer">
+        <Head
+          title={
+            <>
+              {zoneU} <span className="dns-subtle dns-normal">mail</span>
+            </>
+          }
+        />
+        <div className="dns-pad">
+          {result.stopped && (
+            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An explicit live region is announced in every screen reader; <output>'s implicit one isn't.
+            <p className="dns-note" role="status">
+              <WarningIcon size={16} aria-hidden="true" />
+              <span>
+                <b>Stopped early.</b> {result.stopped.text}
+              </span>
+            </p>
+          )}
+          <ul className="dns-tiles" aria-label={`Mail records in ${zoneU}`}>
+            {mailGroups(result).map((g) => {
+              if (!g.records.length) {
+                const why = unread.includes(g.role)
+                  ? 'Not read'
+                  : missing.includes(g.role)
+                    ? ABSENT[g.role]
+                    : ''
+                return (
+                  why && (
+                    <li key={g.role} className="dns-tile" data-empty>
+                      <div className="dns-tile-h">
+                        <b>{g.role}</b>
+                        <span>{WHERE[g.role](zoneU)}</span>
+                      </div>
+                      <p className="dns-subtle">{why}</p>
+                    </li>
+                  )
                 )
-              )
-            }
-            return <MailTile key={g.role} group={g} zone={zone} />
-          })}
-        </ul>
+              }
+              return <MailTile key={g.role} group={g} zone={zone} />
+            })}
+          </ul>
+        </div>
       </div>
       <Band
         caption={bandCaption(result)}
@@ -750,59 +755,61 @@ function SingleCard({
   ]
   return (
     <section className="dns-card">
-      <Head
-        title={
-          <span className="dns-break">
-            <Breakable text={toUnicode(record.name)} />
-          </span>
-        }
-        sub={`${record.type} record${role ? ` · ${role}${role === 'DKIM' ? ' key' : ''}` : ''}`}
-      />
-      <div className="dns-box">
-        {box ? (
-          <div className="dns-sheet-top">
-            {/* How a long TXT value is split, which matters when it's moved elsewhere; its length is no use. */}
-            {strings.length > 1 && (
-              <span className="dns-sub">{`${strings.length} strings (${strings.join(' + ')})`}</span>
-            )}
-            <pre ref={valueRef} className="dns-value">
-              <Breakable text={record.content} />
-            </pre>
-          </div>
-        ) : (
-          <div className="dns-route" data-narrow={width < 480 || undefined}>
-            <span className="dns-node">
-              <span className="dns-subtle dns-small">name</span>
-              <b>{label}</b>
+      <div className="dns-layer">
+        <Head
+          title={
+            <span className="dns-break">
+              <Breakable text={toUnicode(record.name)} />
             </span>
-            <span className="dns-link">
-              {state === 'delegated' ? 'DNS only' : <Proxy state={state} />}
-              <span className="dns-arrow" aria-hidden="true" />
-            </span>
-            <span className="dns-node" data-to>
-              <span className="dns-subtle dns-small">
-                {record.type === 'CNAME'
-                  ? 'points to'
-                  : record.type === 'A' || record.type === 'AAAA'
-                    ? 'address'
-                    : 'value'}
-              </span>
-              <pre ref={valueRef} className="dns-break">
-                <b>
-                  <Breakable text={valueText(record)} />
-                </b>
+          }
+          sub={`${record.type} record${role ? ` · ${role}${role === 'DKIM' ? ' key' : ''}` : ''}`}
+        />
+        <div className="dns-box">
+          {box ? (
+            <div className="dns-sheet-top">
+              {/* How a long TXT value is split, which matters when it's moved elsewhere; its length is no use. */}
+              {strings.length > 1 && (
+                <span className="dns-sub">{`${strings.length} strings (${strings.join(' + ')})`}</span>
+              )}
+              <pre ref={valueRef} className="dns-value">
+                <Breakable text={record.content} />
               </pre>
-            </span>
-          </div>
-        )}
-        <dl className="dns-facts">
-          {facts.map(([k, v]) => (
-            <Fragment key={k}>
-              <dt>{k}</dt>
-              <dd>{v}</dd>
-            </Fragment>
-          ))}
-        </dl>
+            </div>
+          ) : (
+            <div className="dns-route" data-narrow={width < 480 || undefined}>
+              <span className="dns-node">
+                <span className="dns-subtle dns-small">name</span>
+                <b>{label}</b>
+              </span>
+              <span className="dns-link">
+                {state === 'delegated' ? 'DNS only' : <Proxy state={state} />}
+                <span className="dns-arrow" aria-hidden="true" />
+              </span>
+              <span className="dns-node" data-to>
+                <span className="dns-subtle dns-small">
+                  {record.type === 'CNAME'
+                    ? 'points to'
+                    : record.type === 'A' || record.type === 'AAAA'
+                      ? 'address'
+                      : 'value'}
+                </span>
+                <pre ref={valueRef} className="dns-break">
+                  <b>
+                    <Breakable text={valueText(record)} />
+                  </b>
+                </pre>
+              </span>
+            </div>
+          )}
+          <dl className="dns-facts">
+            {facts.map(([k, v]) => (
+              <Fragment key={k}>
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        </div>
       </div>
       <Band
         // The record says everything: the band holds only its action, and when it was read is the tooltip.
@@ -861,32 +868,34 @@ function EmptyCard({
   )
   return (
     <section className="dns-card">
-      {map ? (
-        <>
-          {head}
-          <div className="dns-box">
-            <ul className="dns-map">
-              <li className="dns-row" data-apex>
-                <span className="dns-name" title={zoneU}>
-                  <Apex name={result.zone.name} />
-                </span>
-              </li>
-              <li className="dns-row" data-last>
-                <span className="dns-tree" aria-hidden="true" />
-                <span className="dns-name">{name.label}</span>
-                <span className="dns-gap">{f.type ? `no ${f.type} records` : 'no records'}</span>
-              </li>
-            </ul>
+      <div className="dns-layer">
+        {map ? (
+          <>
+            {head}
+            <div className="dns-box">
+              <ul className="dns-map">
+                <li className="dns-row" data-apex>
+                  <span className="dns-name" title={zoneU}>
+                    <Apex name={result.zone.name} />
+                  </span>
+                </li>
+                <li className="dns-row" data-last>
+                  <span className="dns-tree" aria-hidden="true" />
+                  <span className="dns-name">{name.label}</span>
+                  <span className="dns-gap">{f.type ? `no ${f.type} records` : 'no records'}</span>
+                </li>
+              </ul>
+            </div>
+          </>
+        ) : (
+          // Without the map, the card is a title and a sentence: the short states' cloud fills the room beside them.
+          <div className="dns-empty-body">
+            {head}
+            {para && <div className="dns-box">{para}</div>}
+            <EmptyArt />
           </div>
-        </>
-      ) : (
-        // Without the map, the card is a title and a sentence: the short states' cloud fills the room beside them.
-        <div className="dns-empty-body">
-          {head}
-          {para && <div className="dns-box">{para}</div>}
-          <EmptyArt />
-        </div>
-      )}
+        )}
+      </div>
       <Band
         caption={line}
         title={readTitle(line, result.readAt)}
@@ -921,44 +930,46 @@ function Pending({ zone }: { zone?: string }) {
   const widths = [30, 18, 22, 16, 26, 20, 24].slice(0, narrow ? 5 : 7)
   return (
     <section className="dns-card" aria-busy="true">
-      <Head title={zone ? toUnicode(zone) : 'DNS records'} />
-      <div className="dns-box dns-shimmer" aria-hidden="true">
-        <div className="dns-sec">
-          <div className="dns-sec-h">
-            <span className="dns-sk" style={{ width: 160 }} />
+      <div className="dns-layer">
+        <Head title={zone ? toUnicode(zone) : 'DNS records'} />
+        <div className="dns-box dns-shimmer" aria-hidden="true">
+          <div className="dns-sec">
+            <div className="dns-sec-h">
+              <span className="dns-sk" style={{ width: 160 }} />
+            </div>
+            <div className="dns-map">
+              {widths.map((w, i) => (
+                <div
+                  key={i}
+                  className="dns-row"
+                  data-apex={i === 0 || undefined}
+                  data-last={i === widths.length - 1 || undefined}
+                >
+                  {i > 0 && <span className="dns-tree" />}
+                  <span className="dns-name">
+                    <span className="dns-sk" style={{ width: w * 3 }} />
+                  </span>
+                  <span className="dns-types">
+                    <span className="dns-sk" style={{ width: 36 }} />
+                  </span>
+                  <span className="dns-val">
+                    <span className="dns-sk" style={{ width: `${w + 24}%` }} />
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
-          <div className="dns-map">
-            {widths.map((w, i) => (
-              <div
-                key={i}
-                className="dns-row"
-                data-apex={i === 0 || undefined}
-                data-last={i === widths.length - 1 || undefined}
-              >
-                {i > 0 && <span className="dns-tree" />}
-                <span className="dns-name">
-                  <span className="dns-sk" style={{ width: w * 3 }} />
-                </span>
-                <span className="dns-types">
-                  <span className="dns-sk" style={{ width: 36 }} />
-                </span>
-                <span className="dns-val">
-                  <span className="dns-sk" style={{ width: `${w + 24}%` }} />
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="dns-sec dns-line">
-          <span className="dns-label">
-            <span className="dns-sk" style={{ width: 30 }} />
-          </span>
-          <div className="dns-slots">
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="dns-slot">
-                <span className="dns-sk" style={{ width: 40 }} />
-              </div>
-            ))}
+          <div className="dns-sec dns-line">
+            <span className="dns-label">
+              <span className="dns-sk" style={{ width: 30 }} />
+            </span>
+            <div className="dns-slots">
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="dns-slot">
+                  <span className="dns-sk" style={{ width: 40 }} />
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>
