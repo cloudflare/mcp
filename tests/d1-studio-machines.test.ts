@@ -4,6 +4,8 @@ import type { D1Outcome, D1Query } from '../src/d1-studio/contract'
 import {
   arrivalRows,
   fitColumns,
+  flexColumn,
+  foldsToPeek,
   nextPeek,
   noRowsLine,
   serializeRows
@@ -17,6 +19,7 @@ import {
   cardReducer,
   compareOutcomes,
   copyReducer,
+  foldedRunLine,
   foundWords,
   heldRows,
   initialCard,
@@ -187,6 +190,51 @@ describe('noRowsLine', () => {
   })
 })
 
+describe('foldsToPeek (C-01: folding in ChatGPT leaves no blank band)', () => {
+  it('shows the first rows when the folded card would be under ChatGPT’s 200 px frame', () => {
+    expect(foldsToPeek(130, 200, 4)).toBe(true)
+  })
+
+  it('folds to the SQL where the host has no least frame (Claude, fullscreen)', () => {
+    expect(foldsToPeek(130, 0, 4)).toBe(false)
+  })
+
+  it('folds to the SQL when the folded card already clears 200 px', () => {
+    expect(foldsToPeek(212, 200, 4)).toBe(false)
+  })
+
+  it('folds as before for one or two rows, which leave nothing behind "Show … more rows"', () => {
+    expect(foldsToPeek(130, 200, 2)).toBe(false)
+  })
+})
+
+describe('foldedRunLine (C-03: the line under a folded query)', () => {
+  it('keeps a failed Run’s error after Cancel, in the danger tone', () => {
+    expect(foldedRunLine({ status: 'failed', error: 'no such column: nope' })).toEqual({
+      tone: 'danger',
+      text: 'no such column: nope'
+    })
+  })
+
+  it('says a write went to the chat', () => {
+    expect(foldedRunLine({ status: 'sent', sql: 'DELETE FROM t' })?.tone).toBe('note')
+  })
+
+  it('says nothing when there was no Run', () => {
+    expect(foldedRunLine({ status: 'idle' })).toBeUndefined()
+  })
+})
+
+describe('flexColumn (C-05: a numbers-only table keeps its widths)', () => {
+  it('gives way on the first text column', () => {
+    expect(flexColumn(3, [[1, 'runs', 'x']])).toBe(1)
+  })
+
+  it('has none for a one-column count, so the spacer takes the rest and the number stays under its name', () => {
+    expect(flexColumn(1, [[8]])).toBe(-1)
+  })
+})
+
 describe('arrivalRows', () => {
   it('opens every row of a result of up to ten, however long its SQL', () => {
     expect(arrivalRows(4, 320)).toBe('all')
@@ -265,6 +313,14 @@ describe('card machine', () => {
     expect(back.pane).toBe('short')
     expect(back.draft).toBe(draft)
     expect(run(start(), { type: 'fold' }).rows).toBe('closed')
+  })
+
+  it('pane.open opens the editor once: a second open never folds it again', () => {
+    const once = run(start(), { type: 'pane.open' })
+    const twice = run(once, { type: 'pane.open' })
+
+    expect(once.pane).toBe('full')
+    expect(twice).toBe(once)
   })
 
   it('folds the editor when the chevron closes the rows, keeping the draft', () => {

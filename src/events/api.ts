@@ -1,9 +1,28 @@
 import { z } from 'zod'
+import { isRefusal } from '../api-permissions'
 import { fetchWithRetry } from '../utils/fetch-retry'
 import { readJson } from './ans-bridge'
 
+/** A Cloudflare API request an events method sent, and the body of Cloudflare's refusal. */
+export interface RefusedRequest {
+  readonly method: string
+  /** The request path below the API base, without its query. */
+  readonly path: string
+  /** The parsed body of a 401 or 403, which says whether it refused the credential. */
+  readonly body?: unknown
+}
+
+const MAX_REFUSAL_BYTES = 64 * 1024
+
 export class EventApiError extends Error {
-  constructor(readonly status: number) {
+  /**
+   * @param status - Cloudflare's HTTP status, or the one this server answers with.
+   * @param refused - The request Cloudflare refused, for a step-up challenge.
+   */
+  constructor(
+    readonly status: number,
+    readonly refused?: RefusedRequest
+  ) {
     super(
       status === 401 || status === 403
         ? 'Cloudflare permission required: allow Notifications Edit and Workers Observability Edit for the selected account.'
@@ -46,8 +65,16 @@ export class EventApi {
       caller: 'mcp_events_api'
     })
     if (!response.ok) {
-      await response.body?.cancel()
-      throw new EventApiError(response.status)
+      if (!isRefusal(response.status)) {
+        await response.body?.cancel()
+        throw new EventApiError(response.status)
+      }
+      const body = await readJson(response, MAX_REFUSAL_BYTES).catch(() => undefined)
+      throw new EventApiError(response.status, {
+        method,
+        path: `/accounts/${this.accountId}${path.split('?', 1)[0]}`,
+        body
+      })
     }
     const envelope = Envelope.parse(await readJson(response, 2 * 1024 * 1024))
     if (!envelope.success) {
@@ -72,10 +99,7 @@ export class EventApi {
       const envelope = await this.request(
         listing.pagination === 'paged' ? `${path}?page=${page}&per_page=100` : path
       )
-      const value = listing.collection
-        ? z.record(z.string(), z.unknown()).parse(envelope.result)[listing.collection]
-        : envelope.result
-      const resources = z.array(Resource).parse(value)
+      const resources = z.array(Resource).parse(listed(envelope.result, listing))
       const found = resources.find((resource) => resource.name === name)
       if (resources.filter((resource) => resource.name === name).length > 1) {
         throw new EventApiError(409)
@@ -98,13 +122,30 @@ export class EventApi {
    * briefly share a name while a signing secret rotates.
    */
   async findAll(path: string, name: string): Promise<Array<string>> {
-    const ids: Array<string> = []
+    return (await this.idsByName(path)).get(name) ?? []
+  }
+
+  /** Every resource's id, grouped by name, from one listing. */
+  async idsByName(path: string, listing: Listing = PAGED): Promise<Map<string, Array<string>>> {
+    const ids = new Map<string, Array<string>>()
+    for (const { id, name } of z.array(Resource).parse(await this.list(path, listing))) {
+      if (name !== undefined) {
+        ids.set(name, [...(ids.get(name) ?? []), id])
+      }
+    }
+    return ids
+  }
+
+  async list(path: string, listing: Listing = PAGED): Promise<Array<unknown>> {
+    if (listing.pagination === 'unpaged') {
+      return listed((await this.request(path)).result, listing)
+    }
+    const items: Array<unknown> = []
     for (let page = 1; page <= 100; page++) {
       const envelope = await this.request(`${path}?page=${page}&per_page=100`)
-      const resources = z.array(Resource).parse(envelope.result)
-      ids.push(...resources.filter((resource) => resource.name === name).map(({ id }) => id))
+      items.push(...listed(envelope.result, listing))
       if (!envelope.result_info?.total_pages || page >= envelope.result_info.total_pages) {
-        return ids
+        return items
       }
     }
     throw new EventApiError(503)
@@ -135,6 +176,16 @@ export interface Listing {
 }
 
 const PAGED: Listing = { pagination: 'paged' }
+
+function listed(result: unknown, listing: Listing): Array<unknown> {
+  return z
+    .array(z.unknown())
+    .parse(
+      listing.collection
+        ? z.record(z.string(), z.unknown()).parse(result)[listing.collection]
+        : result
+    )
+}
 
 /** The issue automations list: one unpaginated page under `result.automations`. */
 export const AUTOMATIONS_LISTING: Listing = { pagination: 'unpaged', collection: 'automations' }

@@ -38,6 +38,21 @@ describe('endpointPermissions', () => {
     })
   })
 
+  it('drops D1 Metadata Read from D1’s SQL endpoints, which refuse it with 7403', () => {
+    const listed = ['D1 Metadata Read', 'AI Search Index Engine', 'D1 Read', 'D1 Write']
+    const database = `${ACCOUNT}/d1/database/f4b2c1d0-0000-4000-8000-000000000001`
+    for (const endpoint of ['raw', 'query']) {
+      expect(endpointPermissions('POST', `${database}/${endpoint}`, listed).permissions).toEqual([
+        'AI Search Index Engine',
+        'D1 Read',
+        'D1 Write'
+      ])
+    }
+    // Metadata Read still reads the database itself.
+    expect(endpointPermissions('GET', database, listed).permissions).toEqual(listed)
+    expect(endpointPermissions('POST', `${database}/raw`, undefined).permissions).toBeUndefined()
+  })
+
   it('leaves an endpoint without permissions unlisted', () => {
     expect(endpointPermissions('GET', `${ACCOUNT}/billing/bad-debt`, undefined)).toEqual({
       permissions: undefined,

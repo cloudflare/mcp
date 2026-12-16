@@ -1,0 +1,239 @@
+{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "const": "d1_studio"
+    },
+    "database": {
+      "type": "object",
+      "properties": {
+        "accountId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": ["accountId", "id", "name"],
+      "additionalProperties": false
+    },
+    "tables": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "answer": {
+      "type": "object",
+      "properties": {
+        "purpose": {
+          "type": "string",
+          "enum": ["query", "tables"]
+        },
+        "title": {
+          "type": "string"
+        },
+        "sql": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "outcome": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "rows"
+                },
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "rows": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": ["string", "number", "boolean", "null"]
+                    }
+                  }
+                },
+                "rowCount": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "meta": {
+                  "type": "object",
+                  "properties": {
+                    "durationMs": {
+                      "type": ["number", "null"]
+                    },
+                    "rowsRead": {
+                      "type": ["number", "null"]
+                    },
+                    "rowsWritten": {
+                      "type": ["number", "null"]
+                    }
+                  },
+                  "required": ["durationMs", "rowsRead", "rowsWritten"],
+                  "additionalProperties": false
+                }
+              },
+              "required": ["status", "columns", "rows", "rowCount", "meta"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "failed"
+                },
+                "error": {
+                  "type": "string"
+                },
+                "token": {
+                  "type": "string"
+                },
+                "fix": {
+                  "type": "object",
+                  "properties": {
+                    "use": {
+                      "type": "string"
+                    },
+                    "table": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["use"],
+                  "additionalProperties": false
+                }
+              },
+              "required": ["status", "error"],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": ["purpose", "title", "sql", "outcome"],
+      "additionalProperties": false
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "enum": ["query", "tables"]
+          },
+          "title": {
+            "type": "string"
+          },
+          "sql": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "const": "rows"
+                  },
+                  "columns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": ["string", "number", "boolean", "null"]
+                      }
+                    }
+                  },
+                  "rowCount": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "meta": {
+                    "type": "object",
+                    "properties": {
+                      "durationMs": {
+                        "type": ["number", "null"]
+                      },
+                      "rowsRead": {
+                        "type": ["number", "null"]
+                      },
+                      "rowsWritten": {
+                        "type": ["number", "null"]
+                      }
+                    },
+                    "required": ["durationMs", "rowsRead", "rowsWritten"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["status", "columns", "rows", "rowCount", "meta"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "const": "failed"
+                  },
+                  "error": {
+                    "type": "string"
+                  },
+                  "token": {
+                    "type": "string"
+                  },
+                  "fix": {
+                    "type": "object",
+                    "properties": {
+                      "use": {
+                        "type": "string"
+                      },
+                      "table": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["use"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["status", "error"],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "required": ["purpose", "title", "sql", "outcome"],
+        "additionalProperties": false
+      }
+    },
+    "readAt": {
+      "type": "number"
+    }
+  },
+  "required": ["kind", "database", "tables", "answer", "steps"],
+  "additionalProperties": false
+}

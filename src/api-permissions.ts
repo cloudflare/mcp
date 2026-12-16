@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { DERIVED_OAUTH_SCOPES, INTERNAL_OAUTH_SCOPES } from './auth/derived-oauth-scopes'
+import { isPathParam, pathSegments, withoutPathParams } from './api-path-template'
 import { isolate } from './lib/isolate'
 
 /**
@@ -126,7 +127,7 @@ const operationIndex = isolate.derived(
     const index = new Map<string, Array<IndexedOperation>>()
     for (const [template, item] of Object.entries(paths)) {
       const parts = template.split('/')
-      const params = parts.map((part) => /^\{[^}]+\}$/.test(part))
+      const params = parts.map(isPathParam)
       for (const [verb, operation] of Object.entries(item)) {
         const key = `${verb} ${parts.length}`
         const bucket = index.get(key) ?? []
@@ -152,7 +153,7 @@ export function findOperation<Operation>(
   method: string,
   path: string
 ): { template: string; operation: Operation } | undefined {
-  const segments = path.replace(/\/+$/, '').split('/')
+  const segments = pathSegments(path)
   const candidates = operationIndex(paths).get(`${method.toLowerCase()} ${segments.length}`) ?? []
   let best: { entry: IndexedOperation; literals: number } | undefined
   for (const entry of candidates) {
@@ -265,7 +266,7 @@ function scopeToAskFor(
     return pool[0]
   }
 
-  const pathWords = words(path.replaceAll(/\{[^}]+\}/g, ''))
+  const pathWords = words(withoutPathParams(path))
   const ranked = pool
     .map((scope) => ({ scope, overlap: [...words(scope)].filter((w) => pathWords.has(w)).length }))
     .sort((a, b) => b.overlap - a.overlap)

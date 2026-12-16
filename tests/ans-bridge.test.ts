@@ -13,6 +13,8 @@ import {
   type BridgeDependencies,
   type Subscription
 } from '../src/events/ans-bridge'
+import { callbackStatus } from '../src/events/callback-outcome'
+import genericCatalog from './fixtures/available-alerts-generic.json'
 
 const accountId = 'a'.repeat(32)
 const secret = `whsec_${btoa('a'.repeat(32))}`
@@ -38,10 +40,19 @@ const alert = {
   policy_id: 'policy-1',
   alert_type: 'workers_observability_real_time_issue',
   alert_correlation_id: 'persisted-vega-run-id',
+  event_id: '6f1c2a7e-3b8d-4e5f-9a01-2c3d4e5f6a7b',
   ts: 100,
   data: {
     issue: { id: 'issue-1', services: [{ name: 'my-worker' }], title: 'Untrusted issue text' }
   }
+}
+
+/** What ANS POSTs to a webhook URL before it creates a destination for it. */
+const destinationCheck = {
+  name: 'mcp-events-destination',
+  text: 'Hello World! This is a test message sent from https://cloudflare.com. If you can see this, your webhook is configured correctly.',
+  ts: 1_800_000_000,
+  severity: 'INFO'
 }
 
 function request(value: unknown = alert, token = subscription.ingressSecret) {
@@ -52,10 +63,15 @@ function request(value: unknown = alert, token = subscription.ingressSecret) {
   })
 }
 
+function deliveredEventIds(deps: BridgeDependencies): Array<string> {
+  return vi
+    .mocked(deps.webhookFetch)
+    .mock.calls.map(([, init]) => JSON.parse(String(init?.body)).eventId as string)
+}
+
 function dependencies(status = 204): BridgeDependencies {
   return {
     loadSubscription: vi.fn(async () => ({ ...subscription })),
-    eventIdentity: vi.fn(async (_subscription, payload) => payload.alert_correlation_id ?? ''),
     webhookFetch: vi.fn(async () => new Response(null, { status })) as unknown as typeof fetch,
     now: () => 100_000
   }
@@ -233,6 +249,61 @@ describe('ANS synchronous delivery bridge', () => {
     ).toEqual([])
   })
 
+  it('advertises event_id as a string, though a null one is dropped', () => {
+    const [event] = alertEventDefinitions({
+      Workers: [
+        {
+          type: 'workers_observability_real_time_issue',
+          display_name: 'Worker Issue',
+          description: 'An issue',
+          filter_options: []
+        }
+      ]
+    })
+    expect(event?.payloadSchema).toMatchObject({ properties: { event_id: { type: 'string' } } })
+  })
+
+  it('lists the supported event from the generic destination catalog', () => {
+    expect(alertEventDefinitions(genericCatalog.result).map((event) => event.name)).toEqual([
+      'cloudflare.alert.workers_observability_real_time_issue'
+    ])
+  })
+
+  it.each([
+    ['missing type', { display_name: 'Broken', description: 'No type', filter_options: [] }],
+    ['missing description', { type: 'broken_alert', display_name: 'Broken', filter_options: [] }],
+    [
+      'uppercase type',
+      { type: 'Broken_Alert', display_name: 'Broken', description: 'Bad', filter_options: [] }
+    ]
+  ])('skips a malformed catalog entry (%s) and logs it', (_name, entry) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const events = alertEventDefinitions({
+        ...genericCatalog.result,
+        Broken: [entry]
+      })
+      expect(events.map((event) => event.name)).toEqual([
+        'cloudflare.alert.workers_observability_real_time_issue'
+      ])
+      expect(warn).toHaveBeenCalledTimes(1)
+      const logged = JSON.parse(String(warn.mock.calls[0][0]))
+      expect(logged).toMatchObject({
+        event: 'mcp_events_catalog_entry_skipped',
+        product: 'Broken'
+      })
+      expect(logged.issues).toHaveLength(1)
+      expect(Object.keys(logged.issues[0]).sort()).toEqual(['code', 'path'])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('still rejects a catalog that is not a map of products to lists', () => {
+    expect(() => alertEventDefinitions([])).toThrow()
+    expect(() => alertEventDefinitions({ Workers: { type: 'x' } })).toThrow()
+  })
+
   it('does not accept subscriptions to events without an implemented contract', async () => {
     const deps = dependencies()
     deps.loadSubscription = vi.fn(async () => ({
@@ -244,29 +315,40 @@ describe('ANS synchronous delivery bridge', () => {
       alert_type: 'http_alert_origin_error',
       data: { zone_id: 'zone-1' }
     }
-    expect((await forwardAnsWebhook(request(notification), subscription.id, deps)).status).toBe(403)
+    expect(await forwardAnsWebhook(request(notification), subscription.id, deps)).toEqual({
+      outcome: 'mismatch',
+      detail: 'alert_type'
+    })
     expect(deps.webhookFetch).not.toHaveBeenCalled()
     expect(isSupportedEventName('cloudflare.alert.http_alert_origin_error')).toBe(false)
     expect(isSupportedEventName(params.name)).toBe(true)
   })
 
   it.each([
-    [204, 204],
-    [202, 204],
-    [408, 503],
-    [429, 503],
-    [500, 503],
-    [502, 503],
-    [302, 503],
-    [401, 503],
-    [404, 503],
-    [410, 204],
-    [413, 204]
-  ])('maps callback status %i to ANS status %i', async (callbackStatus, ansStatus) => {
-    expect(
-      (await forwardAnsWebhook(request(), subscription.id, dependencies(callbackStatus))).status
-    ).toBe(ansStatus)
-  })
+    [204, 'delivered', 204],
+    [202, 'delivered', 204],
+    [408, 'subscriber_error', 503],
+    [429, 'subscriber_error', 503],
+    [500, 'subscriber_error', 503],
+    [502, 'subscriber_error', 503],
+    [302, 'subscriber_error', 503],
+    [401, 'subscriber_error', 503],
+    [404, 'subscriber_error', 503],
+    [410, 'dropped', 204],
+    [413, 'dropped', 204]
+  ] as const)(
+    'maps subscriber status %i to outcome %s and ANS status %i',
+    async (subscriberStatus, outcome, ansStatus) => {
+      const result = await forwardAnsWebhook(
+        request(),
+        subscription.id,
+        dependencies(subscriberStatus)
+      )
+      expect(result).toMatchObject({ outcome, subscriberStatus })
+      expect(result.latencyMs).toBeGreaterThanOrEqual(0)
+      expect(callbackStatus(result)).toBe(ansStatus)
+    }
+  )
 
   it('waits for callback acceptance before acknowledging ANS', async () => {
     const deps = dependencies()
@@ -285,7 +367,7 @@ describe('ANS synchronous delivery bridge', () => {
     })
     expect(acknowledged).toBe(false)
     resolve(new Response(null, { status: 204 }))
-    expect((await delivery).status).toBe(204)
+    expect(await delivery).toMatchObject({ outcome: 'delivered' })
   })
 
   it('preserves event ID and body across retries while refreshing signatures', async () => {
@@ -308,78 +390,275 @@ describe('ANS synchronous delivery bridge', () => {
   it('forwards a real Workers issue alert, which carries no account_id', async () => {
     const { account_id: _account, ...issueAlert } = alert
     const deps = dependencies()
-    expect((await forwardAnsWebhook(request(issueAlert), subscription.id, deps)).status).toBe(204)
+    expect(await forwardAnsWebhook(request(issueAlert), subscription.id, deps)).toMatchObject({
+      outcome: 'delivered'
+    })
+    expect(deps.webhookFetch).toHaveBeenCalledOnce()
+  })
+
+  it('matches a dashed UUID policy_id from ANS against the compact hex policyId stored from alerting', async () => {
+    const compactId = '0da2b59ef118439d8097bdfb215203c9'
+    const dashedId = '0da2b59e-f118-439d-8097-bdfb215203c9'
+    const deps = dependencies()
+    deps.loadSubscription = vi.fn(async () => ({ ...subscription, policyId: compactId }))
+    expect(
+      await forwardAnsWebhook(request({ ...alert, policy_id: dashedId }), subscription.id, deps)
+    ).toMatchObject({ outcome: 'delivered' })
+    expect(deps.webhookFetch).toHaveBeenCalledOnce()
+
+    expect(
+      await forwardAnsWebhook(
+        request({ ...alert, policy_id: dashedId.toUpperCase() }),
+        subscription.id,
+        deps
+      )
+    ).toMatchObject({ outcome: 'delivered' })
+    expect(deps.webhookFetch).toHaveBeenCalledTimes(2)
+
+    const mismatched = '0da2b59e-f118-439d-8097-bdfb215203c0'
+    expect(
+      await forwardAnsWebhook(request({ ...alert, policy_id: mismatched }), subscription.id, deps)
+    ).toEqual({ outcome: 'mismatch', detail: 'policy_id' })
+    expect(deps.webhookFetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('matches a dashed account_id from ANS against the compact account ID of the subscription', async () => {
+    const compactId = '3f2a9c1e7b4d4e8f9a0b1c2d3e4f5a6b'
+    const dashedId = '3f2a9c1e-7b4d-4e8f-9a0b-1c2d3e4f5a6b'
+    const deps = dependencies()
+    deps.loadSubscription = vi.fn(async () => ({ ...subscription, accountId: compactId }))
+    expect(
+      await forwardAnsWebhook(request({ ...alert, account_id: dashedId }), subscription.id, deps)
+    ).toMatchObject({ outcome: 'delivered' })
+    expect(deps.webhookFetch).toHaveBeenCalledOnce()
+
+    expect(
+      await forwardAnsWebhook(
+        request({ ...alert, account_id: '3f2a9c1e-7b4d-4e8f-9a0b-1c2d3e4f5a60' }),
+        subscription.id,
+        deps
+      )
+    ).toEqual({ outcome: 'mismatch', detail: 'account_id' })
     expect(deps.webhookFetch).toHaveBeenCalledOnce()
   })
 
   it('requires the ANS ingress secret and account/policy/alert-type scope', async () => {
     const deps = dependencies()
-    expect((await forwardAnsWebhook(request(alert, 'wrong'), subscription.id, deps)).status).toBe(
-      401
-    )
-    for (const invalid of [
-      { ...alert, account_id: 'b'.repeat(32) },
-      { ...alert, policy_id: 'other-policy' },
-      { ...alert, alert_type: 'other-alert' }
-    ]) {
-      expect((await forwardAnsWebhook(request(invalid), subscription.id, deps)).status).toBe(403)
+    expect(await forwardAnsWebhook(request(alert, 'wrong'), subscription.id, deps)).toEqual({
+      outcome: 'unauthorized'
+    })
+    for (const [invalid, detail] of [
+      [{ ...alert, account_id: 'b'.repeat(32) }, 'account_id'],
+      [{ ...alert, policy_id: 'other-policy' }, 'policy_id'],
+      [{ ...alert, alert_type: 'other-alert' }, 'alert_type']
+    ] as const) {
+      const result = await forwardAnsWebhook(request(invalid), subscription.id, deps)
+      expect(result).toEqual({ outcome: 'mismatch', detail })
+      expect(callbackStatus(result)).toBe(403)
     }
     expect(deps.webhookFetch).not.toHaveBeenCalled()
   })
 
-  it('never uses the resource ID as the delivery identity', async () => {
+  it("gives an alert's START and END, which share a correlation ID, different event IDs", async () => {
     const deps = dependencies()
-    expect(
-      (
-        await forwardAnsWebhook(
-          request({ ...alert, alert_correlation_id: '' }),
-          subscription.id,
-          deps
-        )
-      ).status
-    ).toBe(503)
-    expect(deps.webhookFetch).not.toHaveBeenCalled()
+    const correlated = { ...alert, alert_correlation_id: '0b9e8d7c-6a5f-4e3d-8c2b-1a0f9e8d7c6b' }
+    for (const [alertEvent, eventId] of [
+      ['ALERT_STATE_EVENT_START', '11111111-2222-4333-8444-555555555555'],
+      ['ALERT_STATE_EVENT_END', '66666666-7777-4888-9999-aaaaaaaaaaaa']
+    ]) {
+      const result = await forwardAnsWebhook(
+        request({ ...correlated, alert_event: alertEvent, event_id: eventId }),
+        subscription.id,
+        deps
+      )
+      expect(result).toMatchObject({ outcome: 'delivered' })
+    }
+    const [start, end] = deliveredEventIds(deps)
+    expect(start).toMatch(/^evt_[a-f0-9]{64}$/)
+    expect(end).toMatch(/^evt_[a-f0-9]{64}$/)
+    expect(start).not.toBe(end)
   })
+
+  it('delivers an alert that has an event_id and no correlation ID', async () => {
+    const { alert_correlation_id: _correlation, ...uncorrelated } = alert
+    const deps = dependencies()
+    expect(await forwardAnsWebhook(request(uncorrelated), subscription.id, deps)).toMatchObject({
+      outcome: 'delivered'
+    })
+    expect(deps.webhookFetch).toHaveBeenCalledOnce()
+  })
+
+  it('gives the same event_id the same event ID', async () => {
+    const { alert_correlation_id: _correlation, ...uncorrelated } = alert
+    const deps = dependencies()
+    await forwardAnsWebhook(request(uncorrelated), subscription.id, deps)
+    await forwardAnsWebhook(request(uncorrelated), subscription.id, deps)
+    const [first, second] = deliveredEventIds(deps)
+    expect(first).toMatch(/^evt_[a-f0-9]{64}$/)
+    expect(second).toBe(first)
+  })
+
+  it('gives the same event_id on two subscriptions different event IDs', async () => {
+    const deps = dependencies()
+    await forwardAnsWebhook(request(), subscription.id, deps)
+    deps.loadSubscription = vi.fn(async () => ({ ...subscription, id: 'sub_other' }))
+    await forwardAnsWebhook(request(), 'sub_other', deps)
+    const [first, second] = deliveredEventIds(deps)
+    expect(first).toMatch(/^evt_[a-f0-9]{64}$/)
+    expect(second).toMatch(/^evt_[a-f0-9]{64}$/)
+    expect(second).not.toBe(first)
+  })
+
+  it.each([
+    ['no event_id', (({ event_id: _eventId, ...rest }) => rest)(alert)],
+    ['an empty event_id', { ...alert, event_id: '' }],
+    ['a null event_id', { ...alert, event_id: null }]
+  ])(
+    'drops an alert with %s, logging its shape only, and tells ANS not to retry',
+    async (_case, payload) => {
+      const deps = dependencies()
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const result = await forwardAnsWebhook(request(payload), subscription.id, deps)
+      const logged = log.mock.calls.map(([line]) => String(line)).join('\n')
+      log.mockRestore()
+      expect(result).toEqual({ outcome: 'missing_event_id' })
+      expect(callbackStatus(result)).toBe(204)
+      expect(deps.webhookFetch).not.toHaveBeenCalled()
+      expect(logged).toContain('mcp_events_alert_dropped')
+      expect(logged).toContain('"text":"string"')
+      expect(logged).not.toContain('Untrusted')
+      expect(logged).not.toContain(accountId)
+    }
+  )
 
   it('rejects notifications that do not match the issue payload contract', async () => {
     const deps = dependencies()
-    expect(
-      (
-        await forwardAnsWebhook(
-          request({ ...alert, data: { unrelated: true } }),
-          subscription.id,
-          deps
-        )
-      ).status
-    ).toBe(400)
+    const result = await forwardAnsWebhook(
+      request({ ...alert, data: { unrelated: true } }),
+      subscription.id,
+      deps
+    )
+    expect(result).toEqual({ outcome: 'invalid_payload' })
+    expect(callbackStatus(result)).toBe(400)
     expect(deps.webhookFetch).not.toHaveBeenCalled()
+  })
+
+  it("acknowledges ANS's destination check message without forwarding it", async () => {
+    const deps = dependencies()
+    expect(
+      await forwardAnsWebhook(request(destinationCheck, 'wrong'), subscription.id, deps)
+    ).toEqual({ outcome: 'unauthorized' })
+    const result = await forwardAnsWebhook(request(destinationCheck), subscription.id, deps)
+    expect(result).toEqual({ outcome: 'destination_check' })
+    expect(callbackStatus(result)).toBe(204)
+    expect(deps.webhookFetch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['policy_id without alert_type', { policy_id: 'policy-1' }],
+    ['alert_type without policy_id', { alert_type: alert.alert_type }],
+    ['an event_id', { event_id: 'evt-1' }],
+    ['an account_id', { account_id: accountId }],
+    ['another severity', { severity: 'CRITICAL' }]
+  ])('rejects a check-shaped body with %s as an invalid alert', async (_case, extra) => {
+    const deps = dependencies()
+    const result = await forwardAnsWebhook(
+      request({ ...destinationCheck, ...extra }),
+      subscription.id,
+      deps
+    )
+    expect(result).toEqual({ outcome: 'invalid_payload' })
+    expect(callbackStatus(result)).toBe(400)
+    expect(deps.webhookFetch).not.toHaveBeenCalled()
+  })
+
+  it('rejects an alert missing policy_id or alert_type', async () => {
+    const deps = dependencies()
+    const { policy_id: _policy, ...withoutPolicy } = alert
+    const { alert_type: _type, ...withoutType } = alert
+    for (const invalid of [withoutPolicy, withoutType]) {
+      const result = await forwardAnsWebhook(request(invalid), subscription.id, deps)
+      expect(result).toEqual({ outcome: 'invalid_payload' })
+      expect(callbackStatus(result)).toBe(400)
+    }
+    expect(deps.webhookFetch).not.toHaveBeenCalled()
+  })
+
+  it('rejects a body that is not JSON and a notification with an invalid timestamp', async () => {
+    const deps = dependencies()
+    const notJson = new Request('https://mcp.example/events/ans/sub_test', {
+      method: 'POST',
+      headers: { 'cf-webhook-auth': subscription.ingressSecret },
+      body: 'not json'
+    })
+    expect(await forwardAnsWebhook(notJson, subscription.id, deps)).toEqual({
+      outcome: 'invalid_payload'
+    })
+    expect(
+      await forwardAnsWebhook(request({ ...alert, ts: 1e300 }), subscription.id, deps)
+    ).toEqual({ outcome: 'invalid_payload' })
+    expect(deps.webhookFetch).not.toHaveBeenCalled()
+  })
+
+  it('refuses anything but POST', async () => {
+    const deps = dependencies()
+    const get = new Request('https://mcp.example/events/ans/sub_test')
+    expect(await forwardAnsWebhook(get, subscription.id, deps)).toEqual({
+      outcome: 'method_not_allowed'
+    })
   })
 
   it('does not send expired subscriptions', async () => {
     const deps = dependencies()
     deps.loadSubscription = vi.fn(async () => ({ ...subscription, expiresAt: 99_000 }))
-    expect((await forwardAnsWebhook(request(), subscription.id, deps)).status).toBe(204)
+    const result = await forwardAnsWebhook(request(), subscription.id, deps)
+    expect(result).toEqual({ outcome: 'expired' })
+    expect(callbackStatus(result)).toBe(204)
     expect(deps.webhookFetch).not.toHaveBeenCalled()
   })
 
   it('drops a delivery the receiver answers with 410, without retrying', async () => {
     const gone = dependencies(410)
-    expect((await forwardAnsWebhook(request(), subscription.id, gone)).status).toBe(204)
+    expect(await forwardAnsWebhook(request(), subscription.id, gone)).toMatchObject({
+      outcome: 'dropped',
+      subscriberStatus: 410
+    })
     expect(gone.webhookFetch).toHaveBeenCalledOnce()
   })
 
-  it('returns a retryable status for network failures', async () => {
+  it.each([
+    [new DOMException('timed out', 'TimeoutError'), 'timeout'],
+    [new TypeError('Network connection lost'), 'connection_refused'],
+    [new TypeError('TLS handshake failed'), 'tls_error'],
+    [new Error('not a network failure'), 'other'],
+    [new RangeError('certificate'), 'other']
+  ] as const)('names why the subscriber could not be reached: %s', async (thrown, detail) => {
     const deps = dependencies()
     deps.webhookFetch = vi.fn(async () => {
-      throw new Error('timeout')
+      throw thrown
     }) as unknown as typeof fetch
-    expect((await forwardAnsWebhook(request(), subscription.id, deps)).status).toBe(503)
+    const result = await forwardAnsWebhook(request(), subscription.id, deps)
+    expect(result).toMatchObject({ outcome: 'unreachable', detail, latencyMs: expect.any(Number) })
+    expect(callbackStatus(result)).toBe(503)
     expect(deps.webhookFetch).toHaveBeenCalledOnce()
+  })
+
+  it('does not call an invalid callback URL a refused connection', async () => {
+    const deps = dependencies()
+    deps.loadSubscription = vi.fn(async () => ({
+      ...subscription,
+      callbackUrl: 'http://receiver.example.com/events'
+    }))
+    const result = await forwardAnsWebhook(request(), subscription.id, deps)
+    expect(result).toMatchObject({ outcome: 'unreachable', detail: 'other' })
+    expect(callbackStatus(result)).toBe(503)
+    expect(deps.webhookFetch).not.toHaveBeenCalled()
   })
 
   it('makes one delivery attempt and leaves retries to ANS', async () => {
     const deps = dependencies(503)
-    expect((await forwardAnsWebhook(request(), subscription.id, deps)).status).toBe(503)
+    const result = await forwardAnsWebhook(request(), subscription.id, deps)
+    expect(result).toMatchObject({ outcome: 'subscriber_error', subscriberStatus: 503 })
     expect(deps.webhookFetch).toHaveBeenCalledOnce()
   })
 
@@ -389,7 +668,9 @@ describe('ANS synchronous delivery bridge', () => {
       ...alert,
       data: { issue: { ...alert.data.issue, title: 'x'.repeat(MAX_EVENT_BYTES) } }
     }
-    expect((await forwardAnsWebhook(request(oversized), subscription.id, deps)).status).toBe(413)
+    const result = await forwardAnsWebhook(request(oversized), subscription.id, deps)
+    expect(result).toEqual({ outcome: 'too_large' })
+    expect(callbackStatus(result)).toBe(413)
     expect(deps.webhookFetch).not.toHaveBeenCalled()
   })
 })

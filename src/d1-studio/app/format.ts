@@ -79,6 +79,16 @@ export function columnType(rows: ReadonlyArray<ReadonlyArray<D1Cell>>, column: n
 }
 
 /**
+ * The inline table's column that gives way to an ellipsis: the first text column (a name, a title), never a
+ * number. -1 when there is none, and the table ends in an empty column that takes the rest of the width instead.
+ */
+export function flexColumn(columns: number, rows: ReadonlyArray<ReadonlyArray<D1Cell>>): number {
+  return Array.from({ length: columns }, (_, i) => i).findIndex(
+    (i) => columnType(rows, i) === 'TEXT'
+  )
+}
+
+/**
  * How many of a result's columns the inline table shows in `width` px: from
  * the left, at most `max`, while they fit beside the gutter. A column is as
  * wide as its name or its widest value (in mono characters of `ch` px, as
@@ -127,6 +137,15 @@ export function arrivalRows(rows: number, folded: number): 'all' | 'peek' | 'fol
     return 'all'
   }
   return rows > 0 && folded > 0 && folded < SHORT_CARD_PX ? 'peek' : 'folded'
+}
+
+/**
+ * Whether folding the inline card shows its first rows instead (C-01): in a host whose frame is never shorter than
+ * `leastFrame` px (ChatGPT's 200), when the card folded to `folded` px would leave a blank band under its SQL, and
+ * the open page of `page` rows has enough to leave some behind "Show … more rows". Elsewhere a card folds to its SQL.
+ */
+export function foldsToPeek(folded: number, leastFrame: number, page: number): boolean {
+  return leastFrame > 0 && folded > 0 && folded < Math.max(leastFrame, SHORT_CARD_PX) && page >= 3
 }
 
 /** The card opened on its first rows only, to clear SHORT_CARD_PX: how many, for which read, measured yet. */

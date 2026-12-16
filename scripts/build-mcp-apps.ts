@@ -18,7 +18,7 @@ import path from 'node:path'
  * Each App builds twice. The first build finds the JavaScript the view really
  * ships; Tailwind then scans only that, plus the App's own sources, so the
  * stylesheet holds the classes the view can render and not every Kumo
- * component's (175 KB of CSS became 69 KB for the Workers usage alert).
+ * component's (175 KB of CSS became 69 KB for one App).
  */
 const check = process.argv.includes('--check')
 const only = process.argv.slice(2).filter((arg) => !arg.startsWith('--'))

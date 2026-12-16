@@ -18,6 +18,16 @@ export interface ClientBehavior {
    *   an HTTP `403` fails their tool call (openai/codex#20518).
    */
   readonly scopeChallenge: 'http' | 'tool'
+  /**
+   * Which JSON-RPC error codes MCP Events failures carry.
+   *
+   * - `spec`: the Events extension's (`io.modelcontextprotocol/events`):
+   *   NotFound `-32023`, Forbidden `-32024`, CallbackEndpointError `-32027`.
+   * - `draft`: the earlier `experimental-ext-triggers-events` draft's, `-32011`,
+   *   `-32012` and `-32015`, which ChatGPT implements
+   *   (https://developers.openai.com/plugins/build/mcp-events).
+   */
+  readonly eventErrorCodes: 'spec' | 'draft'
 }
 
 /** What the server knows about a connection's client. */
@@ -44,7 +54,7 @@ interface KnownClient {
 }
 
 /** Behavior for every client that isn't listed in {@link KNOWN_CLIENTS}. */
-export const SPEC_BEHAVIOR: ClientBehavior = { scopeChallenge: 'http' }
+export const SPEC_BEHAVIOR: ClientBehavior = { scopeChallenge: 'http', eventErrorCodes: 'spec' }
 
 const KNOWN_CLIENTS: ReadonlyArray<KnownClient> = [
   {
@@ -74,7 +84,7 @@ const KNOWN_CLIENTS: ReadonlyArray<KnownClient> = [
       hash: ''
     }),
     redirectUriHosts: ['chatgpt.com'],
-    behavior: { scopeChallenge: 'tool' }
+    behavior: { scopeChallenge: 'tool', eventErrorCodes: 'draft' }
   }
 ]
 

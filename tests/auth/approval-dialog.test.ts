@@ -395,6 +395,55 @@ describe('OAuth approval dialog templates', () => {
     expect(visibleText(body)).not.toContain('This client asked for')
     expect(body).toContain('const INITIAL_TEMPLATE = "read-only";')
   })
+
+  describe('with preselectable scopes', () => {
+    const readOnly = { ...templates, preselectableScopes: SCOPE_TEMPLATES['read-only'].scopes }
+
+    it('preselects a request within them', async () => {
+      const body = await render({
+        ...readOnly,
+        initialScopes: [...SCOPE_TEMPLATES['read-only'].scopes, ...REQUIRED_SCOPES]
+      })
+
+      expect(body).toContain('const PRESELECT = true;')
+      expect(body).not.toContain('id="chooseAccess"')
+    })
+
+    it('preselects nothing when a request matching Full access goes beyond them', async () => {
+      // An unverified client asking for every scope must not get Full access from one click.
+      const body = await render({
+        ...readOnly,
+        initialScopes: [...SCOPE_TEMPLATES['full-access'].scopes]
+      })
+
+      expect(body).toContain('const INITIAL_TEMPLATE = "full-access";')
+      expect(body).toContain('const PRESELECT = false;')
+      expect(visibleText(body)).toContain(
+        'This client asked for access that can change your account, so nothing is selected for you.'
+      )
+    })
+
+    it('preselects nothing, but lists the request, when write scopes match no template', async () => {
+      const body = await render({
+        ...readOnly,
+        initialScopes: ['zone.write', 'dns.read', ...REQUIRED_SCOPES]
+      })
+
+      expect(body).toContain('const INITIAL_TEMPLATE = "__requested__";')
+      expect(body).toContain('const PRESELECT = false;')
+      expect(visibleText(body)).toContain('This client asked for:')
+      expect(visibleText(body)).toContain('Zone Write')
+    })
+  })
+
+  it('preselects any request when no preselectable scopes are given', async () => {
+    const body = await render({
+      ...templates,
+      initialScopes: [...SCOPE_TEMPLATES['full-access'].scopes]
+    })
+
+    expect(body).toContain('const PRESELECT = true;')
+  })
 })
 
 describe('OAuth approval dialog Advanced section', () => {

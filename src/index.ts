@@ -5,6 +5,7 @@ import { createAuthHandlers, handleTokenExchangeCallback } from './auth/oauth-ha
 import { ALL_SCOPES, REQUIRED_SCOPES } from './auth/scopes'
 import { resolveExternalToken } from './auth/api-token-mode'
 import { logRefusedRegistration } from './auth/registration-log'
+import { isBrowserDocumentNavigation, mcpDocsRedirectResponse } from './browser-redirect'
 import {
   MCP_ROUTE,
   handleMcpPreflight,
@@ -12,6 +13,8 @@ import {
   rejectInvalidMcpRequest
 } from './mcp-handler'
 import { syncSkills } from './skills/sync'
+import { handleUsageEvents } from './mcp-apps/usage-events'
+import { USAGE_EVENTS_PATH } from './mcp-apps/app-shell/usage-event-fields'
 
 const OPENAI_APPS_CHALLENGE_PATH = '/.well-known/openai-apps-challenge'
 const OPENAI_APPS_CHALLENGE_TOKEN = 'dQ0VUqjILNASTqFl73Rc8kt2ttMpEMmpqEZWsRhlpfc'
@@ -67,6 +70,9 @@ export default {
     if (url.pathname.startsWith('/events/ans/')) {
       return handleAnsCallback(request, env)
     }
+    if (url.pathname === USAGE_EVENTS_PATH) {
+      return handleUsageEvents(request, env, ctx)
+    }
     if (url.pathname === OPENAI_APPS_CHALLENGE_PATH) {
       return new Response(OPENAI_APPS_CHALLENGE_TOKEN, {
         headers: { 'Content-Type': 'text/plain; charset=utf-8' }
@@ -78,6 +84,10 @@ export default {
       })
     }
 
+    if (url.pathname === '/' && isBrowserDocumentNavigation(request)) {
+      return mcpDocsRedirectResponse()
+    }
+
     const isMcpRoute = url.pathname === MCP_ROUTE
     if (url.pathname.startsWith(MCP_ROUTE) && !isMcpRoute) {
       return new Response('Not Found', { status: 404 })
@@ -85,12 +95,15 @@ export default {
     if (isMcpRoute) {
       // Validate Host and browser Origin before authentication so an invalid
       // request cannot spend a bearer token on Cloudflare API identity probes.
-      const rejected = rejectInvalidMcpRequest(request)
+      const rejected = rejectInvalidMcpRequest(request, env.MCP_RESOURCE)
       if (rejected) {
         return rejected
       }
       if (request.method === 'OPTIONS') {
         return handleMcpPreflight(request)
+      }
+      if (isBrowserDocumentNavigation(request)) {
+        return mcpDocsRedirectResponse()
       }
     }
 

@@ -76,6 +76,13 @@ const templateScopeNames = scopeNames.filter((scope) => !(scope in INTERNAL_OAUT
  * up-front baseline of its own; the consent page picks the scopes.
  */
 export const ALL_SCOPES: ReadonlyArray<ScopeName> = scopeNames
+/**
+ * Every read scope, the internal billing ones included, plus the required bootstrap scopes: the
+ * most a client's request may preselect on the consent page. A billing:read step-up is a read.
+ */
+export const READ_SCOPES: ReadonlyArray<ScopeName> = Array.from(
+  new Set<ScopeName>([...REQUIRED_SCOPES, ...scopeNames.filter(isReadOnlyScope)])
+)
 const readOnlyScopes = Array.from(
   new Set<ScopeName>([...REQUIRED_SCOPES, ...templateScopeNames.filter(isReadOnlyScope)])
 )

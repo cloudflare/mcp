@@ -5,6 +5,7 @@ import type { AuthProps } from './auth/types'
 import { SERVER_INFO } from './constants'
 import { ERROR_KIND_HEADER } from './api-refusals'
 import { findOperation } from './api-permissions'
+import { pathPrefixes, pathSegments, trimTrailingSlashes } from './api-path-template'
 import { getPermissionPaths } from './isolate-cache'
 import type { PermissionPaths } from './isolate-cache'
 import { NOT_SENT_HEADER } from './rate-limit'
@@ -17,19 +18,9 @@ export const API_REQUEST_SCHEMA_VERSION = 1
 
 export const UNMATCHED_TEMPLATE = '(unmatched)'
 
+/** What `recordApiRequest` needs of the `API_REQUESTS` Pipelines binding. */
 export interface ApiRequestSink {
   send(records: Array<ApiRequestRow>): Promise<void>
-}
-
-declare global {
-  namespace Cloudflare {
-    interface Env {
-      API_REQUESTS?: ApiRequestSink
-    }
-  }
-  interface Env {
-    API_REQUESTS?: ApiRequestSink
-  }
 }
 
 /** Plain data: it travels in GlobalOutbound props. */
@@ -172,9 +163,8 @@ function slashedTemplateOf(
   method: string,
   path: string
 ): string | undefined {
-  const segments = path.split('/')
-  for (let length = segments.length - 1; length >= 2; length--) {
-    const template = findOperation(paths, method, segments.slice(0, length).join('/'))?.template
+  for (const prefix of pathPrefixes(pathSegments(path)).slice(1)) {
+    const template = findOperation(paths, method, prefix)?.template
     if (template && SLASHED_PARAMS.has(template.split('/').at(-1) ?? '')) {
       return template
     }
@@ -184,7 +174,7 @@ function slashedTemplateOf(
 
 function templateOf(method: string, apiPath: string): string | undefined {
   const paths = getPermissionPaths()
-  const path = apiPath.replace(/\/+$/, '')
+  const path = trimTrailingSlashes(apiPath)
   return (
     findOperation(paths, method, path)?.template ??
     (path === GRAPHQL_TEMPLATE ? GRAPHQL_TEMPLATE : slashedTemplateOf(paths, method, path))
@@ -230,12 +220,9 @@ export function apiRequestRow(
 
 export function recordApiRequest(
   ctx: { waitUntil(promise: Promise<unknown>): void },
-  sink: ApiRequestSink | undefined,
+  sink: ApiRequestSink,
   buildRow: () => ApiRequestRow
 ): void {
-  if (!sink) {
-    return
-  }
   let row: ApiRequestRow
   try {
     row = buildRow()

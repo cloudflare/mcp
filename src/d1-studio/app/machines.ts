@@ -182,6 +182,27 @@ export type Run =
   | { readonly status: 'sent'; readonly sql: string }
   | { readonly status: 'failed'; readonly error: string }
 
+/**
+ * What the folded card says under its query about the last Run once the editor is closed (Cancel after a failed
+ * Run, a write sent to the chat), in the reason line's form with its icon (C-03); `undefined` for nothing to say.
+ */
+export function foldedRunLine(
+  run: Run
+): { readonly tone: 'danger' | 'note' | 'quiet'; readonly text: string } | undefined {
+  switch (run.status) {
+    case 'failed':
+      return { tone: 'danger', text: run.error }
+    case 'sent':
+      return { tone: 'note', text: 'Sent to the chat. The agent runs it once you approve.' }
+    case 'running':
+      return { tone: 'quiet', text: 'Running…' }
+    case 'sending':
+      return { tone: 'quiet', text: 'Sending to the chat…' }
+    default:
+      return undefined
+  }
+}
+
 export interface CardState {
   /** The agent's query; immutable. */
   readonly query: D1Query
@@ -230,6 +251,8 @@ export type CardEvent =
   /** Back from fullscreen: the SQL folds; the rows as they were, the draft and anything in flight stay. */
   | { readonly type: 'fold' }
   | { readonly type: 'pane.toggle' }
+  /** Open the editor if it is folded; opening it again changes nothing. */
+  | { readonly type: 'pane.open' }
   | { readonly type: 'draft.change'; readonly draft: string }
   /** Run the draft if it's a read, or hand it to the chat if it writes. */
   | { readonly type: 'submit' }
@@ -548,6 +571,8 @@ export function cardReducer(state: CardState, event: CardEvent): CardState {
       return state.pane === 'short' ? state : { ...state, pane: 'short' }
     case 'pane.toggle':
       return { ...state, pane: state.pane === 'short' ? 'full' : 'short' }
+    case 'pane.open':
+      return state.pane === 'full' ? state : { ...state, pane: 'full' }
     case 'draft.change':
       if (!state.editable || state.pane !== 'full') {
         return state

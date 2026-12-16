@@ -50,6 +50,21 @@ function context(connection: Connection = DIRECT_CONNECTION): AppContext {
   return { props, connection, scopeChallenge: new ScopeChallenge(undefined) }
 }
 
+/** A refusal as most products send it. */
+const REFUSED = () =>
+  HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+    status: 403
+  })
+
+/** Records the scope a refused read steps up to. */
+class RecordingChallenge extends ScopeChallenge {
+  readonly required: Array<string> = []
+  override require(scope: string): string {
+    this.required.push(scope)
+    return `Bearer error="insufficient_scope", scope="${scope}"`
+  }
+}
+
 const FixtureInput = z.strictObject({ prefix: z.string().optional() })
 const FixtureOutput = z.strictObject({ kind: z.literal('fixture'), names: z.array(z.string()) })
 
@@ -121,7 +136,9 @@ describe('defineMcpApp', () => {
         uri: 'ui://cloudflare/fixture.html',
         mimeType: MCP_APP_MIME,
         text: '<p>fixture</p>',
-        _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] } } }
+        _meta: {
+          ui: { csp: { connectDomains: [], resourceDomains: [] } }
+        }
       }
     })
   })
@@ -150,7 +167,10 @@ describe('defineMcpApp', () => {
       resource: { ...fixtureDefinition.resource, prefersBorder: true }
     })
     expect(framed.resource.content._meta).toEqual({
-      ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true }
+      ui: {
+        csp: { connectDomains: [], resourceDomains: [] },
+        prefersBorder: true
+      }
     })
     expect(fixture.resource.content._meta?.ui).not.toHaveProperty('prefersBorder')
   })
@@ -244,6 +264,78 @@ describe('defineMcpApp', () => {
     // A host without the view has only the text, so it gets the whole result.
     const text = await app.call({}, context(), ctx)
     expect(text.content).toEqual([{ type: 'text', text: '{"kind":"fixture","names":["api-mcp"]}' }])
+  })
+})
+
+describe('usage events on App results', () => {
+  const ctx = { mcpReq: { signal: new AbortController().signal } } as never
+  beforeEach(() => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () =>
+        HttpResponse.json(cfSuccess([{ id: 'api-mcp' }]))
+      )
+    )
+  })
+  afterEach(() => {
+    delete (env as unknown as Record<string, unknown>).SPARROW_SOURCE_KEY
+  })
+
+  it('turns them on for a view, only when Sparrow has a key', async () => {
+    expect((await fixture.call({}, { ...context(), view: true }, ctx))._meta).toBeUndefined()
+    Object.assign(env, { SPARROW_SOURCE_KEY: 'test-source-key' })
+    const viewed = await fixture.call({}, { ...context(), view: true }, ctx)
+    expect(viewed._meta).toEqual({
+      'cloudflare/appEvents': { url: 'https://mcp.cloudflare.com/apps/events', app: 'fixture_app' }
+    })
+    // A client without the view has no card to record anything in.
+    expect((await fixture.call({}, context(), ctx))._meta).toBeUndefined()
+  })
+
+  it('serves the HTML exactly as built without a key, and with the tag first in <head> with one', () => {
+    const text = (app: { resource: { content: object } }) =>
+      'text' in app.resource.content ? app.resource.content.text : undefined
+    expect(text(fixture)).toBe('<p>fixture</p>')
+    const app = defineMcpApp({
+      ...fixtureDefinition,
+      resource: {
+        ...fixtureDefinition.resource,
+        html: '<html><head><title>x</title></head></html>'
+      }
+    })
+    expect(text(app)).toBe('<html><head><title>x</title></head></html>')
+    Object.assign(env, { SPARROW_SOURCE_KEY: 'test-source-key' })
+    const html = String(text(app))
+    const tags = html.match(/<meta name="cloudflare-app-events" content="([^"]*)" \/>/g) ?? []
+    expect(tags).toHaveLength(1)
+    expect(html.startsWith('<html><head><meta name="cloudflare-app-events"')).toBe(true)
+    const content = /content="([^"]*)"/.exec(tags[0]!)![1]!.replaceAll('&quot;', '"')
+    expect(JSON.parse(content)).toEqual({
+      url: 'https://mcp.cloudflare.com/apps/events',
+      app: 'fixture_app',
+      rate: 1
+    })
+  })
+
+  it('declares a connection to this Worker only when usage events are on', () => {
+    const connect = () =>
+      (fixture.resource.content._meta?.ui as { csp: { connectDomains: string[] } }).csp
+        .connectDomains
+    expect(connect()).toEqual([])
+    Object.assign(env, { SPARROW_SOURCE_KEY: 'test-source-key' })
+    expect(connect()).toEqual(['https://mcp.cloudflare.com'])
+  })
+
+  it("keeps the App's own _meta next to them", async () => {
+    Object.assign(env, { SPARROW_SOURCE_KEY: 'test-source-key' })
+    const app = defineMcpApp({
+      ...fixtureDefinition,
+      run: async () => ({ ok: false, text: 'refused', meta: { 'mcp/www_authenticate': ['x'] } })
+    })
+    const result = await app.call({}, { ...context(), view: true }, ctx)
+    expect(result._meta).toEqual({
+      'mcp/www_authenticate': ['x'],
+      'cloudflare/appEvents': { url: 'https://mcp.cloudflare.com/apps/events', app: 'fixture_app' }
+    })
   })
 })
 
@@ -533,24 +625,29 @@ describe('apiReader', () => {
     expect(text).toContain('workers-scripts.read')
   })
 
+  it('leaves the response body out of an error, keeping the explanation, when asked', async () => {
+    server.use(
+      http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/workers/scripts`, () =>
+        HttpResponse.json(cfError([{ code: 10000, message: 'secret-error-body' }]), {
+          status: 403
+        })
+      )
+    )
+    const error = await apiReader(context({ kind: 'oauth', scopes: [] }), signal, 'test', {
+      withoutErrorBody: true
+    })
+      .get(`/accounts/${ACCOUNT_ID}/workers/scripts`, z.unknown())
+      .catch((e: unknown) => e)
+    const text = (error as ApiReadError).text
+    expect(text).toMatch(/^Cloudflare API error: GET \S+ returned HTTP 403\.\n\n/)
+    expect(text).toContain('workers-scripts.read')
+    expect(text).not.toContain('secret-error-body')
+  })
+
   describe('applies the spec corrections every tool surface uses', () => {
     const ZONE_ID = '0123456789abcdef0123456789abcdef'
     const POLICIES = `/accounts/${ACCOUNT_ID}/billing/spend-policies`
     const WAF = `/zones/${ZONE_ID}/rulesets/phases/http_request_firewall_custom/entrypoint`
-    const REFUSED = () =>
-      HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
-        status: 403
-      })
-
-    /** Records the scope a refused read steps up to. */
-    class RecordingChallenge extends ScopeChallenge {
-      readonly required: Array<string> = []
-      override require(scope: string): string {
-        this.required.push(scope)
-        return `Bearer error="insufficient_scope", scope="${scope}"`
-      }
-    }
-
     function oauthContext(scopes: Array<string>, challenge: ScopeChallenge): AppContext {
       return { props, connection: { kind: 'oauth', scopes }, scopeChallenge: challenge }
     }
@@ -687,6 +784,28 @@ describe('apiReader', () => {
       }
     )
 
+    it('leaves the body out of an error with withoutErrorBody, keeping the wait', async () => {
+      // sandmich's review: postRead ignored the reader's withoutErrorBody.
+      server.use(
+        http.post(`${API_BASE}${path}`, () =>
+          HttpResponse.json(cfError([{ code: 1, message: 'secret-error-body' }]), {
+            status: 429,
+            headers: { 'retry-after': '30' }
+          })
+        )
+      )
+      const reader = apiReader(
+        { ...context(), readPosts: [{ template: RAW, answers: [400] }] },
+        signal,
+        'test',
+        { withoutErrorBody: true }
+      )
+      const error = await reader.postRead(path, { sql: 'SELECT 1' }).catch((e: unknown) => e)
+      const text = (error as ApiReadError).text
+      expect(text).toContain('asks to wait 30 seconds')
+      expect(text).not.toContain('secret-error-body')
+    })
+
     it('throws a 400 the App did not declare', async () => {
       server.use(
         http.post(`${API_BASE}${path}`, () =>
@@ -695,6 +814,86 @@ describe('apiReader', () => {
       )
       const reader = apiReader({ ...context(), readPosts: [{ template: RAW }] }, signal, 'test')
       await expect(reader.postRead(path, { sql: 'SELECT 1' })).rejects.toBeInstanceOf(ApiReadError)
+    })
+
+    describe('a refused read in an account the session was not given', () => {
+      const OTHER = '9f0e2d1c4b3a29180716253443526170'
+      // The session's account, by name, appears only in the list of accounts it was given.
+      const { account } = props as Extract<AuthProps, { type: 'account_token' }>
+      const sessionAccount = `${account.id} (${account.name})`
+
+      it('names the session’s account for a GET', async () => {
+        const otherPath = `/accounts/${OTHER}/workers/scripts`
+        server.use(http.get(`${API_BASE}${otherPath}`, REFUSED))
+        const error = await apiReader(context(), signal, 'test')
+          .get(otherPath, z.unknown())
+          .catch((e: unknown) => e)
+        expect(error).toBeInstanceOf(ApiReadError)
+        expect((error as ApiReadError).text).toContain(sessionAccount)
+      })
+
+      it('names the session’s account for a declared POST', async () => {
+        const otherPath = `/accounts/${OTHER}/d1/database/db-1/raw`
+        server.use(http.post(`${API_BASE}${otherPath}`, REFUSED))
+        const error = await apiReader(
+          { ...context(), readPosts: [{ template: RAW }] },
+          signal,
+          'test'
+        )
+          .postRead(otherPath, { sql: 'SELECT 1' })
+          .catch((e: unknown) => e)
+        expect(error).toBeInstanceOf(ApiReadError)
+        expect((error as ApiReadError).text).toContain(sessionAccount)
+      })
+
+      it('names no accounts for its own account', async () => {
+        server.use(http.post(`${API_BASE}${path}`, REFUSED))
+        const error = await apiReader(
+          { ...context(), readPosts: [{ template: RAW }] },
+          signal,
+          'test'
+        )
+          .postRead(path, { sql: 'SELECT 1' })
+          .catch((e: unknown) => e)
+        expect(error).toBeInstanceOf(ApiReadError)
+        expect((error as ApiReadError).text).not.toContain(sessionAccount)
+      })
+    })
+
+    describe('the scope a refused read steps up to', () => {
+      // As the pinned spec lists /raw: a read and a write scope, plus AI Search's.
+      const SPEC_LIST = ['D1 Metadata Read', 'AI Search Index Engine', 'D1 Read', 'D1 Write']
+
+      async function stepUpFor(readPost: ReadPost): Promise<Array<string>> {
+        const challenge = new RecordingChallenge(undefined)
+        const reader = apiReader(
+          {
+            props,
+            connection: { kind: 'oauth', scopes: [] },
+            scopeChallenge: challenge,
+            readPosts: [readPost]
+          },
+          signal,
+          'test'
+        )
+        await expect(reader.postRead(path, { sql: 'SELECT 1' })).rejects.toBeInstanceOf(
+          ApiReadError
+        )
+        return challenge.required
+      }
+
+      beforeEach(async () => {
+        await seedSpec({ [RAW]: { post: { 'x-api-token-group': SPEC_LIST } } })
+        server.use(http.post(`${API_BASE}${path}`, REFUSED))
+      })
+
+      it('asks for the read scope the App declared', async () => {
+        expect(await stepUpFor({ template: RAW, askFor: ['D1 Read'] })).toEqual(['d1.read'])
+      })
+
+      it('asks for a write scope without askFor, since a POST is read as a write', async () => {
+        expect(await stepUpFor({ template: RAW })).toEqual(['d1.write'])
+      })
     })
 
     it("gives an App's collector its own declared reads, and none by default", async () => {
@@ -833,6 +1032,26 @@ describe('apiReader', () => {
       .catch((e: unknown) => e)
     expect(error).toBeInstanceOf(ApiReadError)
     expect((error as ApiReadError).text).toContain('account-analytics.read')
+  })
+
+  it('leaves GraphQL messages out with withoutErrorBody, keeping the explanation', async () => {
+    // sandmich's review: graphql ignored the reader's withoutErrorBody.
+    server.use(
+      http.post(`${API_BASE}/graphql`, () =>
+        HttpResponse.json({
+          data: null,
+          errors: [{ message: 'authorization denied' }, { message: 'secret-error-body' }]
+        })
+      )
+    )
+    const error = await apiReader(context({ kind: 'oauth', scopes: [] }), signal, 'test', {
+      withoutErrorBody: true
+    })
+      .graphql('{ viewer { ok } }', {}, 'account', z.unknown())
+      .catch((e: unknown) => e)
+    const text = (error as ApiReadError).text
+    expect(text).toContain('account-analytics.read')
+    expect(text).not.toMatch(/secret-error-body|authorization denied/)
   })
 
   it('does not call a GraphQL quota error a refusal', async () => {

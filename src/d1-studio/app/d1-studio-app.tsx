@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -37,6 +38,8 @@ import {
   count,
   duration,
   fitColumns,
+  flexColumn,
+  foldsToPeek,
   nextPeek,
   noRowsLine
 } from './format'
@@ -58,12 +61,15 @@ import {
   keptOutcome,
   moved,
   shownOutcome,
-  shownSql
+  shownSql,
+  foldedRunLine
 } from './machines'
 import type { CardEvent, CardKind, CardState, Sort } from './machines'
 import {
   canReadMore,
+  askFullscreenOnce,
   hostAbilities,
+  withoutFullscreen,
   readRows,
   readSlice,
   runViewRead,
@@ -76,6 +82,8 @@ import { highlightSql } from './sql'
 import { hasIdentifier, replaceIdentifier } from '../statement'
 import { closest, fixOf, markOf, reasonOf, verdictOf } from './verdict'
 import { errorSentence } from './error-text'
+import { submitRuns, useD1Control } from './controls'
+import type { RecordD1Control } from './controls'
 import './d1-studio.css'
 
 /**
@@ -105,6 +113,8 @@ export interface Env {
    * display switch, which keeps Studio: the copy is a clipboard write the user clicked, still waiting on its rows.
    */
   readonly lifetime: AbortSignal
+  /** The host refused fullscreen: from now on the card has no ⛶ and edits in place (`withoutFullscreen`). */
+  readonly fullscreenRefused: () => void
 }
 
 /** The rows the open card shows without a peek: the first page of what is held. */
@@ -115,15 +125,17 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
   const display = useDisplayMode()
   const [lifetime] = useState(() => new AbortController())
   useEffect(() => () => lifetime.abort(), [lifetime])
+  const [refused, setRefused] = useState(false)
   const env = useMemo<Env>(
     () => ({
       database: result.database,
       tables: new Set(result.tables.map((t) => t.toLowerCase())),
-      host: hostAbilities(app),
+      host: refused ? withoutFullscreen(hostAbilities(app)) : hostAbilities(app),
       app,
-      lifetime: lifetime.signal
+      lifetime: lifetime.signal,
+      fullscreenRefused: () => setRefused(true)
     }),
-    [result, app, lifetime]
+    [result, app, lifetime, refused]
   )
   // The answer card's machine and the console's history live here, above the display switch: a run or a send in
   // flight, and the console's runs, outlive going fullscreen and back.
@@ -202,6 +214,32 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
       setPeek(undefined)
     }
   }, [peek, peekRows])
+  // In ChatGPT, whose frame is never under 200 px (--mcp-app-min-height), a card folded under 200 px had a blank
+  // band under its SQL (C-01): it folds to the first rows that clear 200 px instead, as a long result arrives.
+  // Its caret, or "Show … more rows", opens the whole first page again. One or two rows fold as before.
+  const cardDispatch = useCallback<Dispatch<CardEvent>>(
+    (event) => {
+      const state = answer[0]
+      if (event.type === 'rows.toggle' && state.rows === 'open' && display !== 'fullscreen') {
+        if (peekRows !== undefined) {
+          setPeek(undefined)
+          return
+        }
+        const section = sectionRef.current
+        const rowsEl = section?.querySelector('.dq-rows')
+        const folded = cardHeight(section) - (rowsEl?.getBoundingClientRect().height ?? 0)
+        const leastFrame = Number.parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue('--mcp-app-min-height')
+        )
+        if (section && foldsToPeek(folded, leastFrame, peekable(state))) {
+          setPeek({ shown: state.shown, rows: 1, settled: false })
+          return
+        }
+      }
+      dispatchAnswer(event)
+    },
+    [answer, display, peekRows, dispatchAnswer]
+  )
   // Back from fullscreen: the card as it was inline, its SQL folded (its draft kept), focus on the ⛶.
   const was = useRef(display)
   useEffect(() => {
@@ -235,7 +273,7 @@ function Studio({ result, app }: { result: D1StudioResult; app: App }) {
         >
           <Card
             state={answer[0]}
-            dispatch={answer[1]}
+            dispatch={cardDispatch}
             env={env}
             peek={peekRows}
             onMore={() => setPeek(undefined)}
@@ -469,7 +507,7 @@ function rerunContext(state: CardState): string {
   if (o.status === 'failed') {
     return `${head}\nD1 refused it: ${o.error}`
   }
-  return `${head}\nIt returned ${o.rowCount} rows (columns: ${o.columns.join(', ')}). First ${Math.min(o.rows.length, MODEL_ROWS)}: ${JSON.stringify(o.rows.slice(0, MODEL_ROWS))}`
+  return `${head}\nIt returned ${o.rowCount} ${o.rowCount === 1 ? 'row' : 'rows'} (columns: ${o.columns.join(', ')}). First ${Math.min(o.rows.length, MODEL_ROWS)}: ${JSON.stringify(o.rows.slice(0, MODEL_ROWS))}`
 }
 
 /** Reads what paging or a D1 sort asked for, `MAX_ROWS` at a time. Keyed on the read's id, like a run. */
@@ -534,9 +572,16 @@ const showLabel = (total: number) =>
 /** The most columns the inline table shows; the rest are fullscreen's (and every copy's). */
 const FIT_COLUMNS = 5
 
-/** Open the host's fullscreen: the console, with paging, sorting, the earlier queries and the editor. */
-const openFullscreen = (env: Env) =>
-  void env.app.requestDisplayMode({ mode: 'fullscreen' }).catch(() => undefined)
+/**
+ * Open the host's fullscreen: the console, with paging, sorting, the earlier queries and the editor. A host that
+ * refuses it (`enterFullscreen`) is remembered, and `orElse` does in the card what the tap asked for, so a tap never
+ * does nothing. A tap while an earlier one still waits for the host is ignored.
+ */
+const openFullscreen = (env: Env, orElse?: () => void) =>
+  askFullscreenOnce(env.app, () => {
+    env.fullscreenRefused()
+    orElse?.()
+  })
 
 /**
  * The answer card, inline: the title line, the SQL on its tray, a state line
@@ -558,6 +603,7 @@ function Card({
   peek?: number
   onMore?: () => void
 }) {
+  const record = useD1Control()
   const outcome = shownOutcome(state)
   const kind = cardKind(state.query.purpose, outcome)
   const rowsId = useId()
@@ -574,13 +620,15 @@ function Card({
   // On Claude the SQL is edited in fullscreen (freeform text entry belongs to the chat or fullscreen there).
   const editElsewhere = state.editable && env.host.editInFullscreen
   const openEditor = (at: Focus) => {
+    record('edit')
+    const inPlace = () => {
+      setFocus(at)
+      dispatch({ type: 'pane.open' })
+    }
     if (editElsewhere) {
-      return openFullscreen(env)
+      return openFullscreen(env, inPlace)
     }
-    setFocus(at)
-    if (state.pane === 'short') {
-      dispatch({ type: 'pane.toggle' })
-    }
+    inPlace()
   }
 
   const ranAny = state.found.kind !== 'agent'
@@ -646,7 +694,10 @@ function Card({
                   open: rowsOpen,
                   controls: rowsId,
                   label: showLabel(total),
-                  onToggle: () => dispatch({ type: 'rows.toggle' })
+                  onToggle: () => {
+                    record('rows')
+                    dispatch({ type: 'rows.toggle' })
+                  }
                 }
               : undefined
           }
@@ -660,7 +711,15 @@ function Card({
           focus={focus}
           reasonId={reasonId}
           onFold={() => setFocus(undefined)}
-          onEdit={editElsewhere ? () => openFullscreen(env) : undefined}
+          onEdit={
+            editElsewhere
+              ? () =>
+                  openFullscreen(env, () => {
+                    setFocus(undefined)
+                    dispatch({ type: 'pane.open' })
+                  })
+              : undefined
+          }
         />
         {!editorOpen &&
           (offerFix && fix && fixSql && outcome.status === 'failed' ? (
@@ -668,12 +727,15 @@ function Card({
               outcome={outcome}
               fix={fix}
               busy={isBusy(state.run)}
-              onUse={() => dispatch({ type: 'run.sql', sql: fixSql })}
+              onUse={() => {
+                record('use_fix')
+                dispatch({ type: 'run.sql', sql: fixSql })
+              }}
             />
           ) : (
             <StateLine outcome={outcome} kind={kind} env={env} />
           ))}
-        {!editorOpen && <RunLine state={state} />}
+        {!editorOpen && <FoldedRunLine state={state} />}
         {rowsBlock && (
           <div className="dq-rows" id={rowsId} inert={!rowsOpen || undefined}>
             <div className="dq-rows-in">
@@ -694,6 +756,7 @@ function Card({
                   type="button"
                   className="dq-more"
                   onClick={(e) => {
+                    record('more_rows')
                     // The button leaves with the rows it showed: focus stays in the card, on its rows' toggle.
                     const toggle = e.currentTarget
                       .closest('.dq')
@@ -986,6 +1049,7 @@ function Band({
   readRest?: (offset: number, limit: number) => Promise<ReadonlyArray<ReadonlyArray<D1Cell>>>
   reasonId: string
 }) {
+  const record = useD1Control()
   const ranOk = state.found.kind !== 'agent' && state.found.kind !== 'failed'
   const words = foundWords(state.found)
   const changed = state.draft !== state.query.sql
@@ -1070,6 +1134,7 @@ function Band({
           <Ghost
             onClick={() => {
               if (back) {
+                record('revert')
                 dispatch({ type: 'revert' })
               }
               dispatch({ type: 'pane.toggle' })
@@ -1295,6 +1360,7 @@ function SqlPane({
   /** The SQL is edited elsewhere (Claude: fullscreen): the tray opens that, not the editor in place. */
   onEdit?: () => void
 }) {
+  const record = useD1Control()
   const squiggle = outcome.status === 'failed' ? outcome.token : undefined
   if (state.pane === 'short')
   // The folded query on the editor's own tray, so it reads as a field before anyone opens it. Nothing in the corner
@@ -1328,6 +1394,7 @@ function SqlPane({
           }
           onBlur={(e) => e.currentTarget.removeAttribute('data-focus')}
           onClick={() => {
+            record('edit')
             if (onEdit) {
               return onEdit()
             }
@@ -1560,6 +1627,7 @@ function Editor({
   /** What to select on opening: the name an error is about, the filter that emptied the result, or the caret at the end. */
   focus?: Focus
 }) {
+  const record = useD1Control()
   const ref = useRef<HTMLTextAreaElement>(null)
   // Opening the query is asking to edit it; opened from the corner's Edit, the culprit is selected.
   useEffect(() => {
@@ -1608,13 +1676,42 @@ function Editor({
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
             e.preventDefault()
-            submitKey(state, dispatch, e.currentTarget)
+            submitKey(state, dispatch, e.currentTarget, record)
           } else if (e.key === 'Escape' && !isEdited(state)) {
             dispatch({ type: 'pane.toggle' })
           }
         }}
       />
     </div>
+  )
+}
+
+/**
+ * The run's state under the folded query, once the editor is closed (Cancel after a failed Run, a write sent to the
+ * chat): the reason line's form, its icon and the SQL's inset, as D1's own state line beside it.
+ */
+function FoldedRunLine({ state }: { state: CardState }) {
+  const { run } = state
+  const shown = foldedRunLine(run)
+  if (!shown) {
+    return null
+  }
+  return (
+    <p
+      className="s5-line dq-runline-folded"
+      role={run.status === 'failed' ? 'alert' : 'status'}
+      data-tone={shown.tone}
+      data-status={run.status}
+    >
+      <span className="s5-ico">
+        {shown.tone === 'danger' ? (
+          <WarningCircleIcon size={13} weight="fill" aria-hidden="true" />
+        ) : (
+          <InfoIcon size={13} weight="bold" aria-hidden="true" />
+        )}
+      </span>
+      <span className="s5-text">{shown.text}</span>
+    </p>
   )
 }
 
@@ -1677,10 +1774,19 @@ export function copyIsPrimary(state: CardState): boolean {
 }
 
 /** ⌘↵ in an editor: what the primary button does (Copy SQL where it has taken Run's place). */
-export function submitKey(state: CardState, dispatch: Dispatch<CardEvent>, from: HTMLElement) {
+export function submitKey(
+  state: CardState,
+  dispatch: Dispatch<CardEvent>,
+  from: HTMLElement,
+  record: RecordD1Control
+) {
   if (copyIsPrimary(state)) {
+    record('copy_sql')
     copyDraft(state.draft, from)
   } else {
+    if (submitRuns(state)) {
+      record('run')
+    }
     dispatch({ type: 'submit' })
   }
 }
@@ -1708,6 +1814,7 @@ export function S5Lines({
   /** D1's error has a pane of its own (the console's result), so the line doesn't repeat it. */
   errorElsewhere?: boolean
 }) {
+  const record = useD1Control()
   const verdict = verdictOf(state.draft)
   const { run } = state
   const setDraft = (draft: string) => dispatch({ type: 'draft.change', draft })
@@ -1778,7 +1885,13 @@ export function S5Lines({
       <p className="s5-line s5-d1err" id={id} role="alert" data-tone="danger">
         <span className="s5-studio">Error: {outcome.error}</span>
         {name && token && hasIdentifier(state.draft, token) && (
-          <Ghost outline onClick={() => setDraft(replaceIdentifier(state.draft, token, name))}>
+          <Ghost
+            outline
+            onClick={() => {
+              record('use_fix')
+              setDraft(replaceIdentifier(state.draft, token, name))
+            }}
+          >
             Use {name.split('.').pop()}
           </Ghost>
         )}
@@ -1794,7 +1907,13 @@ export function S5Lines({
     warn,
     reasonOf(verdict),
     fix && (
-      <Ghost outline onClick={() => setDraft(fix.sql)}>
+      <Ghost
+        outline
+        onClick={() => {
+          record('use_fix')
+          setDraft(fix.sql)
+        }}
+      >
         {fix.label}
       </Ghost>
     )
@@ -1838,7 +1957,13 @@ export function RunButton({
   const verdict = verdictOf(state.draft)
   const busy = isBusy(state.run)
   const copied = useSyncExternalStore(subscribeEditorCopy, () => editorCopy)
-  const submit = () => dispatch({ type: 'submit' })
+  const record = useD1Control()
+  const submit = () => {
+    if (submitRuns(state)) {
+      record('run')
+    }
+    dispatch({ type: 'submit' })
+  }
   if (copyIsPrimary(state)) {
     return (
       <button
@@ -1846,7 +1971,10 @@ export function RunButton({
         className="dq-run"
         title="Copy the SQL to paste it to the agent (⌘↵)"
         data-face={copied}
-        onClick={(e) => copyDraft(state.draft, e.currentTarget)}
+        onClick={(e) => {
+          record('copy_sql')
+          copyDraft(state.draft, e.currentTarget)
+        }}
       >
         {copied === 'copied' ? (
           <CheckIcon size={13} weight="bold" aria-hidden="true" />
@@ -1987,6 +2115,7 @@ export function Trio({
   env?: Env
   disabled?: boolean
 }) {
+  const record = useD1Control()
   const [state, dispatch] = useReducer(copyReducer, { status: 'idle' })
   useEffect(() => {
     if (state.status === 'idle') {
@@ -2043,6 +2172,7 @@ export function Trio({
             if (disabled) {
               return
             }
+            record(`copy_${f}`)
             void copyRows({
               format: f,
               columns,
@@ -2076,6 +2206,7 @@ export function Trio({
 }
 
 export function CopySql({ sql, plain }: { sql: string; plain?: boolean }) {
+  const record = useD1Control()
   const [state, setState] = useState<'idle' | 'copied' | 'blocked'>('idle')
   useEffect(() => {
     if (state === 'idle') {
@@ -2090,11 +2221,12 @@ export function CopySql({ sql, plain }: { sql: string; plain?: boolean }) {
     <Ghost
       outline={!plain}
       icon={state === 'copied' ? <CheckIcon size={13} weight="bold" /> : <CopyIcon size={13} />}
-      onClick={(e) =>
+      onClick={(e) => {
+        record('copy_sql')
         void copyText(sql, 'Copied the SQL', e?.currentTarget).then(
           (ok) => ok !== undefined && setState(ok ? 'copied' : 'blocked')
         )
-      }
+      }}
     >
       <span aria-live="polite">{label}</span>
     </Ghost>
@@ -2124,6 +2256,7 @@ function CopyAll({
   /** Studio's lifetime: the copy stops reading when Studio unmounts. */
   signal: AbortSignal
 }) {
+  const record = useD1Control()
   type Face =
     | { readonly kind: 'idle' }
     | { readonly kind: 'busy'; readonly n: number }
@@ -2153,6 +2286,7 @@ function CopyAll({
         if (face.kind === 'busy') {
           return
         }
+        record(format === 'csv' ? 'copy_csv' : 'copy_json')
         if (want > rows.length) {
           setFace({ kind: 'busy', n: rows.length })
         }
@@ -2341,12 +2475,14 @@ export function Grid({
     [columns, widthRows]
   )
   const digits = count(total ?? offset + rows.length).length
-  // The inline table's column that gives way: the first text column (a name, a title), never a number.
   const fitting = !!fit
   const flex = useMemo(
-    () => (fitting ? columns.findIndex((_, i) => columnType(widthRows, i) === 'TEXT') : -1),
+    () => (fitting ? flexColumn(columns.length, widthRows) : -1),
     [columns, widthRows, fitting]
   )
+  // With no column to give way (the console, or only numbers inline) an empty last column takes the rest of the
+  // width, so the columns keep their own widths and a number stays under its name (C-05).
+  const spacer = flex === -1
   const [fitted, setFitted] = useState(() =>
     fit ? Math.min(fit.max, columns.length) : columns.length
   )
@@ -2498,6 +2634,7 @@ export function Grid({
                   </th>
                 )
               })}
+              {spacer && <th className="dq-spacer" aria-hidden="true" />}
             </tr>
           </thead>
           <tbody>
@@ -2526,6 +2663,7 @@ export function Grid({
                       </td>
                     )
                   )}
+                  {spacer && <td className="dq-spacer" aria-hidden="true" />}
                 </tr>
               )
             })}
@@ -2537,6 +2675,7 @@ export function Grid({
                   // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- See above.
                   <td key={c} />
                 ))}
+                {spacer && <td className="dq-spacer" />}
               </tr>
             )}
           </tbody>

@@ -2,7 +2,7 @@ import type { McpServer, Tool } from '@modelcontextprotocol/server'
 import { cloudflareTool } from '../forge-tools/cloudflare'
 import type { StaticResource } from '../skills/handlers'
 // App imports, one per line.
-import { usageAlertApp } from '../usage-alert/tool'
+import { workerDiagramApp } from '../worker-diagram/tool'
 import { d1StudioApp } from '../d1-studio/tool'
 import { APP_TOOL_CALL_REFUSED } from './define'
 import type { AppContext, AppToolArguments, AppToolCallCheck, McpApp, ReadPost } from './define'
@@ -10,7 +10,7 @@ import type { AppContext, AppToolArguments, AppToolCallCheck, McpApp, ReadPost }
 const apps: Array<McpApp> = []
 // Each App adds its import above and itself to this one push; nothing else in
 // the server changes. One push, since oxlint's prefer-single-call refuses two.
-apps.push(usageAlertApp, d1StudioApp)
+apps.push(workerDiagramApp, d1StudioApp)
 
 /** Every MCP App this Worker serves, in listing order. */
 export const MCP_APPS: ReadonlyArray<McpApp> = apps
@@ -42,8 +42,7 @@ export const MCP_APP_GENERATED_TOOLS: ReadonlyArray<Tool> = [
 /**
  * Why Code Mode refuses a call to an App-only generated tool, or `undefined`
  * when an App that writes with that tool serves these arguments. Several Apps
- * can share one tool (every notification-policy preset writes with
- * `alerting_policies_create`), so any of them is enough. Refused, the first
+ * can share one tool, so any of them is enough. Refused, the first
  * such App's reason is given, else {@link APP_TOOL_CALL_REFUSED}.
  *
  * @throws the first writer's error, such as an `ApiReadError` for a read it

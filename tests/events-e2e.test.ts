@@ -4,12 +4,25 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AUTOMATIONS, POLICIES, WEBHOOKS } from '../src/events/api'
 import { USER_AGENT } from '../src/constants'
-import { decryptState } from '../src/events/state'
-import { API_BASE, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
+import {
+  SWEEP_COOLDOWN_MS,
+  SWEEP_GRACE_MS,
+  MOST_REMOVED_PER_SWEEP,
+  managedName
+} from '../src/events/service'
+import { isolate } from '../src/lib/isolate'
+import { getPermissionPaths, setSpecArtifacts } from '../src/isolate-cache'
+import { findOperation } from '../src/api-permissions'
+import { EVENTS_METHOD_NEEDS } from '../src/events/step-up'
+import type { EventsMethod } from '../src/metrics'
+import { decryptState, encryptState } from '../src/events/state'
+import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
-import { modernMcpRequest } from './helpers/mcp'
+import { MCP_URL, modernMcpRequest } from './helpers/mcp'
+import { connectWithOAuth } from './helpers/oauth'
 import { clearSpec, seedSpec } from './helpers/spec'
 import { server } from './setup/msw'
+import genericCatalog from './fixtures/available-alerts-generic.json'
 
 const accountId = 'a'.repeat(32)
 const token = 'cfat_events-local-test-token'
@@ -18,6 +31,8 @@ const token = 'cfat_events-local-test-token'
  * principal, so this one names the same subscriptions, but it may only read.
  */
 const readOnlyToken = 'cfat_events-local-test-read-only-token'
+/** The Cloudflare token behind every connection `connectWithOAuth` makes. */
+const oauthUpstreamToken = 'upstream-access-token'
 const callbackUrl = 'https://receiver.example.com/events'
 const signingSecret = `whsec_${btoa('a'.repeat(32))}`
 const params = {
@@ -42,6 +57,7 @@ interface RpcResponse {
 }
 const resources = new Map<string, Map<string, Resource>>()
 const requests: Array<{ method: string; path: string }> = []
+const catalogDestinationTypes: Array<string | null> = []
 const deliveries: Array<{ body: string; headers: Headers }> = []
 let callbackStatus = 204
 let rejectVerification = false
@@ -50,6 +66,89 @@ let policyReadStatus = 200
 let verificationCount = 0
 let bootstrapCount = 0
 let validKeys = [signingSecret]
+
+const otherCallbackUrl = 'https://other-receiver.example.com/events'
+const alertType = 'workers_observability_real_time_issue'
+
+interface SeededSubscription {
+  id: string
+  policyId: string
+  webhookId: string
+  automationId: string
+}
+
+async function seedSubscription(
+  n: number,
+  options: {
+    principal?: string
+    expiresAt: number
+    description?: string
+    name?: string
+  }
+): Promise<SeededSubscription> {
+  const id = `sub_${n.toString(16).padStart(64, '0')}`
+  const name = options.name ?? managedName(id)
+  const seeded = {
+    id,
+    policyId: `policy-${n}`,
+    webhookId: `webhook-${n}`,
+    automationId: `automation-${n}`
+  }
+  const state = {
+    version: 2,
+    id,
+    principal: options.principal ?? `account:${accountId}`,
+    params: { name: params.name, arguments: params.arguments, delivery: { url: callbackUrl } },
+    signingSecretHash: '0'.repeat(64),
+    webhookId: seeded.webhookId,
+    expiresAt: options.expiresAt,
+    verifiedUntil: 0
+  }
+  records(POLICIES).set(seeded.policyId, {
+    id: seeded.policyId,
+    name,
+    description: options.description ?? (await encryptState(env, `policy:${id}`, state)),
+    enabled: true,
+    alert_type: alertType,
+    mechanisms: { webhooks: [{ id: seeded.webhookId }] }
+  })
+  records(WEBHOOKS).set(seeded.webhookId, { id: seeded.webhookId, name, url: 'x', secret: 'x' })
+  records(AUTOMATIONS).set(seeded.automationId, {
+    id: seeded.automationId,
+    name,
+    policyId: seeded.policyId,
+    enabled: true
+  })
+  return seeded
+}
+
+function isSeeded({ policyId, webhookId, automationId }: SeededSubscription) {
+  return [
+    records(POLICIES).has(policyId),
+    records(WEBHOOKS).has(webhookId),
+    records(AUTOMATIONS).has(automationId)
+  ]
+}
+
+type SweepLog = Record<
+  'candidates' | 'expired' | 'removed' | 'failed' | 'unreadable' | 'foreign',
+  number
+>
+
+async function awaitSweepLog(log: { mock: { calls: unknown[][] } }): Promise<SweepLog> {
+  return vi.waitFor(() => {
+    const line = log.mock.calls
+      .map(([value]) => String(value))
+      .find((value) => value.includes('"mcp_events_sweep"'))
+    expect(line).toBeDefined()
+    const { event: _event, ...counts } = JSON.parse(line!)
+    return counts as SweepLog
+  })
+}
+
+function moveClockTo(time: number) {
+  vi.spyOn(Date, 'now').mockReturnValue(time)
+}
 
 function records(path: string) {
   return resources.get(path)!
@@ -111,22 +210,39 @@ async function storedByServer(): Promise<string> {
   return JSON.stringify([kv, policies])
 }
 
+function dataPoints(
+  write: { mock: { calls: Array<[AnalyticsEngineDataPoint?]> } },
+  index: string
+): Array<AnalyticsEngineDataPoint> {
+  return write.mock.calls.flatMap(([dataPoint]) =>
+    dataPoint?.indexes?.[0] === index ? [dataPoint] : []
+  )
+}
+
+function toDashedUuid(hex: string): string {
+  return /^[0-9a-f]{32}$/i.test(hex)
+    ? `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+    : hex
+}
+
 function ansRequest(destination = [...records(WEBHOOKS).values()][0], overrides = {}) {
   const policy = [...records(POLICIES).values()][0]
   return new Request(destination.url as string, {
     method: 'POST',
     headers: { 'cf-webhook-auth': destination.secret as string },
-    // The shape of a real Workers issue alert from ANS (2026-10-12). It has no
-    // account_id; the policy ID binds it to the account.
+    // The shape of a real Workers issue alert from ANS. It has no account_id
+    // (or includes account_id on newer payloads); ANS sends policy_id as a
+    // dashed UUID even though /alerting/v3/policies returns 32 compact hex digits.
     body: JSON.stringify({
       name: destination.name,
       text: 'Checkout issue',
       ts: 1_800_000_000,
-      policy_id: policy?.id ?? 'deleted',
+      policy_id: policy ? toDashedUuid(policy.id) : 'deleted',
       policy_name: destination.name,
       alert_type: 'workers_observability_real_time_issue',
       alert_event: 'ALERT_STATE_EVENT_START',
       alert_correlation_id: 'vega-persisted-run-1',
+      event_id: '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a',
       data: {
         issue: {
           id: 'issue-1',
@@ -155,9 +271,11 @@ function ansRequest(destination = [...records(WEBHOOKS).values()][0], overrides 
 }
 
 beforeEach(async () => {
+  isolate.resetAll()
   resources.clear()
   for (const path of [WEBHOOKS, POLICIES, AUTOMATIONS]) resources.set(path, new Map())
   requests.length = 0
+  catalogDestinationTypes.length = 0
   deliveries.length = 0
   callbackStatus = 204
   rejectVerification = false
@@ -169,20 +287,10 @@ beforeEach(async () => {
   await seedSpec({})
   mockIdentityProbe({ accounts: [{ id: accountId, name: 'Events test' }] })
   server.use(
-    http.get(`${API_BASE}/accounts/${accountId}/alerting/v3/available_alerts`, () =>
-      HttpResponse.json(
-        cfSuccess({
-          Workers: [
-            {
-              type: 'workers_observability_real_time_issue',
-              display_name: 'Worker issue',
-              description: 'An issue automation fires',
-              filter_options: []
-            }
-          ]
-        })
-      )
-    ),
+    http.get(`${API_BASE}/accounts/${accountId}/alerting/v3/available_alerts`, ({ request }) => {
+      catalogDestinationTypes.push(new URL(request.url).searchParams.get('destination_type'))
+      return HttpResponse.json(genericCatalog)
+    }),
     http.post(callbackUrl, async ({ request }) => {
       const body = await request.text()
       await checkSignature(request, body)
@@ -196,9 +304,17 @@ beforeEach(async () => {
       deliveries.push({ body, headers: request.headers })
       return new HttpResponse(null, { status: callbackStatus })
     }),
+    http.post(otherCallbackUrl, async ({ request }) => {
+      const value = JSON.parse(await request.text())
+      return HttpResponse.json({ challenge: value.challenge })
+    }),
     http.all(`${API_BASE}/accounts/${accountId}/*`, async ({ request }) => {
       const bearer = request.headers.get('Authorization')
-      expect([`Bearer ${token}`, `Bearer ${readOnlyToken}`]).toContain(bearer)
+      expect([
+        `Bearer ${token}`,
+        `Bearer ${readOnlyToken}`,
+        `Bearer ${oauthUpstreamToken}`
+      ]).toContain(bearer)
       expect(request.headers.get('User-Agent')).toBe(USER_AGENT)
       const path = new URL(request.url).pathname.slice(`/client/v4/accounts/${accountId}`.length)
       const collection = [WEBHOOKS, POLICIES, AUTOMATIONS].find(
@@ -246,12 +362,19 @@ beforeEach(async () => {
       }
       const input = (await request.json()) as Record<string, unknown>
       if (collection === WEBHOOKS && request.method === 'POST') {
+        // ANS's check message: one attempt, and the create fails unless it gets a 2xx.
         const probe = await exports.default.fetch(
           new Request(input.url as string, {
             method: 'POST',
-            headers: { 'cf-webhook-auth': input.secret as string },
+            headers: {
+              'Content-Type': 'application/json',
+              'cf-webhook-auth': input.secret as string
+            },
             body: JSON.stringify({
-              text: 'Hello World! This is a test message sent from https://cloudflare.com.'
+              name: input.name,
+              text: 'Hello World! This is a test message sent from https://cloudflare.com. If you can see this, your webhook is configured correctly.',
+              ts: Math.floor(Date.now() / 1000),
+              severity: 'INFO'
             })
           })
         )
@@ -277,72 +400,75 @@ afterEach(async () => {
   await clearSpec()
 })
 
+async function issueOAuthToken(redirectUri: string) {
+  const registration = await exports.default.fetch(
+    new Request('https://mcp.cloudflare.com/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' })
+    })
+  )
+  expect(registration.status).toBe(201)
+  const client = (await registration.json()) as { client_id: string }
+  const verifier = 'x'.repeat(43)
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
+  const challenge = btoa(String.fromCharCode(...new Uint8Array(digest)))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replaceAll('=', '')
+  const helpers = getOAuthApi(
+    {
+      apiHandlers: { '/mcp': { fetch: () => new Response(null, { status: 404 }) } },
+      defaultHandler: { fetch: () => new Response(null, { status: 404 }) },
+      authorizeEndpoint: '/authorize',
+      tokenEndpoint: '/token',
+      resourceMetadata: { resource: env.MCP_RESOURCE }
+    },
+    env
+  )
+  const authorize = new URL('https://mcp.cloudflare.com/authorize')
+  authorize.search = new URLSearchParams({
+    client_id: client.client_id,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    scope: 'user:read account:read',
+    resource: env.MCP_RESOURCE,
+    code_challenge: challenge,
+    code_challenge_method: 'S256'
+  }).toString()
+  const request = await helpers.parseAuthRequest(new Request(authorize))
+  const approved = await helpers.completeAuthorization({
+    request,
+    userId: 'events-user',
+    scope: request.scope,
+    metadata: {},
+    props: {
+      type: 'account_token',
+      accessToken: token,
+      account: { id: accountId, name: 'Events test' }
+    }
+  })
+  const exchange = await exports.default.fetch(
+    new Request('https://mcp.cloudflare.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code: new URL(approved.redirectTo).searchParams.get('code')!,
+        client_id: client.client_id,
+        redirect_uri: redirectUri,
+        code_verifier: verifier,
+        resource: env.MCP_RESOURCE
+      }).toString()
+    })
+  )
+  expect(exchange.status).toBe(200)
+  return { issued: (await exchange.json()) as { access_token: string }, helpers }
+}
+
 describe('MCP Events through the real Worker', () => {
   it('uses provider-issued credentials and stops when their grant is revoked', async () => {
-    const redirectUri = 'https://app.example.com/cb'
-    const registration = await exports.default.fetch(
-      new Request('https://mcp.cloudflare.com/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' })
-      })
-    )
-    expect(registration.status).toBe(201)
-    const client = (await registration.json()) as { client_id: string }
-    const verifier = 'x'.repeat(43)
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
-    const challenge = btoa(String.fromCharCode(...new Uint8Array(digest)))
-      .replaceAll('+', '-')
-      .replaceAll('/', '_')
-      .replaceAll('=', '')
-    const helpers = getOAuthApi(
-      {
-        apiHandlers: { '/mcp': { fetch: () => new Response(null, { status: 404 }) } },
-        defaultHandler: { fetch: () => new Response(null, { status: 404 }) },
-        authorizeEndpoint: '/authorize',
-        tokenEndpoint: '/token',
-        resourceMetadata: { resource: env.MCP_RESOURCE }
-      },
-      env
-    )
-    const authorize = new URL('https://mcp.cloudflare.com/authorize')
-    authorize.search = new URLSearchParams({
-      client_id: client.client_id,
-      redirect_uri: redirectUri,
-      response_type: 'code',
-      scope: 'user:read account:read',
-      resource: env.MCP_RESOURCE,
-      code_challenge: challenge,
-      code_challenge_method: 'S256'
-    }).toString()
-    const request = await helpers.parseAuthRequest(new Request(authorize))
-    const approved = await helpers.completeAuthorization({
-      request,
-      userId: 'events-user',
-      scope: request.scope,
-      metadata: {},
-      props: {
-        type: 'account_token',
-        accessToken: token,
-        account: { id: accountId, name: 'Events test' }
-      }
-    })
-    const exchange = await exports.default.fetch(
-      new Request('https://mcp.cloudflare.com/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          grant_type: 'authorization_code',
-          code: new URL(approved.redirectTo).searchParams.get('code')!,
-          client_id: client.client_id,
-          redirect_uri: redirectUri,
-          code_verifier: verifier,
-          resource: env.MCP_RESOURCE
-        }).toString()
-      })
-    )
-    expect(exchange.status).toBe(200)
-    const issued = (await exchange.json()) as { access_token: string }
+    const { issued, helpers } = await issueOAuthToken('https://app.example.com/cb')
     const subscribed = await rpc('events/subscribe', params, issued.access_token)
     expect(subscribed.error).toBeUndefined()
     expect((await exports.default.fetch(ansRequest())).status).toBe(204)
@@ -368,10 +494,14 @@ describe('MCP Events through the real Worker', () => {
   })
   it('advertises a catalogue of event types without creating resources', async () => {
     const capabilities = (await rpc('server/discover')).result?.capabilities
+    expect(capabilities?.extensions).toMatchObject({
+      'io.modelcontextprotocol/events': { listChanged: false },
+      'io.modelcontextprotocol/skills': {}
+    })
     expect(capabilities?.events).toEqual({ listChanged: false })
-    expect(capabilities?.extensions).toHaveProperty(['io.modelcontextprotocol/skills'])
     const list = await rpc('events/list')
     expect(list.result?.events).toHaveLength(1)
+    expect(catalogDestinationTypes).toEqual(['generic'])
     expect(requests.every((request) => request.method === 'GET')).toBe(true)
   })
 
@@ -406,6 +536,127 @@ describe('MCP Events through the real Worker', () => {
     expect([...resources.values()].every((collection) => collection.size === 0)).toBe(true)
     expect((await exports.default.fetch(request.clone())).status).toBe(204)
     expect(deliveries).toHaveLength(1)
+  })
+
+  it('records a subscribe, a list and an unsubscribe as mcp_events_call events', async () => {
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    await rpc('events/list')
+    await rpc('events/subscribe', params)
+    await rpc('events/unsubscribe', { ...params, delivery: { url: params.delivery.url } })
+    const calls = dataPoints(write, 'mcp_events_call').map(({ blobs, doubles }) => ({
+      method: blobs?.[3],
+      client: blobs?.slice(4, 10),
+      error: blobs?.slice(10, 12),
+      eventName: blobs?.[12],
+      doubles
+    }))
+    const client = ['cloudflare-mcp-tests', '1.0.0', null, '2026-07-28', 'codemode', 'direct']
+    expect(calls).toEqual([
+      { method: 'events/list', client, error: [null, null], eventName: null, doubles: [0, 0] },
+      {
+        method: 'events/subscribe',
+        client,
+        error: [null, null],
+        eventName: params.name,
+        doubles: [0, 0]
+      },
+      {
+        method: 'events/unsubscribe',
+        client,
+        error: [null, null],
+        eventName: params.name,
+        doubles: [0, 0]
+      }
+    ])
+  })
+
+  it('records why an events method failed', async () => {
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    rejectVerification = true
+    await rpc('events/subscribe', params)
+    rejectVerification = false
+    await rpc('events/subscribe', { ...params, name: 'cloudflare.alert.http_alert_origin_error' })
+    failNext = `POST ${AUTOMATIONS}`
+    await rpc('events/subscribe', params)
+    await rpc('events/subscribe', params)
+    policyReadStatus = 403
+    await rpc('events/subscribe', params)
+    const failures = dataPoints(write, 'mcp_events_call')
+      .filter(({ blobs }) => blobs?.[10])
+      .map(({ blobs, doubles }) => ({
+        kind: blobs?.[10],
+        reason: blobs?.[11],
+        eventName: blobs?.[12],
+        doubles
+      }))
+    expect(failures).toEqual([
+      {
+        kind: 'callback_endpoint',
+        reason: 'challenge_failed',
+        eventName: params.name,
+        doubles: [-32_027, 0]
+      },
+      {
+        kind: 'not_found',
+        reason: null,
+        eventName: 'cloudflare.alert.http_alert_origin_error',
+        doubles: [-32_023, 0]
+      },
+      { kind: 'api_error', reason: null, eventName: params.name, doubles: [-32_603, 503] },
+      { kind: 'forbidden', reason: null, eventName: params.name, doubles: [-32_024, 403] }
+    ])
+  })
+
+  it('records a delivered alert as an mcp_events_callback event', async () => {
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    const subscribed = await rpc('events/subscribe', params)
+    write.mockClear()
+    expect((await exports.default.fetch(ansRequest())).status).toBe(204)
+    const [callback, ...others] = dataPoints(write, 'mcp_events_callback')
+    expect(others).toEqual([])
+    expect(callback.blobs).toEqual([
+      'cloudflare-api',
+      '0.1.0',
+      null,
+      'delivered',
+      null,
+      'workers_observability_real_time_issue',
+      subscribed.result?.id
+    ])
+    expect(callback.doubles?.slice(0, 2)).toEqual([204, 204])
+    expect(callback.doubles?.[2]).toBeGreaterThanOrEqual(0)
+  })
+
+  it('records why a callback was refused or not delivered', async () => {
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    await rpc('events/subscribe', params)
+    write.mockClear()
+    const destination = [...records(WEBHOOKS).values()][0]
+    const body = JSON.parse(await ansRequest(destination).text())
+    const send = (override: Record<string, unknown>) =>
+      exports.default.fetch(
+        new Request(destination.url as string, {
+          method: 'POST',
+          headers: { 'cf-webhook-auth': destination.secret as string },
+          body: JSON.stringify({ ...body, ...override })
+        })
+      )
+    expect((await send({ policy_id: 'f'.repeat(32) })).status).toBe(403)
+    expect((await send({ event_id: '' })).status).toBe(204)
+    expect(deliveries).toEqual([])
+    callbackStatus = 500
+    expect((await send({})).status).toBe(503)
+    const outcomes = dataPoints(write, 'mcp_events_callback').map(({ blobs, doubles }) => ({
+      outcome: blobs?.[3],
+      detail: blobs?.[4],
+      status: doubles?.[0],
+      subscriberStatus: doubles?.[1]
+    }))
+    expect(outcomes).toEqual([
+      { outcome: 'mismatch', detail: 'policy_id', status: 403, subscriberStatus: 0 },
+      { outcome: 'missing_event_id', detail: null, status: 204, subscriberStatus: 0 },
+      { outcome: 'subscriber_error', detail: null, status: 503, subscriberStatus: 500 }
+    ])
   })
 
   it('refreshes without duplicates and verifies a replacement signing key', async () => {
@@ -456,6 +707,30 @@ describe('MCP Events through the real Worker', () => {
     expect(bootstrapCount).toBe(0)
   })
 
+  it('recreates a destination deleted outside MCP Events when a refresh keeps the signing secret', async () => {
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    const subscribed = await rpc('events/subscribe', params)
+    const [deleted] = [...records(WEBHOOKS).values()]
+    records(WEBHOOKS).delete(deleted.id)
+    write.mockClear()
+    const refreshed = await rpc('events/subscribe', params)
+    expect(refreshed.error).toBeUndefined()
+    expect(refreshed.result?.id).toBe(subscribed.result?.id)
+    const [created] = [...records(WEBHOOKS).values()]
+    expect(created.id).not.toBe(deleted.id)
+    expect([...records(POLICIES).values()][0].mechanisms).toEqual({
+      webhooks: [{ id: created.id }]
+    })
+    expect(
+      dataPoints(write, 'mcp_events_callback').map(({ blobs, doubles }) => [
+        blobs?.[3],
+        doubles?.[0]
+      ])
+    ).toEqual([['destination_check', 204]])
+    expect((await exports.default.fetch(ansRequest(created))).status).toBe(204)
+    expect(deliveries).toHaveLength(1)
+  })
+
   it('returns transient failures to ANS and preserves event identity on redelivery', async () => {
     await rpc('events/subscribe', params)
     callbackStatus = 429
@@ -470,9 +745,24 @@ describe('MCP Events through the real Worker', () => {
   it('rejects failed verification before creating ANS resources', async () => {
     rejectVerification = true
     const failed = await rpc('events/subscribe', params)
-    expect(failed.error?.code).toBe(-32015)
+    expect(failed.error?.code).toBe(-32027)
     expect(failed.error?.data).toEqual({ reason: 'challenge_failed' })
     expect([...resources.values()].every((collection) => collection.size === 0)).toBe(true)
+  })
+
+  it("gives ChatGPT the earlier draft's error codes", async () => {
+    const { issued } = await issueOAuthToken(
+      'https://chatgpt.com/connector_platform_oauth_redirect'
+    )
+    const unknown = await rpc(
+      'events/subscribe',
+      { ...params, name: 'cloudflare.alert.http_alert_origin_error' },
+      issued.access_token
+    )
+    expect(unknown.error).toMatchObject({ code: -32011, data: { kind: 'event' } })
+    rejectVerification = true
+    const failed = await rpc('events/subscribe', params, issued.access_token)
+    expect(failed.error).toMatchObject({ code: -32015, data: { reason: 'challenge_failed' } })
   })
 
   it('recovers partial provisioning on the next subscribe', async () => {
@@ -520,9 +810,9 @@ describe('MCP Events through the real Worker', () => {
     const { secret: _secret, ...delivery } = params.delivery
     const unsubscribe = { ...params, delivery }
     // It may read the policy but not change it, then not even read it.
-    expect((await rpc('events/unsubscribe', unsubscribe, readOnlyToken)).error?.code).toBe(-32012)
+    expect((await rpc('events/unsubscribe', unsubscribe, readOnlyToken)).error?.code).toBe(-32024)
     policyReadStatus = 403
-    expect((await rpc('events/unsubscribe', unsubscribe, readOnlyToken)).error?.code).toBe(-32012)
+    expect((await rpc('events/unsubscribe', unsubscribe, readOnlyToken)).error?.code).toBe(-32024)
     expect([...records(POLICIES).values()][0].enabled).toBe(true)
     expect((await exports.default.fetch(ansRequest())).status).toBe(204)
     expect(deliveries).toHaveLength(1)
@@ -556,7 +846,7 @@ describe('MCP Events through the real Worker', () => {
   it('re-checks access on refresh and stops delivering at expiry once it fails', async () => {
     const subscribed = await rpc('events/subscribe', params)
     policyReadStatus = 403
-    expect((await rpc('events/subscribe', params)).error?.code).toBe(-32012)
+    expect((await rpc('events/subscribe', params)).error?.code).toBe(-32024)
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse(subscribed.result!.refreshBefore!) + 1)
     expect((await exports.default.fetch(ansRequest())).status).toBe(204)
     expect(deliveries).toHaveLength(0)
@@ -565,7 +855,7 @@ describe('MCP Events through the real Worker', () => {
   it('does not extend delivery when a token that may only read refreshes', async () => {
     const subscribed = await rpc('events/subscribe', params)
     const refresh = { ...params, ttlMs: 60 * 60_000 }
-    expect((await rpc('events/subscribe', refresh, readOnlyToken)).error?.code).toBe(-32012)
+    expect((await rpc('events/subscribe', refresh, readOnlyToken)).error?.code).toBe(-32024)
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse(subscribed.result!.refreshBefore!) + 1)
     expect((await exports.default.fetch(ansRequest())).status).toBe(204)
     expect(deliveries).toHaveLength(0)
@@ -624,7 +914,7 @@ describe('MCP Events through the real Worker', () => {
       ...params,
       name: 'cloudflare.alert.http_alert_origin_error'
     })
-    expect(result.error?.code).toBe(-32011)
+    expect(result.error?.code).toBe(-32023)
     expect(result.error?.data).toEqual({ kind: 'event' })
     expect([...resources.values()].every((collection) => collection.size === 0)).toBe(true)
   })
@@ -681,5 +971,379 @@ describe('MCP Events through the real Worker', () => {
     )
     expect((await exports.default.fetch(ansRequest())).status).toBe(503)
     expect(deliveries).toHaveLength(0)
+  })
+})
+
+describe('sweeping expired subscriptions', () => {
+  const unsubscribeParams = (url: string) => ({
+    name: params.name,
+    arguments: params.arguments,
+    delivery: { url }
+  })
+
+  it('removes an expired subscription when the same principal subscribes again', async () => {
+    const log = vi.spyOn(console, 'log')
+    const first = await rpc('events/subscribe', params)
+    const destination = { ...[...records(WEBHOOKS).values()][0] }
+    const firstPolicyId = [...records(POLICIES).values()][0].id
+    moveClockTo(Date.parse(first.result!.refreshBefore!) + SWEEP_GRACE_MS)
+    const second = await rpc('events/subscribe', {
+      ...params,
+      delivery: { ...params.delivery, url: otherCallbackUrl }
+    })
+    expect(second.error).toBeUndefined()
+    expect(await awaitSweepLog(log)).toEqual({
+      candidates: 1,
+      expired: 1,
+      removed: 1,
+      failed: 0,
+      unreadable: 0,
+      foreign: 0
+    })
+    expect([...records(POLICIES).values()].map(({ name }) => name)).toEqual([
+      managedName(second.result!.id!)
+    ])
+    expect([...resources.values()].every((collection) => collection.size === 1)).toBe(true)
+    expect([...records(POLICIES).values()][0].enabled).toBe(true)
+    const ended = await exports.default.fetch(ansRequest(destination, { policy_id: firstPolicyId }))
+    expect(ended.status).toBe(204)
+    expect(deliveries).toHaveLength(0)
+  })
+
+  it('leaves what it cannot prove is expired and owned by the caller', async () => {
+    const log = vi.spyOn(console, 'log')
+    const withinGrace = await rpc('events/subscribe', params)
+    const expiry = Date.parse(withinGrace.result!.refreshBefore!)
+    moveClockTo(expiry + SWEEP_GRACE_MS - 1)
+    const foreign = await seedSubscription(1, { principal: 'account:someone-else', expiresAt: 1 })
+    const unreadable = await seedSubscription(2, { expiresAt: 1, description: 'not encrypted' })
+    const otherName = await seedSubscription(3, { expiresAt: 1, name: 'MCP Events other' })
+    const uppercase = await seedSubscription(4, {
+      expiresAt: 1,
+      name: `MCP Events ${'SUB_'.padEnd(68, 'A')}`
+    })
+    const current = await rpc('events/subscribe', {
+      ...params,
+      delivery: { ...params.delivery, url: otherCallbackUrl }
+    })
+    expect(current.error).toBeUndefined()
+    expect(await awaitSweepLog(log)).toEqual({
+      candidates: 3,
+      expired: 0,
+      removed: 0,
+      failed: 0,
+      unreadable: 1,
+      foreign: 1
+    })
+    for (const seeded of [foreign, unreadable, otherName, uppercase]) {
+      expect(isSeeded(seeded)).toEqual([true, true, true])
+    }
+    expect(records(POLICIES).size).toBe(6)
+  })
+
+  it('also sweeps on unsubscribe', async () => {
+    const log = vi.spyOn(console, 'log')
+    const first = await rpc('events/subscribe', params)
+    moveClockTo(Date.parse(first.result!.refreshBefore!) + SWEEP_GRACE_MS)
+    const result = await rpc('events/unsubscribe', unsubscribeParams(otherCallbackUrl))
+    expect(result.error).toBeUndefined()
+    expect(await awaitSweepLog(log)).toMatchObject({ candidates: 1, expired: 1, removed: 1 })
+    expect([...resources.values()].every((collection) => collection.size === 0)).toBe(true)
+  })
+
+  it('does not sweep when the call fails', async () => {
+    const log = vi.spyOn(console, 'log')
+    const seeded = await seedSubscription(1, { expiresAt: 1 })
+    rejectVerification = true
+    expect((await rpc('events/subscribe', params)).error?.code).toBe(-32027)
+    failNext = `GET ${POLICIES}`
+    expect((await rpc('events/unsubscribe', unsubscribeParams(callbackUrl))).error).toBeDefined()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(log.mock.calls.some(([value]) => String(value).includes('mcp_events_sweep'))).toBe(false)
+    expect(isSeeded(seeded)).toEqual([true, true, true])
+  })
+
+  it('keeps going when one removal fails, and still answers the call', async () => {
+    const log = vi.spyOn(console, 'log')
+    const older = await seedSubscription(1, { expiresAt: 1_000 })
+    const newer = await seedSubscription(2, { expiresAt: 2_000 })
+    failNext = `DELETE ${AUTOMATIONS}`
+    expect((await rpc('events/subscribe', params)).error).toBeUndefined()
+    expect(await awaitSweepLog(log)).toMatchObject({ expired: 2, removed: 1, failed: 1 })
+    expect(isSeeded(older)).toEqual([true, true, true])
+    expect(records(POLICIES).get(older.policyId)!.enabled).toBe(false)
+    expect(isSeeded(newer)).toEqual([false, false, false])
+  })
+
+  it('removes at most ten per call, oldest first, and the rest on the next call', async () => {
+    const log = vi.spyOn(console, 'log')
+    const seeded: Array<SeededSubscription> = []
+    for (let n = 1; n <= MOST_REMOVED_PER_SWEEP + 2; n++) {
+      seeded.push(await seedSubscription(n, { expiresAt: n * 1_000 }))
+    }
+    expect((await rpc('events/subscribe', params)).error).toBeUndefined()
+    expect(await awaitSweepLog(log)).toMatchObject({ candidates: 12, expired: 12, removed: 10 })
+    expect(seeded.map((subscription) => isSeeded(subscription)[0])).toEqual([
+      ...Array(MOST_REMOVED_PER_SWEEP).fill(false),
+      true,
+      true
+    ])
+    const listings = (path: string) =>
+      requests.filter((request) => request.method === 'GET' && request.path === path).length
+    // The subscribe itself reads automations twice and destinations once.
+    expect([listings(AUTOMATIONS), listings(WEBHOOKS)]).toEqual([3, 2])
+    log.mockClear()
+    moveClockTo(Date.now() + SWEEP_COOLDOWN_MS)
+    expect((await rpc('events/subscribe', params)).error).toBeUndefined()
+    expect(await awaitSweepLog(log)).toMatchObject({ candidates: 2, removed: 2 })
+    expect(records(POLICIES).size).toBe(1)
+  })
+
+  it('sweeps an account at most once per cooldown for the same principal', async () => {
+    const log = vi.spyOn(console, 'log')
+    const start = Date.now()
+    moveClockTo(start)
+    const first = await seedSubscription(1, { expiresAt: 1_000 })
+    expect((await rpc('events/subscribe', params)).error).toBeUndefined()
+    expect(await awaitSweepLog(log)).toMatchObject({ removed: 1 })
+    expect(isSeeded(first)).toEqual([false, false, false])
+    log.mockClear()
+    const second = await seedSubscription(2, { expiresAt: 1_000 })
+    moveClockTo(start + SWEEP_COOLDOWN_MS - 1)
+    expect((await rpc('events/subscribe', params)).error).toBeUndefined()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(log.mock.calls.some(([value]) => String(value).includes('mcp_events_sweep'))).toBe(false)
+    expect(isSeeded(second)).toEqual([true, true, true])
+    moveClockTo(start + SWEEP_COOLDOWN_MS)
+    expect((await rpc('events/subscribe', params)).error).toBeUndefined()
+    expect(await awaitSweepLog(log)).toMatchObject({ removed: 1 })
+    expect(isSeeded(second)).toEqual([false, false, false])
+  })
+
+  it('finishes a removal cut short on the next sweep, since the policy goes last', async () => {
+    const log = vi.spyOn(console, 'log')
+    const seeded = await seedSubscription(1, { expiresAt: 1_000 })
+    failNext = `DELETE ${WEBHOOKS}`
+    expect((await rpc('events/subscribe', params)).error).toBeUndefined()
+    expect(await awaitSweepLog(log)).toMatchObject({ removed: 0, failed: 1 })
+    expect(isSeeded(seeded)).toEqual([true, true, false])
+    expect(records(POLICIES).get(seeded.policyId)!.enabled).toBe(false)
+    log.mockClear()
+    moveClockTo(Date.now() + SWEEP_COOLDOWN_MS)
+    expect((await rpc('events/subscribe', params)).error).toBeUndefined()
+    expect(await awaitSweepLog(log)).toMatchObject({ expired: 1, removed: 1 })
+    expect(isSeeded(seeded)).toEqual([false, false, false])
+  })
+
+  it('leaves a subscription a refresh extended after the sweep listed it', async () => {
+    const log = vi.spyOn(console, 'log')
+    const seeded = await seedSubscription(1, { expiresAt: 1_000 })
+    const refreshed = await encryptState(env, `policy:${seeded.id}`, {
+      version: 2,
+      id: seeded.id,
+      principal: `account:${accountId}`,
+      params: { name: params.name, arguments: params.arguments, delivery: { url: callbackUrl } },
+      signingSecretHash: '0'.repeat(64),
+      webhookId: seeded.webhookId,
+      expiresAt: Date.now() + 60_000,
+      verifiedUntil: 0
+    })
+    server.use(
+      http.get(`${API_BASE}/accounts/${accountId}/alerting/v3/policies/${seeded.policyId}`, () =>
+        HttpResponse.json(
+          cfSuccess({ ...records(POLICIES).get(seeded.policyId), description: refreshed })
+        )
+      )
+    )
+    expect((await rpc('events/subscribe', params)).error).toBeUndefined()
+    expect(await awaitSweepLog(log)).toMatchObject({ expired: 1, removed: 0, failed: 0 })
+    expect(isSeeded(seeded)).toEqual([true, true, true])
+  })
+
+  it('skips a subscription someone else already removed', async () => {
+    const log = vi.spyOn(console, 'log')
+    const seeded = await seedSubscription(1, { expiresAt: 1_000 })
+    server.use(
+      http.get(
+        `${API_BASE}/accounts/${accountId}/alerting/v3/policies/${seeded.policyId}`,
+        () => new HttpResponse(null, { status: 404 })
+      )
+    )
+    expect((await rpc('events/subscribe', params)).error).toBeUndefined()
+    expect(await awaitSweepLog(log)).toMatchObject({ expired: 1, removed: 0, failed: 0 })
+  })
+})
+
+describe('stepping up OAuth scopes', () => {
+  const BASELINE = ['user:read', 'account:read']
+  const WRITE_SCOPES = ['notifications.write', 'workers-observability.write']
+  const unsubscribeParams = { ...params, delivery: { url: callbackUrl } }
+
+  beforeEach(() => {
+    // The pinned spec's permissions decide which scopes are asked for.
+    setSpecArtifacts()
+  })
+
+  /** Cloudflare refusing the OAuth connection's requests, every one or those `refuses` picks. */
+  function refuseOAuth(
+    refuses: (request: { method: string; url: string }) => boolean = () => true
+  ) {
+    server.use(
+      http.all(`${API_BASE}/accounts/${accountId}/*`, ({ request }) => {
+        if (request.headers.get('Authorization') !== `Bearer ${oauthUpstreamToken}`) return
+        if (!refuses(request)) return
+        return HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+          status: 403
+        })
+      })
+    )
+  }
+
+  function connect(scopes: ReadonlyArray<string>, redirectUri?: string) {
+    return connectWithOAuth(scopes, { id: accountId, name: 'Events test' }, undefined, redirectUri)
+  }
+
+  function expectChallenge(response: Response, scopes: ReadonlyArray<string>) {
+    expect(response.status).toBe(403)
+    const challenge = response.headers.get('WWW-Authenticate') ?? ''
+    expect(challenge).toContain('error="insufficient_scope"')
+    expect(challenge).toContain(`scope="${scopes.join(' ')}"`)
+  }
+
+  it('knows every request each method sends', async () => {
+    const sent: Array<[string, string | undefined]> = []
+    server.use(
+      http.all(`${API_BASE}/accounts/${accountId}/*`, ({ request }) => {
+        const path = new URL(request.url).pathname.slice('/client/v4'.length)
+        const template = findOperation(getPermissionPaths(), request.method, path)?.template
+        sent.push([request.method, template])
+      })
+    )
+    const run = async (method: EventsMethod, input?: Record<string, unknown>) => {
+      sent.length = 0
+      expect((await rpc(method, input)).error).toBeUndefined()
+      return [...new Set(sent.map((request) => request.join(' ')))].sort()
+    }
+    const needs = (method: EventsMethod) =>
+      EVENTS_METHOD_NEEDS[method].requests.map((request) => request.join(' ')).sort()
+
+    expect(await run('events/list')).toEqual(needs('events/list'))
+    const subscribed = await run('events/subscribe', params)
+    const otherSecret = `whsec_${btoa('b'.repeat(32))}`
+    validKeys = [otherSecret]
+    const delivery = { ...params.delivery, secret: otherSecret }
+    const refreshed = await run('events/subscribe', { ...params, delivery })
+    expect([...new Set([...subscribed, ...refreshed])].sort()).toEqual(needs('events/subscribe'))
+    expect(await run('events/unsubscribe', unsubscribeParams)).toEqual(needs('events/unsubscribe'))
+  })
+
+  it('asks a connection without the write scopes for every one subscribe needs, at once', async () => {
+    const token = await connect(BASELINE)
+    refuseOAuth()
+    expectChallenge(
+      await exports.default.fetch(modernMcpRequest(token, 'events/subscribe', params)),
+      [...BASELINE, ...WRITE_SCOPES]
+    )
+  })
+
+  it('asks for the scope unsubscribe needs as well', async () => {
+    const token = await connect(BASELINE)
+    refuseOAuth()
+    expectChallenge(
+      await exports.default.fetch(modernMcpRequest(token, 'events/unsubscribe', unsubscribeParams)),
+      [...BASELINE, ...WRITE_SCOPES]
+    )
+  })
+
+  it('keeps the scopes the connection holds and asks only for the ones it lacks', async () => {
+    const token = await connect([...BASELINE, 'notifications.write'])
+    refuseOAuth(({ url }) => new URL(url).pathname.includes(AUTOMATIONS))
+    expectChallenge(
+      await exports.default.fetch(modernMcpRequest(token, 'events/subscribe', params)),
+      [...BASELINE, 'notifications.write', 'workers-observability.write']
+    )
+  })
+
+  it('asks a read-only connection for both write scopes before creating anything', async () => {
+    const readScopes = ['notifications.read', 'workers-observability.read']
+    const token = await connect([...BASELINE, ...readScopes])
+    refuseOAuth(({ method }) => method !== 'GET')
+    expectChallenge(
+      await exports.default.fetch(modernMcpRequest(token, 'events/subscribe', params)),
+      [...BASELINE, ...readScopes, ...WRITE_SCOPES]
+    )
+    expect(requests.map(({ method }) => method)).toContain('GET')
+    expect([...resources.values()].every((collection) => collection.size === 0)).toBe(true)
+  })
+
+  it('challenges a 2025-era request too', async () => {
+    const token = await connect(BASELINE)
+    refuseOAuth()
+    const response = await exports.default.fetch(
+      new Request(MCP_URL, {
+        method: 'POST',
+        headers: {
+          Host: 'mcp.cloudflare.com',
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream'
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'events/subscribe', params })
+      })
+    )
+    expectChallenge(response, [...BASELINE, ...WRITE_SCOPES])
+  })
+
+  it('puts the challenge in the error data with scopeChallenge=tool', async () => {
+    const token = await connect(BASELINE)
+    refuseOAuth()
+    const response = await exports.default.fetch(
+      modernMcpRequest(token, 'events/subscribe', params, {
+        url: `${MCP_URL}?scopeChallenge=tool`
+      })
+    )
+    expect(response.status).toBe(200)
+    const { error } = (await response.json()) as RpcResponse
+    expect(error).toMatchObject({ code: -32024, data: { reason: expect.any(String) } })
+    const [challenge] = error?.data?.['mcp/www_authenticate'] as Array<string>
+    expect(challenge).toContain('error="insufficient_scope"')
+    expect(challenge).toContain(`scope="${[...BASELINE, ...WRITE_SCOPES].join(' ')}"`)
+  })
+
+  it("puts the challenge in ChatGPT's error data with the draft's code", async () => {
+    const token = await connect(BASELINE, 'https://chatgpt.com/connector_platform_oauth_redirect')
+    refuseOAuth()
+    const response = await exports.default.fetch(
+      modernMcpRequest(token, 'events/subscribe', params)
+    )
+    expect(response.status).toBe(200)
+    const { error } = (await response.json()) as RpcResponse
+    expect(error?.code).toBe(-32012)
+    expect(error?.data?.['mcp/www_authenticate']).toEqual([
+      expect.stringContaining('error="insufficient_scope"')
+    ])
+  })
+
+  it('does not challenge a connection that holds the scopes Cloudflare still refuses', async () => {
+    const token = await connect([...BASELINE, ...WRITE_SCOPES])
+    refuseOAuth()
+    const response = await exports.default.fetch(
+      modernMcpRequest(token, 'events/subscribe', params)
+    )
+    expect(response.status).toBe(200)
+    const { error } = (await response.json()) as RpcResponse
+    expect(error?.code).toBe(-32024)
+    expect(error?.data).not.toHaveProperty('mcp/www_authenticate')
+  })
+
+  it('never challenges a direct credential', async () => {
+    await rpc('events/subscribe', params)
+    const response = await exports.default.fetch(
+      modernMcpRequest(readOnlyToken, 'events/unsubscribe', unsubscribeParams)
+    )
+    expect(response.status).toBe(200)
+    const { error } = (await response.json()) as RpcResponse
+    expect(error?.code).toBe(-32024)
+    expect(error?.data).not.toHaveProperty('mcp/www_authenticate')
   })
 })

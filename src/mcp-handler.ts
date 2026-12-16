@@ -18,7 +18,7 @@ import { createServer } from './server'
 import type { RequestContext, ServerOptions } from './server'
 import { connectionFromAuth } from './api-permissions'
 import { ScopeChallenge } from './scope-challenge'
-import { identifyClient } from './clients'
+import { identifyClient, SPEC_BEHAVIOR } from './clients'
 import type { ClientBehavior } from './clients'
 import { AuthProps as AuthPropsSchema } from './auth/types'
 import type { AuthProps } from './auth/types'
@@ -154,11 +154,23 @@ async function serveLegacyAsJson(request: Request, server: McpServer): Promise<R
 }
 
 /** Validate the deployment boundary before authentication or MCP dispatch. */
-export function rejectInvalidMcpRequest(request: Request): Response | undefined {
+export function rejectInvalidMcpRequest(
+  request: Request,
+  mcpResource?: string
+): Response | undefined {
+  const deployedHostname = deployedHostnameOf(mcpResource)
   return (
-    hostHeaderValidationResponse(request, ALLOWED_MCP_HOSTNAMES) ??
-    originValidationResponse(request, ALLOWED_MCP_ORIGIN_HOSTNAMES)
+    hostHeaderValidationResponse(request, [...ALLOWED_MCP_HOSTNAMES, ...deployedHostname]) ??
+    originValidationResponse(request, [...ALLOWED_MCP_ORIGIN_HOSTNAMES, ...deployedHostname])
   )
+}
+
+function deployedHostnameOf(mcpResource: string | undefined): Array<string> {
+  if (!mcpResource || !URL.canParse(mcpResource)) {
+    return []
+  }
+  const url = new URL(mcpResource)
+  return url.protocol === 'https:' ? [url.hostname] : []
 }
 
 function corsHeaders(request: Request): Headers | undefined {
@@ -206,25 +218,34 @@ export function handleMcpPreflight(request: Request): Response {
 /** Reads a registered OAuth client's redirect URIs. */
 export type LookupRedirectUris = (clientId: string) => Promise<ReadonlyArray<string>>
 
+async function lookupClientBehavior(
+  clientId: string | undefined,
+  lookupRedirectUris: LookupRedirectUris
+): Promise<ClientBehavior> {
+  if (!clientId) {
+    return SPEC_BEHAVIOR
+  }
+  const { behavior } = await identifyClient({
+    clientId,
+    redirectUris: () => lookupRedirectUris(clientId)
+  })
+  return behavior
+}
+
 /**
  * How this request's client takes a step-up challenge: the URL override, else
  * its behavior in `src/clients.ts`. Called only once a tool has recorded a
- * challenge, because identifying a registered client costs a KV read.
+ * challenge.
  */
 async function challengeDelivery(
   url: string,
   clientId: string,
   lookupRedirectUris: LookupRedirectUris
 ): Promise<ClientBehavior['scopeChallenge']> {
-  const override = challengeDeliveryOverride(url)
-  if (override) {
-    return override
-  }
-  const { behavior } = await identifyClient({
-    clientId,
-    redirectUris: () => lookupRedirectUris(clientId)
-  })
-  return behavior.scopeChallenge
+  return (
+    challengeDeliveryOverride(url) ??
+    (await lookupClientBehavior(clientId, lookupRedirectUris)).scopeChallenge
+  )
 }
 
 /** What the MCP route receives besides the request and `ctx.props`. */
@@ -253,7 +274,7 @@ export async function handleAuthenticatedMcpRequest(
     return new Response('Not Found', { status: 404 })
   }
 
-  const rejected = rejectInvalidMcpRequest(request)
+  const rejected = rejectInvalidMcpRequest(request, env?.MCP_RESOURCE)
   if (rejected) {
     return rejected
   }
@@ -308,7 +329,9 @@ export async function handleAuthenticatedMcpRequest(
     ...(env && {
       events: {
         env,
-        bearer: request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') ?? ''
+        bearer: request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') ?? '',
+        lookupErrorCodes: async () =>
+          (await lookupClientBehavior(issued?.clientId, lookupRedirectUris)).eventErrorCodes
       }
     })
   }

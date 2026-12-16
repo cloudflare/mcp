@@ -14,12 +14,22 @@ import { CODE_MODE_INSTRUCTIONS, DIRECT_TOOLS_INSTRUCTIONS, SERVER_INFO } from '
 import { formatterFor, stringifyResponse, truncateResponse } from './truncate'
 import type { AuthProps } from './auth/types'
 import { registerEventMethods } from './events/methods'
-import type { EventEnvironment } from './events/state'
+import type { EventContext } from './events/methods'
 import { DIRECT_CONNECTION } from './api-permissions'
 import type { Connection } from './api-permissions'
 import { ScopeChallenge } from './scope-challenge'
 import type { ToolsetId } from './tools/toolsets'
 import { replaceLoneSurrogatesInToolResults } from './lone-surrogates'
+
+/**
+ * Five minutes, like the Apps' HTML: each deploy can change these results, and
+ * hosts keep them as long as the TTL allows.
+ */
+const PER_CLIENT_DEPLOY_CACHE = { ttlMs: 5 * 60 * 1000, cacheScope: 'private' } as const
+const CACHE_HINTS = {
+  'tools/list': PER_CLIENT_DEPLOY_CACHE,
+  'server/discover': PER_CLIENT_DEPLOY_CACHE
+}
 
 /** Per-request options the client picks through the MCP URL query string. */
 export interface ServerOptions {
@@ -56,7 +66,7 @@ export interface RequestContext {
   /** Where tools record a scope the request needs, for a step-up challenge. */
   readonly scopeChallenge: ScopeChallenge
   /** MCP Events, served when the Worker environment is available. */
-  readonly events?: { readonly env: EventEnvironment; readonly bearer: string }
+  readonly events?: EventContext
   /** What the HTTP request says about its client, for `tool_call` metrics. */
   readonly client?: { readonly userAgent?: string; readonly protocolVersion?: string }
   /**
@@ -103,7 +113,8 @@ export function createServer(
     connection: connection.kind
   }
   const server = new McpServer(SERVER_INFO, {
-    instructions: codemode ? CODE_MODE_INSTRUCTIONS : DIRECT_TOOLS_INSTRUCTIONS
+    instructions: codemode ? CODE_MODE_INSTRUCTIONS : DIRECT_TOOLS_INSTRUCTIONS,
+    cacheHints: CACHE_HINTS
   })
   // Before any tool is registered, so every tools/call result is repaired.
   replaceLoneSurrogatesInToolResults(server)
@@ -122,7 +133,7 @@ export function createServer(
   // static and the same for everyone.
   registerSkills(server, MCP_APP_RESOURCES, { listStatic: mcpApps })
   if (events) {
-    registerEventMethods(server, events.env, props, events.bearer)
+    registerEventMethods(server, events, props, requestClient, { connection, scopeChallenge })
   }
   if (!codemode) {
     const formatResult = truncateToolResult ? truncateResponse : stringifyResponse

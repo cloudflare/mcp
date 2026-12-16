@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { CallbackResult, MismatchField, TransportFailureReason } from './callback-outcome'
 
 export const MAX_EVENT_BYTES = 256 * 1024
 export const SUPPORTED_ALERT_TYPES: ReadonlySet<string> = new Set([
@@ -64,7 +65,7 @@ export const AlertArguments = z
 
 /**
  * Event names this server offers. Unknown names are not invalid parameters;
- * the methods answer them with `-32011 NotFound` (`data.kind: "event"`).
+ * the methods answer them with NotFound (`data.kind: "event"`).
  */
 const EventName = z.string().regex(/^cloudflare\.alert\.[a-z][a-z0-9_]*$/)
 
@@ -148,7 +149,9 @@ export const AlertPayload = z.object({
   alert_type: z.string(),
   alert_correlation_id: z.string().optional(),
   alert_event: z.string().optional(),
-  event_id: z.string().optional(),
+  // A null event_id is dropped like a missing one, but deliveries never carry
+  // it, so the advertised schema keeps event_id a string.
+  event_id: z.preprocess((value) => value ?? undefined, z.string().optional()),
   severity: z.string().optional(),
   ts: z.number().int().nonnegative(),
   data: z.record(z.string(), z.unknown()).optional()
@@ -185,10 +188,31 @@ function descriptorSchema(schema: z.ZodType) {
   return rest
 }
 
+function availableAlerts(catalog: unknown) {
+  const products = z.record(z.string(), z.array(z.unknown())).parse(catalog)
+  return Object.entries(products).flatMap(([product, entries]) =>
+    entries.flatMap((entry) => {
+      const alert = AvailableAlert.safeParse(entry)
+      if (alert.success) {
+        return [alert.data]
+      }
+      console.warn(
+        JSON.stringify({
+          event: 'mcp_events_catalog_entry_skipped',
+          product,
+          issues: alert.error.issues.map((issue) => ({
+            path: issue.path.join('.'),
+            code: issue.code
+          }))
+        })
+      )
+      return []
+    })
+  )
+}
+
 export function alertEventDefinitions(catalog: unknown) {
-  const groups = z.record(z.string(), z.array(AvailableAlert)).parse(catalog)
-  return Object.values(groups)
-    .flat()
+  return availableAlerts(catalog)
     .filter((alert) => SUPPORTED_ALERT_TYPES.has(alert.type))
     .map((alert) => ({
       name: `cloudflare.alert.${alert.type}`,
@@ -216,7 +240,6 @@ export interface Subscription {
 /** What `forwardAnsWebhook` needs from its caller. */
 export interface BridgeDependencies {
   loadSubscription(id: string): Promise<Subscription | null>
-  eventIdentity(subscription: Subscription, alert: NotificationPayload): Promise<string>
   webhookFetch: typeof fetch
   now(): number
 }
@@ -353,18 +376,18 @@ export type CallbackVerification =
   | { readonly _tag: 'verified' }
   | { readonly _tag: 'failed'; readonly reason: CallbackFailureReason }
 
-function transportFailureReason(error: unknown): CallbackFailureReason {
+/** `undefined` for a throw that isn't fetch's: a bug, or a callback URL that no longer parses. */
+export function transportFailureReason(error: unknown): TransportFailureReason | undefined {
   if (
     error instanceof DOMException &&
     (error.name === 'TimeoutError' || error.name === 'AbortError')
   ) {
     return 'timeout'
   }
-  const message = error instanceof Error ? error.message.toLowerCase() : ''
-  if (/tls|ssl|certificate/.test(message)) {
-    return 'tls_error'
+  if (!(error instanceof TypeError)) {
+    return undefined
   }
-  return 'connection_refused'
+  return /tls|ssl|certificate/i.test(error.message) ? 'tls_error' : 'connection_refused'
 }
 
 /**
@@ -402,7 +425,7 @@ export async function verifyCallback(
       body
     })
   } catch (error) {
-    return { _tag: 'failed', reason: transportFailureReason(error) }
+    return { _tag: 'failed', reason: transportFailureReason(error) ?? 'connection_refused' }
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => {})
@@ -476,13 +499,64 @@ function payloadShape(value: unknown, depth = 0): unknown {
   return value === null ? 'null' : typeof value
 }
 
+const DASHED_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const COMPACT_UUID = /^[0-9a-f]{32}$/i
+
+/**
+ * The alerting API returns account and policy IDs as 32-char compact hex, while
+ * ANS webhook payloads deliver the same UUIDs in dashed 8-4-4-4-12 form.
+ */
+function normalizeUuid(value: string): string {
+  if (DASHED_UUID.test(value)) {
+    return value.replaceAll('-', '').toLowerCase()
+  }
+  if (COMPACT_UUID.test(value)) {
+    return value.toLowerCase()
+  }
+  return value
+}
+
+function mismatchedField(
+  subscription: Subscription,
+  alert: { account_id?: string; policy_id: string; alert_type: string }
+): MismatchField | undefined {
+  if (
+    alert.account_id !== undefined &&
+    normalizeUuid(alert.account_id) !== normalizeUuid(subscription.accountId)
+  ) {
+    return 'account_id'
+  }
+  if (normalizeUuid(alert.policy_id) !== normalizeUuid(subscription.policyId)) {
+    return 'policy_id'
+  }
+  if (
+    !SUPPORTED_ALERT_TYPES.has(subscription.alertType) ||
+    alert.alert_type !== subscription.alertType
+  ) {
+    return 'alert_type'
+  }
+  return undefined
+}
+
+/**
+ * The message ANS POSTs to a webhook URL before it creates a destination for
+ * it, refusing the create unless it gets a 2xx. It has exactly these keys;
+ * a real alert always carries `policy_id` and `alert_type` as well.
+ */
+const DestinationCheck = z.strictObject({
+  name: z.string(),
+  text: z.string(),
+  ts: z.number(),
+  severity: z.literal('INFO')
+})
+
 export async function forwardAnsWebhook(
   request: Request,
   id: string,
   dependencies: BridgeDependencies
-): Promise<Response> {
+): Promise<CallbackResult> {
   if (request.method !== 'POST') {
-    return new Response(null, { status: 405 })
+    return { outcome: 'method_not_allowed' }
   }
   const subscription = await dependencies.loadSubscription(id)
   if (
@@ -493,18 +567,18 @@ export async function forwardAnsWebhook(
     )) ||
     !subscription.ingressSecret
   ) {
-    return new Response(null, { status: 401 })
+    return { outcome: 'unauthorized' }
   }
   const now = dependencies.now()
   // Access is checked on subscribe and every refresh, with the caller's live
   // credentials. No credential is stored for delivery, so a subscription whose
   // owner lost access lapses at expiry instead.
   if (subscription.expiresAt <= now) {
-    return new Response(null, { status: 204 })
+    return { outcome: 'expired' }
   }
   const reader = (request.body as ReadableStream<Uint8Array> | null)?.getReader()
   if (!reader) {
-    return new Response(null, { status: 400 })
+    return { outcome: 'invalid_payload' }
   }
   const chunks: Array<Uint8Array> = []
   let size = 0
@@ -513,7 +587,7 @@ export async function forwardAnsWebhook(
     size += part.value.length
     if (size > MAX_EVENT_BYTES) {
       await reader.cancel()
-      return new Response(null, { status: 413 })
+      return { outcome: 'too_large' }
     }
     chunks.push(part.value)
     part = await reader.read()
@@ -529,7 +603,10 @@ export async function forwardAnsWebhook(
   try {
     raw = JSON.parse(input)
   } catch {
-    return new Response(null, { status: 400 })
+    return { outcome: 'invalid_payload' }
+  }
+  if (DestinationCheck.safeParse(raw).success) {
+    return { outcome: 'destination_check' }
   }
   const parsed = (EventPayloadSchemas[subscription.alertType] ?? AlertPayload).safeParse(raw)
   if (!parsed.success) {
@@ -545,26 +622,31 @@ export async function forwardAnsWebhook(
         shape: payloadShape(raw)
       })
     )
-    return new Response(null, { status: 400 })
+    return { outcome: 'invalid_payload' }
   }
   const alert = parsed.data
-  if (
-    !SUPPORTED_ALERT_TYPES.has(subscription.alertType) ||
-    (alert.account_id !== undefined && alert.account_id !== subscription.accountId) ||
-    alert.policy_id !== subscription.policyId ||
-    alert.alert_type !== subscription.alertType
-  ) {
-    return new Response(null, { status: 403 })
+  const mismatch = mismatchedField(subscription, alert)
+  if (mismatch) {
+    return { outcome: 'mismatch', detail: mismatch }
   }
   const occurrenceTime = new Date(alert.ts * 1000)
   if (!Number.isFinite(occurrenceTime.getTime())) {
-    return new Response(null, { status: 400 })
+    return { outcome: 'invalid_payload' }
   }
-  const identity = await dependencies.eventIdentity(subscription, alert)
-  if (!identity) {
-    return new Response(null, { status: 503 })
+  // ANS sets event_id once per alert and keeps it when it retries. A retry
+  // won't add a missing one, so such an alert is acknowledged and dropped.
+  if (!alert.event_id) {
+    // Shape only: alert values can hold customer data.
+    console.log(
+      JSON.stringify({
+        event: 'mcp_events_alert_dropped',
+        subscription: subscription.id,
+        shape: payloadShape(raw)
+      })
+    )
+    return { outcome: 'missing_event_id' }
   }
-  const eventId = `evt_${await digest(JSON.stringify([subscription.id, identity]))}`
+  const eventId = `evt_${await digest(JSON.stringify([subscription.id, alert.event_id]))}`
   const body = JSON.stringify({
     eventId,
     name: `cloudflare.alert.${subscription.alertType}`,
@@ -573,8 +655,9 @@ export async function forwardAnsWebhook(
     cursor: null
   })
   if (new TextEncoder().encode(body).length > MAX_EVENT_BYTES) {
-    return new Response(null, { status: 413 })
+    return { outcome: 'too_large' }
   }
+  const startedAt = dependencies.now()
   try {
     CallbackUrl.parse(subscription.callbackUrl)
     const response = await dependencies.webhookFetch(subscription.callbackUrl, {
@@ -585,18 +668,26 @@ export async function forwardAnsWebhook(
       body
     })
     await response.body?.cancel().catch(() => {})
+    const attempt = {
+      subscriberStatus: response.status,
+      latencyMs: dependencies.now() - startedAt
+    }
     if (response.ok) {
-      return new Response(null, { status: 204 })
+      return { outcome: 'delivered', ...attempt }
     }
     // The draft makes 410 and 413 non-retryable for this delivery only; the
     // subscription itself stays active. Acknowledge so ANS does not retry.
     if (response.status === 410 || response.status === 413) {
-      return new Response(null, { status: 204 })
+      return { outcome: 'dropped', ...attempt }
     }
     // Every other non-2xx (including redirects, which are never followed) is
     // retried. ANS owns retries, with backoff and bounded attempts.
-    return new Response(null, { status: 503 })
-  } catch {
-    return new Response(null, { status: 503 })
+    return { outcome: 'subscriber_error', ...attempt }
+  } catch (error) {
+    return {
+      outcome: 'unreachable',
+      detail: transportFailureReason(error) ?? 'other',
+      latencyMs: dependencies.now() - startedAt
+    }
   }
 }
