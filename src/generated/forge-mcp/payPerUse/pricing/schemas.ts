@@ -53,7 +53,7 @@ export const pay$$per$$crawl_PPUPublisherPriceProposeRequest: JSONObject = {
       "type": "string"
     },
     "price_usd_microcents": {
-      "description": "Price in microcents. Must be a multiple of 100,000 ($0.001) between $0.001 and $9,999.999.",
+      "description": "Price of one use in microcents. Must be a multiple of 100 ($0.000001) between $0.001 and $9,999.999.",
       "type": "integer"
     }
   },

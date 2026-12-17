@@ -71,7 +71,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/access/identity_providers/${"identity_provider_id"}/scim/groups/${"group_id"}`,
       extensions: {
         "x-api-token-group": [
-          "Individual Access Identity Provider Admin",
           "Access: Identity Providers Write",
           "Zero Trust Write",
           "Access: Organizations, Identity Providers, and Groups Write"
@@ -156,8 +155,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/access/identity_providers/${"identity_provider_id"}/scim/groups/${"group_id"}`,
       extensions: {
         "x-api-token-group": [
-          "Individual Access Identity Provider Read",
-          "Individual Access Identity Provider Admin",
           "Access: Identity Providers Write",
           "Access: Identity Providers Read",
           "Zero Trust Read",
@@ -289,8 +286,6 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
-          "Individual Access Identity Provider Read",
-          "Individual Access Identity Provider Admin",
           "Access: Identity Providers Write",
           "Access: Identity Providers Read",
           "Zero Trust Read",

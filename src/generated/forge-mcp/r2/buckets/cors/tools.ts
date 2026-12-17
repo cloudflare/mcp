@@ -232,7 +232,7 @@ export const tools: readonly Tool[] = [
     },
   },
   {
-    name: "r2_buckets_cors_update",
+    name: "r2_buckets_cors_replace",
     title: "Set Bucket CORS Policy",
     description: "Replaces the Cross-Origin Resource Sharing (CORS) rules for an R2 bucket. Rules specify which origins, methods, and headers are allowed for browser requests to objects in the bucket.\n\nConfirm with the user before calling this tool. This replaces the R2 bucket's CORS policy. Browser requests that relied on the previous rules may fail.\n\nPUT /accounts/{account_id}/r2/buckets/{bucket_name}/cors",
     inputSchema: {

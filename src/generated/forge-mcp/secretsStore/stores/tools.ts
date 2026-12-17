@@ -156,6 +156,10 @@ export const tools: readonly Tool[] = [
             "per_page": {
               "description": "Number of objects to return per page.",
               "type": "integer"
+            },
+            "search": {
+              "description": "Search stores using a filter string, filtering across name.",
+              "type": "string"
             }
           },
           "type": "object"
@@ -192,6 +196,7 @@ export const tools: readonly Tool[] = [
         { name: "page", explode: true },
         { name: "per_page", explode: true },
         { name: "order", explode: true },
+        { name: "search", explode: true },
       ],
       extensions: {
         "x-api-token-group": [

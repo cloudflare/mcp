@@ -343,8 +343,15 @@ export const stream_videos: JSONObject = {
       "type": "boolean"
     },
     "scheduledDeletion": {
-      "format": "date-time",
-      "type": "string"
+      "oneOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "size": {
       "type": "number"

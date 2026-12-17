@@ -58,7 +58,14 @@ export const stream_live_input: JSONObject = {
       "type": "string"
     },
     "deleteRecordingAfterDays": {
-      "type": "number"
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "enabled": {
       "type": "boolean"
@@ -152,7 +159,14 @@ export const stream_live_input_object_without_url: JSONObject = {
       "type": "string"
     },
     "deleteRecordingAfterDays": {
-      "type": "number"
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "enabled": {
       "type": "boolean"

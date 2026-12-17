@@ -22,7 +22,7 @@ export const tools: readonly Tool[] = [
   {
     name: "zeroTrust_riskScoring_get",
     title: "Get risk event/score information for a specific user",
-    description: "Gets the risk level, the last reset time, and the risk events of one user. The server reads\nrisk events from at most 180 days before the current time, and after the last reset of the user.\nReturns 404 when the request reaches a server outside of the configured region of the account.\n\nGET /accounts/{account_id}/zt_risk_scoring/{user_id}",
+    description: "Gets the highest recorded risk level after the user's last reset, the reset time, and the\nuser's event history. History can include events before the reset, up to 180 days ago.\nReturns 404 when the request reaches a server outside of the configured region of the account.\n\nGET /accounts/{account_id}/zt_risk_scoring/{user_id}",
     inputSchema: {
       type: "object",
       properties: {

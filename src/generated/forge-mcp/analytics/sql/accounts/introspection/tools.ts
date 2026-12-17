@@ -51,8 +51,7 @@ export const tools: readonly Tool[] = [
               "type": "boolean"
             },
             "include_columns": {
-              "default": false,
-              "description": "Include column metadata for each returned dataset.",
+              "description": "Include column metadata for each returned dataset. Defaults to true when `dataset_name` is supplied, false otherwise.",
               "type": "boolean"
             },
             "include_custom_attributes": {

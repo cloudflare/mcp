@@ -7,7 +7,7 @@ import type { JSONObject } from "@modelcontextprotocol/server";
  * The schema of `abuse-reports_DMCACounterNotice`.
  */
 export const abuse$$reports_DMCACounterNotice: JSONObject = {
-  "description": "Counter-notice details supporting an appeal.",
+  "description": "Counter-notice details supporting an appeal. Used for a DMCA counter notice and for a trademark counter-statement.",
   "properties": {
     "city": {
       "type": "string"
@@ -101,7 +101,7 @@ export const abuse$$reports_MitigationAppeal: JSONObject = {
  * The schema of `abuse-reports_MitigationAppealRequest`.
  */
 export const abuse$$reports_MitigationAppealRequest: JSONObject = {
-  "description": "Submit an appeal for a report. Provide either a list of mitigations to appeal, or an appeal type with its supporting details, but not both. When type is \"counter_notice\", the counter-notice details are required. A \"content_removed\" appeal takes an optional explanation instead and is accepted only while the report is in its Notice and Takedown notice period (`has_pending_notice` on the eligibility response). Reports that allow a single appeal (`max_appeals` of 1) never have a notice period and accept it whenever `appealable` is true.",
+  "description": "Submit an appeal for a report. Provide either a list of mitigations to appeal, or an appeal type with its supporting details, but not both. When type is \"counter_notice\", the counter-notice details are required. \"content_removed\" and \"misclassified\" take an optional explanation instead. On DMCA and Trademark reports, \"content_removed\" is accepted only while the report is in its Notice and Takedown notice period (`has_pending_notice` on the eligibility response). Reports that allow a single appeal (`max_appeals` of 1) never have a notice period and accept it whenever `appealable` is true. Other report types accept \"content_removed\" whenever `appealable` is true. \"misclassified\" is not accepted on a report that is or was a DMCA report, or on a Trademark report with no recorded original type, and \"counter_notice\" is accepted only on DMCA and Trademark reports.",
   "properties": {
     "appeals": {
       "description": "List of mitigations to appeal.",
@@ -112,17 +112,18 @@ export const abuse$$reports_MitigationAppealRequest: JSONObject = {
     },
     "data": {
       "$ref": "#/$defs/abuse-reports_DMCACounterNotice",
-      "description": "Counter-notice details supporting an appeal."
+      "description": "Counter-notice details supporting an appeal. Used for a DMCA counter notice and for a trademark counter-statement."
     },
     "explanation": {
-      "description": "Optional explanation for a \"content_removed\" appeal, such as how the content was removed. Not accepted for other appeal types.",
+      "description": "Optional explanation for a \"content_removed\" appeal, such as how the content was removed, or for a \"misclassified\" appeal, such as why the report is a mistake. Not accepted for \"counter_notice\".",
       "type": "string"
     },
     "type": {
-      "description": "The type of appeal being submitted.",
+      "description": "The type of appeal being submitted. \"misclassified\" says the report is a mistake (shown as \"False positive\").",
       "enum": [
         "counter_notice",
-        "content_removed"
+        "content_removed",
+        "misclassified"
       ],
       "type": "string"
     }

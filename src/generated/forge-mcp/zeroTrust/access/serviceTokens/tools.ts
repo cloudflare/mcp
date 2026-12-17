@@ -120,7 +120,6 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
-          "Individual Access Service Token Admin",
           "Access: Service Tokens Write",
           "Zero Trust Write"
         ],
@@ -210,7 +209,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/${"account_or_zone"}/${"account_or_zone_id"}/access/service_tokens/${"service_token_id"}`,
       extensions: {
         "x-api-token-group": [
-          "Individual Access Service Token Admin",
           "Access: Service Tokens Write",
           "Zero Trust Write"
         ],
@@ -301,8 +299,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/${"account_or_zone"}/${"account_or_zone_id"}/access/service_tokens/${"service_token_id"}`,
       extensions: {
         "x-api-token-group": [
-          "Individual Access Service Token Read",
-          "Individual Access Service Token Admin",
           "Access: Service Tokens Write",
           "Access: Service Tokens Read",
           "Zero Trust Read",
@@ -420,8 +416,6 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
-          "Individual Access Service Token Read",
-          "Individual Access Service Token Admin",
           "Access: Service Tokens Write",
           "Access: Service Tokens Read",
           "Zero Trust Read",
@@ -505,7 +499,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/access/service_tokens/${"service_token_id"}/refresh`,
       extensions: {
         "x-api-token-group": [
-          "Individual Access Service Token Admin",
           "Access: Service Tokens Write",
           "Zero Trust Write"
         ],
@@ -719,7 +712,6 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
-          "Individual Access Service Token Admin",
           "Access: Service Tokens Write",
           "Zero Trust Write"
         ],

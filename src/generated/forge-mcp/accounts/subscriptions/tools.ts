@@ -467,6 +467,22 @@ export const tools: readonly Tool[] = [
             "account_or_zone_id"
           ],
           "type": "object"
+        },
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "page": {
+              "default": 1,
+              "description": "Page number of paginated results.",
+              "type": "integer"
+            },
+            "per_page": {
+              "default": 25,
+              "description": "Number of items per page.",
+              "type": "integer"
+            }
+          },
+          "type": "object"
         }
       },
       required: [
@@ -501,6 +517,10 @@ export const tools: readonly Tool[] = [
       method: "GET",
       path: "/{account_or_zone}/{account_or_zone_id}/subscriptions",
       pathOf: encodePath`/${"account_or_zone"}/${"account_or_zone_id"}/subscriptions`,
+      query: [
+        { name: "page", explode: true },
+        { name: "per_page", explode: true },
+      ],
       extensions: {
         "x-api-token-group": [
           "Billing Write",

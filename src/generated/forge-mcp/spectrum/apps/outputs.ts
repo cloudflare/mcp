@@ -369,18 +369,11 @@ export const spectrum$$config_paygo_app_config: JSONObject = {
           "type": "string"
         },
         "traffic_type": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "enum": [
-                "direct",
-                "worker"
-              ],
-              "type": "string"
-            }
-          ]
+          "enum": [
+            "direct",
+            "worker"
+          ],
+          "type": "string"
         }
       },
       "required": [

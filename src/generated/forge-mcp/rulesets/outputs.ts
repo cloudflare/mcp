@@ -2627,6 +2627,12 @@ export const rulesets_SetConfigRule: JSONObject = {
               ],
               "type": "boolean"
             },
+            "disable_google_tag_gateway": {
+              "enum": [
+                true
+              ],
+              "type": "boolean"
+            },
             "disable_pay_per_crawl": {
               "enum": [
                 true

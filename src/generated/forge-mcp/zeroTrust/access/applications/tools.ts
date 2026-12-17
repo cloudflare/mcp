@@ -516,7 +516,6 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
-          "Individual Access App Admin",
           "Access: Apps Write",
           "Zero Trust Write",
           "Access: Apps and Policies Write"
@@ -728,7 +727,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/${"account_or_zone"}/${"account_or_zone_id"}/access/apps/${"app_id"}`,
       extensions: {
         "x-api-token-group": [
-          "Individual Access App Admin",
           "Access: Apps Write",
           "Zero Trust Write",
           "Access: Apps and Policies Write"
@@ -927,8 +925,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/${"account_or_zone"}/${"account_or_zone_id"}/access/apps/${"app_id"}`,
       extensions: {
         "x-api-token-group": [
-          "Individual Access App Read",
-          "Individual Access App Admin",
           "Access: Apps Write",
           "Access: Apps Read",
           "Zero Trust Read",
@@ -1271,8 +1267,6 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
-          "Individual Access App Read",
-          "Individual Access App Admin",
           "Access: Apps Write",
           "Access: Apps Revoke",
           "Access: Apps Read",
@@ -1474,7 +1468,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/${"account_or_zone"}/${"account_or_zone_id"}/access/apps/${"app_id"}/revoke_tokens`,
       extensions: {
         "x-api-token-group": [
-          "Individual Access App Admin",
           "Access: Apps Write",
           "Access: Apps Revoke",
           "Access: Apps and Policies Revoke",
@@ -1796,7 +1789,6 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
-          "Individual Access App Admin",
           "Access: Apps Write",
           "Zero Trust Write",
           "Access: Apps and Policies Write"

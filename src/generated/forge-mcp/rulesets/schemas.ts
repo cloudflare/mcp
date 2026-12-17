@@ -2670,6 +2670,13 @@ export const rulesets_SetConfigRule: JSONObject = {
               ],
               "type": "boolean"
             },
+            "disable_google_tag_gateway": {
+              "description": "Whether to disable Google tag gateway for advertisers.",
+              "enum": [
+                true
+              ],
+              "type": "boolean"
+            },
             "disable_pay_per_crawl": {
               "description": "Whether to disable Pay Per Crawl.",
               "enum": [

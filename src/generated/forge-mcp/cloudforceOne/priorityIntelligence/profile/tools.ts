@@ -118,7 +118,7 @@ export const tools: readonly Tool[] = [
     },
   },
   {
-    name: "cloudforceOne_priorityIntelligence_profile_update",
+    name: "cloudforceOne_priorityIntelligence_profile_replace",
     title: "Create or replace the organization profile",
     description: "Creates or replaces the account's organization profile: who the organization is, such as its name, brands, domains, sector, regions, key systems and suppliers. All of the account's Priority Intelligence Requirements share it. An account has at most one profile, and it does not count against the PIR quota. Send structured `organization` facts, which structured PIRs inherit and from which the profile text is generated, or free `profile` text. `revision` must match the stored profile's, or 0 when there is none; it is required with `organization`. Free `profile` text cannot replace structured facts; delete the profile first to switch back.\n\nPUT /accounts/{account_id}/cloudforce-one/v2/priority-intelligence/profile",
     inputSchema: {

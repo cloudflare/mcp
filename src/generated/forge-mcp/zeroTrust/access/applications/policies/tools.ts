@@ -183,8 +183,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/${"account_or_zone"}/${"account_or_zone_id"}/access/apps/${"app_id"}/policies/${"policy_id"}`,
       extensions: {
         "x-api-token-group": [
-          "Individual Access Policy Read",
-          "Individual Access Policy Admin",
           "Access: Policies Write",
           "Access: Policies Read",
           "Zero Trust Read",
@@ -389,8 +387,6 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
-          "Individual Access Policy Read",
-          "Individual Access Policy Admin",
           "Access: Policies Write",
           "Access: Policies Read",
           "Zero Trust Read",
@@ -571,7 +567,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/access/apps/${"app_id"}/policies/${"policy_id"}/make_reusable`,
       extensions: {
         "x-api-token-group": [
-          "Individual Access Policy Admin",
           "Access: Policies Write",
           "Zero Trust Write",
           "Access: Apps and Policies Write"

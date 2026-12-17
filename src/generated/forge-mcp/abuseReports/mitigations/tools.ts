@@ -66,6 +66,7 @@ export const tools: readonly Tool[] = [
                 "account",
                 "zone",
                 "domain",
+                "workers_script",
                 "custom_expression"
               ],
               "type": "string"
@@ -325,7 +326,7 @@ export const tools: readonly Tool[] = [
   {
     name: "abuseReports_mitigations_review",
     title: "Request review on mitigations",
-    description: "Request a review of mitigations applied because of an abuse report, or submit a report-level appeal.\n\n- To request a review of specific mitigations, send `appeals` with the mitigation IDs and reasons. Repeating a request for a mitigation with an unresolved appeal is idempotent and returns that mitigation in the in-review state.\n- To submit a report-level appeal, send `type` and, for a `counter_notice`, the counter-notice details in `data`. Report-level appeals are currently available only for DMCA (copyright) reports.\n\nPOST /accounts/{account_id}/abuse-reports/{report_id}/mitigations/appeal",
+    description: "Request a review of mitigations applied because of an abuse report, or submit a report-level appeal.\n\n- To request a review of specific mitigations, send `appeals` with the mitigation IDs and reasons. Repeating a request for a mitigation with an unresolved appeal is idempotent and returns that mitigation in the in-review state.\n- To submit a report-level appeal, send `type` and, for a `counter_notice`, the counter-notice details in `data`. Report-level appeals are available for DMCA (copyright) reports, and for trademark reports where enabled.\n\nPOST /accounts/{account_id}/abuse-reports/{report_id}/mitigations/appeal",
     inputSchema: {
       type: "object",
       properties: {

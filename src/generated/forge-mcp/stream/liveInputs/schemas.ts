@@ -10,11 +10,25 @@ export const stream_create_input_request: JSONObject = {
   "properties": {
     "defaultCreator": {
       "description": "Sets the creator ID asssociated with this live input.",
-      "type": "string"
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "deleteRecordingAfterDays": {
       "description": "Indicates the number of days after which the live inputs recordings will be deleted. When a stream completes and the recording is ready, the value is used to calculate a scheduled deletion date for that recording. Omit the field to indicate no change, or include with a `null` value to remove an existing scheduled deletion.",
-      "type": "number"
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "enabled": {
       "default": true,
@@ -102,11 +116,25 @@ export const stream_update_input_request: JSONObject = {
   "properties": {
     "defaultCreator": {
       "description": "Sets the creator ID asssociated with this live input.",
-      "type": "string"
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "deleteRecordingAfterDays": {
       "description": "Indicates the number of days after which the live inputs recordings will be deleted. When a stream completes and the recording is ready, the value is used to calculate a scheduled deletion date for that recording. Omit the field to indicate no change, or include with a `null` value to remove an existing scheduled deletion.",
-      "type": "number"
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "enabled": {
       "default": true,

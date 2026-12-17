@@ -462,16 +462,6 @@ export const tools: readonly Tool[] = [
             "account_or_zone_id"
           ],
           "type": "object"
-        },
-        "query": {
-          "additionalProperties": false,
-          "properties": {
-            "devices": {
-              "description": "When set to `true`, all devices associated with the user will be revoked.",
-              "type": "boolean"
-            }
-          },
-          "type": "object"
         }
       },
       required: [
@@ -497,9 +487,6 @@ export const tools: readonly Tool[] = [
       method: "POST",
       path: "/{account_or_zone}/{account_or_zone_id}/access/organizations/revoke_user",
       pathOf: encodePath`/${"account_or_zone"}/${"account_or_zone_id"}/access/organizations/revoke_user`,
-      query: [
-        { name: "devices", explode: true },
-      ],
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [

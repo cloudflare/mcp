@@ -36,7 +36,7 @@ export const r2_enable_sippy_aws: JSONObject = {
           "type": "string"
         },
         "bucket": {
-          "description": "Name of the AWS S3 bucket.",
+          "description": "Name of the AWS S3 bucket. 3-255 characters of letters, digits, `.`, `_` and `-`, starting and ending with a letter or digit, with no adjacent periods.",
           "type": "string"
         },
         "provider": {
@@ -46,7 +46,7 @@ export const r2_enable_sippy_aws: JSONObject = {
           "type": "string"
         },
         "region": {
-          "description": "AWS region containing the source S3 bucket.",
+          "description": "AWS region containing the source S3 bucket, in AWS region format (for example `us-east-1`).",
           "type": "string"
         },
         "secretAccessKey": {
@@ -93,11 +93,11 @@ export const r2_enable_sippy_azure: JSONObject = {
           "type": "string"
         },
         "accountName": {
-          "description": "Name of the Azure Storage account.",
+          "description": "Name of the Azure Storage account. 3-24 lowercase letters and digits.",
           "type": "string"
         },
         "container": {
-          "description": "Name of the Azure Blob Storage container.",
+          "description": "Name of the Azure Blob Storage container. 3-63 lowercase letters, digits and single hyphens, starting and ending with a letter or digit, or one of `$root`, `$web`, `$logs`.",
           "type": "string"
         },
         "provider": {
@@ -146,7 +146,7 @@ export const r2_enable_sippy_gcs: JSONObject = {
       "description": "GCS bucket to copy objects from.",
       "properties": {
         "bucket": {
-          "description": "Name of the GCS bucket.",
+          "description": "Name of the GCS bucket. Lowercase letters, digits, `.`, `_` and `-`, starting and ending with a letter or digit, with no adjacent periods; at least 3 and at most 63 characters, or 222 characters for dot-separated names with labels of at most 63 characters.",
           "type": "string"
         },
         "clientEmail": {
@@ -203,7 +203,7 @@ export const r2_enable_sippy_s3: JSONObject = {
           "type": "string"
         },
         "bucketUrl": {
-          "description": "URL to the S3-compatible API of the bucket.",
+          "description": "URL to the S3-compatible API of the bucket.\nMust be an `https://` URL. It must not contain credentials, a\nquery string or a fragment, and its hostname must not be an R2\nor Cloudflare-internal host, `localhost`, a\n`.local`/`.localdomain`/`.internal`/`.arpa` name, a\nsingle-label name, or a\nprivate, loopback, link-local or reserved IP address literal.\nA URL containing `cloudflarestorage.com` anywhere is also\nrejected. Hostnames are not resolved during validation.\nRedirects from the source are only followed to URLs that meet\nthe same rules.",
           "type": "string"
         },
         "provider": {

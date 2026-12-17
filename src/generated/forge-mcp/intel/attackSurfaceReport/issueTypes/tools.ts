@@ -13,7 +13,7 @@ import {
  */
 export const tools: readonly Tool[] = [
   {
-    name: "intel_attackSurfaceReport_issueTypes_get",
+    name: "intel_attackSurfaceReport_issueTypes_list",
     title: "Retrieves Security Center Issues Types",
     description: "Lists all available issue types in Security Center, describing categories of security issues.\n\nGET /accounts/{account_id}/intel/attack-surface-report/issue-types",
     inputSchema: {

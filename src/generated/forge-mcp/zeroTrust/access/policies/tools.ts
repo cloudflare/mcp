@@ -240,7 +240,6 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
-          "Individual Access Policy Admin",
           "Access: Policies Write",
           "Zero Trust Write",
           "Access: Apps and Policies Write"
@@ -364,7 +363,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/access/policies/${"policy_id"}`,
       extensions: {
         "x-api-token-group": [
-          "Individual Access Policy Admin",
           "Access: Policies Write",
           "Zero Trust Write",
           "Access: Apps and Policies Write"
@@ -488,8 +486,6 @@ export const tools: readonly Tool[] = [
       pathOf: encodePath`/accounts/${"account_id"}/access/policies/${"policy_id"}`,
       extensions: {
         "x-api-token-group": [
-          "Individual Access Policy Read",
-          "Individual Access Policy Admin",
           "Access: Policies Write",
           "Access: Policies Read",
           "Zero Trust Read",
@@ -675,8 +671,6 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
-          "Individual Access Policy Read",
-          "Individual Access Policy Admin",
           "Access: Policies Write",
           "Access: Policies Read",
           "Zero Trust Read",
@@ -894,7 +888,6 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
-          "Individual Access Policy Admin",
           "Access: Policies Write",
           "Zero Trust Write",
           "Access: Apps and Policies Write"

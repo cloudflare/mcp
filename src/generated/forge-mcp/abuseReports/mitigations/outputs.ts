@@ -81,6 +81,7 @@ export const abuse$$reports_MitigationListItem: JSONObject = {
         "account",
         "zone",
         "domain",
+        "workers_script",
         "custom_expression"
       ],
       "type": "string"

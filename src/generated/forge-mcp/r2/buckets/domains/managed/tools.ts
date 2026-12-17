@@ -136,7 +136,7 @@ export const tools: readonly Tool[] = [
     },
   },
   {
-    name: "r2_buckets_domains_managed_update",
+    name: "r2_buckets_domains_managed_replace",
     title: "Update r2.dev Domain of Bucket",
     description: "Enables or disables public access to the R2 bucket through its managed r2.dev domain. Custom domain access is unaffected. The r2.dev domain is rate-limited and intended for development use.\n\nConfirm with the user before calling this tool. This changes public access to the R2 bucket through its r2.dev domain.\n\nPUT /accounts/{account_id}/r2/buckets/{bucket_name}/domains/managed",
     inputSchema: {

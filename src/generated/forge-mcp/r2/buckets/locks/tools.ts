@@ -235,7 +235,7 @@ export const tools: readonly Tool[] = [
     },
   },
   {
-    name: "r2_buckets_locks_update",
+    name: "r2_buckets_locks_replace",
     title: "Set Bucket Lock Rules",
     description: "Replaces the lock rules for an R2 bucket. Enabled rules prevent matching objects from being overwritten or deleted for a duration, until a date, or indefinitely. Rules apply to existing and newly uploaded objects.\n\nConfirm with the user before calling this tool. This replaces the R2 bucket's lock rules. Removing or shortening retention can allow objects to be overwritten or deleted.\n\nPUT /accounts/{account_id}/r2/buckets/{bucket_name}/lock",
     inputSchema: {

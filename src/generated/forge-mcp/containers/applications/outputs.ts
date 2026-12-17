@@ -696,24 +696,6 @@ export const cc_UserSSHPublicKey: JSONObject = {
 };
 
 /**
- * The schema of `cc_V4PaginatedResultInfo` in responses.
- */
-export const cc_V4PaginatedResultInfo: JSONObject = {
-  "properties": {
-    "next_page_token": {
-      "type": "string"
-    },
-    "page_token": {
-      "type": "string"
-    },
-    "per_page": {
-      "type": "integer"
-    }
-  },
-  "type": "object"
-};
-
-/**
  * The schema of `cc_WranglerSSHConfig` in responses.
  */
 export const cc_WranglerSSHConfig: JSONObject = {

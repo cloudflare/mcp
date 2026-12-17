@@ -16,6 +16,129 @@ import { r2_rule as r2_rule$ } from "./schemas.js";
  */
 export const tools: readonly Tool[] = [
   {
+    name: "r2_buckets_eventNotifications_create",
+    title: "Create Event Notification Rules",
+    description: "Creates rules that send notifications for matching R2 object events to the specified Cloudflare Queue. Rules can filter objects by key prefix and suffix. New rules are added to any existing rules for the queue; a rule that overlaps an existing rule is rejected.\n\nPUT /accounts/{account_id}/event_notifications/r2/{bucket_name}/configuration/queues/{queue_id}",
+    inputSchema: {
+      type: "object",
+      properties: {
+        "body": {
+          "properties": {
+            "rules": {
+              "description": "Array of rules to drive notifications.",
+              "items": {
+                "$ref": "#/$defs/r2_rule"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "rules"
+          ],
+          "type": "object"
+        },
+        "headers": {
+          "additionalProperties": false,
+          "properties": {
+            "cf-r2-jurisdiction": {
+              "default": "default",
+              "description": "Jurisdiction where objects in this bucket are guaranteed to be stored.",
+              "enum": [
+                "default",
+                "eu",
+                "us",
+                "fedramp",
+                "fedramp-high"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "path": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Cloudflare account ID that owns the R2 resource.",
+              "type": "string"
+            },
+            "bucket_name": {
+              "description": "Name of the bucket.",
+              "type": "string"
+            },
+            "queue_id": {
+              "description": "ID of the Cloudflare Queue that receives notifications for matching R2 object events.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "bucket_name",
+            "queue_id"
+          ],
+          "type": "object"
+        }
+      },
+      required: [
+        "path",
+        "body"
+      ],
+      additionalProperties: false,
+      $defs: {
+        "r2_rule": r2_rule$,
+      },
+    },
+    outputSchema: {
+      "$ref": "#/$defs/r2_v4_response",
+      $defs: {
+        "r2_errors": r2_errors,
+        "r2_messages": r2_messages,
+        "r2_v4_response": r2_v4_response,
+      },
+    },
+    annotations: {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Create Event Notification Rules"
+    },
+    [OPERATION]: {
+      method: "PUT",
+      path: "/accounts/{account_id}/event_notifications/r2/{bucket_name}/configuration/queues/{queue_id}",
+      pathOf: encodePath`/accounts/${"account_id"}/event_notifications/r2/${"bucket_name"}/configuration/queues/${"queue_id"}`,
+      headers: ["cf-r2-jurisdiction"],
+      body: { mediaTypes: ["application/json"] },
+      extensions: {
+        "x-api-token-group": [
+          "Auto Rag Write Run Engine",
+          "Workers R2 Storage Write"
+        ],
+        "x-forge-oauth-scopes": [
+          "workers-r2.write",
+          "rag.run"
+        ]
+      },
+      responses: {
+        schemas: {
+          "200": {
+            "$ref": "#/$defs/r2_v4_response"
+          },
+          "4XX": {
+            "$ref": "#/$defs/r2_v4_response_failure"
+          }
+        },
+        $defs: {
+          "r2_errors": r2_errors,
+          "r2_messages": r2_messages,
+          "r2_v4_response": r2_v4_response,
+          "r2_v4_response_failure": r2_v4_response_failure,
+        },
+      },
+    },
+  },
+  {
     name: "r2_buckets_eventNotifications_delete",
     title: "Delete Event Notification Rules",
     description: "Deletes the specified event notification rules for an R2 bucket and Cloudflare Queue. Provide ruleIds in the request body to select rules. If no body is provided, all rules for that bucket and queue are deleted.\n\nConfirm with the user before calling this tool. This deletes event notification rules for the selected R2 bucket and queue. Without a request body, all rules for that bucket and queue are deleted.\n\nDELETE /accounts/{account_id}/event_notifications/r2/{bucket_name}/configuration/queues/{queue_id}",
@@ -399,129 +522,6 @@ export const tools: readonly Tool[] = [
           "r2_messages": r2_messages,
           "r2_queues-config": r2_queues$$config,
           "r2_rule": r2_rule,
-          "r2_v4_response": r2_v4_response,
-          "r2_v4_response_failure": r2_v4_response_failure,
-        },
-      },
-    },
-  },
-  {
-    name: "r2_buckets_eventNotifications_update",
-    title: "Create Event Notification Rules",
-    description: "Creates rules that send notifications for matching R2 object events to the specified Cloudflare Queue. Rules can filter objects by key prefix and suffix. New rules are added to any existing rules for the queue; a rule that overlaps an existing rule is rejected.\n\nPUT /accounts/{account_id}/event_notifications/r2/{bucket_name}/configuration/queues/{queue_id}",
-    inputSchema: {
-      type: "object",
-      properties: {
-        "body": {
-          "properties": {
-            "rules": {
-              "description": "Array of rules to drive notifications.",
-              "items": {
-                "$ref": "#/$defs/r2_rule"
-              },
-              "minItems": 1,
-              "type": "array"
-            }
-          },
-          "required": [
-            "rules"
-          ],
-          "type": "object"
-        },
-        "headers": {
-          "additionalProperties": false,
-          "properties": {
-            "cf-r2-jurisdiction": {
-              "default": "default",
-              "description": "Jurisdiction where objects in this bucket are guaranteed to be stored.",
-              "enum": [
-                "default",
-                "eu",
-                "us",
-                "fedramp",
-                "fedramp-high"
-              ],
-              "type": "string"
-            }
-          },
-          "type": "object"
-        },
-        "path": {
-          "additionalProperties": false,
-          "properties": {
-            "account_id": {
-              "description": "Cloudflare account ID that owns the R2 resource.",
-              "type": "string"
-            },
-            "bucket_name": {
-              "description": "Name of the bucket.",
-              "type": "string"
-            },
-            "queue_id": {
-              "description": "ID of the Cloudflare Queue that receives notifications for matching R2 object events.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "account_id",
-            "bucket_name",
-            "queue_id"
-          ],
-          "type": "object"
-        }
-      },
-      required: [
-        "path",
-        "body"
-      ],
-      additionalProperties: false,
-      $defs: {
-        "r2_rule": r2_rule$,
-      },
-    },
-    outputSchema: {
-      "$ref": "#/$defs/r2_v4_response",
-      $defs: {
-        "r2_errors": r2_errors,
-        "r2_messages": r2_messages,
-        "r2_v4_response": r2_v4_response,
-      },
-    },
-    annotations: {
-      "destructiveHint": true,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Create Event Notification Rules"
-    },
-    [OPERATION]: {
-      method: "PUT",
-      path: "/accounts/{account_id}/event_notifications/r2/{bucket_name}/configuration/queues/{queue_id}",
-      pathOf: encodePath`/accounts/${"account_id"}/event_notifications/r2/${"bucket_name"}/configuration/queues/${"queue_id"}`,
-      headers: ["cf-r2-jurisdiction"],
-      body: { mediaTypes: ["application/json"] },
-      extensions: {
-        "x-api-token-group": [
-          "Auto Rag Write Run Engine",
-          "Workers R2 Storage Write"
-        ],
-        "x-forge-oauth-scopes": [
-          "workers-r2.write",
-          "rag.run"
-        ]
-      },
-      responses: {
-        schemas: {
-          "200": {
-            "$ref": "#/$defs/r2_v4_response"
-          },
-          "4XX": {
-            "$ref": "#/$defs/r2_v4_response_failure"
-          }
-        },
-        $defs: {
-          "r2_errors": r2_errors,
-          "r2_messages": r2_messages,
           "r2_v4_response": r2_v4_response,
           "r2_v4_response_failure": r2_v4_response_failure,
         },

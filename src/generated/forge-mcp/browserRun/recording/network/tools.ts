@@ -86,7 +86,6 @@ export const tools: readonly Tool[] = [
       ],
       extensions: {
         "x-api-token-group": [
-          "Browser Run Metadata Read",
           "AI Search Index Engine",
           "Auto Rag Write Run Engine",
           "Browser Run Write",

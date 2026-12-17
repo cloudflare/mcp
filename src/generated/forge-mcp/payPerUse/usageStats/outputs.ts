@@ -76,6 +76,9 @@ export const pay$$per$$crawl_PPUUsageStatsBuyer: JSONObject = {
     "total_price_usd_microcents": {
       "type": "integer"
     },
+    "unit_count": {
+      "type": "integer"
+    },
     "usage_count": {
       "type": "integer"
     }
@@ -84,6 +87,7 @@ export const pay$$per$$crawl_PPUUsageStatsBuyer: JSONObject = {
     "operator_id",
     "operator_name",
     "total_price_usd_microcents",
+    "unit_count",
     "usage_count"
   ],
   "type": "object"
@@ -107,6 +111,9 @@ export const pay$$per$$crawl_PPUUsageStatsDataPoint: JSONObject = {
     "total_price_usd_microcents": {
       "type": "integer"
     },
+    "unit_count": {
+      "type": "integer"
+    },
     "usage_count": {
       "type": "integer"
     }
@@ -116,6 +123,7 @@ export const pay$$per$$crawl_PPUUsageStatsDataPoint: JSONObject = {
     "operator_name",
     "period_start",
     "total_price_usd_microcents",
+    "unit_count",
     "usage_count"
   ],
   "type": "object"
@@ -151,12 +159,16 @@ export const pay$$per$$crawl_PPUUsageStatsTotals: JSONObject = {
     "total_price_usd_microcents": {
       "type": "integer"
     },
+    "unit_count": {
+      "type": "integer"
+    },
     "usage_count": {
       "type": "integer"
     }
   },
   "required": [
     "total_price_usd_microcents",
+    "unit_count",
     "usage_count"
   ],
   "type": "object"

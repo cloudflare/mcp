@@ -7,10 +7,10 @@ import type { JSONObject } from "@modelcontextprotocol/server";
  * The schema of `magic_update_bgp_settings_redistribute_sources`.
  */
 export const magic_update_bgp_settings_redistribute_sources: JSONObject = {
-  "description": "Per-source toggles controlling which route sources are redistributed into BGP. Each property enables redistribution for one route source.",
+  "description": "Per-source toggles controlling which route sources are redistributed into BGP. Each property enables redistribution for one route source. Sources that are omitted or null keep their current values.",
   "properties": {
     "static:wan": {
-      "description": "Redistribute static WAN routes into BGP",
+      "description": "Whether the account's static WAN routes are redistributed into BGP and advertised to BGP peers. Defaults to true if never set.",
       "type": "boolean"
     }
   },
@@ -21,14 +21,15 @@ export const magic_update_bgp_settings_redistribute_sources: JSONObject = {
  * The schema of `magic_update_bgp_settings_request`.
  */
 export const magic_update_bgp_settings_request: JSONObject = {
+  "description": "Fields that are omitted or null keep their current values.",
   "properties": {
     "cloudflare_asn": {
-      "description": "Route advertisements from Cloudflare to ramps in this account will use this ASN.",
+      "description": "The ASN Cloudflare uses for BGP sessions with all of the account's BGP-enabled GRE tunnels, IPsec tunnels, and interconnects. Route advertisements from Cloudflare to these on-ramps use this ASN. Defaults to 13335 if never set. It must not equal the customer ASN of any BGP-enabled tunnel or interconnect in the account, and cannot be 23456 (AS_TRANS), 65535, or 4294967295.",
       "type": "integer"
     },
     "redistribute": {
       "$ref": "#/$defs/magic_update_bgp_settings_redistribute_sources",
-      "description": "Per-source toggles controlling which route sources are redistributed into BGP. Each property enables redistribution for one route source."
+      "description": "Per-source toggles controlling which route sources are redistributed into BGP. Each property enables redistribution for one route source. Sources that are omitted or null keep their current values."
     }
   },
   "type": "object"

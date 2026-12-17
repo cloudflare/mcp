@@ -8,6 +8,9 @@ import type { JSONObject } from "@modelcontextprotocol/server";
  */
 export const pay$$per$$crawl_EnabledPublisher: JSONObject = {
   "properties": {
+    "deal_id": {
+      "type": "string"
+    },
     "domains": {
       "items": {
         "type": "string"
@@ -32,8 +35,11 @@ export const pay$$per$$crawl_EnabledPublisher: JSONObject = {
       ],
       "type": "string"
     },
-    "price_usd_microcents": {
-      "type": "integer"
+    "prices": {
+      "items": {
+        "$ref": "#/$defs/pay-per-crawl_PPUEnabledAgreement"
+      },
+      "type": "array"
     },
     "publisher_id": {
       "type": "string"
@@ -43,10 +49,11 @@ export const pay$$per$$crawl_EnabledPublisher: JSONObject = {
     }
   },
   "required": [
+    "deal_id",
     "domains",
     "license_expires_at",
     "license_status",
-    "price_usd_microcents",
+    "prices",
     "publisher_id",
     "publisher_name"
   ],
@@ -100,6 +107,72 @@ export const pay$$per$$crawl_EnabledPublishersResult: JSONObject = {
   "required": [
     "cursor",
     "publishers"
+  ],
+  "type": "object"
+};
+
+/**
+ * The schema of `pay-per-crawl_PPUEnabledAgreement` in responses.
+ */
+export const pay$$per$$crawl_PPUEnabledAgreement: JSONObject = {
+  "properties": {
+    "agreement_id": {
+      "type": "string"
+    },
+    "effective_at": {
+      "oneOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "expires_at": {
+      "oneOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "labels": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "price_usd_microcents": {
+      "oneOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "status": {
+      "enum": [
+        "proposed",
+        "accepted",
+        "rejected"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "agreement_id",
+    "effective_at",
+    "expires_at",
+    "labels",
+    "price_usd_microcents",
+    "status"
   ],
   "type": "object"
 };

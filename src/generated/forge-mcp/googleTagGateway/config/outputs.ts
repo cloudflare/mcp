@@ -71,6 +71,9 @@ export const google$$tag$$gateway_google$$tag$$gateway$$config$$response: JSONOb
     "endpoint": {
       "type": "string"
     },
+    "forwardClientIpHeaders": {
+      "type": "boolean"
+    },
     "hideOriginalIp": {
       "type": "boolean"
     },

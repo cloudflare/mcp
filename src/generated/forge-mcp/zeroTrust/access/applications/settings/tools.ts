@@ -97,7 +97,6 @@ export const tools: readonly Tool[] = [
       body: { mediaTypes: ["application/json"] },
       extensions: {
         "x-api-token-group": [
-          "Individual Access App Admin",
           "Access: Apps Write",
           "Zero Trust Write",
           "Access: Apps and Policies Write"
