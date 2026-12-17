@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { isolate } from '../lib/isolate'
+import { recordMcpAppEvents } from '../metrics'
 import {
   MOST_USAGE_EVENTS_PER_REQUEST,
   USAGE_ACTIONS,
@@ -18,7 +19,8 @@ import type { UsageEventsConfig } from './usage-events-config'
 
 /**
  * `POST /apps/events`: the MCP Apps' anonymous usage events, from their
- * views, forwarded to Sparrow.
+ * views, forwarded to Sparrow and recorded in Analytics Engine
+ * (`mcp_app_event` in `src/metrics.ts`), which the admin dashboard reads.
  *
  * Nothing here identifies anyone. A view sends a random ID made when it
  * mounts and fixed-vocabulary events (`./app-shell/usage-event-fields.ts`);
@@ -171,6 +173,19 @@ export function checkedUsageEvents(
   })
 }
 
+/**
+ * What an event is about, beyond its action: the tool for `call_tool`, the
+ * mode asked for with `display_mode` and the App's control for `control`.
+ */
+export function usageEventDetail(event: CheckedUsageEvent): string | undefined {
+  const details: Partial<Record<CheckedUsageEvent['action'], string | undefined>> = {
+    call_tool: event.tool,
+    display_mode: event.to,
+    control: event.control
+  }
+  return details[event.action]
+}
+
 /** The prefix of every MCP App event's name in Sparrow. */
 export const SPARROW_EVENT_PREFIX = 'mcp app:'
 
@@ -187,13 +202,7 @@ export const SPARROW_EVENT_PREFIX = 'mcp app:'
  * against, so the name can't carry anything else; `properties` keeps the rest.
  */
 export function sparrowEventName(event: CheckedUsageEvent): string {
-  const details: Partial<Record<CheckedUsageEvent['action'], string | undefined>> = {
-    call_tool: event.tool,
-    display_mode: event.to,
-    control: event.control
-  }
-  const detail = details[event.action]
-  const words = [event.app, event.action, detail, event.outcome, event.host]
+  const words = [event.app, event.action, usageEventDetail(event), event.outcome, event.host]
   return `${SPARROW_EVENT_PREFIX} ${words.map((word) => word ?? '-').join(' ')}`
 }
 
@@ -289,6 +298,12 @@ export async function handleUsageEvents(
   }
   const events = checkedUsageEvents(batch.data.events, known)
   if (events.length > 0) {
+    recordMcpAppEvents(
+      env.MCP_METRICS,
+      batch.data.view,
+      events.map((event) => ({ event, detail: usageEventDetail(event) })),
+      config.sampleRate
+    )
     ctx.waitUntil(sendToSparrow(config, batch.data.view, events))
   }
   return answer(204)
