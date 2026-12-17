@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { endpointPermissions } from '../src/endpoint-permissions'
+import { authorize } from '../src/api-permissions'
 
 const ACCOUNT = '/accounts/00000000000000000000000000000001'
 const ZONE = '/zones/023e105f4ecef8ad9ca31a8372d0c353'
@@ -53,26 +54,16 @@ describe('endpointPermissions', () => {
     expect(endpointPermissions('POST', `${database}/raw`, undefined).permissions).toBeUndefined()
   })
 
-  it('corrects only the stale write-only list for telemetry queries', () => {
-    const base = `${ACCOUNT}/workers/observability/telemetry`
+  it('keeps the spec’s write list for telemetry queries, since a query without dry saves', () => {
+    const query = `${ACCOUNT}/workers/observability/telemetry/query`
     const listed = ['Observability Write', 'Workers Observability Write']
-    const query = `${base}/query`
-    const corrected = endpointPermissions('POST', query, listed)
-    expect(corrected.permissions).toHaveLength(5)
-    expect(corrected.permissions).toEqual(
-      expect.arrayContaining([
-        ...listed,
-        'Observability Read',
-        'Workers Metadata Read-Only',
-        'Workers Observability Read'
-      ])
-    )
-    expect(corrected.askFor).toBeUndefined()
-    expect(endpointPermissions('POST', `${base}/keys`, listed).permissions).toEqual(listed)
-    expect(endpointPermissions('GET', query, listed).permissions).toEqual(listed)
-    expect(endpointPermissions('POST', query, undefined).permissions).toBeUndefined()
-    const updated = ['Workers Observability Read', 'Workers Observability Write']
-    expect(endpointPermissions('POST', query, updated).permissions).toEqual(updated)
+    const { permissions } = endpointPermissions('POST', query, listed)
+    expect(permissions).toEqual(listed)
+    // A refused save from a connection holding only the read scope is told what's missing.
+    const connection = { kind: 'oauth' as const, scopes: ['workers-observability.read'] }
+    expect(authorize(connection, { method: 'POST', path: query }, permissions)).toMatchObject({
+      kind: 'missing'
+    })
   })
 
   it('leaves an endpoint without permissions unlisted', () => {

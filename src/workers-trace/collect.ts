@@ -15,9 +15,16 @@ import { buildWorkersTrace } from './model'
 /** The telemetry query endpoint, the one POST this App reads with, always with {@link traceQuery}'s body. */
 const TELEMETRY_QUERY_TEMPLATE = '/accounts/{account_id}/workers/observability/telemetry/query'
 
-/** The query is a dry read. A refused POST would otherwise ask for write access. */
+/**
+ * The query is a dry read: Cloudflare accepts the read permissions for it, which the spec, listing what a saved
+ * query needs, leaves out. A refused read asks for Workers Observability Read, not write access.
+ */
 export const TRACE_READ_POSTS: ReadonlyArray<ReadPost> = [
-  { template: TELEMETRY_QUERY_TEMPLATE, askFor: ['Workers Observability Read'] }
+  {
+    template: TELEMETRY_QUERY_TEMPLATE,
+    accepts: ['Observability Read', 'Workers Metadata Read-Only', 'Workers Observability Read'],
+    askFor: ['Workers Observability Read']
+  }
 ]
 
 /** Spans read in the one page. */
