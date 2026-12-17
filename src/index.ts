@@ -1,4 +1,5 @@
 import OAuthProvider from '@cloudflare/workers-oauth-provider'
+import { TEST_RECEIVER_PATH, handleTestReceiver, testReceiverEnabled } from './events/test-receiver'
 import { handleAnsCallback } from './events/callback'
 import { env as workerEnv } from 'cloudflare:workers'
 import { createAuthHandlers, handleTokenExchangeCallback } from './auth/oauth-handler'
@@ -69,6 +70,9 @@ export default {
     const url = new URL(request.url)
     if (url.pathname.startsWith('/events/ans/')) {
       return handleAnsCallback(request, env)
+    }
+    if (url.pathname === TEST_RECEIVER_PATH && testReceiverEnabled(env.MCP_RESOURCE)) {
+      return handleTestReceiver(request)
     }
     if (url.pathname === USAGE_EVENTS_PATH) {
       return handleUsageEvents(request, env, ctx)
