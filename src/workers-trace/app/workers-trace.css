@@ -272,6 +272,35 @@ button.pick::after {
   padding: 10px var(--pad);
   border-top: 1px solid var(--line);
 }
+/* Kumo's LayerCard, as the Worker diagram's, D1 Studio's and DNS records' cards: with a footer, the card's surface is
+   the footer's recessed fill, and everything above it is a primary layer flush with the frame's top and sides. Its top
+   corners follow the frame's (12 px less its 1 px border), its bottom ones are Kumo's 8 px over the footer, and it
+   draws only the line that parts it from the footer, in the frame's colour, so the card has one ring all round. The
+   layer is opaque, so the footer's fill never tints it. Without a footer the layer is the whole card. Full screen has
+   no frame and keeps one surface. */
+:root:not([data-display='fullscreen']) .waterfall:has(> .trace-actions) {
+  --tray: light-dark(var(--color-kumo-recessed), oklch(0% 0 0 / 0.2));
+  border-color: var(--color-kumo-line);
+  background: linear-gradient(var(--tray), var(--tray)), var(--base);
+}
+:root:not([data-display='fullscreen']) .waterfall:has(> .trace-actions) > .trace-layer {
+  position: relative;
+  overflow: clip;
+  background: var(--base);
+  border-radius: 11px 11px var(--border-radius-md, 8px) var(--border-radius-md, 8px);
+}
+:root:not([data-display='fullscreen']) .waterfall:has(> .trace-actions) > .trace-layer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  box-shadow: inset 0 -1px 0 var(--color-kumo-line);
+  pointer-events: none;
+}
+:root:not([data-display='fullscreen']) .waterfall:has(> .trace-actions) > .trace-actions {
+  border-top: 0;
+}
 .trace-actions button {
   background: var(--base);
   border: 1px solid var(--line);

@@ -212,220 +212,222 @@ function Waterfall({
 
   return (
     <section className="waterfall" aria-label="Trace waterfall">
-      <header className="summary">
-        <p className="stats">
-          {spanLabel && (
-            <>
-              <strong>{spanLabel}</strong> ·{' '}
-            </>
-          )}
-          {elapsed(duration)}
-          {errors > 0 && (
-            <>
-              {' · '}
-              <span className="errors">
-                <WarningCircleIcon size={14} weight="fill" />
-                {errors} {errors === 1 ? 'error span' : 'error spans'}
-              </span>
-            </>
-          )}
-        </p>
-        {fullscreen && <code className="trace-id">Trace {trace.traceId}</code>}
-      </header>
-      {limitations.length > 0 && (
-        <p className="limits" aria-live="polite">
-          {limitations.join(' ')}
-        </p>
-      )}
-      <div className="workspace">
-        <div
-          className="timeline"
-          onPointerMove={fullscreen && shown.length ? moveCursor : undefined}
-          onPointerDown={hideCursor}
-          onPointerLeave={hideCursor}
-          onPointerCancel={hideCursor}
-        >
-          {fullscreen && (
-            <div className="tools">
-              <label className="search">
-                <MagnifyingGlassIcon size={16} />
-                <input
-                  type="search"
-                  placeholder="Search spans, services or IDs"
-                  aria-label="Search spans"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              </label>
-              {zoomed && (
-                <button type="button" onClick={() => setZoom(undefined)}>
-                  Reset zoom
-                </button>
-              )}
-            </div>
-          )}
-          {zoomed && (
-            <div className="zoom-label">
-              Zoomed to <strong>{zoomed.name}</strong> · {elapsed(zoomed.durationMs)} starting at +
-              {elapsed(range.start - start)}
-            </div>
-          )}
-          <div className="axis">
-            <span>Name</span>
-            <div ref={axis}>
-              {timelineTicks(range.duration, width).map((tick) => (
-                <span
-                  key={tick}
-                  style={{
-                    left: `${(100 * tick) / (range.duration || 1)}%`,
-                    transform:
-                      tick === 0
-                        ? 'none'
-                        : tick / range.duration > 0.9
-                          ? 'translateX(-100%)'
-                          : 'translateX(-50%)'
-                  }}
-                >
-                  {elapsed(tick).replace(' ', '')}
-                </span>
-              ))}
-              {fullscreen && (
-                <span className="time-readout" ref={readout} aria-hidden="true" hidden />
-              )}
-            </div>
-          </div>
-          {shown.map((span) => {
-            const closed = folded.has(span.id)
-            const Caret = closed ? CaretRightIcon : CaretDownIcon
-            const operation = (
+      <div className="trace-layer">
+        <header className="summary">
+          <p className="stats">
+            {spanLabel && (
               <>
-                <OperationIcon span={span} fields={details.get(span.id)} />
-                {span.status === 'error' && (
-                  <WarningIcon
-                    size={14}
-                    weight="bold"
-                    className="span-warning"
-                    aria-hidden="true"
-                  />
-                )}
-                <code>{span.name}</code>
+                <strong>{spanLabel}</strong> ·{' '}
               </>
-            )
-            const bar = spanBar(span, range)
-            const label = elapsed(span.durationMs).replace(' ', '')
-            const inside =
-              bar &&
-              (bar.width * width) / 100 >
-                label.length * 7 + (bar.startsEarlier || bar.endsLater ? 40 : 16)
-            return (
-              <div
-                key={span.id}
-                className="span"
-                data-selected={span.id === active?.id}
-                style={spanStyle(span, executions.get(span.id))}
-                data-status={span.status}
-              >
-                <div
-                  className="operation"
-                  data-flat={!fullscreen || query ? '' : undefined}
-                  style={{
-                    paddingLeft: query
-                      ? 0
-                      : `calc(var(--indent) * ${Math.min(span.depth, MAX_DEPTH)})`
-                  }}
-                >
-                  {fullscreen && !query && parents.has(span.id) && (
-                    <button
-                      type="button"
-                      className="fold"
-                      aria-expanded={!closed}
-                      aria-label={`${closed ? 'Expand' : 'Collapse'} ${span.name}`}
-                      onClick={() => {
-                        const next = new Set(folded)
-                        if (closed) {
-                          next.delete(span.id)
-                        } else {
-                          next.add(span.id)
-                        }
-                        fold(next)
-                      }}
-                    >
-                      <Caret size={14} />
-                    </button>
-                  )}
-                  {fullscreen ? (
-                    <button
-                      type="button"
-                      className="pick"
-                      aria-pressed={span.id === active?.id}
-                      aria-label={`${span.name}, ${elapsed(span.durationMs)}, ${span.status}`}
-                      onClick={() => select(span.id)}
-                    >
-                      {operation}
-                    </button>
-                  ) : (
-                    <span className="pick">
-                      {operation}
-                      <span className="sr-only">
-                        , {elapsed(span.durationMs)}, {span.status}
-                      </span>
-                    </span>
-                  )}
-                </div>
-                <div className="track" aria-hidden="true">
-                  {bar ? (
-                    <div
-                      className="bar"
-                      data-label={inside ? 'inside' : bar.left < 50 ? 'after' : 'before'}
-                      data-start={bar.startsEarlier}
-                      data-end={bar.endsLater}
-                      style={{
-                        left: `min(${bar.left}%, 100% - var(--marker))`,
-                        width: `max(${bar.width}%, var(--marker))`
-                      }}
-                    >
-                      <span>
-                        {bar.startsEarlier && '‹ '}
-                        {label}
-                        {bar.endsLater && ' ›'}
-                      </span>
-                    </div>
-                  ) : (
-                    <small>Outside zoom · {label}</small>
-                  )}
-                </div>
+            )}
+            {elapsed(duration)}
+            {errors > 0 && (
+              <>
+                {' · '}
+                <span className="errors">
+                  <WarningCircleIcon size={14} weight="fill" />
+                  {errors} {errors === 1 ? 'error span' : 'error spans'}
+                </span>
+              </>
+            )}
+          </p>
+          {fullscreen && <code className="trace-id">Trace {trace.traceId}</code>}
+        </header>
+        {limitations.length > 0 && (
+          <p className="limits" aria-live="polite">
+            {limitations.join(' ')}
+          </p>
+        )}
+        <div className="workspace">
+          <div
+            className="timeline"
+            onPointerMove={fullscreen && shown.length ? moveCursor : undefined}
+            onPointerDown={hideCursor}
+            onPointerLeave={hideCursor}
+            onPointerCancel={hideCursor}
+          >
+            {fullscreen && (
+              <div className="tools">
+                <label className="search">
+                  <MagnifyingGlassIcon size={16} />
+                  <input
+                    type="search"
+                    placeholder="Search spans, services or IDs"
+                    aria-label="Search spans"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </label>
+                {zoomed && (
+                  <button type="button" onClick={() => setZoom(undefined)}>
+                    Reset zoom
+                  </button>
+                )}
               </div>
-            )
-          })}
-          {!shown.length && (
-            <p className="empty" aria-live="polite">
-              No spans match your search.
-            </p>
+            )}
+            {zoomed && (
+              <div className="zoom-label">
+                Zoomed to <strong>{zoomed.name}</strong> · {elapsed(zoomed.durationMs)} starting at
+                +{elapsed(range.start - start)}
+              </div>
+            )}
+            <div className="axis">
+              <span>Name</span>
+              <div ref={axis}>
+                {timelineTicks(range.duration, width).map((tick) => (
+                  <span
+                    key={tick}
+                    style={{
+                      left: `${(100 * tick) / (range.duration || 1)}%`,
+                      transform:
+                        tick === 0
+                          ? 'none'
+                          : tick / range.duration > 0.9
+                            ? 'translateX(-100%)'
+                            : 'translateX(-50%)'
+                    }}
+                  >
+                    {elapsed(tick).replace(' ', '')}
+                  </span>
+                ))}
+                {fullscreen && (
+                  <span className="time-readout" ref={readout} aria-hidden="true" hidden />
+                )}
+              </div>
+            </div>
+            {shown.map((span) => {
+              const closed = folded.has(span.id)
+              const Caret = closed ? CaretRightIcon : CaretDownIcon
+              const operation = (
+                <>
+                  <OperationIcon span={span} fields={details.get(span.id)} />
+                  {span.status === 'error' && (
+                    <WarningIcon
+                      size={14}
+                      weight="bold"
+                      className="span-warning"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <code>{span.name}</code>
+                </>
+              )
+              const bar = spanBar(span, range)
+              const label = elapsed(span.durationMs).replace(' ', '')
+              const inside =
+                bar &&
+                (bar.width * width) / 100 >
+                  label.length * 7 + (bar.startsEarlier || bar.endsLater ? 40 : 16)
+              return (
+                <div
+                  key={span.id}
+                  className="span"
+                  data-selected={span.id === active?.id}
+                  style={spanStyle(span, executions.get(span.id))}
+                  data-status={span.status}
+                >
+                  <div
+                    className="operation"
+                    data-flat={!fullscreen || query ? '' : undefined}
+                    style={{
+                      paddingLeft: query
+                        ? 0
+                        : `calc(var(--indent) * ${Math.min(span.depth, MAX_DEPTH)})`
+                    }}
+                  >
+                    {fullscreen && !query && parents.has(span.id) && (
+                      <button
+                        type="button"
+                        className="fold"
+                        aria-expanded={!closed}
+                        aria-label={`${closed ? 'Expand' : 'Collapse'} ${span.name}`}
+                        onClick={() => {
+                          const next = new Set(folded)
+                          if (closed) {
+                            next.delete(span.id)
+                          } else {
+                            next.add(span.id)
+                          }
+                          fold(next)
+                        }}
+                      >
+                        <Caret size={14} />
+                      </button>
+                    )}
+                    {fullscreen ? (
+                      <button
+                        type="button"
+                        className="pick"
+                        aria-pressed={span.id === active?.id}
+                        aria-label={`${span.name}, ${elapsed(span.durationMs)}, ${span.status}`}
+                        onClick={() => select(span.id)}
+                      >
+                        {operation}
+                      </button>
+                    ) : (
+                      <span className="pick">
+                        {operation}
+                        <span className="sr-only">
+                          , {elapsed(span.durationMs)}, {span.status}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                  <div className="track" aria-hidden="true">
+                    {bar ? (
+                      <div
+                        className="bar"
+                        data-label={inside ? 'inside' : bar.left < 50 ? 'after' : 'before'}
+                        data-start={bar.startsEarlier}
+                        data-end={bar.endsLater}
+                        style={{
+                          left: `min(${bar.left}%, 100% - var(--marker))`,
+                          width: `max(${bar.width}%, var(--marker))`
+                        }}
+                      >
+                        <span>
+                          {bar.startsEarlier && '‹ '}
+                          {label}
+                          {bar.endsLater && ' ›'}
+                        </span>
+                      </div>
+                    ) : (
+                      <small>Outside zoom · {label}</small>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+            {!shown.length && (
+              <p className="empty" aria-live="polite">
+                No spans match your search.
+              </p>
+            )}
+          </div>
+          {active && (
+            <Inspector
+              key={active.id}
+              app={app}
+              fields={fields}
+              workerUrl={
+                showLink && fields['cloudflare.handler_type']
+                  ? workerMetricsUrl(target, fields['cloudflare.script_name'] ?? active.service)
+                  : undefined
+              }
+              span={active}
+              style={spanStyle(active, executions.get(active.id))}
+              trace={trace}
+              start={start}
+              onNavigate={navigate}
+              zoom={
+                active.durationMs > 0 && active.durationMs < duration && active.id !== zoomId
+                  ? () => setZoom(active.id)
+                  : undefined
+              }
+              close={() => select(null)}
+            />
           )}
         </div>
-        {active && (
-          <Inspector
-            key={active.id}
-            app={app}
-            fields={fields}
-            workerUrl={
-              showLink && fields['cloudflare.handler_type']
-                ? workerMetricsUrl(target, fields['cloudflare.script_name'] ?? active.service)
-                : undefined
-            }
-            span={active}
-            style={spanStyle(active, executions.get(active.id))}
-            trace={trace}
-            start={start}
-            onNavigate={navigate}
-            zoom={
-              active.durationMs > 0 && active.durationMs < duration && active.id !== zoomId
-                ? () => setZoom(active.id)
-                : undefined
-            }
-            close={() => select(null)}
-          />
-        )}
       </div>
       {((!fullscreen && canExpand) || paged || showLink) && (
         <footer className="trace-actions">
