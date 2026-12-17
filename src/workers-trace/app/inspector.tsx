@@ -6,21 +6,35 @@ import {
   CheckIcon,
   CopyIcon,
   MagnifyingGlassIcon,
+  MagnifyingGlassMinusIcon,
   MagnifyingGlassPlusIcon,
   WarningCircleIcon,
   XIcon
 } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, KeyboardEvent } from 'react'
 import { copyText } from '../../mcp-apps/app-shell/clipboard'
 import type { MountedApp } from '../../mcp-apps/app-shell/mount'
+import { useRecordControl } from '../../mcp-apps/app-shell/record-control'
 import { WorkerIcon } from '../../mcp-apps/app-shell/worker-icon'
 import type { TraceSpan, WorkersTrace } from '../contract'
 import { inspectorStatus } from '../inspector'
 import type { SpanFields } from '../inspector'
+import type { WorkersTraceControl } from '../usage-controls'
 import { elapsed } from './timeline'
 
-function Copy({ label, value, caption }: { label: string; value: string; caption?: string }) {
+function Copy({
+  label,
+  value,
+  caption,
+  control
+}: {
+  label: string
+  value: string
+  caption?: string
+  control: Extract<WorkersTraceControl, `copy_${string}`>
+}) {
+  const recordControl = useRecordControl<WorkersTraceControl>()
   const [state, setState] = useState<'copied' | 'failed'>()
   useEffect(() => {
     if (!state) {
@@ -30,6 +44,7 @@ function Copy({ label, value, caption }: { label: string; value: string; caption
     return () => clearTimeout(timer)
   }, [state])
   async function copy() {
+    recordControl(control)
     try {
       setState((await copyText(value)) ? 'copied' : 'failed')
     } catch {
@@ -71,13 +86,14 @@ function Identifier({ label, value }: { label: string; value?: string }) {
       <dt>{label}</dt>
       <dd>
         <code>{value}</code>
-        <Copy label={'Copy ' + label} value={value} />
+        <Copy control="copy_id" label={'Copy ' + label} value={value} />
       </dd>
     </div>
   )
 }
 
 function Attributes({ fields }: { fields: SpanFields }) {
+  const recordControl = useRecordControl<WorkersTraceControl>()
   const [query, setQuery] = useState('')
   const filter = query.trim().toLowerCase()
   const matches = Object.entries(fields).filter(
@@ -94,10 +110,16 @@ function Attributes({ fields }: { fields: SpanFields }) {
             aria-label="Search fields"
             placeholder="Search fields…"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              if (!query && e.target.value) {
+                recordControl('search_fields')
+              }
+              setQuery(e.target.value)
+            }}
           />
         </label>
         <Copy
+          control="copy_attributes"
           label="Copy attributes"
           caption="Copy attributes"
           value={JSON.stringify(fields, null, 2)}
@@ -110,7 +132,7 @@ function Attributes({ fields }: { fields: SpanFields }) {
               <dt>{name}</dt>
               <dd>
                 <code>{JSON.stringify(value)}</code>
-                <Copy label={'Copy ' + name} value={String(value)} />
+                <Copy control="copy_field" label={'Copy ' + name} value={String(value)} />
               </dd>
             </div>
           ))}
@@ -130,8 +152,11 @@ interface InspectorProps extends MountedApp {
   trace: WorkersTrace
   start: number
   close: () => void
+  /** Escape: back to the span's row. */
+  leave: () => void
   onNavigate: (id: string) => void
-  zoom?: () => void
+  /** One button that stays in place while it switches between Zoom to span and Reset zoom, so it keeps focus. */
+  zoom?: { zoomed: boolean; toggle: () => void }
 }
 
 export function Inspector({
@@ -143,6 +168,7 @@ export function Inspector({
   trace,
   start,
   close,
+  leave,
   onNavigate,
   zoom
 }: InspectorProps) {
@@ -160,12 +186,24 @@ export function Inspector({
   const invocation = fields['faas.invocation_id']
   const hasFields = Object.values(fields).some((value) => value !== undefined)
   return (
-    <aside aria-label="Span details" style={style} data-status={span.status}>
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape anywhere in the inspector goes back to the span's row, as DNS records' inspector does.
+    <aside
+      aria-label="Span details"
+      style={style}
+      data-status={span.status}
+      onKeyDown={(e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          leave()
+        }
+      }}
+    >
       <div className="details-name">
-        <span>
+        {/* Where focus goes when the inspector opens from the keyboard, or shows another span. */}
+        <h2 className="details-title" tabIndex={-1} data-insp-heading="">
           Span <code>{span.id}</code>
-        </span>
-        <Copy label="Copy Span ID" value={span.id} />
+        </h2>
+        <Copy control="copy_id" label="Copy Span ID" value={span.id} />
         <button type="button" aria-label="Close span details" onClick={close}>
           <XIcon size={16} />
         </button>
@@ -239,9 +277,18 @@ export function Inspector({
           </div>
         </dl>
         {zoom && (
-          <button type="button" onClick={zoom}>
-            <MagnifyingGlassPlusIcon size={15} />
-            Zoom to span
+          <button type="button" onClick={zoom.toggle}>
+            {zoom.zoomed ? (
+              <>
+                <MagnifyingGlassMinusIcon size={15} />
+                Reset zoom
+              </>
+            ) : (
+              <>
+                <MagnifyingGlassPlusIcon size={15} />
+                Zoom to span
+              </>
+            )}
           </button>
         )}
       </div>

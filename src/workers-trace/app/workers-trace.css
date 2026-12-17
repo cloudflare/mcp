@@ -35,6 +35,11 @@
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
+/* Claude desktop can carry keyboard modality into a click, so after a pointer press in the view (data-pointer), no
+   ring: a clicked row or button isn't keyboard focus. The next key press takes the attribute off. */
+.waterfall[data-pointer] :focus-visible {
+  outline: none;
+}
 .waterfall button,
 .summary,
 .tools,
@@ -164,7 +169,7 @@
   white-space: nowrap;
 }
 [data-display='fullscreen'] .span:hover,
-.span:has(button.pick:focus-visible) {
+.waterfall:not([data-pointer]) .span:has(button.pick:focus-visible) {
   background: var(--soft);
 }
 .span[data-selected='true'] {
@@ -204,15 +209,11 @@ button.pick::after {
   padding: 1px;
   color: color-mix(in srgb, var(--ink) 75%, transparent);
 }
-.waterfall .worker-icon,
-.pick .durable {
-  color: light-dark(#ea720e, #ffae68);
-}
+/* Icons are monochrome (docs/mcp-apps.md): colour is the bars', which are the chart. */
 .http {
-  font-size: 8px;
-  letter-spacing: -0.2px;
-  font-weight: 750;
-  color: light-dark(#645ce5, #b7a9ff);
+  font-size: 10px;
+  font-weight: 650;
+  color: var(--muted);
 }
 .pick .span-warning,
 [data-status='error'] .pick code,
@@ -337,7 +338,11 @@ button.pick::after {
   background: var(--soft);
   border-bottom: 1px solid var(--line);
 }
-.details-name > span:first-child::before {
+.details-title {
+  margin: 0;
+  font: inherit;
+}
+.details-title::before {
   content: '';
   display: inline-block;
   width: 8px;
@@ -676,5 +681,12 @@ button.pick::after {
   .copy-value {
     min-height: 44px;
     min-width: 44px;
+  }
+  /* The caret stays 24 px wide, so rows keep their indent, and reaches 44 px across with an invisible margin: a
+     near miss folds the branch instead of opening the span. */
+  .fold::before {
+    content: '';
+    position: absolute;
+    inset: 0 -10px;
   }
 }

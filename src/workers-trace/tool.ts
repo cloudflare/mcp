@@ -11,6 +11,7 @@ import {
   WORKERS_TRACE_TOOL,
   WorkersTraceInputSchema
 } from './contract'
+import { WORKERS_TRACE_CONTROLS } from './usage-controls'
 
 /** workers_trace: one Workers distributed trace's spans, drawn as a waterfall. Read-only, no appTools. */
 export const workersTraceApp = defineMcpApp({
@@ -28,6 +29,7 @@ export const workersTraceApp = defineMcpApp({
     prefersBorder: false
   },
   readPosts: TRACE_READ_POSTS,
+  controls: WORKERS_TRACE_CONTROLS,
   modelText: ({ spans, limitations }) => {
     const longest = [...spans].sort((a, b) => b.durationMs - a.durationMs).slice(0, 5)
     const errors = spans.filter((span) => span.status === 'error')

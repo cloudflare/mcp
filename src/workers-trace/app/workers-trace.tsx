@@ -1,5 +1,5 @@
 import { ChartPalette } from '@cloudflare/kumo'
-import type { CSSProperties, PointerEvent } from 'react'
+import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowsOutSimpleIcon,
@@ -15,6 +15,7 @@ import {
 import { askFullscreenOnce } from '../../mcp-apps/app-shell/fullscreen'
 import { mountMcpApp } from '../../mcp-apps/app-shell/mount'
 import type { MountedApp } from '../../mcp-apps/app-shell/mount'
+import { useRecordControl } from '../../mcp-apps/app-shell/record-control'
 import { ShortState } from '../../mcp-apps/app-shell/short-state'
 import { WorkerIcon } from '../../mcp-apps/app-shell/worker-icon'
 import {
@@ -30,6 +31,7 @@ import { R2Icon } from './r2-icon'
 import { TRACE_DETAILS_META, traceDetails } from '../inspector'
 import type { SpanFields } from '../inspector'
 import type { WorkersTrace } from '../contract'
+import type { WorkersTraceControl } from '../usage-controls'
 import {
   elapsed,
   revealSpan,
@@ -47,12 +49,15 @@ type Span = WorkersTrace['spans'][number]
 
 const MAX_DEPTH = 5
 
+/** Where the inspector sits above the rows, taking their room (`workers-trace.css`). */
+const INSPECTOR_COVERS_ROWS = '(max-width: 899px)'
+
 function OperationIcon({ span, fields }: { span: Span; fields?: SpanFields }) {
   if (/^(fetch|GET|POST|PUT|PATCH|DELETE)\b/.test(span.name)) {
     return <span className="http">HTTP</span>
   }
   if (span.name.startsWith('durable_object')) {
-    return <GlobeIcon size={17} className="durable" />
+    return <GlobeIcon size={17} />
   }
   if (/^r2[_.]/i.test(span.name)) {
     return <R2Icon />
@@ -109,6 +114,11 @@ function Waterfall({
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(0)
   const [refused, setRefused] = useState(false)
+  // The row the list's one Tab stop is on (roving tabIndex), once the user has moved it.
+  const [focusId, setFocusId] = useState<string>()
+  const timeline = useRef<HTMLDivElement>(null)
+  const searchField = useRef<HTMLInputElement>(null)
+  const recordControl = useRecordControl<WorkersTraceControl>()
   const fullscreen = document.documentElement.dataset.display === 'fullscreen'
   const { spans, limitations } = trace
   useEffect(() => {
@@ -126,6 +136,38 @@ function Waterfall({
     }
   }
   useEffect(hideCursor, [width, fullscreen, zoomId, search, folded, spans])
+  // Entering fullscreen from the card's View full trace removes the button that had focus. Hand focus to the
+  // inspector heading, but only when this frame has focus: the host's own expand button leaves focus in the
+  // host, and the App mustn't take it (as the Worker diagram does).
+  useEffect(() => {
+    if (fullscreen && document.hasFocus() && document.activeElement === document.body) {
+      focusInspector()
+    }
+  }, [fullscreen])
+  /** Focus a span's row and keep it in view. */
+  function focusRow(id: string) {
+    setFocusId(id)
+    requestAnimationFrame(() => {
+      const row = timeline.current?.querySelector<HTMLElement>(
+        `button.pick[data-span="${CSS.escape(id)}"]`
+      )
+      row?.focus({ preventScroll: true })
+      row?.scrollIntoView({ block: 'nearest' })
+    })
+  }
+  /** Focus the inspector's heading, once it has drawn the span, and keep that span's row in view. */
+  function focusInspector(id?: string) {
+    requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLElement>('aside [data-insp-heading]')
+        ?.focus({ preventScroll: true })
+      if (id) {
+        timeline.current
+          ?.querySelector(`button.pick[data-span="${CSS.escape(id)}"]`)
+          ?.scrollIntoView({ block: 'nearest' })
+      }
+    })
+  }
   if (!fullscreen && (zoomId !== undefined || search || selected === null)) {
     setZoom(undefined)
     setSearch('')
@@ -180,9 +222,67 @@ function Waterfall({
     label.hidden = false
   }
   function navigate(id: string) {
+    recordControl('related')
     setSearch('')
     select(id)
+    setFocusId(id)
     fold(revealSpan(spans, folded, id))
+    // The inspector draws the new span in place of the button that was pressed.
+    focusInspector(id)
+  }
+  function closeInspector(id: string) {
+    recordControl('close_span')
+    select(null)
+    focusRow(id)
+  }
+  /** Escape in the inspector: back to the span's row, closing the inspector only where it covers the rows. */
+  function leaveInspector(id: string) {
+    if (matchMedia(INSPECTOR_COVERS_ROWS).matches) {
+      closeInspector(id)
+    } else {
+      focusRow(id)
+    }
+  }
+  function toggleFold(id: string) {
+    recordControl('fold')
+    const next = new Set(folded)
+    if (next.has(id)) {
+      next.delete(id)
+    } else {
+      next.add(id)
+    }
+    fold(next)
+  }
+  /** The rows are one Tab stop: the arrow keys move between them, open and fold branches, and go up to the parent. */
+  function onRowKey(event: KeyboardEvent, index: number, span: Span) {
+    const to = new Map([
+      ['ArrowDown', index + 1],
+      ['ArrowUp', index - 1],
+      ['Home', 0],
+      ['End', shown.length - 1]
+    ]).get(event.key)
+    const branch = !query && parents.has(span.id)
+    if (to !== undefined) {
+      event.preventDefault()
+      if (to < 0) {
+        searchField.current?.focus()
+      } else if (shown[to]) {
+        focusRow(shown[to].id)
+      }
+    } else if (event.key === 'ArrowRight' && branch && folded.has(span.id)) {
+      event.preventDefault()
+      toggleFold(span.id)
+    } else if (event.key === 'ArrowLeft' && branch && !folded.has(span.id)) {
+      event.preventDefault()
+      toggleFold(span.id)
+    } else if (
+      event.key === 'ArrowLeft' &&
+      span.parentId &&
+      shown.some((s) => s.id === span.parentId)
+    ) {
+      event.preventDefault()
+      focusRow(span.parentId)
+    }
   }
   const parents = new Set(spans.map((span) => span.parentId))
   const errors = spans.filter((span) => span.status === 'error').length
@@ -190,6 +290,8 @@ function Waterfall({
     ? `${spans.length} ${spans.length === 1 ? 'span' : 'spans'}`
     : inline.label
   const paged = !fullscreen && !canExpand && inline.rows.length < spans.length
+  const tabId =
+    [focusId, active?.id].find((id) => shown.some((span) => span.id === id)) ?? shown[0]?.id
   function openTrace() {
     fold(new Set())
     select(spans[0].id)
@@ -197,7 +299,14 @@ function Waterfall({
   }
 
   return (
-    <section className="waterfall" aria-label="Trace waterfall">
+    <section
+      className="waterfall"
+      aria-label="Trace waterfall"
+      // Whether the last press was the pointer's: Claude desktop can carry keyboard modality into a click, so
+      // :focus-visible would ring a clicked row (see the CSS).
+      onPointerDownCapture={(e) => e.currentTarget.toggleAttribute('data-pointer', true)}
+      onKeyDownCapture={(e) => e.currentTarget.removeAttribute('data-pointer')}
+    >
       <div className="trace-layer">
         <header className="summary">
           <p className="stats">
@@ -211,7 +320,7 @@ function Waterfall({
               <>
                 {' · '}
                 <span className="errors">
-                  <WarningCircleIcon size={14} weight="fill" />
+                  <WarningCircleIcon size={14} />
                   {errors} {errors === 1 ? 'error span' : 'error spans'}
                 </span>
               </>
@@ -226,6 +335,7 @@ function Waterfall({
         )}
         <div className="workspace">
           <div
+            ref={timeline}
             className="timeline"
             onPointerMove={fullscreen && shown.length ? moveCursor : undefined}
             onPointerDown={hideCursor}
@@ -237,15 +347,35 @@ function Waterfall({
                 <label className="search">
                   <MagnifyingGlassIcon size={16} />
                   <input
+                    ref={searchField}
                     type="search"
                     placeholder="Search spans, services or IDs"
                     aria-label="Search spans"
                     value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+                    onChange={(e) => {
+                      if (!search && e.target.value) {
+                        recordControl('search')
+                      }
+                      setSearch(e.target.value)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowDown' && shown[0]) {
+                        e.preventDefault()
+                        focusRow(shown[0].id)
+                      }
+                    }}
                   />
                 </label>
                 {zoomed && (
-                  <button type="button" onClick={() => setZoom(undefined)}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      recordControl('reset_zoom')
+                      setZoom(undefined)
+                      // The button goes with the zoom: focus stays beside it, in the search.
+                      searchField.current?.focus()
+                    }}
+                  >
                     Reset zoom
                   </button>
                 )}
@@ -281,7 +411,7 @@ function Waterfall({
                 )}
               </div>
             </div>
-            {shown.map((span) => {
+            {shown.map((span, index) => {
               const closed = folded.has(span.id)
               const Caret = closed ? CaretRightIcon : CaretDownIcon
               const operation = (
@@ -325,17 +455,11 @@ function Waterfall({
                       <button
                         type="button"
                         className="fold"
+                        // Out of the Tab order: the row's ArrowRight and ArrowLeft fold it.
+                        tabIndex={-1}
                         aria-expanded={!closed}
                         aria-label={`${closed ? 'Expand' : 'Collapse'} ${span.name}`}
-                        onClick={() => {
-                          const next = new Set(folded)
-                          if (closed) {
-                            next.delete(span.id)
-                          } else {
-                            next.add(span.id)
-                          }
-                          fold(next)
-                        }}
+                        onClick={() => toggleFold(span.id)}
                       >
                         <Caret size={14} />
                       </button>
@@ -344,9 +468,22 @@ function Waterfall({
                       <button
                         type="button"
                         className="pick"
+                        data-span={span.id}
+                        tabIndex={span.id === tabId ? 0 : -1}
                         aria-pressed={span.id === active?.id}
+                        aria-expanded={!query && parents.has(span.id) ? !closed : undefined}
                         aria-label={`${span.name}, ${elapsed(span.durationMs)}, ${span.status}`}
-                        onClick={() => select(span.id)}
+                        onKeyDown={(e) => onRowKey(e, index, span)}
+                        onClick={(e) => {
+                          recordControl('inspect')
+                          select(span.id)
+                          setFocusId(span.id)
+                          // From the keyboard (Enter or Space), focus goes into the inspector, which can sit
+                          // above the rows; Escape brings it back.
+                          if (e.detail === 0) {
+                            focusInspector()
+                          }
+                        }}
                       >
                         {operation}
                       </button>
@@ -406,11 +543,26 @@ function Waterfall({
               start={start}
               onNavigate={navigate}
               zoom={
-                active.durationMs > 0 && active.durationMs < duration && active.id !== zoomId
-                  ? () => setZoom(active.id)
-                  : undefined
+                active.id === zoomId
+                  ? {
+                      zoomed: true,
+                      toggle: () => {
+                        recordControl('reset_zoom')
+                        setZoom(undefined)
+                      }
+                    }
+                  : active.durationMs > 0 && active.durationMs < duration
+                    ? {
+                        zoomed: false,
+                        toggle: () => {
+                          recordControl('zoom')
+                          setZoom(active.id)
+                        }
+                      }
+                    : undefined
               }
-              close={() => select(null)}
+              close={() => closeInspector(active.id)}
+              leave={() => leaveInspector(active.id)}
             />
           )}
         </div>
@@ -424,7 +576,13 @@ function Waterfall({
             </button>
           )}
           {paged && (
-            <button type="button" onClick={() => setPage(inline.nextPage)}>
+            <button
+              type="button"
+              onClick={() => {
+                recordControl('next_spans')
+                setPage(inline.nextPage)
+              }}
+            >
               {inline.nextPage === 0 ? 'First spans' : 'Next spans'}
             </button>
           )}
