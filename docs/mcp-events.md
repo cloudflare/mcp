@@ -1,4 +1,4 @@
-# MCP Events for Workers issues and Cloudflare Tunnel
+# MCP Events for Cloudflare Notifications
 
 The authenticated `/mcp` endpoint implements webhook delivery from the
 [MCP Events extension](https://github.com/modelcontextprotocol/ext-events/blob/main/specification/beta/events/events.mdx)
@@ -9,11 +9,23 @@ The authenticated `/mcp` endpoint implements webhook delivery from the
 where ChatGPT, built on the earlier
 [draft](https://github.com/modelcontextprotocol/experimental-ext-triggers-events/blob/main/docs/design-sketch-proposal.md),
 looks for it. Poll and push
-(`events/poll`, `events/stream`) are not offered. Supported webhook events:
+(`events/poll`, `events/stream`) are not offered.
+
+Each type in the account's Notifications catalog
+(`available_alerts?destination_type=generic`) is a webhook event named
+`cloudflare.alert.<alert type>`, for example:
 
 - `cloudflare.alert.workers_observability_real_time_issue` — new or recurring Workers issues.
 - `cloudflare.alert.tunnel_update_event` — Tunnel creation and deletion.
 - `cloudflare.alert.tunnel_health_event` — Tunnel connection status changes.
+- `cloudflare.alert.health_check_status_notification` — a health check changed status.
+
+`WITHHELD_ALERT_TYPES` in `src/events/ans-bridge.ts` holds back ANS's test types,
+types ANS says aren't production ready, and monitors (threshold and anomaly alerts
+such as `http_alert_origin_error`), whose filters configure the monitor rather than
+select events. In production on 17 December 2026 that left 55 of the catalog's 71
+types. The names follow ANS's alert types; they will be renamed when Switchboard's
+event types replace them.
 
 `events/list` describes event types and argument/payload schemas, not previous
 notifications. Each payload schema is this server's own for the alert type when
@@ -22,8 +34,10 @@ ANS catalog's `payload_schema`, or the generic alert schema when the catalog has
 no usable one; its deliveries are checked only against the generic schema, so
 they match the catalog's only as long as ANS does.
 
-Discovery lists each type once across the accounts the connection can read.
-Follow `nextCursor` for more types. Only Workers issues require
+Discovery reads the catalogs of a page of 20 accounts, five at a time, and lists
+each type the page offers once. It moves on to the next page (`nextCursor`) only
+while a page offers nothing, so a type is never listed twice; a connection with
+more than 20 accounts sees the first page's types. Only Workers issues require
 access to Vega issue automations. Subscribe checks the specified account again.
 
 ## Subscription mapping
@@ -33,7 +47,7 @@ access to Vega issue automations. Subscribe checks the specified account again.
 | Subscription | ANS notification policy |
 | Callback destination | ANS generic webhook destination |
 | Worker and trigger settings (Workers issues only) | Vega issue automation |
-| Tunnel filters | ANS policy filters |
+| Filters (every other type) | ANS policy filters |
 | Delivery attempts and retries | ANS webhook delivery |
 
 The MCP Worker is stateless. Resources have a deterministic `MCP Events sub_…` name
@@ -49,7 +63,7 @@ ANS's generic webhook format differs from MCP Events, so its destination targets
 credential, translates the notification, signs it and awaits acceptance:
 
 ```text
-Vega or Tunnel → ANS policy/destination → MCP callback adapter → subscriber
+Vega or another producer → ANS policy/destination → MCP callback adapter → subscriber
 ```
 
 ### Metadata and credentials
@@ -150,9 +164,11 @@ ChatGPT supplies its callback URL and signing secret when the user asks it to
 monitor an event. The server verifies the signed callback challenge before creating
 resources. Refresh and unsubscribe use the original identity and arguments.
 
-### Tunnel events
+### Other Notifications events
 
-For `tunnel_update_event`, pass only `account_id`. For `tunnel_health_event`,
+Every type except Workers issues takes `account_id` and, when the catalog lists
+filters for it, `arguments.filters`. Tunnel is the example. For
+`tunnel_update_event`, pass only `account_id`. For `tunnel_health_event`,
 you can restrict notifications by `tunnel_id`, `new_status`, or both. Put each
 filter inside `arguments.filters`. Use Tunnel UUIDs and the status strings
 `TUNNEL_STATUS_TYPE_DOWN`, `TUNNEL_STATUS_TYPE_DEGRADED` or
@@ -175,12 +191,15 @@ The server checks keys, required fields, array bounds and enums against the
 account's ANS `filters_schema`. When the catalog gives only a string array,
 `events/list` describes the Tunnel UUIDs and status names in the input schema.
 Each filter must be a nonempty array of
-nonblank strings. ANS checks resource IDs and status values. If the server
-can't validate the schema, it omits the event rather than drop a filter.
+nonblank strings. The server sorts each array, drops repeats and lower-cases
+UUIDs before it checks bounds, so the same set of values is one subscription.
+ANS checks resource IDs and status values; when it rejects the policy, subscribe
+answers `-32602` with Cloudflare's error messages. If the server can't validate
+the schema, it omits the event rather than drop a filter.
 
 - **Discovery:** a type is offered only if the requested account's live ANS catalog
   lists it. A type missing from the catalog is hidden, and subscribe or refresh returns
-  NotFound (`kind: event`); existing leases expire. Tunnel types stay listed when Vega
+  NotFound (`kind: event`); existing leases expire. These types stay listed when Vega
   is inaccessible.
 - **Permissions:** only `notifications.write`. No Workers Observability scope or issue
   automation is needed.
@@ -188,8 +207,11 @@ can't validate the schema, it omits the event rather than drop a filter.
   automation, enabled once the callback record is saved after the authorized create.
   Refresh keeps the policy-write gate. Unsubscribe and the sweep use the stored
   identity, never current catalog eligibility, and a denied Workers automation list
-  doesn't block Tunnel cleanup. Filters survive disabling the policy. KV reads are
+  doesn't block their cleanup. Filters survive disabling the policy. KV reads are
   not strongly consistent, so a first delivery can still beat the record.
+- **Delivery:** ANS's payload schemas don't require `account_id`, so a delivery
+  without one is accepted; one that names another account is refused. The policy
+  and alert type must always match the subscription.
 
 ## Errors
 
@@ -358,7 +380,7 @@ schemas. Each row lists the accepted and required keys when known. It flags
 catalog payload schema passes the server's checks. Malformed entries count
 separately. No filter values or payload examples appear in the report.
 
-`allowlisted` only means the server supports the event name. A schema alone
+`offered` only means the type isn't in `WITHHELD_ALERT_TYPES`. A schema alone
 doesn't establish that a producer is enabled, that it needs no extra setup, or
 that this account can subscribe. Workers issues use their own trigger arguments
 rather than ANS filters.
@@ -375,8 +397,8 @@ missing definition, internal only, not production ready, no webhook handler,
 monitor review, or general review. A missing production flag counts as not ready.
 Neither review category proves a policy will produce an alert. Check what starts
 the producer, whether another product must configure it and what filter values
-the API accepts. The server never loads the registry or changes its allowlist
-based on this report.
+the API accepts. The server never loads the registry. `offeredMonitors` lists
+monitors that are still offered; add them to `WITHHELD_ALERT_TYPES`.
 
 ## Live test with a local Worker
 

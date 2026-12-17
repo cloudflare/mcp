@@ -5,11 +5,39 @@ import type { CallbackResult, MismatchField, TransportFailureReason } from './ca
 export const MAX_EVENT_BYTES = 256 * 1024
 export const ISSUE_TYPE = 'workers_observability_real_time_issue'
 export const ISSUE_EVENT = `cloudflare.alert.${ISSUE_TYPE}`
-export const SUPPORTED_ALERT_TYPES: ReadonlySet<string> = new Set([
-  ISSUE_TYPE,
-  'tunnel_update_event',
-  'tunnel_health_event'
+/**
+ * Catalog types never offered. ANS's test types, types ANS says aren't
+ * production ready, and monitors: their filters configure thresholds and
+ * windows rather than select events, and Switchboard gives monitors their own API.
+ * `npm run report:events-catalog -- --registry` lists the monitors (`monitor_review`).
+ */
+const WITHHELD_ALERT_TYPES: ReadonlySet<string> = new Set([
+  'test',
+  'test_internal',
+  'workers_alert',
+  'weekly_account_overview',
+  'advanced_http_alert_error',
+  'billing_budget_alert',
+  'billing_usage_alert',
+  'bot_traffic_basic_alert',
+  'clickhouse_alert_fw_anomaly',
+  'clickhouse_alert_fw_ent_anomaly',
+  'custom_analytics',
+  'custom_bot_detection_alert',
+  'dex_device_connectivity_alert',
+  'dex_synthetic_test_availability_alert',
+  'dex_synthetic_test_latency_alert',
+  'http_alert_origin_error',
+  'log_explorer_ingest_rate_limit',
+  'real_origin_monitoring',
+  'traffic_anomalies_alert',
+  'workers_observability_alert'
 ])
+
+/** Every type in the account's Notifications catalog is offered, except the withheld ones. */
+export function isOfferedAlertType(type: string): boolean {
+  return !WITHHELD_ALERT_TYPES.has(type)
+}
 
 export const CallbackUrl = z
   .string()
@@ -71,9 +99,9 @@ export const AlertArguments = z
  */
 const EventName = z.string().regex(/^cloudflare\.alert\.[a-z][a-z0-9_]*$/)
 
-/** `true` when the event name is in the catalogue this server implements. */
+/** `true` unless the event names a withheld type. Whether the account offers it is the catalog's call. */
 export function isSupportedEventName(name: string): boolean {
-  return SUPPORTED_ALERT_TYPES.has(name.slice('cloudflare.alert.'.length))
+  return isOfferedAlertType(name.slice('cloudflare.alert.'.length))
 }
 
 const WebhookMode = z.literal('webhook')
@@ -268,7 +296,7 @@ export function advertisedPayloadSchema(alert: z.infer<typeof AvailableAlert>) {
 
 export function catalogEvents(catalog: unknown) {
   return availableAlerts(catalog).flatMap((alert) => {
-    if (!SUPPORTED_ALERT_TYPES.has(alert.type)) {
+    if (!isOfferedAlertType(alert.type)) {
       return []
     }
     const argumentsSchema =
@@ -589,20 +617,17 @@ function mismatchedField(
   subscription: Subscription,
   alert: { account_id?: string; policy_id: string; alert_type: string }
 ): MismatchField | undefined {
+  // ANS's payload schemas don't require account_id, so only one that is sent must match.
   if (
-    alert.account_id === undefined
-      ? subscription.alertType !== ISSUE_TYPE
-      : normalizeUuid(alert.account_id) !== normalizeUuid(subscription.accountId)
+    alert.account_id !== undefined &&
+    normalizeUuid(alert.account_id) !== normalizeUuid(subscription.accountId)
   ) {
     return 'account_id'
   }
   if (normalizeUuid(alert.policy_id) !== normalizeUuid(subscription.policyId)) {
     return 'policy_id'
   }
-  if (
-    !SUPPORTED_ALERT_TYPES.has(subscription.alertType) ||
-    alert.alert_type !== subscription.alertType
-  ) {
+  if (alert.alert_type !== subscription.alertType) {
     return 'alert_type'
   }
   return undefined

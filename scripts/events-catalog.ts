@@ -1,9 +1,5 @@
 import { z } from 'zod'
-import {
-  AvailableAlert,
-  CatalogPayloadSchema,
-  SUPPORTED_ALERT_TYPES
-} from '../src/events/ans-bridge'
+import { AvailableAlert, CatalogPayloadSchema, isOfferedAlertType } from '../src/events/ans-bridge'
 import { compilePolicyFilters } from '../src/events/filters'
 
 const Products = z.record(z.string(), z.array(z.unknown()))
@@ -108,7 +104,7 @@ export function catalogReport(input: unknown, registry?: ReadonlyMap<string, Pro
         {
           type: alert.type,
           producer,
-          allowlisted: SUPPORTED_ALERT_TYPES.has(alert.type),
+          offered: isOfferedAlertType(alert.type),
           usableCatalogPayload: CatalogPayloadSchema.safeParse(alert.payload_schema).success,
           ...filters
         }
@@ -116,5 +112,11 @@ export function catalogReport(input: unknown, registry?: ReadonlyMap<string, Pro
     })
     .sort((a, b) => a.type.localeCompare(b.type))
   const report = { malformed: entries.length - types.length, counts, types }
-  return registry ? { ...report, producers } : report
+  if (!registry) {
+    return report
+  }
+  const offeredMonitors = types
+    .filter(({ offered, producer }) => offered && producer === 'monitor_review')
+    .map(({ type }) => type)
+  return { ...report, producers, offeredMonitors }
 }

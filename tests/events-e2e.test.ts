@@ -1455,74 +1455,123 @@ describe('Tunnel event subscriptions', () => {
     )
   })
 
-  it('discovers new types on later account pages without repeating earlier types', async () => {
+  it('moves to the next page of accounts only while a page offers nothing', async () => {
     const bearer = await connectWithOAuth(['user:read', 'account:read', 'notifications.write'], {
       id: accountId,
       name: 'First'
     })
     const second = 'b'.repeat(32)
-    useCatalog([tunnelEntries[0]])
     forbidVega()
     server.use(
       http.get(`${API_BASE}/accounts`, ({ request }) => {
         const page = new URL(request.url).searchParams.get('page')
         return HttpResponse.json({
           ...cfSuccess([{ id: page === '1' ? accountId : second }]),
-          result_info: { total_pages: 2 }
+          result_info: { total_pages: 3 }
         })
       }),
+      http.get(catalogPath, () => HttpResponse.json(cfError([]), { status: 403 })),
       http.get(`${API_BASE}/accounts/${second}/alerting/v3/available_alerts`, () =>
         HttpResponse.json(cfSuccess({ Tunnel: tunnelEntries }))
       )
     )
     const first = await rpc('events/list', {}, bearer)
-    expect(first.result?.events).toEqual([expect.objectContaining({ name: updateName })])
-    expect(first.result?.nextCursor).toBeTruthy()
+    expect(first.result?.events).toEqual([])
+    expect(first.result?.nextCursor).toBe('2')
     const last = await rpc('events/list', { cursor: first.result?.nextCursor }, bearer)
-    expect(last.result?.events).toEqual([expect.objectContaining({ name: healthName })])
+    expect(last.result?.events).toEqual([
+      expect.objectContaining({ name: updateName }),
+      expect.objectContaining({ name: healthName })
+    ])
     expect(last.result?.nextCursor).toBeUndefined()
-    expect((await rpc('events/subscribe', tunnelParams, bearer)).error?.data).toEqual({
-      kind: 'event'
-    })
   })
 
-  it('reads catalogs five accounts at a time and stops after the batch that finds every type', async () => {
+  it("lists the union of a page's accounts once each, reading five catalogs at a time", async () => {
     const bearer = await connectWithOAuth(['user:read', 'account:read', 'notifications.write'], {
       id: accountId,
       name: 'First'
     })
     const ids = [accountId, ...[...'bcdef0'].map((letter) => letter.repeat(32))]
+    const last = ids.at(-1)
     const catalogReads: Array<string> = []
+    let inFlight = 0
+    let mostInFlight = 0
     server.use(
       http.get(`${API_BASE}/accounts`, () =>
         HttpResponse.json({
           ...cfSuccess(ids.map((id) => ({ id }))),
-          result_info: { total_pages: 1 }
+          result_info: { total_pages: 2 }
         })
       ),
-      http.get(`${API_BASE}/accounts/:account/alerting/v3/available_alerts`, ({ params }) => {
+      http.get(`${API_BASE}/accounts/:account/alerting/v3/available_alerts`, async ({ params }) => {
         catalogReads.push(String(params.account))
-        return HttpResponse.json({
-          ...genericCatalog,
-          result: { ...genericCatalog.result, 'Cloudflare Tunnel': tunnelEntries }
-        })
-      }),
-      http.get(`${API_BASE}/accounts/:account${AUTOMATIONS}`, () =>
-        HttpResponse.json(cfSuccess({ automations: [] }))
-      )
+        mostInFlight = Math.max(mostInFlight, ++inFlight)
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        inFlight--
+        const health = params.account === last ? [tunnelEntries[1]] : []
+        return HttpResponse.json(cfSuccess({ Tunnel: [tunnelEntries[0], ...health] }))
+      })
     )
     const listed = await rpc('events/list', {}, bearer)
     expect(listed.error).toBeUndefined()
-    expect(listed.result?.events).toHaveLength(3)
-    expect(listed.result?.events).toEqual(
-      expect.arrayContaining(
-        ['cloudflare.alert.workers_observability_real_time_issue', healthName, updateName].map(
-          (name) => expect.objectContaining({ name })
+    expect(listed.result?.events).toEqual([
+      expect.objectContaining({ name: updateName }),
+      expect.objectContaining({ name: healthName })
+    ])
+    expect(listed.result?.nextCursor).toBeUndefined()
+    expect(catalogReads.sort()).toEqual([...ids].sort())
+    expect(mostInFlight).toBe(5)
+  })
+
+  it('lists newly offered catalog types, without monitors', async () => {
+    useCatalog([
+      ...tunnelEntries,
+      {
+        display_name: 'Health check status',
+        type: 'health_check_status_notification',
+        description: 'A health check changed status',
+        filter_options: [],
+        filters_schema: {
+          type: 'object',
+          properties: { status: stringArray },
+          required: ['status'],
+          additionalProperties: false
+        }
+      },
+      { ...tunnelEntries[0], type: 'http_alert_origin_error' }
+    ])
+    const names = (await rpc('events/list')).result?.events?.map(
+      (event) => (event as { name: string }).name
+    )
+    expect(names).toContain('cloudflare.alert.health_check_status_notification')
+    expect(names).not.toContain('cloudflare.alert.http_alert_origin_error')
+    const subscribed = await rpc('events/subscribe', {
+      name: 'cloudflare.alert.health_check_status_notification',
+      arguments: { account_id: accountId, filters: { status: ['Unhealthy'] } },
+      delivery: params.delivery
+    })
+    expect(subscribed.error).toBeUndefined()
+    expect([...records(POLICIES).values()]).toMatchObject([
+      { alert_type: 'health_check_status_notification', filters: { status: ['Unhealthy'] } }
+    ])
+  })
+
+  it("answers -32602 with Cloudflare's words when ANS rejects the policy", async () => {
+    server.use(
+      http.post(`${API_BASE}/accounts/${accountId}${POLICIES}`, () =>
+        HttpResponse.json(
+          cfError([{ code: 17_101, message: 'filters.tunnel_id: invalid value' }]),
+          {
+            status: 400
+          }
         )
       )
     )
-    expect(listed.result?.nextCursor).toBeUndefined()
-    expect(catalogReads.sort()).toEqual(ids.slice(0, 5).sort())
+    const refused = await rpc('events/subscribe', tunnelParams)
+    expect(refused.error).toEqual({
+      code: -32_602,
+      message: 'Cloudflare rejected the subscription: filters.tunnel_id: invalid value'
+    })
   })
 
   it('keeps one subscription when filter values are reordered, repeated or upper-cased', async () => {
@@ -1641,24 +1690,25 @@ describe('Tunnel event subscriptions', () => {
     })
   })
 
-  it('refuses a callback for another, missing account or another alert type', async () => {
+  it('refuses a callback for another account or alert type, and accepts one without account_id', async () => {
     const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
     await rpc('events/subscribe', tunnelParams)
     write.mockClear()
     for (const override of [
       { account_id: 'b'.repeat(32) },
-      { account_id: undefined },
       { alert_type: 'tunnel_update_event' }
     ]) {
       expect((await exports.default.fetch(tunnelAlert(override))).status).toBe(403)
     }
     expect(deliveries).toEqual([])
+    expect((await exports.default.fetch(tunnelAlert({ account_id: undefined }))).status).toBe(204)
+    expect(deliveries).toHaveLength(1)
     expect(
       dataPoints(write, 'mcp_events_callback').map(({ blobs }) => [blobs?.[3], blobs?.[4]])
     ).toEqual([
       ['mismatch', 'account_id'],
-      ['mismatch', 'account_id'],
-      ['mismatch', 'alert_type']
+      ['mismatch', 'alert_type'],
+      ['delivered', null]
     ])
   })
 

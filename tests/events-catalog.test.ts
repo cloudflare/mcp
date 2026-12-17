@@ -16,35 +16,35 @@ const alert = {
 }
 
 describe('ANS catalog compatibility report', () => {
-  it('separates the rollout from schema support and flags zone and legacy filter differences', () => {
+  it('separates withheld types from schema support and flags zone and legacy filter differences', () => {
     const zoned = {
       ...alert,
-      type: 'unreleased_alert',
+      type: 'traffic_anomalies_alert',
       filters_schema: {
         ...alert.filters_schema,
         properties: { zones: strings },
         required: ['zones']
       }
     }
-    const catalog = { Tunnel: [alert], Other: [zoned] }
+    const catalog = { Tunnel: [alert], Traffic: [zoned] }
     const report = catalogReport(catalog)
     expect(catalogReport({ success: true, result: catalog })).toEqual(report)
     expect(report.types).toEqual([
       expect.objectContaining({
-        type: alert.type,
-        allowlisted: true,
-        filters: 'optional',
-        zoneFilter: false,
-        legacyKeysDiffer: false
-      }),
-      expect.objectContaining({
         type: zoned.type,
-        allowlisted: false,
+        offered: false,
         filters: 'required',
         keys: ['zones'],
         required: ['zones'],
         zoneFilter: true,
         legacyKeysDiffer: true
+      }),
+      expect.objectContaining({
+        type: alert.type,
+        offered: true,
+        filters: 'optional',
+        zoneFilter: false,
+        legacyKeysDiffer: false
       })
     ])
   })
@@ -68,7 +68,7 @@ describe('ANS catalog compatibility report', () => {
       counts: { none: 1, optional: 0, required: 0, missing: 1, unsupported: 1 }
     })
     expect(report.types).toContainEqual(
-      expect.objectContaining({ type: alert.type, allowlisted: true, filters: 'unsupported' })
+      expect.objectContaining({ type: alert.type, offered: true, filters: 'unsupported' })
     )
     expect(report.types).toContainEqual(
       expect.objectContaining({ type: 'missing', usableCatalogPayload: false })
@@ -115,11 +115,12 @@ describe('ANS catalog compatibility report', () => {
       review: 1
     })
     expect(report.types).toContainEqual(
-      expect.objectContaining({ type: alert.type, allowlisted: true, producer: 'internal_only' })
+      expect.objectContaining({ type: alert.type, offered: true, producer: 'internal_only' })
     )
     expect(report.types).toContainEqual(
-      expect.objectContaining({ type: 'new_event', allowlisted: false, producer: 'review' })
+      expect.objectContaining({ type: 'new_event', offered: true, producer: 'review' })
     )
+    expect(report).toHaveProperty('offeredMonitors', ['threshold'])
     expect(JSON.stringify(report)).not.toContain('private')
     expect(catalogReport(input)).not.toHaveProperty('producers')
   })

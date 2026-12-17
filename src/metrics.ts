@@ -379,7 +379,7 @@ export class ResponseSchemaMismatch extends MetricsEvent {
 export type EventsMethod = 'events/list' | 'events/subscribe' | 'events/unsubscribe'
 
 export type EventsCallError =
-  | { readonly kind: 'invalid_params' }
+  | { readonly kind: 'invalid_params'; readonly status?: number }
   | { readonly kind: 'not_found' }
   | { readonly kind: 'forbidden'; readonly status?: number }
   | { readonly kind: 'callback_endpoint'; readonly reason: CallbackFailureReason }

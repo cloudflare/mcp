@@ -18,7 +18,6 @@ import {
   AlertArguments,
   ISSUE_EVENT,
   ISSUE_TYPE,
-  SUPPORTED_ALERT_TYPES,
   catalogEvents,
   SubscribeParams,
   UnsubscribeParams,
@@ -78,7 +77,7 @@ async function listManagedResources(api: EventApi) {
 type ManagedResources = Awaited<ReturnType<typeof listManagedResources>>
 
 const CATALOG = '/alerting/v3/available_alerts?destination_type=generic'
-/** events/list reads this many accounts' catalogs at once, and stops after the batch that finds every type. */
+/** events/list reads this many accounts' catalogs at once. */
 const ACCOUNTS_LISTED_AT_ONCE = 5
 
 function inaccessible(error: unknown) {
@@ -213,14 +212,12 @@ export class EventService {
   }
 
   async list(cursor?: string) {
-    const [pageNumber, ...previous] = (cursor ?? '1').split(':')
-    const seen = new Set(previous)
     let accounts: Array<{ id: string }>
     let nextCursor: string | undefined
     if (this.props.type === 'account_token') {
       accounts = [this.props.account]
     } else {
-      const page = Number(pageNumber)
+      const page = Number(cursor ?? '1')
       const response = await fetchWithRetry(
         `${this.env.CLOUDFLARE_API_BASE}/accounts?page=${page}&per_page=20`,
         {
@@ -246,6 +243,7 @@ export class EventService {
       }
     }
     const events: ReturnType<typeof alertEventDefinitions> = []
+    const seen = new Set<string>()
     for (let start = 0; start < accounts.length; start += ACCOUNTS_LISTED_AT_ONCE) {
       const batch = accounts.slice(start, start + ACCOUNTS_LISTED_AT_ONCE)
       const found = await Promise.all(
@@ -258,11 +256,9 @@ export class EventService {
           seen.add(type)
         }
       }
-      if (seen.size === SUPPORTED_ALERT_TYPES.size) {
-        return { events }
-      }
     }
-    return nextCursor ? { events, nextCursor: [nextCursor, ...seen].join(':') } : { events }
+    // The first page of accounts that offers anything ends the listing, so no type is listed twice.
+    return events.length || !nextCursor ? { events } : { events, nextCursor }
   }
 
   /** The account's events not yet in `seen` that this credential can subscribe to there. */

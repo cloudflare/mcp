@@ -9,7 +9,7 @@ import type { EventsCallError, EventsMethod, RequestClient } from '../metrics'
 import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
 import type { ScopeChallenge } from '../scope-challenge'
 import { EventApiError } from './api'
-import { SubscribeParams, UnsubscribeParams, SUPPORTED_ALERT_TYPES } from './ans-bridge'
+import { SubscribeParams, UnsubscribeParams } from './ans-bridge'
 import {
   CallbackError,
   EventNotFound,
@@ -28,13 +28,7 @@ const ListParams = z
     cursor: z
       .string()
       .max(256)
-      .regex(/^[1-9][0-9]{0,3}(:[a-z0-9_]+)*$/)
-      .refine((value) =>
-        value
-          .split(':')
-          .slice(1)
-          .every((type) => SUPPORTED_ALERT_TYPES.has(type))
-      )
+      .regex(/^[1-9][0-9]{0,3}$/)
       .optional(),
     _meta: Meta
   })
@@ -107,6 +101,12 @@ function classify(
         reason: error.message,
         ...(challenge && { [WWW_AUTHENTICATE_META_KEY]: [challenge] })
       })
+    }
+  }
+  if (error instanceof EventApiError && error.status === 400) {
+    return {
+      error: { kind: 'invalid_params', status: 400 },
+      protocol: new ProtocolError(-32_602, error.message)
     }
   }
   if (error instanceof EventApiError) {

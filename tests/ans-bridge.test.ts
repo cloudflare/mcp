@@ -465,23 +465,24 @@ describe('ANS synchronous delivery bridge', () => {
     expect(() => alertEventDefinitions({ Workers: { type: 'x' } })).toThrow()
   })
 
-  it('does not accept subscriptions to events without an implemented contract', async () => {
+  it('delivers any catalog type the subscription names, and withholds monitors from new subscriptions', async () => {
     const deps = dependencies()
     deps.loadSubscription = vi.fn(async () => ({
       ...subscription,
-      alertType: 'http_alert_origin_error'
+      alertType: 'health_check_status_notification'
     }))
-    const notification = {
+    const { account_id: _accountId, ...notification } = {
       ...alert,
-      alert_type: 'http_alert_origin_error',
-      data: { zone_id: 'zone-1' }
+      alert_type: 'health_check_status_notification',
+      data: { health_check_id: 'hc-1', status: 'Unhealthy' }
     }
-    expect(await forwardAnsWebhook(request(notification), subscription.id, deps)).toEqual({
-      outcome: 'mismatch',
-      detail: 'alert_type'
+    expect(await forwardAnsWebhook(request(notification), subscription.id, deps)).toMatchObject({
+      outcome: 'delivered'
     })
-    expect(deps.webhookFetch).not.toHaveBeenCalled()
+    expect(deps.webhookFetch).toHaveBeenCalledOnce()
+    expect(isSupportedEventName('cloudflare.alert.health_check_status_notification')).toBe(true)
     expect(isSupportedEventName('cloudflare.alert.http_alert_origin_error')).toBe(false)
+    expect(isSupportedEventName('cloudflare.alert.test')).toBe(false)
     expect(isSupportedEventName(params.name)).toBe(true)
   })
 
