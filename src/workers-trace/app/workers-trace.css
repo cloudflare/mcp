@@ -8,6 +8,8 @@
 .waterfall {
   --line: var(--color-border-tertiary, var(--color-kumo-line));
   --base: var(--color-background-primary, var(--color-kumo-base));
+  /* The LayerCard's layer, as DNS records': a step above the band's fill in dark too. */
+  --solid: var(--color-background-primary, light-dark(#fff, oklch(25% 0.003 85)));
   --soft: var(--color-background-secondary, var(--color-kumo-tint));
   --ink: var(--color-text-primary, var(--text-color-kumo-default));
   --muted: var(--color-text-secondary, var(--text-color-kumo-subtle));
@@ -22,9 +24,18 @@
   font: 14px/1.45 var(--font-sans, system-ui, sans-serif);
   font-variant-numeric: tabular-nums;
   min-height: var(--mcp-app-min-height);
-  border: 1px solid var(--line);
+  /* Kumo's line in every state, as D1 Studio's and DNS records' frames: the host's border colour read differently. */
+  border: 1px solid var(--color-kumo-line);
   border-radius: 12px;
   overflow: clip;
+}
+/* Inline, the card is at least ChatGPT's 200 px frame: the layer grows into it, so the footer stays the last line. */
+:root:not([data-display='fullscreen']) .waterfall {
+  display: flex;
+  flex-direction: column;
+}
+:root:not([data-display='fullscreen']) .waterfall > .trace-layer {
+  flex: 1 0 auto;
 }
 /* Focus: one ring in every App (D1 Studio, the Worker diagram, DNS records, Workers trace), 2 px of the host's ring
    colour (--ring). Claude sends --color-ring-primary; the fallback is @openai/apps-sdk-ui's own --color-ring-primary
@@ -282,13 +293,12 @@ button.pick::after {
    no frame and keeps one surface. */
 :root:not([data-display='fullscreen']) .waterfall:has(> .trace-actions) {
   --tray: light-dark(var(--color-kumo-recessed), oklch(0% 0 0 / 0.2));
-  border-color: var(--color-kumo-line);
   background: linear-gradient(var(--tray), var(--tray)), var(--base);
 }
 :root:not([data-display='fullscreen']) .waterfall:has(> .trace-actions) > .trace-layer {
   position: relative;
   overflow: clip;
-  background: var(--base);
+  background: var(--solid);
   border-radius: 11px 11px var(--border-radius-md, 8px) var(--border-radius-md, 8px);
 }
 :root:not([data-display='fullscreen']) .waterfall:has(> .trace-actions) > .trace-layer::after {
