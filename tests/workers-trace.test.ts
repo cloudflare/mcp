@@ -526,6 +526,53 @@ describe.each([`${MCP_URL}?codemode=false`, MCP_URL])('workers_trace at %s', (ur
     expect(span.name).not.toContain('\uFFFD')
   })
 
+  it('reads every span when the trace’s logs outnumber them', async () => {
+    // As the API does: apply the request's equality filters, then its limit, to the trace's events in order.
+    const spans = [
+      otelEvent('root', T0, 100),
+      otelEvent('a', T0 + 10, 40, { parentSpanId: 'root' }),
+      otelEvent('b', T0 + 60, 30, { parentSpanId: 'root' })
+    ]
+    const logs = Array.from({ length: 150 }, (_, i) =>
+      otelEvent(`log${i}`, T0 + i, 0, { type: 'log', message: `line ${i}` })
+    )
+    const stored = [...logs, ...spans]
+    server.use(
+      http.post(QUERY_PATH, async ({ request }) => {
+        const body = z
+          .object({
+            limit: z.number(),
+            parameters: z.object({
+              filters: z.array(
+                z.object({ key: z.string(), operation: z.string(), value: z.string() })
+              )
+            })
+          })
+          .parse(await request.json())
+        const field = (event: (typeof stored)[number], key: string) =>
+          key.startsWith('$metadata.')
+            ? (event.$metadata as Record<string, unknown>)[key.slice('$metadata.'.length)]
+            : undefined
+        const events = stored
+          .filter((event) =>
+            body.parameters.filters.every(
+              (filter) => filter.operation === 'eq' && field(event, filter.key) === filter.value
+            )
+          )
+          .slice(0, body.limit)
+        return HttpResponse.json({
+          success: true,
+          errors: [],
+          messages: [],
+          result: { events: { events, count: events.length } }
+        })
+      })
+    )
+    const out = trace(await call({ trace_id: TRACE_ID }))
+    expect(out.spans.map((span) => span.id)).toEqual(['root', 'a', 'b'])
+    expect(out.limitations).toEqual([])
+  })
+
   it('says spans may be missing when the page of spans is full', async () => {
     serveEvents(Array.from({ length: 100 }, (_, i) => otelEvent(`s${i}`, T0 + i, 1)))
     const out = trace(await call({ trace_id: TRACE_ID }))
