@@ -159,6 +159,10 @@ describe.each([`${MCP_URL}?codemode=false`, MCP_URL])('workers_trace at %s', (ur
     expect(body.parameters.filters).toContainEqual(
       expect.objectContaining({ key: '$metadata.traceId', operation: 'eq', value: TRACE_ID })
     )
+    // Logs and span events share the trace ID: only spans fill the one page.
+    expect(body.parameters.filters).toContainEqual(
+      expect.objectContaining({ key: '$metadata.type', operation: 'eq', value: 'span' })
+    )
     expect(body).toMatchObject({ view: 'events', dry: true, ignoreSeries: true })
     expect(body.timeframe.to).toBeGreaterThanOrEqual(before)
     expect(body.timeframe.to).toBeLessThanOrEqual(after)
@@ -512,6 +516,13 @@ describe.each([`${MCP_URL}?codemode=false`, MCP_URL])('workers_trace at %s', (ur
     const result = await call({ trace_id: TRACE_ID })
     expect(result.isError).toBe(true)
     expect(result).not.toHaveProperty('structuredContent')
+  })
+
+  it('says spans may be missing when the page of spans is full', async () => {
+    serveEvents(Array.from({ length: 100 }, (_, i) => otelEvent(`s${i}`, T0 + i, 1)))
+    const out = trace(await call({ trace_id: TRACE_ID }))
+    expect(out.spans).toHaveLength(100)
+    expect(out.limitations).toContain('Read 100 spans. Some spans may be missing.')
   })
 
   it('shows each span at most once in a cyclic trace and flags the broken hierarchy', async () => {

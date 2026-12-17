@@ -20,16 +20,18 @@ export const TRACE_READ_POSTS: ReadonlyArray<ReadPost> = [
   { template: TELEMETRY_QUERY_TEMPLATE, askFor: ['Workers Observability Read'] }
 ]
 
-/** Events read in the one page: the trace's spans, logs and span events share it. */
+/** Spans read in the one page. */
 const TRACE_PAGE_LIMIT = 100
 
 /** A refused read's tool error is cut to this, keeping its status line, explanation and wait. */
 const MAX_ERROR_CHARS = 2048
 
 /**
- * The one query this App sends: every `otel` event of one trace in the window,
- * as events, not persisted (`dry`). Fixed but for the trace ID and window, as
- * the dashboard's trace details read it (`useTraceDetails`).
+ * The one query this App sends: one trace's spans in the window, as events,
+ * not persisted (`dry`). Fixed but for the trace ID and window, as the
+ * dashboard's trace details read it (`useTraceDetails`). Logs and span events
+ * carry the trace ID too, so the type filter keeps them from filling the page
+ * (the dashboard's span performance query filters the same way).
  */
 function traceQuery(traceId: string, window: { from: number; to: number }) {
   return {
@@ -41,7 +43,10 @@ function traceQuery(traceId: string, window: { from: number; to: number }) {
     timeframe: window,
     parameters: {
       datasets: ['otel'],
-      filters: [{ type: 'string', key: '$metadata.traceId', operation: 'eq', value: traceId }]
+      filters: [
+        { type: 'string', key: '$metadata.traceId', operation: 'eq', value: traceId },
+        { type: 'string', key: '$metadata.type', operation: 'eq', value: 'span' }
+      ]
     }
   }
 }
@@ -74,7 +79,7 @@ export async function collectWorkersTrace(
     const events = QueryAnswer.parse(body).result.events.events
     const partial =
       events.length >= TRACE_PAGE_LIMIT
-        ? `Read ${TRACE_PAGE_LIMIT} events. Some spans may be missing.`
+        ? `Read ${TRACE_PAGE_LIMIT} spans. Some spans may be missing.`
         : undefined
     const { trace, executions, details } = buildWorkersTrace(
       traceId,
