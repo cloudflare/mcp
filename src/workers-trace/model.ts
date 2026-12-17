@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { sliceWholeCharacters } from '../truncate'
 import { inspectorFields, SpanSource } from './inspector'
 import type { SpanFields } from './inspector'
 import { executionGroups, MAX_NAME_CHARS } from './contract'
@@ -68,7 +69,7 @@ function cleanName(value: string | undefined): string | undefined {
   if (!name) {
     return undefined
   }
-  return name.length > MAX_NAME_CHARS ? `${name.slice(0, MAX_NAME_CHARS)}…` : name
+  return name.length > MAX_NAME_CHARS ? `${sliceWholeCharacters(name, MAX_NAME_CHARS)}…` : name
 }
 
 function statusOf(spanStatus: string | undefined, error: string | undefined): SpanStatus {

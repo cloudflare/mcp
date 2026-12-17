@@ -518,6 +518,14 @@ describe.each([`${MCP_URL}?codemode=false`, MCP_URL])('workers_trace at %s', (ur
     expect(result).not.toHaveProperty('structuredContent')
   })
 
+  it('cuts a long span name without splitting an emoji', async () => {
+    // 119 characters, then an emoji whose two halves straddle the 120-character cut.
+    serveEvents([otelEvent('root', T0, 10, { spanName: `${'a'.repeat(119)}😀 tail` })])
+    const [span] = trace(await call({ trace_id: TRACE_ID })).spans
+    expect(span.name).toBe(`${'a'.repeat(119)}…`)
+    expect(span.name).not.toContain('\uFFFD')
+  })
+
   it('says spans may be missing when the page of spans is full', async () => {
     serveEvents(Array.from({ length: 100 }, (_, i) => otelEvent(`s${i}`, T0 + i, 1)))
     const out = trace(await call({ trace_id: TRACE_ID }))

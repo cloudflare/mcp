@@ -105,7 +105,7 @@ export function truncateResponse(value: unknown): string {
  * split a surrogate pair, so an emoji is kept or dropped whole rather than
  * leaving half of it behind (see `src/lone-surrogates.ts`).
  */
-function sliceWholeCharacters(text: string, end: number): string {
+export function sliceWholeCharacters(text: string, end: number): string {
   const splitsPair =
     end > 0 &&
     end < text.length &&
