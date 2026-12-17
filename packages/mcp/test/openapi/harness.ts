@@ -106,7 +106,7 @@ export interface OpenApiHarness {
  * connects a real MCP `Client` over Streamable HTTP.
  */
 export async function openApi(
-  document: string | OpenApiDocument,
+  document: string | OpenApiDocument | JsonObject,
   options: OpenApiTestOptions = {}
 ): Promise<OpenApiHarness> {
   const {

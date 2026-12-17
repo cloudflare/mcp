@@ -135,6 +135,7 @@ interface Definition {
 export class SchemaLibrary {
   readonly #references: References
   readonly #mode: SchemaDirectionMode
+  readonly #stripExamples: boolean
   /** Maps original `$ref` pointers to their assigned `$defs` key. */
   readonly #names = new Map<string, string>()
   readonly #taken = new Set<string>()
@@ -143,14 +144,22 @@ export class SchemaLibrary {
     output: new Map()
   }
 
-  constructor(references: References, mode: SchemaDirectionMode = 'strip') {
+  constructor(references: References, mode: SchemaDirectionMode = 'strip', stripExamples = false) {
     this.#references = references
     this.#mode = mode
+    this.#stripExamples = stripExamples
   }
 
   /** Creates a converter for a single tool schema in the given direction. */
   converter(direction: SchemaDirection): SchemaConverter {
-    return new SchemaConverter(this, this.#references, direction, this.#mode)
+    return new SchemaConverter(
+      this,
+      this.#references,
+      direction,
+      this.#mode,
+      new Set(),
+      this.#stripExamples
+    )
   }
 
   /** Looks up a converted definition by direction and `$defs` key. */
@@ -201,7 +210,8 @@ export class SchemaLibrary {
       this.#references,
       direction,
       this.#mode,
-      definition.uses
+      definition.uses,
+      this.#stripExamples
     ).convert(target)
     return name
   }
@@ -233,19 +243,22 @@ export class SchemaConverter {
   readonly #mode: SchemaDirectionMode
   /** Definition names directly referenced during conversion. */
   readonly #uses: Set<string>
+  readonly #stripExamples: boolean
 
   constructor(
     library: SchemaLibrary,
     references: References,
     direction: SchemaDirection,
     mode: SchemaDirectionMode = 'strip',
-    uses = new Set<string>()
+    uses = new Set<string>(),
+    stripExamples = false
   ) {
     this.#library = library
     this.#references = references
     this.#direction = direction
     this.#mode = mode
     this.#uses = uses
+    this.#stripExamples = stripExamples
   }
 
   /** Converts a raw OpenAPI schema into JSON Schema (`undefined` becomes `{}`). */
@@ -395,6 +408,9 @@ export class SchemaConverter {
         throw new Error(`Unsupported JSON Schema keyword '${key}'`)
       }
       if (DROPPED.has(key) || key.startsWith('x-')) {
+        continue
+      }
+      if (this.#stripExamples && (key === 'example' || key === 'examples' || key === '$comment')) {
         continue
       }
       if (SINGLE.has(key)) {
