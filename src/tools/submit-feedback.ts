@@ -38,10 +38,10 @@ const OTHER_TYPE_LABEL = /^\S+(?:\s+\S+){0,2}$/
 
 const MODEL_ID_PATTERN = /^[A-Za-z0-9._:/-]*$/
 
-const CLOUDFLARE_TOKEN_PREFIX = /^cf[a-z0-9]{1,8}_/i
+const CLOUDFLARE_TOKEN_PREFIX = /^(?:cfat|cfut|cfoat|cfort|cfwau|cfv1)_/i
 const FULL_HEX_ID = /^[0-9a-f]{32}$/i
 const BEARER_TOKEN_PATTERN = /\bBearer\s+([A-Za-z0-9._~+/=-]{4,})/gi
-const CLOUDFLARE_TOKEN_PATTERN = /\bcf[a-z0-9]{1,8}_[A-Za-z0-9._-]+/gi
+const CLOUDFLARE_TOKEN_PATTERN = /\b(?:cfat|cfut|cfoat|cfort|cfwau|cfv1)_[A-Za-z0-9._-]+/gi
 const EMAIL_PATTERN = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\b/g
 const HEX_ID_PATTERN = /(?<![0-9a-fA-F])[0-9a-fA-F]{32}(?![0-9a-fA-F])/g
 

@@ -232,6 +232,12 @@ describe('submit_feedback repro_steps, exact prompt intent, model and harness', 
     expect(scrubFeedbackText('PUT /zones/{zone_id}/rulesets/{id}')).toBe(
       'PUT /zones/{zone_id}/rulesets/{id}'
     )
+    expect(scrubFeedbackText('GET /accounts/{account_id}/cfd_tunnel')).toBe(
+      'GET /accounts/{account_id}/cfd_tunnel'
+    )
+    expect(scrubFeedbackText('GET /accounts/{account_id}/magic/cf1_sites/{cf1_site_id}')).toBe(
+      'GET /accounts/{account_id}/magic/cf1_sites/{cf1_site_id}'
+    )
     expect(scrubFeedbackText('commit 408fba3153e20940c38618d41007e4670d17caae')).toBe(
       'commit 408fba3153e20940c38618d41007e4670d17caae'
     )
