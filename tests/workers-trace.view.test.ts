@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { applyLocale } from '../src/mcp-apps/app-shell/apply-locale'
+import { resolveLocale } from '../src/mcp-apps/app-shell/locale'
 import { inspectorStatus, traceDetails } from '../src/workers-trace/inspector'
 import { spanExecutions, workerMetricsUrl } from '../src/workers-trace/contract'
 import {
+  elapsed,
   revealSpan,
   spanBar,
   timelineBounds,
@@ -26,6 +29,17 @@ const spans = [
   { ...root, id: 'b', depth: 2, name: 'POST', startMs: 150, durationMs: 46_260 },
   { ...root, id: 'c', depth: 1, name: 'r2_get' }
 ]
+
+// applyLocale sets lang and dir on the document, which this runtime doesn't have.
+function useLocale(tag: string | undefined) {
+  vi.stubGlobal('document', { documentElement: {} })
+  applyLocale(resolveLocale(tag, ['en']))
+}
+
+afterEach(() => {
+  useLocale(undefined)
+  vi.unstubAllGlobals()
+})
 
 describe('Workers trace waterfall', () => {
   it('distinguishes an invocation outcome from HTTP errors and unset span status', () => {
@@ -133,6 +147,31 @@ describe('Workers trace waterfall', () => {
     expect(timelineTicks(0, 640)).toEqual([0])
     expect(timelineTicks(0.004, 400)).toEqual([0, 0.001, 0.002, 0.003, 0.004])
   })
+  it('steps a long trace by minutes, hours and days', () => {
+    const MINUTE = 60_000
+    const HOUR = 60 * MINUTE
+    expect(timelineTicks(2 * HOUR * 1.05, 640)).toEqual([0, 0.5, 1, 1.5, 2].map((h) => h * HOUR))
+    expect(timelineTicks(12 * MINUTE, 640)).toEqual([0, 2, 4, 6, 8, 10, 12].map((m) => m * MINUTE))
+    expect(timelineTicks(7 * 24 * HOUR * 1.05, 640)).toEqual([0, 48, 96, 144].map((h) => h * HOUR))
+    // Past the longest step, whole hours.
+    expect(timelineTicks(7 * 24 * HOUR * 1.05, 100).every((t) => t % HOUR === 0)).toBe(true)
+  })
+  it('reads durations from microseconds to hours, rounding up to the next unit', () => {
+    expect(elapsed(0.004)).toBe('4 µs')
+    expect(elapsed(42)).toBe('42 ms')
+    expect(elapsed(1130)).toBe('1.13 s')
+    expect(elapsed(999.999)).toBe('1 s')
+    expect(elapsed(125_000)).toBe('2.08 min')
+    expect(elapsed(59_999)).toBe('1 min')
+    expect(elapsed(7_200_000)).toBe('2 h')
+    expect(elapsed(7 * 24 * 3_600_000)).toBe('168 h')
+    expect(elapsed(0)).toBe('0 ms')
+  })
+  it('formats durations in the host’s locale', () => {
+    useLocale('de-DE')
+    expect(elapsed(1130)).toBe('1,13 s')
+    expect(elapsed(1_234_567 * 60_000)).toBe('20.576,12 h')
+  })
   it('shows the first five spans in order, then the remainder when paging inline', () => {
     const first = [...spans, { ...root, id: 'd' }]
     const failure = { ...root, id: 'e', status: 'error' as const, durationMs: 50_000 }
@@ -145,7 +184,7 @@ describe('Workers trace waterfall', () => {
       nextPage: 0
     })
     expect(inlineSpanPage(first, 0).nextPage).toBe(0)
-    expect(inlineSpanPage(trace, 'preview').label).toBe('First 5 of 6 spans')
+    expect(inlineSpanPage(trace, 'preview').label).toBe('6 spans')
     expect(inlineSpanPage(trace, 0).label).toBe('1–5 of 6 spans')
     expect(inlineSpanPage(spans, 1).rows).toEqual(spans)
   })

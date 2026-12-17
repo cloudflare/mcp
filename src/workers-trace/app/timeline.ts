@@ -1,14 +1,29 @@
+import { appLocale } from '../../mcp-apps/app-shell/apply-locale'
 import type { WorkersTrace } from '../contract'
 
+const MINUTE_MS = 60_000
+const HOUR_MS = 60 * MINUTE_MS
+
+/** Largest first. A Durable Object, WebSocket or alarm trace can run for days (the window allows 7). */
+const DURATION_UNITS = [
+  [HOUR_MS, 'h'],
+  [MINUTE_MS, 'min'],
+  [1000, 's'],
+  [1, 'ms']
+] as const
+
+const format = (value: number) =>
+  value.toLocaleString(appLocale().formats, { maximumFractionDigits: 2 })
+
+/** A duration in the host's number format, in the largest unit it reaches once rounded: 59,999 ms is "1 min". */
 export function elapsed(ms: number) {
-  const scale = ms >= 1000 ? 1000 : 1
   if (ms > 0 && ms < 0.01) {
-    return (ms * 1000).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' µs'
+    return `${format(ms * 1000)} µs`
   }
-  return (
-    (ms / scale).toLocaleString(undefined, { maximumFractionDigits: 2 }) +
-    (scale === 1 ? ' ms' : ' s')
-  )
+  const [scale, unit] = DURATION_UNITS.find(
+    ([size]) => Math.round((Math.abs(ms) / size) * 100) >= 100
+  ) ?? [1, 'ms']
+  return `${format(ms / scale)} ${unit}`
 }
 
 type Span = WorkersTrace['spans'][number]
@@ -60,7 +75,9 @@ export function spanBar(span: Span, range: TimeRange) {
 
 const TICK_INTERVALS_MS = [
   0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500,
-  1000, 2000, 2500, 5000, 10_000, 15_000, 20_000, 30_000, 60_000, 120_000, 300_000
+  1000, 2000, 2500, 5000, 10_000, 15_000, 20_000, 30_000, 60_000, 120_000, 300_000, 600_000,
+  900_000, 1_800_000, 3_600_000, 7_200_000, 10_800_000, 21_600_000, 43_200_000, 86_400_000,
+  172_800_000
 ]
 
 export function timelineTicks(duration: number, width: number) {
@@ -69,7 +86,8 @@ export function timelineTicks(duration: number, width: number) {
     return [0]
   }
   const target = duration / count
-  const step = TICK_INTERVALS_MS.find((ms) => ms >= target) ?? target
+  // Past the longest step, whole hours.
+  const step = TICK_INTERVALS_MS.find((ms) => ms >= target) ?? Math.ceil(target / HOUR_MS) * HOUR_MS
   return Array.from({ length: Math.floor(duration / step) + 1 }, (_, index) => index * step)
 }
 
@@ -90,10 +108,10 @@ export function inlineSpanPage(spans: ReadonlyArray<Span>, page: number | 'previ
   const rows = spans.slice(offset, offset + INLINE_ROWS)
   const end = offset + rows.length
   const range = rows.length === 1 ? String(end) : `${offset + 1}–${end}`
-  const label = page === 'preview' ? `First ${INLINE_ROWS}` : range
+  // The card's preview counts the trace, not the rows on screen: View full trace says there's more.
   return {
     rows,
-    label: `${label} of ${spans.length} spans`,
+    label: page === 'preview' ? `${spans.length} spans` : `${range} of ${spans.length} spans`,
     nextPage: end === spans.length ? 0 : end / INLINE_ROWS
   }
 }
