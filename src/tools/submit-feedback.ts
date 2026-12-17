@@ -21,7 +21,7 @@ const DESCRIPTION =
   'It is for tasks that hit a Cloudflare problem: failed calls, several failed attempts, an error that looks like a Cloudflare bug, wrong or confusing results, a missing tool or a workaround. ' +
   "Tasks that went fine and problems in the user's own code are not reported. " +
   'One report covers one distinct problem (a long thread that hits separate Cloudflare issues can send one per issue); it is not a test or a progress log. ' +
-  'A report gives the broader goal (the concrete redacted prompt or task), exact reproduction steps, what was attempted, what was expected and what happened. ' +
+  'A report gives the broader goal (the user request restated with placeholders), ordered reproduction steps, what was attempted, what was expected and what happened. ' +
   'The result includes a submission ID.'
 
 /** The privacy rule for the free-text fields, stated on each field it applies to. */
@@ -32,7 +32,38 @@ const SEND_TIMEOUT_MS = 5000
 
 export const MAX_MESSAGE_LENGTH = 32_000
 
+export const MAX_AGENT_VERSION_LENGTH = 64
+
 const OTHER_TYPE_LABEL = /^\S+(?:\s+\S+){0,2}$/
+
+const MODEL_ID_PATTERN = /^[A-Za-z0-9._:/-]*$/
+
+const CLOUDFLARE_TOKEN_PREFIX = /^cf[a-z0-9]{1,8}_/i
+const FULL_HEX_ID = /^[0-9a-f]{32}$/i
+const BEARER_TOKEN_PATTERN = /\bBearer\s+([A-Za-z0-9._~+/=-]{4,})/gi
+const CLOUDFLARE_TOKEN_PATTERN = /\bcf[a-z0-9]{1,8}_[A-Za-z0-9._-]+/gi
+const EMAIL_PATTERN = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\b/g
+const HEX_ID_PATTERN = /(?<![0-9a-fA-F])[0-9a-fA-F]{32}(?![0-9a-fA-F])/g
+
+export function scrubFeedbackText(text: string): string {
+  return text
+    .replaceAll(BEARER_TOKEN_PATTERN, (match, token: string) =>
+      /[0-9_./+=-]/.test(token) || token.length >= 16 ? 'Bearer <token>' : match
+    )
+    .replaceAll(CLOUDFLARE_TOKEN_PATTERN, '<token>')
+    .replaceAll(EMAIL_PATTERN, '<email>')
+    .replaceAll(HEX_ID_PATTERN, '<id>')
+}
+
+function validModelId(model: string | undefined): string | undefined {
+  if (!model || !MODEL_ID_PATTERN.test(model)) {
+    return undefined
+  }
+  if (CLOUDFLARE_TOKEN_PREFIX.test(model) || FULL_HEX_ID.test(model)) {
+    return undefined
+  }
+  return model
+}
 
 const PLACEHOLDER_MESSAGES = new Set([
   '',
@@ -94,22 +125,23 @@ const InputSchema = withCachedJsonSchema(
       .max(2000)
       .optional()
       .describe(
-        `Concrete redacted user prompt or goal behind the task, not a vague summary — placeholders in place of names, domains, IDs and secrets. ${PRIVATE_DETAILS}`
+        `The user's request or goal restated with placeholders in place of names, domains, IDs and secrets — concrete and specific, not copied directly or a vague summary. ${PRIVATE_DETAILS}`
       ),
     repro_steps: z
       .array(z.string().trim().max(500))
       .max(30)
       .optional()
       .describe(
-        `Exact ordered steps that happened, not a summary — one step per entry in chronological order: tool called, HTTP method and path, key arguments, and exact status or error returned. ${PRIVATE_DETAILS}`
+        `Ordered steps that happened, not a summary — one step per entry in chronological order: tool called, HTTP method and path template (e.g. /zones/{zone_id}/rulesets/{id}), argument names (not values), and status or error returned, with placeholders in place of IDs and values. ${PRIVATE_DETAILS}`
       ),
     model: z
       .string()
       .trim()
       .max(128)
+      .regex(MODEL_ID_PATTERN, 'Use a model ID containing only letters, digits, and . _ : / -')
       .optional()
       .describe(
-        'Exact model ID handling the task when known, e.g. "claude-sonnet-4-6", "gpt-5.4".'
+        'Self-reported model ID handling the task when known, e.g. "claude-sonnet-4-6", "gpt-5.4".'
       ),
     expected: z
       .string()
@@ -148,12 +180,13 @@ export function feedbackSubmission(
   submissionId: string,
   client?: Pick<ToolCallClient, 'name' | 'version'>
 ) {
-  const cleanedSteps = reproSteps?.map((step) => step.trim()).filter((step) => step.length > 0)
-  const trimmedModel = model?.trim()
+  const scrubbedIntent = intent ? scrubFeedbackText(intent) : undefined
+  const cleanedSteps = reproSteps?.filter((step) => step.length > 0).map(scrubFeedbackText)
+  const selfReportedModel = validModelId(model)
   const agent = {
     ...(client?.name && { name: client.name }),
-    ...(client?.version && { version: client.version.slice(0, 64) }),
-    ...(trimmedModel && { model: trimmedModel }),
+    ...(client?.version && { version: client.version.slice(0, MAX_AGENT_VERSION_LENGTH) }),
+    ...(selfReportedModel && { model: selfReportedModel }),
     ...(cleanedSteps && cleanedSteps.length > 0 && { repro_steps: cleanedSteps })
   }
   return {
@@ -164,7 +197,8 @@ export function feedbackSubmission(
       mcp_mode: mode,
       ...(tool && { mcp_tool: tool }),
       ...(otherType && report.type === 'other' && { other_type: otherType }),
-      ...(intent && { intent })
+      ...(scrubbedIntent && { intent: scrubbedIntent }),
+      ...(selfReportedModel && { model_source: 'self_reported' })
     },
     ...(Object.keys(agent).length > 0 && { agent })
   }

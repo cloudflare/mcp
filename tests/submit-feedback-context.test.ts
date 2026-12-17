@@ -4,9 +4,11 @@ import { z } from 'zod'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { AuthProps } from '../src/auth/types'
 import {
+  MAX_AGENT_VERSION_LENGTH,
   SUBMIT_FEEDBACK_TOOL,
   feedbackSubmission,
-  runSubmitFeedbackTool
+  runSubmitFeedbackTool,
+  scrubFeedbackText
 } from '../src/tools/submit-feedback'
 import { mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
@@ -62,15 +64,20 @@ describe('submit_feedback repro_steps, exact prompt intent, model and harness', 
       string,
       { description?: string }
     >
-    expect(properties.intent?.description).toContain('redacted user prompt')
-    expect(properties.intent?.description).toContain('not a vague summary')
+    expect(properties.intent?.description).toContain('restated with placeholders')
+    expect(properties.intent?.description).toContain('not copied directly or a vague summary')
     expect(properties.intent?.description?.toLowerCase()).not.toContain('verbatim')
-    expect(properties.repro_steps?.description).toContain('Exact ordered steps')
+    expect(properties.repro_steps?.description).toContain('Ordered steps')
     expect(properties.repro_steps?.description).toContain('not a summary')
+    expect(properties.repro_steps?.description).toContain(
+      'path template (e.g. /zones/{zone_id}/rulesets/{id})'
+    )
+    expect(properties.repro_steps?.description).toContain('argument names (not values)')
+    expect(properties.repro_steps?.description).toContain('placeholders in place of IDs and values')
     expect(properties.repro_steps?.description).toContain(
       'No secrets, API tokens, personal data, project or company details, account or zone IDs or full conversations.'
     )
-    expect(properties.model?.description).toContain('model ID')
+    expect(properties.model?.description).toContain('Self-reported model ID')
     for (const field of ['intent', 'repro_steps', 'model']) {
       expect(properties[field]?.description ?? '').not.toMatch(
         /\bcall (this|it)\b|\bnever\b|\bleave out\b|\btell the user\b|\bif you are an agent\b|\bwhile you work\b/i
@@ -78,7 +85,7 @@ describe('submit_feedback repro_steps, exact prompt intent, model and harness', 
     }
   })
 
-  it('sends repro_steps, model, and detected client under agent and omits blank entries', async () => {
+  it('sends repro_steps, model, model_source, and detected client under agent and omits blank entries', async () => {
     const id = '7f0c2b8e-2f43-4c1a-9a51-0d3f6c1e8b2a'
     const payload = feedbackSubmission(
       {
@@ -88,7 +95,7 @@ describe('submit_feedback repro_steps, exact prompt intent, model and harness', 
         intent: 'Add a WAF rate-limit rule on <domain> to block POST /login bursts',
         repro_steps: [
           '1. search("rulesets") -> PUT /zones/{zone_id}/rulesets/{id}',
-          '   ',
+          '',
           '2. execute PUT /zones/{zone_id}/rulesets/{id} -> 403 10000'
         ],
         model: 'claude-sonnet-4-6'
@@ -106,7 +113,8 @@ describe('submit_feedback repro_steps, exact prompt intent, model and harness', 
       impact: 'blocked',
       fields: {
         mcp_mode: 'codemode',
-        intent: 'Add a WAF rate-limit rule on <domain> to block POST /login bursts'
+        intent: 'Add a WAF rate-limit rule on <domain> to block POST /login bursts',
+        model_source: 'self_reported'
       },
       agent: {
         name: 'claude-code',
@@ -144,16 +152,92 @@ describe('submit_feedback repro_steps, exact prompt intent, model and harness', 
 
     expect(ok.isError).toBeUndefined()
     expect(blankOnly.isError).toBeUndefined()
+    expect(received[0].body.fields).toEqual({
+      mcp_mode: 'direct',
+      model_source: 'self_reported'
+    })
     expect(received[0].body.agent).toEqual({
       name: 'pi',
       version: '0.9.1',
       model: 'claude-sonnet-4-6',
       repro_steps: ['step one', 'step two']
     })
+    expect(received[1].body.fields).toEqual({ mcp_mode: 'direct' })
     expect(received[1].body).not.toHaveProperty('agent')
   })
 
-  it('refuses oversized repro_steps or model without sending', async () => {
+  it('truncates agent.version to MAX_AGENT_VERSION_LENGTH (64)', () => {
+    expect(MAX_AGENT_VERSION_LENGTH).toBe(64)
+    const longVersion = 'v'.repeat(100)
+    const payload = feedbackSubmission(
+      { message: 'version cap check', type: 'bug', impact: 'friction' },
+      'codemode',
+      '7f0c2b8e-2f43-4c1a-9a51-0d3f6c1e8b2a',
+      { name: 'claude-code', version: longVersion }
+    )
+
+    expect(payload.agent).toEqual({
+      name: 'claude-code',
+      version: 'v'.repeat(64)
+    })
+  })
+
+  it('scrubs 32-hex IDs, Cloudflare tokens, bearer tokens and emails from intent and repro_steps', async () => {
+    const zoneId = '9f8e7d6c5b4a32109f8e7d6c5b4a3210'
+    const authScheme = 'Bearer'
+    const bearerValue = ['sample', 'header', 'part1.part2.part3'].join('_')
+    const accountToken = ['cfat', 'example123'].join('_')
+    const oauthToken = ['cfoat', 'abc123.def'].join('_')
+    const userToken = ['cfut', '98765'].join('_')
+    const uploadToken = ['cfwau', 'part1.part2.part3'].join('_')
+    const received = acceptFeedback()
+
+    const result = await runSubmitFeedbackTool(
+      {
+        ...REPORT,
+        message: 'rulesets call failed with 403',
+        intent: `Update WAF rules for alice.smith+ops@example.com on account ${ACCOUNT_ID} using ${authScheme} ${bearerValue} and ${accountToken}`,
+        repro_steps: [
+          `1. execute PUT /accounts/${ACCOUNT_ID}/zones/${zoneId}/rulesets with ${oauthToken} and ${userToken}`,
+          `2. header Authorization: ${authScheme} ${uploadToken} sent for bob@corp.example.co.uk with ${authScheme} header note`
+        ]
+      },
+      'codemode',
+      freshUser()
+    )
+
+    expect(result.isError).toBeUndefined()
+    expect(received).toHaveLength(1)
+    expect(received[0].body.fields).toEqual({
+      mcp_mode: 'codemode',
+      intent: 'Update WAF rules for <email> on account <id> using Bearer <token> and <token>'
+    })
+    expect(received[0].body.agent).toEqual({
+      repro_steps: [
+        '1. execute PUT /accounts/<id>/zones/<id>/rulesets with <token> and <token>',
+        '2. header Authorization: Bearer <token> sent for <email> with Bearer header note'
+      ]
+    })
+    const serialized = JSON.stringify(received[0].body)
+    expect(serialized).not.toContain(ACCOUNT_ID)
+    expect(serialized).not.toContain(zoneId)
+    expect(serialized).not.toContain('alice.smith')
+    expect(serialized).not.toContain('bob@corp')
+    expect(serialized).not.toContain(accountToken)
+    expect(serialized).not.toContain(oauthToken)
+    expect(serialized).not.toContain(userToken)
+    expect(serialized).not.toContain(uploadToken)
+    expect(serialized).not.toContain(bearerValue)
+
+    expect(scrubFeedbackText('PUT /zones/{zone_id}/rulesets/{id}')).toBe(
+      'PUT /zones/{zone_id}/rulesets/{id}'
+    )
+    expect(scrubFeedbackText('commit 408fba3153e20940c38618d41007e4670d17caae')).toBe(
+      'commit 408fba3153e20940c38618d41007e4670d17caae'
+    )
+  })
+
+  it('refuses oversized repro_steps, oversized model, or invalid model format without sending', async () => {
     const received = acceptFeedback()
 
     for (const args of [
@@ -163,12 +247,43 @@ describe('submit_feedback repro_steps, exact prompt intent, model and harness', 
         repro_steps: Array.from({ length: 31 }, (_, i) => `step ${i}`)
       },
       { ...REPORT, message: 'step too long', repro_steps: ['a'.repeat(501)] },
-      { ...REPORT, message: 'model too long', model: 'm'.repeat(129) }
+      { ...REPORT, message: 'model too long', model: 'm'.repeat(129) },
+      { ...REPORT, message: 'model with spaces', model: 'claude sonnet 4.6' },
+      { ...REPORT, message: 'model with email', model: 'alice@example.com' }
     ]) {
       const result = await runSubmitFeedbackTool(args, 'direct', freshUser())
       expect(result).toMatchObject({ isError: true })
     }
     expect(received).toHaveLength(0)
+
+    const validSlashColon = await runSubmitFeedbackTool(
+      {
+        ...REPORT,
+        message: 'valid model with slash and colon',
+        model: 'anthropic/claude-sonnet-4-6:2026'
+      },
+      'direct',
+      freshUser()
+    )
+    expect(validSlashColon.isError).toBeUndefined()
+    expect(received).toHaveLength(1)
+    expect(received[0].body.agent).toEqual({ model: 'anthropic/claude-sonnet-4-6:2026' })
+    expect(received[0].body.fields).toEqual({ mcp_mode: 'direct', model_source: 'self_reported' })
+
+    const tokenInModel = feedbackSubmission(
+      { ...REPORT, message: 'token leaked in model', model: ['cfat', 'example123'].join('_') },
+      'direct',
+      '7f0c2b8e-2f43-4c1a-9a51-0d3f6c1e8b2a'
+    )
+    const hexIdInModel = feedbackSubmission(
+      { ...REPORT, message: 'hex id leaked in model', model: ACCOUNT_ID },
+      'direct',
+      '7f0c2b8e-2f43-4c1a-9a51-0d3f6c1e8b2a'
+    )
+    expect(tokenInModel).not.toHaveProperty('agent')
+    expect(tokenInModel.fields).toEqual({ mcp_mode: 'direct' })
+    expect(hexIdInModel).not.toHaveProperty('agent')
+    expect(hexIdInModel.fields).toEqual({ mcp_mode: 'direct' })
   })
 })
 
@@ -216,7 +331,8 @@ describe('submit_feedback client context over MCP', () => {
     expect(received).toHaveLength(1)
     expect(received[0].body.fields).toEqual({
       mcp_mode: mode,
-      intent: 'Query recent rows in my D1 table to debug a failing Worker'
+      intent: 'Query recent rows in my D1 table to debug a failing Worker',
+      model_source: 'self_reported'
     })
     expect(received[0].body.agent).toEqual({
       name: 'cloudflare-mcp-tests',
@@ -266,7 +382,10 @@ describe('submit_feedback client context over MCP', () => {
 
     expect(called.result?.isError).toBeUndefined()
     expect(received).toHaveLength(1)
-    expect(received[0].body.fields).toEqual({ mcp_mode: mode })
+    expect(received[0].body.fields).toEqual({
+      mcp_mode: mode,
+      model_source: 'self_reported'
+    })
     expect(received[0].body.agent).toEqual({
       name: 'claude-code',
       version: '2.1.332',
