@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { copyLater } from '../src/mcp-apps/app-shell/clipboard'
+import { copyLater, copyText } from '../src/mcp-apps/app-shell/clipboard'
 
 // Node's process (nodejs_compat), typed only as far as this test uses it.
 const { process } = globalThis as unknown as {
@@ -56,5 +56,39 @@ describe('copyLater', () => {
     // Assert
     expect(ok).toBe(false)
     expect(unhandled).toEqual([])
+  })
+})
+
+describe('copyText', () => {
+  it('falls back to a selection copy and gives focus back to the control that copied', async () => {
+    // Arrange
+    const button = { focus: vi.fn() }
+    const area = {
+      value: '',
+      style: { cssText: '' },
+      setAttribute: vi.fn(),
+      select: vi.fn(),
+      remove: vi.fn()
+    }
+    const execCommand = vi.fn(() => true)
+    vi.stubGlobal('navigator', {
+      clipboard: { writeText: () => Promise.reject(new Error('Blocked by permissions policy')) }
+    })
+    vi.stubGlobal('document', {
+      querySelector: (selector: string) => (selector === ':focus' ? button : null),
+      createElement: () => area,
+      body: { append: vi.fn() },
+      execCommand
+    })
+
+    // Act
+    const ok = await copyText('0123456789abcdef')
+
+    // Assert
+    expect(ok).toBe(true)
+    expect(area.value).toBe('0123456789abcdef')
+    expect(execCommand).toHaveBeenCalledWith('copy')
+    expect(area.remove).toHaveBeenCalled()
+    expect(button.focus).toHaveBeenCalledWith({ preventScroll: true })
   })
 })

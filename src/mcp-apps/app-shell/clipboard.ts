@@ -7,6 +7,8 @@ export async function copyText(text: string): Promise<boolean> {
     return true
   } catch {
     // A frame whose permissions policy blocks the Clipboard API may still allow the selection-based copy.
+    // Selecting moves focus to the textarea, so it goes back to the control that copied, not to <body>.
+    const focused = document.querySelector<HTMLElement>(':focus')
     const area = document.createElement('textarea')
     area.value = text
     area.setAttribute('readonly', '')
@@ -15,6 +17,7 @@ export async function copyText(text: string): Promise<boolean> {
     area.select()
     const ok = document.execCommand('copy')
     area.remove()
+    focused?.focus({ preventScroll: true })
     return ok
   }
 }
