@@ -117,6 +117,9 @@ function Waterfall({
   // The row the list's one Tab stop is on (roving tabIndex), once the user has moved it.
   const [focusId, setFocusId] = useState<string>()
   const timeline = useRef<HTMLDivElement>(null)
+  // What takes the place of View full trace when the host doesn't open full screen.
+  const nextSpans = useRef<HTMLButtonElement>(null)
+  const notOpened = useRef<HTMLParagraphElement>(null)
   const searchField = useRef<HTMLInputElement>(null)
   const recordControl = useRecordControl<WorkersTraceControl>()
   const fullscreen = document.documentElement.dataset.display === 'fullscreen'
@@ -144,6 +147,13 @@ function Waterfall({
       focusInspector()
     }
   }, [fullscreen])
+  // Once a refusal has drawn what replaces View full trace, focus goes to it, unless the user has moved on.
+  useEffect(() => {
+    const replacement = nextSpans.current ?? notOpened.current
+    if (refused && document.activeElement === document.body) {
+      replacement?.focus({ preventScroll: true })
+    }
+  }, [refused])
   /** Focus a span's row and keep it in view. */
   function focusRow(id: string) {
     setFocusId(id)
@@ -295,7 +305,13 @@ function Waterfall({
   function openTrace() {
     fold(new Set())
     select(spans[0].id)
-    askFullscreenOnce(app, () => setRefused(true))
+    askFullscreenOnce(app, () => {
+      // Granted after the wait: the view is already full screen. Nothing to fall back to.
+      if (document.documentElement.dataset.display === 'fullscreen') {
+        return
+      }
+      setRefused(true)
+    })
   }
 
   return (
@@ -331,6 +347,14 @@ function Waterfall({
         {limitations.length > 0 && (
           <p className="limits" aria-live="polite">
             {limitations.join(' ')}
+          </p>
+        )}
+        {/* A refused tap never does nothing: with every span already on the card, it says so. */}
+        {refused && !fullscreen && !paged && (
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An explicit live region is announced in every screen reader; <output>'s implicit one isn't (as DNS records).
+          <p className="limits" ref={notOpened} tabIndex={-1} role="status">
+            Full screen didn’t open here. The card shows all {spans.length}{' '}
+            {spans.length === 1 ? 'span' : 'spans'}.
           </p>
         )}
         <div className="workspace">
@@ -578,6 +602,7 @@ function Waterfall({
           {paged && (
             <button
               type="button"
+              ref={nextSpans}
               onClick={() => {
                 recordControl('next_spans')
                 setPage(inline.nextPage)
