@@ -1,7 +1,7 @@
 import { env, exports } from 'cloudflare:workers'
 import { ExternalTokenError } from '@cloudflare/workers-oauth-provider'
 import { http, HttpResponse } from 'msw'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import {
   buildAuthProps,
   cloudflareTokenOwner,
@@ -12,15 +12,6 @@ import { API_BASE, cfAccountsSuccess, cfError, cfSuccess } from '../helpers/clou
 import { clearKv } from '../helpers/kv'
 import { MCP_URL, modernMcpRequest } from '../helpers/mcp'
 import { server } from '../setup/msw'
-
-vi.mock('../../src/utils/fetch-retry', async (importOriginal) => {
-  const original = await importOriginal<typeof import('../../src/utils/fetch-retry')>()
-  return {
-    ...original,
-    fetchWithRetry: (input: RequestInfo, init?: RequestInit) =>
-      original.fetchWithRetry(input, init, { maxRetries: 0 })
-  }
-})
 
 const USER = { id: 'user-1', email: 'user@example.com' }
 const ACCOUNT = { id: 'account-1', name: 'Account One' }
