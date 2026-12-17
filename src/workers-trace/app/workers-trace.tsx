@@ -12,6 +12,7 @@ import {
   WarningCircleIcon,
   WarningIcon
 } from '@phosphor-icons/react'
+import { askFullscreenOnce } from '../../mcp-apps/app-shell/fullscreen'
 import { mountMcpApp } from '../../mcp-apps/app-shell/mount'
 import type { MountedApp } from '../../mcp-apps/app-shell/mount'
 import { ShortState } from '../../mcp-apps/app-shell/short-state'
@@ -108,7 +109,6 @@ function Waterfall({
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(0)
   const [refused, setRefused] = useState(false)
-  const [waiting, wait] = useState(false)
   const fullscreen = document.documentElement.dataset.display === 'fullscreen'
   const { spans, limitations } = trace
   useEffect(() => {
@@ -190,24 +190,10 @@ function Waterfall({
     ? `${spans.length} ${spans.length === 1 ? 'span' : 'spans'}`
     : inline.label
   const paged = !fullscreen && !canExpand && inline.rows.length < spans.length
-  async function openTrace() {
-    if (waiting) {
-      return
-    }
+  function openTrace() {
     fold(new Set())
     select(spans[0].id)
-    wait(true)
-    try {
-      const answer = await app.requestDisplayMode({ mode: 'fullscreen' }, { timeout: 3000 })
-      if (answer.mode === 'fullscreen') {
-        return
-      }
-    } catch {
-      // A host can advertise fullscreen but decline or time out.
-    } finally {
-      wait(false)
-    }
-    setRefused(true)
+    askFullscreenOnce(app, () => setRefused(true))
   }
 
   return (
@@ -432,7 +418,7 @@ function Waterfall({
       {((!fullscreen && canExpand) || paged || showLink) && (
         <footer className="trace-actions">
           {!fullscreen && canExpand && (
-            <button type="button" disabled={waiting} onClick={() => void openTrace()}>
+            <button type="button" onClick={openTrace}>
               <ArrowsOutSimpleIcon size={15} />
               View full trace
             </button>

@@ -49,11 +49,6 @@
 .waterfall button:hover {
   color: var(--accent);
 }
-.waterfall button:disabled {
-  opacity: 0.45;
-  cursor: default;
-  color: inherit;
-}
 .waterfall svg {
   flex: none;
 }
