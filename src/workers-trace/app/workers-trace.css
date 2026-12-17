@@ -13,6 +13,7 @@
   --muted: var(--color-text-secondary, var(--text-color-kumo-subtle));
   --danger: var(--color-text-danger, var(--text-color-kumo-danger));
   --accent: light-dark(#166cda, #8abdff);
+  --ring: var(--color-ring-primary, light-dark(#0169cc, #0285ff));
   --pad: 16px;
   --indent: 15px;
   --marker: 8px;
@@ -25,8 +26,13 @@
   border-radius: 12px;
   overflow: clip;
 }
+/* Focus: one ring in every App (D1 Studio, the Worker diagram, DNS records, Workers trace), 2 px of the host's ring
+   colour (--ring). Claude sends --color-ring-primary; the fallback is @openai/apps-sdk-ui's own --color-ring-primary
+   (blue-500 / blue-400), so in ChatGPT it is ChatGPT's ring. Controls (rows, the footer's buttons, the inspector's)
+   ring on :focus-visible only, so a click draws none; the search field rings on any :focus, on its own box. Rings
+   sit just inside the edge, so the card and the scrolling timeline don't clip them. */
 .waterfall :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
 .waterfall button,
@@ -125,8 +131,8 @@
   border-radius: 6px;
 }
 .search:focus-within {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }
 .search input:focus {
   outline: 0;
