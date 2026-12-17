@@ -36,6 +36,57 @@ describe('readTar', () => {
     const archive = buildTar([{ path: 'a.md', content: 'x'.repeat(2000) }])
     expect(() => readTar(archive.subarray(0, 1024))).toThrow('Truncated tar archive')
   })
+
+  it('parses pax record lengths in UTF-8 bytes rather than UTF-16 code units', () => {
+    const makePax = (key: string, value: string): Uint8Array => {
+      const rest = encoder.encode(` ${key}=${value}\n`)
+      let length = rest.byteLength + 1
+      while (String(length).length + rest.byteLength !== length) {
+        length = String(length).length + rest.byteLength
+      }
+      return encoder.encode(`${length} ${key}=${value}\n`)
+    }
+    const tarBlock = (name: string, type: string, data: Uint8Array): Uint8Array => {
+      const header = new Uint8Array(512)
+      header.set(encoder.encode(name).subarray(0, 100), 0)
+      header.set(encoder.encode(`${data.byteLength.toString(8).padStart(11, '0')}\0`), 124)
+      header[156] = type.charCodeAt(0)
+      const padded = new Uint8Array(Math.ceil(data.byteLength / 512) * 512)
+      padded.set(data)
+      const out = new Uint8Array(512 + padded.byteLength)
+      out.set(header, 0)
+      out.set(padded, 512)
+      return out
+    }
+    const join = (parts: Uint8Array[]): Uint8Array => {
+      const out = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0))
+      let at = 0
+      for (const p of parts) {
+        out.set(p, at)
+        at += p.byteLength
+      }
+      return out
+    }
+
+    const utf8Path = 'repo/skills/café/SKILL.md'
+    const single = join([
+      tarBlock('PaxHeaders/a', 'x', makePax('path', utf8Path)),
+      tarBlock('fallback', '0', bytes('ok')),
+      new Uint8Array(1024)
+    ])
+    expect(readTar(single).files.map((file) => file.path)).toEqual([utf8Path])
+
+    const multi = join([
+      tarBlock(
+        'PaxHeaders/b',
+        'x',
+        join([makePax('comment', 'héllo—world'), makePax('path', 'repo/skills/real/SKILL.md')])
+      ),
+      tarBlock('truncated_fallback', '0', bytes('ok')),
+      new Uint8Array(1024)
+    ])
+    expect(readTar(multi).files.map((file) => file.path)).toEqual(['repo/skills/real/SKILL.md'])
+  })
 })
 
 describe('parseFrontmatter', () => {

@@ -8,7 +8,7 @@
  *
  * Positional layout (must not change — the dataset columns are positional):
  *   index1  = event type (`tool_call` | `auth_user` | `response_schema_mismatch` |
- *             `mcp_events_call` | `mcp_events_callback`)
+ *             `mcp_events_call` | `mcp_events_callback` | `mcp_app_event`)
  *   blob1   = MCP server name      (reserved, injected by the tracker)
  *   blob2   = MCP server version   (reserved, injected by the tracker)
  *   blob3   = userId
@@ -93,6 +93,27 @@
  *   double3 = milliseconds the subscriber fetch took, else 0
  * No blob holds a payload, callback URL or secret.
  *
+ * `mcp_app_event` (one per MCP App usage event `POST /apps/events` accepts, see
+ * `src/mcp-apps/usage-events.ts`) has no user, and every blob is a value the
+ * event was checked against (`src/mcp-apps/app-shell/usage-event-fields.ts`):
+ *   blob3   = null
+ *   blob4   = the App's tool name (`d1_studio`, `workers_diagram`, `dns_records`)
+ *   blob5   = action (`view`, `retry`, `open_link`, `send_message`,
+ *             `display_mode`, `call_tool`, `control`)
+ *   blob6   = detail: the tool for `call_tool`, the mode asked for with
+ *             `display_mode`, the App's control for `control`, else null
+ *   blob7   = outcome (`result`, `malformed`, `error` for `view`; `ok`, `error`
+ *             for `call_tool`), else null
+ *   blob8   = host family (`chatgpt`, `claude`, `vscode`, `cursor`, `other`)
+ *   blob9   = display mode (`inline`, `fullscreen`, `pip`), when known
+ *   blob10  = theme (`light`, `dark`), when known
+ *   blob11  = width band (`<400`, `400-599`, `600-899`, `900+`), when known
+ *   blob12  = language subtag (`en`), when known
+ *   blob13  = the view's ID: a random UUID the card made when it mounted, so
+ *             distinct cards can be counted. It identifies no one.
+ *   double1 = sample interval (1 / APP_EVENTS_SAMPLE_RATE); weight counts by it
+ * The same events go to Sparrow; this copy is what the admin dashboard reads.
+ *
  * Note: this server is stateless (a fresh McpServer per request) so it does not
  * emit `session_start` events the way the Durable-Object-backed Cloudflare MCP
  * servers do. MCP 2026-07-28 has no protocol session or initialize handshake;
@@ -115,6 +136,7 @@ import type { CallbackResult } from './events/callback-outcome'
 import { SERVER_INFO } from './constants'
 import type { ServerInfo } from './constants'
 import { toolErrorOf } from './tool-errors'
+import type { CheckedUsageEvent } from './mcp-apps/usage-events'
 import type { ToolError } from './tool-errors'
 
 export enum MetricsEventIndexId {
@@ -122,7 +144,8 @@ export enum MetricsEventIndexId {
   TOOL_CALL = 'tool_call',
   RESPONSE_SCHEMA_MISMATCH = 'response_schema_mismatch',
   MCP_EVENTS_CALL = 'mcp_events_call',
-  MCP_EVENTS_CALLBACK = 'mcp_events_callback'
+  MCP_EVENTS_CALLBACK = 'mcp_events_callback',
+  MCP_APP_EVENT = 'mcp_app_event'
 }
 
 type Range1To20 =
@@ -440,6 +463,43 @@ export class McpEventsCallback extends MetricsEvent {
   }
 }
 
+export interface McpAppEventFields {
+  /** The view's random ID (`USAGE_VIEW_ID`). */
+  readonly view: string
+  readonly event: CheckedUsageEvent
+  /** `usageEventDetail(event)`: the tool, the display mode asked for or the control. */
+  readonly detail: string | undefined
+  /** 1 / the share of views that send events. */
+  readonly sampleInterval: number
+}
+
+export class McpAppEvent extends MetricsEvent {
+  constructor(private appEvent: McpAppEventFields) {
+    super()
+  }
+
+  toDataPoint(): AnalyticsEngineDataPoint {
+    const { event, detail, view, sampleInterval } = this.appEvent
+    return {
+      indexes: [MetricsEventIndexId.MCP_APP_EVENT],
+      blobs: this.mapBlobs({
+        blob3: null,
+        blob4: event.app,
+        blob5: event.action,
+        blob6: detail,
+        blob7: event.outcome,
+        blob8: event.host,
+        blob9: event.display,
+        blob10: event.theme,
+        blob11: event.width,
+        blob12: event.language,
+        blob13: view
+      }),
+      doubles: this.mapDoubles({ double1: sampleInterval })
+    }
+  }
+}
+
 /**
  * Wraps the Analytics Engine binding. Tolerates a missing binding (e.g. in
  * tests or local dev where MCP_METRICS isn't configured) by becoming a no-op.
@@ -602,6 +662,21 @@ export function recordMcpEventsCall(
 
 export function recordMcpEventsCallback(callback: McpEventsCallbackFields): void {
   new MetricsTracker(env.MCP_METRICS, SERVER_INFO).logEvent(new McpEventsCallback(callback))
+}
+
+/** Record the MCP App usage events one view sent that passed the check, one datapoint each. */
+export function recordMcpAppEvents(
+  wae: AnalyticsEngineDataset | undefined,
+  view: string,
+  events: ReadonlyArray<{ readonly event: CheckedUsageEvent; readonly detail: string | undefined }>,
+  sampleRate: number
+): void {
+  const metrics = new MetricsTracker(wae, SERVER_INFO)
+  // A rate of 0 turns no view on, so no event arrives with it; guard the division anyway.
+  const sampleInterval = sampleRate > 0 ? 1 / sampleRate : 1
+  for (const { event, detail } of events) {
+    metrics.logEvent(new McpAppEvent({ view, event, detail, sampleInterval }))
+  }
 }
 
 // Only `mcpReq` is read from the context, so it is all this checks.

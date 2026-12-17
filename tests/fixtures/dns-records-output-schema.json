@@ -1,0 +1,249 @@
+{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "const": "dns_records"
+    },
+    "zone": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": ["id", "name"],
+      "additionalProperties": false
+    },
+    "filter": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "A",
+            "AAAA",
+            "CAA",
+            "CERT",
+            "CNAME",
+            "DNSKEY",
+            "DS",
+            "HTTPS",
+            "LOC",
+            "MX",
+            "NAPTR",
+            "NS",
+            "OPENPGPKEY",
+            "PTR",
+            "SMIMEA",
+            "SRV",
+            "SSHFP",
+            "SVCB",
+            "TLSA",
+            "TXT",
+            "URI"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "search": {
+          "type": "string"
+        },
+        "proxied": {
+          "type": "boolean"
+        },
+        "mail": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "proxied": {
+            "type": "boolean"
+          },
+          "proxiable": {
+            "type": "boolean"
+          },
+          "ttl": {
+            "type": "number"
+          },
+          "priority": {
+            "type": "number"
+          },
+          "data": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": ["string", "number", "boolean", "null"]
+            }
+          },
+          "comment": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "modifiedOn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "name",
+          "content",
+          "proxied",
+          "proxiable",
+          "ttl",
+          "tags",
+          "modifiedOn"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "totalCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "counts": {
+      "type": "object",
+      "properties": {
+        "byType": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "proxied": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": ["byType", "proxied"],
+      "additionalProperties": false
+    },
+    "stopped": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": ["rate_limited", "failed"]
+        },
+        "retryAfterSeconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["reason", "text"],
+      "additionalProperties": false
+    },
+    "mail": {
+      "type": "object",
+      "properties": {
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["MX", "SPF", "DMARC", "DKIM"]
+          }
+        },
+        "unread": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["MX", "SPF", "DMARC", "DKIM"]
+          }
+        },
+        "roles": {
+          "type": "object",
+          "properties": {
+            "MX": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "SPF": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "DMARC": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "DKIM": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": ["MX", "SPF", "DMARC", "DKIM"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["missing", "unread", "roles"],
+      "additionalProperties": false
+    },
+    "readAt": {
+      "type": "string"
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "kind",
+    "zone",
+    "filter",
+    "records",
+    "totalCount",
+    "complete",
+    "readAt",
+    "limitations"
+  ],
+  "additionalProperties": false
+}

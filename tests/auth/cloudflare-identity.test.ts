@@ -18,15 +18,6 @@ function mockProbes(opts: { user?: () => Response; accounts?: () => Response }) 
   if (opts.accounts) server.use(http.get(`${API_BASE}/accounts`, opts.accounts))
 }
 
-vi.mock('../../src/utils/fetch-retry', async (importOriginal) => {
-  const original = await importOriginal<typeof import('../../src/utils/fetch-retry')>()
-  return {
-    ...original,
-    fetchWithRetry: (input: RequestInfo, init?: RequestInit) =>
-      original.fetchWithRetry(input, init, { maxRetries: 0 })
-  }
-})
-
 async function expectOAuthError(
   promise: Promise<unknown>,
   code: string,
