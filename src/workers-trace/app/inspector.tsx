@@ -12,7 +12,7 @@ import {
 } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { writeClipboard } from '../../mcp-apps/app-shell/clipboard'
+import { copyText } from '../../mcp-apps/app-shell/clipboard'
 import type { MountedApp } from '../../mcp-apps/app-shell/mount'
 import { WorkerIcon } from '../../mcp-apps/app-shell/worker-icon'
 import type { TraceSpan, WorkersTrace } from '../contract'
@@ -31,7 +31,7 @@ function Copy({ label, value, caption }: { label: string; value: string; caption
   }, [state])
   async function copy() {
     try {
-      setState((await writeClipboard(Promise.resolve(value))) ? 'copied' : 'failed')
+      setState((await copyText(value)) ? 'copied' : 'failed')
     } catch {
       setState('failed')
     }

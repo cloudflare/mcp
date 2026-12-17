@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { copyLater } from '../src/dns-records/app/clipboard'
+import { copyLater } from '../src/mcp-apps/app-shell/clipboard'
 
 // Node's process (nodejs_compat), typed only as far as this test uses it.
 const { process } = globalThis as unknown as {

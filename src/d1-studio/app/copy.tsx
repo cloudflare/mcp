@@ -15,7 +15,7 @@
 import { useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { CheckIcon, WarningCircleIcon } from '@phosphor-icons/react'
-import { writeClipboard } from '../../mcp-apps/app-shell/clipboard'
+import { copyLater, copyText as copyToClipboard } from '../../mcp-apps/app-shell/clipboard'
 import { MAX_ROWS } from '../contract'
 import type { D1Cell } from '../contract'
 import { readBlocks } from './blocks'
@@ -113,7 +113,7 @@ export async function copyText(
   from?: HTMLElement | null
 ): Promise<boolean | undefined> {
   const copy = start()
-  const ok = await writeClipboard(Promise.resolve(text))
+  const ok = await copyToClipboard(text)
   if (!speaks(copy)) {
     return undefined
   }
@@ -190,7 +190,7 @@ export async function copyAllRows({
     }
     return serializeRows(format, columns, out)
   })()
-  const written = await writeClipboard(text)
+  const written = await copyLater(text)
   const read = await text.then(
     () => true as const,
     (error: unknown) => error
@@ -241,7 +241,7 @@ export function copyRows({
   const label = FORMAT_LABEL[format]
   const inside = insideOf(from)
   const copy = start()
-  return writeClipboard(Promise.resolve(serializeRows(format, columns, rows))).then((ok) => {
+  return copyToClipboard(serializeRows(format, columns, rows)).then((ok) => {
     if (!speaks(copy)) {
       return undefined
     }
@@ -284,7 +284,7 @@ export function copyRows({
         }
         return serializeRows(format, columns, out)
       })()
-      void writeClipboard(text).then(async (written) => {
+      void copyLater(text).then(async (written) => {
         const read = await text.then(
           () => true,
           (error: unknown) => (error instanceof Error ? error.message : String(error))
