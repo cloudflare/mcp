@@ -7,11 +7,21 @@ export const AccountId = z
 
 const FilterName = z.string().regex(/^[a-z][a-z0-9_]*$/)
 const FilterValue = z.string().regex(/\S/)
+const UUID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i
+
+/** The subscription ID hashes the arguments, so order, repeats and a UUID's case must not make a second one. */
+function canonicalFilterValues(values: Array<string>) {
+  return [
+    ...new Set(values.map((value) => (UUID.test(value) ? value.toLowerCase() : value)))
+  ].sort()
+}
 
 // Unsubscribe and the sweep must read old arguments even after ANS removes a filter or type.
 export const PolicyArguments = z.strictObject({
   account_id: AccountId,
-  filters: z.record(FilterName, z.array(FilterValue).nonempty()).optional()
+  filters: z
+    .record(FilterName, z.array(FilterValue).nonempty().transform(canonicalFilterValues))
+    .optional()
 })
 
 const Filter = z.strictObject({

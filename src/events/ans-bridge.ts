@@ -146,7 +146,8 @@ export const AvailableAlert = z.object({
 
 /**
  * The catalog's JSON Schema for the ANS webhook body, which deliveries carry
- * as the event's `data`. Used only when it fits `descriptorSchema`'s subset.
+ * as the event's `data`. Used only when its root is a plain object schema;
+ * nested `$ref`s and combinators pass through as the account's catalog sent them.
  */
 export const CatalogPayloadSchema = z
   .looseObject({

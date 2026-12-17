@@ -1486,6 +1486,89 @@ describe('Tunnel event subscriptions', () => {
     })
   })
 
+  it('reads catalogs five accounts at a time and stops after the batch that finds every type', async () => {
+    const bearer = await connectWithOAuth(['user:read', 'account:read', 'notifications.write'], {
+      id: accountId,
+      name: 'First'
+    })
+    const ids = [accountId, ...[...'bcdef0'].map((letter) => letter.repeat(32))]
+    const catalogReads: Array<string> = []
+    server.use(
+      http.get(`${API_BASE}/accounts`, () =>
+        HttpResponse.json({
+          ...cfSuccess(ids.map((id) => ({ id }))),
+          result_info: { total_pages: 1 }
+        })
+      ),
+      http.get(`${API_BASE}/accounts/:account/alerting/v3/available_alerts`, ({ params }) => {
+        catalogReads.push(String(params.account))
+        return HttpResponse.json({
+          ...genericCatalog,
+          result: { ...genericCatalog.result, 'Cloudflare Tunnel': tunnelEntries }
+        })
+      }),
+      http.get(`${API_BASE}/accounts/:account${AUTOMATIONS}`, () =>
+        HttpResponse.json(cfSuccess({ automations: [] }))
+      )
+    )
+    const listed = await rpc('events/list', {}, bearer)
+    expect(listed.error).toBeUndefined()
+    expect(listed.result?.events).toHaveLength(3)
+    expect(listed.result?.events).toEqual(
+      expect.arrayContaining(
+        ['cloudflare.alert.workers_observability_real_time_issue', healthName, updateName].map(
+          (name) => expect.objectContaining({ name })
+        )
+      )
+    )
+    expect(listed.result?.nextCursor).toBeUndefined()
+    expect(catalogReads.sort()).toEqual(ids.slice(0, 5).sort())
+  })
+
+  it('keeps one subscription when filter values are reordered, repeated or upper-cased', async () => {
+    const other = '66666666-7777-4888-9999-aaaaaaaaaaaa'
+    const first = await rpc('events/subscribe', {
+      ...tunnelParams,
+      arguments: {
+        account_id: accountId,
+        filters: { tunnel_id: [tunnelId, other], new_status: [down] }
+      }
+    })
+    const again = await rpc('events/subscribe', {
+      ...tunnelParams,
+      arguments: {
+        account_id: accountId,
+        filters: { new_status: [down, down], tunnel_id: [other.toUpperCase(), tunnelId, tunnelId] }
+      }
+    })
+    expect(again.result?.id).toBe(first.result?.id)
+    expect([records(POLICIES).size, records(WEBHOOKS).size]).toEqual([1, 1])
+    expect([...records(POLICIES).values()]).toMatchObject([
+      { filters: { tunnel_id: [tunnelId, other].sort(), new_status: [down] } }
+    ])
+  })
+
+  it('leaves out null filters when it disables a policy on unsubscribe', async () => {
+    const subscribed = await rpc('events/subscribe', params)
+    expect(subscribed.error).toBeUndefined()
+    const [policy] = records(POLICIES).values()
+    policy.filters = null
+    const disables: Array<Record<string, unknown>> = []
+    server.use(
+      http.put(`${API_BASE}/accounts/${accountId}${POLICIES}/:id`, async ({ request }) => {
+        disables.push((await request.clone().json()) as Record<string, unknown>)
+      })
+    )
+    const removed = await rpc('events/unsubscribe', {
+      ...params,
+      delivery: { url: params.delivery.url }
+    })
+    expect(removed.error).toBeUndefined()
+    expect(disables).toHaveLength(1)
+    expect(disables[0]).toMatchObject({ enabled: false })
+    expect(disables[0]).not.toHaveProperty('filters')
+  })
+
   it('creates a policy with nested filters and makes no Vega call', async () => {
     forbidVega()
     const subscribed = await rpc('events/subscribe', tunnelParams)
@@ -1624,7 +1707,7 @@ describe('Tunnel event subscriptions', () => {
     for (const args of [
       {},
       { filters: {} },
-      ...[['DOWN'], ['DOWN', 'OTHER'], ['DOWN', 'HEALTHY', 'DOWN']].map((new_status) => ({
+      ...[['DOWN'], ['DOWN', 'OTHER'], ['DOWN', 'DOWN']].map((new_status) => ({
         filters: { new_status }
       }))
     ]) {

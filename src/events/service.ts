@@ -49,7 +49,11 @@ export const ManagedPolicy = z.object({
   description: z.string().default(''),
   enabled: z.boolean(),
   alert_type: z.string(),
-  filters: z.record(z.string(), z.unknown()).nullish(),
+  // Sent back on the disable PUT: a null or empty value is left out rather than echoed.
+  filters: z
+    .record(z.string(), z.unknown())
+    .nullish()
+    .transform((filters) => (filters && Object.keys(filters).length ? filters : undefined)),
   mechanisms: z.object({ webhooks: z.array(z.object({ id: z.string() })).default([]) })
 })
 export type ManagedPolicy = z.infer<typeof ManagedPolicy>
@@ -74,6 +78,8 @@ async function listManagedResources(api: EventApi) {
 type ManagedResources = Awaited<ReturnType<typeof listManagedResources>>
 
 const CATALOG = '/alerting/v3/available_alerts?destination_type=generic'
+/** events/list reads this many accounts' catalogs at once, and stops after the batch that finds every type. */
+const ACCOUNTS_LISTED_AT_ONCE = 5
 
 function inaccessible(error: unknown) {
   return error instanceof EventApiError && [401, 403, 404].includes(error.status)
@@ -240,40 +246,51 @@ export class EventService {
       }
     }
     const events: ReturnType<typeof alertEventDefinitions> = []
-    for (const account of accounts) {
-      const api = this.api(account.id)
-      let available: ReturnType<typeof alertEventDefinitions>
-      try {
-        available = alertEventDefinitions(await api.result(CATALOG))
-      } catch (error) {
-        if (inaccessible(error)) {
-          continue
-        }
-        throw error
-      }
-      for (const event of available) {
+    for (let start = 0; start < accounts.length; start += ACCOUNTS_LISTED_AT_ONCE) {
+      const batch = accounts.slice(start, start + ACCOUNTS_LISTED_AT_ONCE)
+      const found = await Promise.all(
+        batch.map((account) => this.accessibleEvents(account.id, seen))
+      )
+      for (const event of found.flat()) {
         const type = event.name.slice('cloudflare.alert.'.length)
-        if (seen.has(type)) {
-          continue
+        if (!seen.has(type)) {
+          events.push(event)
+          seen.add(type)
         }
-        if (type === ISSUE_TYPE) {
-          try {
-            await api.result(AUTOMATIONS)
-          } catch (error) {
-            if (inaccessible(error)) {
-              continue
-            }
-            throw error
-          }
-        }
-        events.push(event)
-        seen.add(type)
       }
       if (seen.size === SUPPORTED_ALERT_TYPES.size) {
         return { events }
       }
     }
     return nextCursor ? { events, nextCursor: [nextCursor, ...seen].join(':') } : { events }
+  }
+
+  /** The account's events not yet in `seen` that this credential can subscribe to there. */
+  private async accessibleEvents(accountId: string, seen: ReadonlySet<string>) {
+    const api = this.api(accountId)
+    let available: ReturnType<typeof alertEventDefinitions>
+    try {
+      available = alertEventDefinitions(await api.result(CATALOG)).filter(
+        (event) => !seen.has(event.name.slice('cloudflare.alert.'.length))
+      )
+    } catch (error) {
+      if (inaccessible(error)) {
+        return []
+      }
+      throw error
+    }
+    if (!available.some((event) => event.name === ISSUE_EVENT)) {
+      return available
+    }
+    try {
+      await api.result(AUTOMATIONS)
+      return available
+    } catch (error) {
+      if (inaccessible(error)) {
+        return available.filter((event) => event.name !== ISSUE_EVENT)
+      }
+      throw error
+    }
   }
 
   async subscribe(input: unknown) {
