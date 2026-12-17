@@ -68,6 +68,7 @@ import type { Host, WorkspaceState } from './parts'
 import { registerViewTool, showing } from './view-tool'
 import { Workspace } from './workspace'
 import './dns-records.css'
+import { useDnsControl } from './controls'
 
 /** The card's one header row: the title and a quieter word on it. */
 function Head({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
@@ -297,6 +298,7 @@ function Names({
   /** Open full screen at a record: the first one "+N more" hides. */
   onMore?: (id: string) => void
 }) {
+  const recordControl = useDnsControl()
   const zone = result.zone.name
   const nodes = all ? map.nodes.flatMap((n) => (n.kind === 'branch' ? n.names : [n])) : map.nodes
   const { shown, hidden } = shownNodes(nodes, all ? nodes.length : cap)
@@ -352,7 +354,10 @@ function Names({
                 data-last
                 data-trigger="more"
                 aria-label={`${hidden.length} more names: ${hiddenText}. Open full screen at ${firstHidden.label}`}
-                onClick={() => onMore(firstId)}
+                onClick={() => {
+                  recordControl('more')
+                  onMore(firstId)
+                }}
               >
                 {more}
               </button>
@@ -403,6 +408,7 @@ function Also({
   all?: boolean
   onMore?: (id: string) => void
 }) {
+  const recordControl = useDnsControl()
   const cap = all ? records.length : narrow ? 2 : 3
   const shown = records.length <= cap + 1 ? records : records.slice(0, cap)
   const rest = records.slice(shown.length)
@@ -437,7 +443,10 @@ function Also({
               className="dns-more dns-also-more"
               data-trigger="more-also"
               aria-label={`${count(rest.length)} more records: ${restText}. Open full screen at ${first.type} ${relativeName(first.name, zone).label}`}
-              onClick={() => onMore(first.id)}
+              onClick={() => {
+                recordControl('more')
+                onMore(first.id)
+              }}
             >
               <MoreText n={rest.length} hidden={restText} go />
             </button>
@@ -711,6 +720,7 @@ function SingleCard({
   width: number
   open?: (trigger: string) => void
 }) {
+  const recordControl = useDnsControl()
   const [status, setStatus] = useState<{ ok: boolean; text: string }>()
   const valueRef = useRef<HTMLPreElement>(null)
   const zone = result.zone.name
@@ -811,7 +821,14 @@ function SingleCard({
         title={status ? undefined : readTitle('', result.readAt)}
         status={status ? (status.ok ? 'ok' : 'bad') : undefined}
         action={
-          <button type="button" className="dns-btn" onClick={() => void copy()}>
+          <button
+            type="button"
+            className="dns-btn"
+            onClick={() => {
+              recordControl('copy_value')
+              void copy()
+            }}
+          >
             <CopyIcon size={16} aria-hidden="true" />
             Copy value
           </button>
@@ -835,6 +852,7 @@ function EmptyCard({
   /** Search the zone for a name: in full screen, or by asking the chat when full screen isn't there. */
   search?: (term: string) => void
 }) {
+  const recordControl = useDnsControl()
   const f = result.filter
   const zoneU = toUnicode(result.zone.name)
   const name = f.name ? relativeName(f.name, result.zone.name) : undefined
@@ -895,7 +913,10 @@ function EmptyCard({
               type="button"
               className="dns-btn"
               data-trigger="search"
-              onClick={() => search(term)}
+              onClick={() => {
+                recordControl('search_zone')
+                search(term)
+              }}
             >
               <MagnifyingGlassIcon size={16} aria-hidden="true" />
               Search {zoneU} for “{term}”
