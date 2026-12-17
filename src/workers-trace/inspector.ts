@@ -1,10 +1,10 @@
 import { z } from 'zod'
+import { ScriptName } from './contract'
 import type { TraceSpan } from './contract'
 
 export const TRACE_DETAILS_META = 'cloudflare.com/traceDetails'
 
 const timing = z.number().nonnegative()
-const scriptName = z.string().regex(/^[a-zA-Z0-9_-]{1,63}$/)
 const handler = z.enum([
   'scheduled',
   'fetch',
@@ -27,15 +27,15 @@ const outcome = z.enum([
   'resourcesExceeded'
 ])
 
-// The complete list of source fields the inspector can display and copy.
 // A malformed field must not cost the user the rest of the span.
 function field<T extends z.ZodType>(schema: T) {
   return schema.optional().catch(undefined)
 }
 
+// The complete list of source fields the inspector can display and copy.
 const InspectorFields = z.object({
   'cloudflare.colo': field(z.string().regex(/^[A-Z]{3}$/)),
-  'cloudflare.script_name': field(scriptName),
+  'cloudflare.script_name': field(ScriptName),
   'cloudflare.entrypoint': field(z.string().regex(/^[a-zA-Z_$][\w$]{0,119}$/)),
   'cloudflare.handler_type': field(handler),
   'cloudflare.outcome': field(outcome),

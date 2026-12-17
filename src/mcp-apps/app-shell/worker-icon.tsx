@@ -1,4 +1,4 @@
-/** The dashboard's Worker glyph (Stratus `<Icon type="edgeworker" />`), in the text colour. */
+/** The dashboard's Worker glyph, in the text colour. */
 export function WorkerIcon({ size = 16, className }: { size?: number; className?: string }) {
   return (
     <svg

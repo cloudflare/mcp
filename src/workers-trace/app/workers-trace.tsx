@@ -70,7 +70,7 @@ function OperationIcon({ span, fields }: { span: Span; fields?: SpanFields }) {
     /worker/i.test(span.name) ||
     /worker/i.test(span.service ?? '')
   ) {
-    return <WorkerIcon size={18} className="worker-icon" />
+    return <WorkerIcon size={18} />
   }
   return <TextAlignCenterIcon size={17} className="document-icon" />
 }
@@ -154,13 +154,16 @@ function Waterfall({
       replacement?.focus({ preventScroll: true })
     }
   }, [refused])
+  function rowButton(id: string) {
+    return timeline.current?.querySelector<HTMLElement>(
+      `button.pick[data-span="${CSS.escape(id)}"]`
+    )
+  }
   /** Focus a span's row and keep it in view. */
   function focusRow(id: string) {
     setFocusId(id)
     requestAnimationFrame(() => {
-      const row = timeline.current?.querySelector<HTMLElement>(
-        `button.pick[data-span="${CSS.escape(id)}"]`
-      )
+      const row = rowButton(id)
       row?.focus({ preventScroll: true })
       row?.scrollIntoView({ block: 'nearest' })
     })
@@ -172,9 +175,7 @@ function Waterfall({
         .querySelector<HTMLElement>('aside [data-insp-heading]')
         ?.focus({ preventScroll: true })
       if (id) {
-        timeline.current
-          ?.querySelector(`button.pick[data-span="${CSS.escape(id)}"]`)
-          ?.scrollIntoView({ block: 'nearest' })
+        rowButton(id)?.scrollIntoView({ block: 'nearest' })
       }
     })
   }
@@ -263,6 +264,7 @@ function Waterfall({
     }
     fold(next)
   }
+  const parents = new Set(spans.map((span) => span.parentId))
   /** The rows are one Tab stop: the arrow keys move between them, open and fold branches, and go up to the parent. */
   function onRowKey(event: KeyboardEvent, index: number, span: Span) {
     const to = new Map([
@@ -294,7 +296,6 @@ function Waterfall({
       focusRow(span.parentId)
     }
   }
-  const parents = new Set(spans.map((span) => span.parentId))
   const errors = spans.filter((span) => span.status === 'error').length
   const spanLabel = fullscreen
     ? `${spans.length} ${spans.length === 1 ? 'span' : 'spans'}`

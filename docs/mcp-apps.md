@@ -65,7 +65,7 @@ Anonymous counts of what people do with the cards, for the product team: into Sp
 
 ## Workers trace
 
-Use `workers_trace` with a 32-character hexadecimal `trace_id` or ask the host to extract it from a Workers Observability trace link. The tool reads one page of up to 100 spans (logs and span events are filtered out). If the page is full, the result warns that spans may be missing.
+Use `workers_trace` with a 32-character hexadecimal `trace_id` or share a Workers Observability trace link, which gives the model the trace ID, account and window. The tool reads one page of up to 100 spans (logs and span events are filtered out). If the page is full, the result warns that spans may be missing.
 
 The card shows up to five spans in trace order. Its time scale and error count cover the whole result. A child can outlive its parent, and a single failed request can mark several nested spans as errors. Select **View full trace** to inspect a span, search, or zoom.
 

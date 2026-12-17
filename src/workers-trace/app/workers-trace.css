@@ -74,11 +74,8 @@
 .waterfall svg {
   flex: none;
 }
-.summary,
-.details-name {
-  justify-content: space-between;
-}
 .summary {
+  justify-content: space-between;
   min-height: 48px;
   padding: 6px var(--pad);
   flex-wrap: wrap;
@@ -171,8 +168,6 @@
 .axis div {
   position: relative;
   height: 20px;
-}
-.axis div {
   font-size: 13px;
 }
 .axis div span {

@@ -104,6 +104,24 @@ afterEach(async () => {
   await clearKv(env.OAUTH_KV)
 })
 
+describe('traceDashboardUrl', () => {
+  it.each([
+    [{ accountId: 'nope', from: T0, to: T0 + 1 }],
+    [{ accountId: ACCOUNT_ID, from: T0, to: T0 }],
+    [{ accountId: ACCOUNT_ID, from: T0, to: T0 + 7 * DAY_MS + 1 }],
+    [{ accountId: ACCOUNT_ID, from: 'x', to: T0 }],
+    [undefined]
+  ])('rejects the dashboard target %j', (target) => {
+    expect(traceDashboardUrl(TRACE_ID, target)).toBeUndefined()
+  })
+
+  it('rejects a trace ID that is not 32 hex characters for the dashboard link', () => {
+    expect(
+      traceDashboardUrl('../x', { accountId: ACCOUNT_ID, from: T0, to: T0 + 1 })
+    ).toBeUndefined()
+  })
+})
+
 describe.each([`${MCP_URL}?codemode=false`, MCP_URL])('workers_trace at %s', (url) => {
   async function call(args: Record<string, unknown>, mcpApps = false) {
     const body = await parseMcpResult(
@@ -169,14 +187,22 @@ describe.each([`${MCP_URL}?codemode=false`, MCP_URL])('workers_trace at %s', (ur
     expect(body.timeframe.to - body.timeframe.from).toBe(7 * DAY_MS)
   })
 
-  it('passes an explicit account and from/to through', async () => {
+  it('passes an explicit account and from/to through, and to the view in _meta', async () => {
     const other = 'abcdefabcdefabcdefabcdefabcdef12'
     const bodies: unknown[] = []
     const accounts: string[] = []
     serveEvents([otelEvent('root', T0, 10)], bodies, accounts)
-    await call({ trace_id: TRACE_ID, account_id: other, from: T0 - 1000, to: T0 + 1000 })
+    const result = await call(
+      { trace_id: TRACE_ID, account_id: other, from: T0 - 1000, to: T0 + 1000 },
+      true
+    )
     expect(accounts).toEqual([other])
     expect((bodies[0] as { timeframe: unknown }).timeframe).toEqual({
+      from: T0 - 1000,
+      to: T0 + 1000
+    })
+    expect(result._meta?.[TRACE_DASHBOARD_META]).toEqual({
+      accountId: other,
       from: T0 - 1000,
       to: T0 + 1000
     })
@@ -260,36 +286,6 @@ describe.each([`${MCP_URL}?codemode=false`, MCP_URL])('workers_trace at %s', (ur
     ])
     const result = await call({ trace_id: TRACE_ID }, true)
     expect(result._meta?.['cloudflare.com/traceExecutions']).toEqual([null, 0, 0, 1, 2])
-  })
-
-  it('sends an explicit account and time range in _meta', async () => {
-    const other = 'abcdefabcdefabcdefabcdefabcdef12'
-    serveEvents([otelEvent('root', T0, 10)])
-    const result = await call(
-      { trace_id: TRACE_ID, account_id: other, from: T0 - 1000, to: T0 + 1000 },
-      true
-    )
-    expect(result._meta?.[TRACE_DASHBOARD_META]).toEqual({
-      accountId: other,
-      from: T0 - 1000,
-      to: T0 + 1000
-    })
-  })
-
-  it.each([
-    [{ accountId: 'nope', from: T0, to: T0 + 1 }],
-    [{ accountId: ACCOUNT_ID, from: T0, to: T0 }],
-    [{ accountId: ACCOUNT_ID, from: T0, to: T0 + 7 * DAY_MS + 1 }],
-    [{ accountId: ACCOUNT_ID, from: 'x', to: T0 }],
-    [undefined]
-  ])('rejects the dashboard target %j', (target) => {
-    expect(traceDashboardUrl(TRACE_ID, target)).toBeUndefined()
-  })
-
-  it('rejects a trace ID that is not 32 hex characters for the dashboard link', () => {
-    expect(
-      traceDashboardUrl('../x', { accountId: ACCOUNT_ID, from: T0, to: T0 + 1 })
-    ).toBeUndefined()
   })
 
   it.each([
@@ -573,13 +569,6 @@ describe.each([`${MCP_URL}?codemode=false`, MCP_URL])('workers_trace at %s', (ur
     expect(out.limitations).toEqual([])
   })
 
-  it('says spans may be missing when the page of spans is full', async () => {
-    serveEvents(Array.from({ length: 100 }, (_, i) => otelEvent(`s${i}`, T0 + i, 1)))
-    const out = trace(await call({ trace_id: TRACE_ID }))
-    expect(out.spans).toHaveLength(100)
-    expect(out.limitations).toContain('Read 100 spans. Some spans may be missing.')
-  })
-
   it('shows each span at most once in a cyclic trace and flags the broken hierarchy', async () => {
     serveEvents([
       otelEvent('a', T0, 10, { parentSpanId: 'b' }),
@@ -604,7 +593,7 @@ describe.each([`${MCP_URL}?codemode=false`, MCP_URL])('workers_trace at %s', (ur
     const out = trace(await call({ trace_id: TRACE_ID }))
     expect(requests).toMatchObject([{ limit: 100 }])
     expect(out.spans).toHaveLength(100)
-    expect(out.limitations.join(' ')).toMatch(/may be missing/)
+    expect(out.limitations).toContain('Read 100 spans. Some spans may be missing.')
   })
 
   it('keeps spans whose parent is missing and names the gap', async () => {

@@ -11,19 +11,24 @@ export const MAX_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 /** The most characters of a span or service name a result carries. */
 export const MAX_NAME_CHARS = 120
 
+const HEX_ID = /^[0-9a-fA-F]{32}$/
+const HexId = z.string().regex(HEX_ID)
+/** A Worker script name, as the dashboard's routes take it. */
+export const ScriptName = z.string().regex(/^[a-zA-Z0-9_-]{1,63}$/)
+
 const epochMs = z.number().int().min(0).max(253_402_300_799_999)
 
 export const WorkersTraceInputSchema = z
   .strictObject({
     trace_id: z
       .string()
-      .regex(/^[0-9a-fA-F]{32}$/, 'trace_id is 32 hexadecimal characters')
+      .regex(HEX_ID, 'trace_id is 32 hexadecimal characters')
       .describe(
         'The trace ID: 32 hexadecimal characters. From a Workers Observability trace link, the 32-hex path segment after /traces/.'
       ),
     account_id: z
       .string()
-      .regex(/^[0-9a-fA-F]{32}$/, 'account_id is 32 hexadecimal characters')
+      .regex(HEX_ID, 'account_id is 32 hexadecimal characters')
       .optional()
       .describe(
         'Account identifier. Optional when the session has exactly one account. From a dashboard link, the first path segment.'
@@ -55,7 +60,7 @@ export const WorkersTraceInputSchema = z
 export type WorkersTraceInput = z.output<typeof WorkersTraceInputSchema>
 
 /** An unset OpenTelemetry status is unknown, not a successful span. */
-export const SpanStatusSchema = z.enum(['ok', 'error', 'unknown'])
+const SpanStatusSchema = z.enum(['ok', 'error', 'unknown'])
 export type SpanStatus = z.infer<typeof SpanStatusSchema>
 
 /**
@@ -65,7 +70,7 @@ export type SpanStatus = z.infer<typeof SpanStatusSchema>
  * absolute Unix epoch milliseconds (fractional when Cloudflare sent
  * nanoseconds); a child may end after its parent.
  */
-export const TraceSpanSchema = z.strictObject({
+const TraceSpanSchema = z.strictObject({
   id: z.string(),
   parentId: z.string().optional(),
   name: z.string().max(MAX_NAME_CHARS + 1),
@@ -109,7 +114,7 @@ export function executionGroups(keys: ReadonlyArray<string | undefined>) {
   })
 }
 
-/** Hosts with an older result or no metadata can still distinguish services. */
+/** Each span's execution group from the view `_meta`, or grouped by service when that is missing or doesn't fit the spans. */
 export function spanExecutions(spans: ReadonlyArray<TraceSpan>, metadata: unknown) {
   const groups = z
     .array(z.int().nonnegative().lt(spans.length).nullable())
@@ -138,7 +143,6 @@ export const WORKERS_TRACE_ANNOTATIONS = {
 /** The result `_meta` key that carries the dashboard destination to the view, never to the model. */
 export const TRACE_DASHBOARD_META = 'cloudflare.com/traceDashboard'
 
-const HexId = z.string().regex(/^[0-9a-fA-F]{32}$/)
 const TraceDashboardTargetSchema = z
   .object({ accountId: HexId, from: epochMs, to: epochMs })
   .refine((target) => target.from < target.to && target.to - target.from <= MAX_WINDOW_MS)
@@ -146,10 +150,11 @@ const TraceDashboardTargetSchema = z
 /** Worker metrics are a fixed dashboard destination, never a URL from telemetry. */
 export function workerMetricsUrl(target: unknown, worker: string | undefined) {
   const parsed = TraceDashboardTargetSchema.safeParse(target)
-  if (!parsed.success || !worker || !/^[a-zA-Z0-9_-]{1,63}$/.test(worker)) {
+  const script = ScriptName.safeParse(worker)
+  if (!parsed.success || !script.success) {
     return undefined
   }
-  return `https://dash.cloudflare.com/${parsed.data.accountId.toLowerCase()}/workers/services/view/${worker}/production/metrics`
+  return `https://dash.cloudflare.com/${parsed.data.accountId.toLowerCase()}/workers/services/view/${script.data}/production/metrics`
 }
 
 /** The dashboard's trace page, or `undefined` unless the trace and `target` (`accountId`, `from`, `to`) are valid. */

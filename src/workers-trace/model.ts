@@ -6,7 +6,7 @@ import { executionGroups, MAX_NAME_CHARS } from './contract'
 import type { SpanStatus, TraceSpan, WorkersTrace } from './contract'
 
 /** What one read of the trace returned: the raw events, and why it stopped early, if it did. */
-export interface TraceRead {
+interface TraceRead {
   readonly events: ReadonlyArray<unknown>
   /** Set when more events may exist than were read: a limitation, in words. */
   readonly partial?: string
@@ -157,7 +157,9 @@ export function buildWorkersTrace(
   let orphans = 0
   for (const span of byId.values()) {
     if (span.parentId && byId.has(span.parentId)) {
-      children.set(span.parentId, [...(children.get(span.parentId) ?? []), span])
+      const siblings = children.get(span.parentId) ?? []
+      siblings.push(span)
+      children.set(span.parentId, siblings)
     } else {
       roots.push(span)
       if (span.parentId) {
@@ -225,7 +227,7 @@ export function buildWorkersTrace(
   }
   if (malformed) {
     limitations.push(
-      `${plural(malformed, 'span was', 'spans were')} left out: no span ID or start time.`
+      `${plural(malformed, 'span was', 'spans were')} left out: no usable span ID or start time.`
     )
   }
   return {

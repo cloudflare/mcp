@@ -12,7 +12,7 @@ import {
   XIcon
 } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
-import type { CSSProperties, KeyboardEvent } from 'react'
+import type { CSSProperties } from 'react'
 import { copyText } from '../../mcp-apps/app-shell/clipboard'
 import type { MountedApp } from '../../mcp-apps/app-shell/mount'
 import { useRecordControl } from '../../mcp-apps/app-shell/record-control'
@@ -45,11 +45,7 @@ function Copy({
   }, [state])
   async function copy() {
     recordControl(control)
-    try {
-      setState((await copyText(value)) ? 'copied' : 'failed')
-    } catch {
-      setState('failed')
-    }
+    setState((await copyText(value)) ? 'copied' : 'failed')
   }
   const Icon = state === 'copied' ? CheckIcon : state === 'failed' ? WarningCircleIcon : CopyIcon
   const message =
@@ -191,7 +187,7 @@ export function Inspector({
       aria-label="Span details"
       style={style}
       data-status={span.status}
-      onKeyDown={(e: KeyboardEvent) => {
+      onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault()
           leave()
@@ -216,7 +212,7 @@ export function Inspector({
           </span>
         </p>
         <div className="worker-name">
-          {handler && <WorkerIcon size={18} className="worker-icon" />}
+          {handler && <WorkerIcon size={18} />}
           <strong>{handler && worker ? worker : span.name}</strong>
           {workerUrl && <DashboardLink app={app} url={workerUrl} worker />}
         </div>
@@ -339,7 +335,7 @@ export function DashboardLink({
     <>
       <button
         type="button"
-        className={worker ? 'inspector-action' : 'open-dashboard'}
+        className={worker ? 'inspector-action' : undefined}
         onClick={() => void open()}
       >
         {worker ? (

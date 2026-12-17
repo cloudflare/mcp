@@ -4,7 +4,7 @@ import type { CoverageTone } from './model'
 
 /*
  * The card's small pieces, drawn with host colours: an On/Off pill with a status dot, the
- * dashboard's square count badge, its Worker glyph and blue dot, and the Open in Cloudflare button.
+ * dashboard's square count badge, its Worker node's blue dot, and the Open in Cloudflare button.
  * The button names where it goes with Cloudflare's cloud glyph, drawn in one colour, the button's
  * text colour: a destination mark on a link out to cloudflare.com, not branding on the response.
  * Both hosts ask for monochrome icons in their text colour, so it is never orange.
@@ -45,8 +45,6 @@ export function CountBadge({
     </span>
   )
 }
-
-export { WorkerIcon } from '../../mcp-apps/app-shell/worker-icon'
 
 /** The blue dot at the end of the dashboard's Worker node header. */
 export function WorkerDot() {
