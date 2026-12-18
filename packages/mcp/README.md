@@ -20,6 +20,16 @@ To install another build, replace `main` with a commit SHA or the number of a
 pull request that changes this package. Pull requests from forks aren't
 published.
 
+## New projects
+
+`pnpm create @cloudflare/mcp` scaffolds a Worker that serves an MCP server,
+from an OpenAPI document or with hand-written tools, deployed with
+`cf deploy`. See [`@cloudflare/create-mcp`](../create-mcp/README.md).
+
+Coding agents: read [`docs/agent-guide.md`](docs/agent-guide.md), which ships
+with the package, so `node_modules/@cloudflare/mcp/docs/agent-guide.md`
+matches the installed version.
+
 ## Usage
 
 ```ts

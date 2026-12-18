@@ -1,0 +1,38 @@
+{
+  "name": "@cloudflare/create-mcp",
+  "description": "Scaffolds an MCP server on Cloudflare Workers with @cloudflare/mcp: pnpm create @cloudflare/mcp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "create-mcp": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint -c ../../oxlint.config.ts src/ test/ scripts/",
+    "format": "oxfmt --write src/ test/ scripts/ vitest.config.ts",
+    "format:check": "oxfmt --check src/ test/ scripts/ vitest.config.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "smoke": "node scripts/smoke.ts",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test"
+  },
+  "dependencies": {
+    "@clack/prompts": "^1.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.6",
+    "oxfmt": "^0.74.0",
+    "oxlint": "1.94.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

@@ -1,0 +1,12 @@
+openapi: 3.1.0
+info: { title: Tickets, version: '1' }
+servers:
+  - url: https://api.tickets.example/v1
+paths:
+  /tickets/{id}:
+    get:
+      operationId: getTicket
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: The ticket }
