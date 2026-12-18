@@ -81,6 +81,34 @@ describe('slimForgeTool', () => {
     expect(pathProps?.account_id?.description).toBe(FORGE_ACCOUNT_ID_DESCRIPTION)
   })
 
+  it('unwraps hard-wrapped first paragraphs before truncating descriptions', () => {
+    const shortWrapped = slimForgeTool({
+      ...syntheticTool({ type: 'object', properties: {} }),
+      description: 'Lists all zones\nin your account.\n\nSecond paragraph.\n\nGET /zones'
+    })
+    expect(shortWrapped.description).toBe('Lists all zones in your account. (GET /zones)')
+
+    const longWrapped = slimForgeTool({
+      ...syntheticTool({ type: 'object', properties: {} }),
+      description:
+        'Lists, searches, sorts, and filters your zones. Listing zones across more than 500 accounts\nis currently not allowed.\n\nGET /zones'
+    })
+    expect(longWrapped.description).toContain('500 accounts is ')
+    expect(longWrapped.description).toMatch(/… \(GET \/zones\)$/)
+
+    const zonesList = listedTools.find((tool) => tool.name === 'zones_list')!
+    const slimZones = slimForgeTool(zonesList)
+    expect(slimZones.description).toContain('500 accounts is ')
+    expect(slimZones.description).toMatch(/… \(GET \/zones\)$/)
+
+    const legacyUpdate = listedTools.find((tool) => tool.name === 'workers_legacy_scripts_update')!
+    const slimLegacy = slimForgeTool(legacyUpdate)
+    expect(slimLegacy.description).toContain('module-based Workers, use')
+    expect(slimLegacy.description).toMatch(
+      /… \(PUT \/accounts\/\{account_id\}\/workers\/scripts\/\{script_name\}\)$/
+    )
+  })
+
   it('merges discriminated object unions without dropping discriminator enum values', () => {
     const dnsCreate = listedTools.find((tool) => tool.name === 'dns_records_create')!
     const rawLen = JSON.stringify(dnsCreate).length
@@ -409,7 +437,7 @@ describe('slimForgeTool', () => {
       const subset = filterToolsForToolsets(slimmed, [id])
       byToolset.set(id, JSON.stringify(subset).length)
     }
-    expect(byToolset.get('core')!).toBeLessThan(125_000)
+    expect(byToolset.get('core')!).toBeLessThan(105_000)
     expect(byToolset.get('security')!).toBeLessThan(140_000)
     expect(byToolset.get('dns')!).toBeLessThan(75_000)
     expect(byToolset.get('workers')!).toBeLessThan(140_000)

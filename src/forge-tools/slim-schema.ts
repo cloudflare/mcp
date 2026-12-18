@@ -614,15 +614,29 @@ function slimInputSchema(schema: Tool['inputSchema']): Tool['inputSchema'] {
   return { ...merged, type: 'object' }
 }
 
+const METHOD_LINE_RE = /^(?:GET|POST|PUT|PATCH|DELETE)\s+\//
+
 function slimDescription(description: string | undefined, title: string | undefined): string {
-  const lines = String(description ?? '')
-    .split(/\n+/)
+  const raw = String(description ?? '').replaceAll('\r\n', '\n')
+  const lines = raw
+    .split('\n')
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
-  const methodLine = lines.find((line) => /^(?:GET|POST|PUT|PATCH|DELETE)\s+\//.test(line))
-  const first = lines[0] ?? title ?? ''
+  const methodLine = lines.find((line) => METHOD_LINE_RE.test(line))
+  const paragraphs = raw
+    .split(/\n\s*\n/)
+    .map((paragraph) =>
+      paragraph
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0 && !METHOD_LINE_RE.test(line))
+        .join(' ')
+        .trim()
+    )
+    .filter((paragraph) => paragraph.length > 0)
+  const first = paragraphs[0] ?? title ?? methodLine ?? ''
   const summary =
-    first.length > MAX_SUMMARY_CHARS ? `${first.slice(0, MAX_SUMMARY_CHARS - 1)}…` : first
+    first.length > MAX_SUMMARY_CHARS ? `${first.slice(0, MAX_SUMMARY_CHARS - 1).trimEnd()}…` : first
   if (methodLine && !summary.includes(methodLine)) {
     return `${summary} (${methodLine})`
   }

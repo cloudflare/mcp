@@ -56,7 +56,6 @@ export const TOOLSETS: Readonly<Record<ToolsetId, ToolsetDefinition>> = {
       'workers_legacy_scripts_content_get',
       'workers_legacy_scripts_scriptAndVersionSettings_get',
       'workers_legacy_scripts_settings_get',
-      'workers_legacy_scripts_update',
       'workers_legacy_scripts_subdomain_get',
       'workers_legacy_scripts_versions_list',
       'workers_legacy_scripts_versions_get',
@@ -186,6 +185,7 @@ export const TOOLSETS: Readonly<Record<ToolsetId, ToolsetDefinition>> = {
   dns: {
     description:
       'Domains, DNS records, DNSSEC, zone settings, cache purge, SSL/TLS, and Email Routing.',
+    apps: ['dns_records'],
     exact: [
       ...ZONE_DISCOVERY,
       'zones_create',

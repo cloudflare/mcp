@@ -6,7 +6,7 @@ import { registerExecuteTool } from './tools/execute'
 import { registerWhoamiTool } from './tools/whoami'
 import { registerSubmitFeedbackTool } from './tools/submit-feedback'
 import { registerSkills } from './skills/handlers'
-import { MCP_APP_RESOURCES, registerMcpApps } from './mcp-apps/registry'
+import { MCP_APPS, MCP_APP_RESOURCES, registerMcpApps } from './mcp-apps/registry'
 import { MCP_APPS_EXTENSION_ID } from './mcp-apps/capability'
 import { attachMetrics } from './metrics'
 import type { RequestClient } from './metrics'
@@ -18,6 +18,7 @@ import type { EventContext } from './events/methods'
 import { DIRECT_CONNECTION } from './api-permissions'
 import type { Connection } from './api-permissions'
 import { ScopeChallenge } from './scope-challenge'
+import { toolsetIncludesApp } from './tools/toolsets'
 import type { ToolsetId } from './tools/toolsets'
 import { replaceLoneSurrogatesInToolResults } from './lone-surrogates'
 
@@ -131,7 +132,16 @@ export function createServer(
   // MCP Apps' HTML resources are served next to the skills' files, listed only
   // to clients that declared MCP Apps. Reading one always works: the HTML is
   // static and the same for everyone.
-  registerSkills(server, MCP_APP_RESOURCES, { listStatic: mcpApps })
+  const listedAppResources =
+    !codemode && toolsets
+      ? MCP_APPS.filter((app) => toolsetIncludesApp(toolsets, app.tool.name)).map(
+          (app) => app.resource
+        )
+      : MCP_APP_RESOURCES
+  registerSkills(server, MCP_APP_RESOURCES, {
+    listStatic: mcpApps,
+    listedStaticResources: listedAppResources
+  })
   if (events) {
     registerEventMethods(server, events, props, requestClient, { connection, scopeChallenge })
   }

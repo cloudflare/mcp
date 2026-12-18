@@ -160,7 +160,7 @@ export function registerForgeTools(
           toolsets && !toolsetIncludesApp(toolsets, app.tool.name)
             ? notSentError(
                 `Tool "${name}" is not available in toolset "${toolsetCacheKey(toolsets)}".`,
-                'invalid_arguments'
+                'unknown_tool'
               )
             : await app.call(
                 args,
@@ -170,7 +170,7 @@ export function registerForgeTools(
       } else if (toolsets && !toolsetIncludesTool(toolsets, name)) {
         result = notSentError(
           `Tool "${name}" is not available in toolset "${toolsetCacheKey(toolsets)}".`,
-          'invalid_arguments'
+          'unknown_tool'
         )
       } else {
         result = await callGeneratedTool(name, args, props, formatResult, ctx, {

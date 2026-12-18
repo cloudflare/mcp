@@ -1,12 +1,12 @@
 import { env, exports } from 'cloudflare:workers'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { server } from './setup/msw'
 import { mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { clearSpec, seedSpec } from './helpers/spec'
-import { MCP_HOST, MCP_URL, parseMcpResult } from './helpers/mcp'
-import { MCP_APPS } from '../src/mcp-apps/registry'
+import { MCP_HOST, MCP_URL, modernMcpRequest, parseMcpResult } from './helpers/mcp'
+import { MCP_APPS, mcpAppNamed } from '../src/mcp-apps/registry'
 import {
   TOOLSET_IDS,
   TOOLSETS,
@@ -72,6 +72,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   await clearSpec()
   await clearKv(env.OAUTH_KV)
 })
@@ -146,6 +147,16 @@ describe('toolset catalog contract', () => {
         `${id}: exceeds 100-tool budget (${selected.length})`
       ).toBeLessThanOrEqual(100)
     }
+
+    for (const app of MCP_APPS) {
+      expect(
+        TOOLSET_IDS.some((id) => (TOOLSETS[id].apps ?? []).includes(app.tool.name)),
+        `MCP App ${app.tool.name} is not assigned to any toolset`
+      ).toBe(true)
+    }
+    expect(TOOLSETS.dns.apps).toContain('dns_records')
+    expect(toolsetIncludesTool(['core'], 'workers_legacy_scripts_update')).toBe(false)
+    expect(toolsetIncludesTool(['workers'], 'workers_legacy_scripts_update')).toBe(true)
   })
 })
 
@@ -186,6 +197,7 @@ describe('toolsets over HTTP', () => {
         HttpResponse.json({ success: true, errors: [], messages: [], result: [] })
       )
     )
+    const writeSpy = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
 
     const allowed = await callTool('?toolset=storage', 'd1_list')
     expect(allowed.response.status).toBe(200)
@@ -206,6 +218,70 @@ describe('toolsets over HTTP', () => {
     expect(refusedApp.message.result?.content?.[0]?.text).toContain(
       'not available in toolset "storage"'
     )
+
+    const toolCallPoints = writeSpy.mock.calls
+      .map((call) => call[0])
+      .filter((point) => point?.indexes?.[0] === 'tool_call')
+    const refusedToolMetric = toolCallPoints.find(
+      (point) => point?.blobs?.[3] === 'dns_records_list'
+    )
+    const refusedAppMetric = toolCallPoints.find((point) => point?.blobs?.[3] === 'workers_diagram')
+    expect(refusedToolMetric?.blobs?.[10]).toBe('unknown_tool')
+    expect(refusedAppMetric?.blobs?.[10]).toBe('unknown_tool')
+  })
+
+  it('filters App ui:// resources in resources/list by toolset while keeping resources/read working', async () => {
+    const dnsApp = mcpAppNamed('dns_records')!
+    const d1App = mcpAppNamed('d1_studio')!
+
+    const pagesListResponse = await exports.default.fetch(
+      modernMcpRequest(
+        TOKEN,
+        'resources/list',
+        {},
+        { id: 10, url: `${MCP_URL}?toolset=pages`, mcpApps: true }
+      )
+    )
+    expect(pagesListResponse.status).toBe(200)
+    const pagesList = (await parseMcpResult(pagesListResponse)) as {
+      result?: { resources: Array<{ uri: string }> }
+    }
+    const pagesUiUris = (pagesList.result?.resources ?? [])
+      .map((resource) => resource.uri)
+      .filter((uri) => uri.startsWith('ui://'))
+    expect(pagesUiUris).toEqual([])
+
+    const dnsListResponse = await exports.default.fetch(
+      modernMcpRequest(
+        TOKEN,
+        'resources/list',
+        {},
+        { id: 11, url: `${MCP_URL}?toolset=dns`, mcpApps: true }
+      )
+    )
+    expect(dnsListResponse.status).toBe(200)
+    const dnsList = (await parseMcpResult(dnsListResponse)) as {
+      result?: { resources: Array<{ uri: string }> }
+    }
+    const dnsUiUris = (dnsList.result?.resources ?? [])
+      .map((resource) => resource.uri)
+      .filter((uri) => uri.startsWith('ui://'))
+    expect(dnsUiUris).toEqual([dnsApp.resource.descriptor.uri])
+
+    const readResponse = await exports.default.fetch(
+      modernMcpRequest(
+        TOKEN,
+        'resources/read',
+        { uri: d1App.resource.descriptor.uri },
+        { id: 12, url: `${MCP_URL}?toolset=pages`, mcpApps: true }
+      )
+    )
+    expect(readResponse.status).toBe(200)
+    const readResult = (await parseMcpResult(readResponse)) as {
+      result?: { contents: Array<{ uri: string; mimeType?: string; text?: string }> }
+    }
+    expect(readResult.result?.contents?.[0]?.uri).toBe(d1App.resource.descriptor.uri)
+    expect(readResult.result?.contents?.[0]?.text).toMatch(/<!doctype html>/i)
   })
 
   it('returns 400 for unknown toolsets and invalid codemode combinations', async () => {
