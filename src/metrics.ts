@@ -105,7 +105,8 @@ import { env } from 'cloudflare:workers'
 import {
   CLIENT_INFO_META_KEY,
   PROTOCOL_VERSION_META_KEY,
-  SUPPORTED_PROTOCOL_VERSIONS
+  SUPPORTED_PROTOCOL_VERSIONS,
+  isInputRequiredResult
 } from '@modelcontextprotocol/server'
 import type { McpServer, ServerContext } from '@modelcontextprotocol/server'
 import { z } from 'zod'
@@ -561,13 +562,20 @@ export function toolCallClient(request: RequestClient, ctx?: ServerContext): Too
   }
 }
 
-/** Record one tool call, and why its result failed, from a low-level protocol handler. */
+/**
+ * Record one tool call, and why its result failed, from a low-level protocol
+ * handler. A round that asks the user (`input_required`) isn't recorded: the
+ * call is, once the client retries it with the answer.
+ */
 export function recordToolCall(
   props: AuthProps,
   toolName: string,
   result: unknown,
   client?: ToolCallClient
 ): void {
+  if (isInputRequiredResult(result)) {
+    return
+  }
   const metrics = new MetricsTracker(env.MCP_METRICS, SERVER_INFO)
   const error = toolErrorOf(result)
   metrics.logEvent(
@@ -626,7 +634,8 @@ function errorCodeOf(error: unknown): number {
 
 /**
  * Wire Analytics Engine metrics into a server instance: log a `tool_call` for
- * every tool invocation (with an `errorCode` and error kind on failure). Monkey-patches
+ * every tool invocation (with an `errorCode` and error kind on failure), except
+ * a round that asks the user (`input_required`). Monkey-patches
  * `registerTool` so every tool registered after this call is tracked
  * identically. Tolerant of a missing MCP_METRICS binding (becomes a no-op).
  *
@@ -662,6 +671,9 @@ export function attachMetrics(server: McpServer, props?: AuthProps, request?: Re
   // Our tool callbacks signal failure by returning `{ isError: true }` rather
   // than throwing, so inspect the resolved result as well as the thrown path.
   const logResult = (name: string, cbArgs: Array<unknown>, result: unknown) => {
+    if (isInputRequiredResult(result)) {
+      return
+    }
     const error = toolErrorOf(result)
     log(name, cbArgs, error ? -1 : undefined, error)
   }

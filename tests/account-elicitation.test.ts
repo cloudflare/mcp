@@ -1,6 +1,6 @@
 import { env, exports } from 'cloudflare:workers'
 import { http, HttpResponse } from 'msw'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mintCarriedAnswers } from '../src/ask-user'
 import { subscriptionFromBody } from '../src/policy-guards'
 import { API_BASE, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
@@ -20,7 +20,10 @@ const USER_TOKEN = 'multi-account-user-token-elicitation'
 const CAN_ASK = { elicitation: {} }
 const SUBSCRIPTION = { rate_plan: { id: 'teams_free' }, frequency: 'monthly' }
 
-afterEach(() => clearKv(env.OAUTH_KV))
+afterEach(async () => {
+  vi.restoreAllMocks()
+  await clearKv(env.OAUTH_KV)
+})
 
 function mockMultiAccountUser(): void {
   mockIdentityProbe({
@@ -187,6 +190,20 @@ describe.each(SURFACES)('$surface asks which account', ({ url, tool, readSuffix,
       expect(api.reads).toEqual([])
     }
   )
+
+  it('records only the round that answers, not the one that asks', async () => {
+    mockMultiAccountUser()
+    mockApi(readSuffix)
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    const toolCalls = () =>
+      write.mock.calls.filter(([point]) => point?.indexes?.[0] === 'tool_call').length
+
+    await call()
+    expect(toolCalls()).toBe(0)
+
+    await call({ inputResponses: accept(SECOND) })
+    expect(toolCalls()).toBe(1)
+  })
 
   it('keeps the error for a client that cannot be asked', async () => {
     mockMultiAccountUser()

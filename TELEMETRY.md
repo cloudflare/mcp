@@ -8,7 +8,7 @@ Telemetry lets us find bugs and see how the server's tools are used across all c
 
 ## What telemetry data is Cloudflare collecting?
 
-- For each tool call:
+- For each tool call (a round that asks you a question, such as which account to use, is recorded once the call runs with your answer):
   - The tool's name (e.g. `execute`, `search`, `d1_list`)
   - The MCP client's name and version (e.g. `claude-code` `2.1.0`), and the first product token of its User-Agent header (e.g. `claude-code/2.1.0`, without the operating system or platform)
   - The MCP protocol version (e.g. `2026-07-28`)
