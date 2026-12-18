@@ -443,6 +443,10 @@ function Waterfall({
             {shown.map((span, index) => {
               const closed = folded.has(span.id)
               const Caret = closed ? CaretRightIcon : CaretDownIcon
+              // Enter and Space on a row inspect its span, so a branch's fold state is in the row's label rather than
+              // aria-expanded: the caret is out of the Tab order, and the row's arrows fold it.
+              const branch = !query && parents.has(span.id)
+              const foldState = branch ? (closed ? ', collapsed' : ', expanded') : ''
               const operation = (
                 <>
                   <OperationIcon span={span} fields={details.get(span.id)} />
@@ -480,7 +484,7 @@ function Waterfall({
                         : `calc(var(--indent) * ${Math.min(span.depth, MAX_DEPTH)})`
                     }}
                   >
-                    {fullscreen && !query && parents.has(span.id) && (
+                    {fullscreen && branch && (
                       <button
                         type="button"
                         className="fold"
@@ -500,8 +504,7 @@ function Waterfall({
                         data-span={span.id}
                         tabIndex={span.id === tabId ? 0 : -1}
                         aria-pressed={span.id === active?.id}
-                        aria-expanded={!query && parents.has(span.id) ? !closed : undefined}
-                        aria-label={`${span.name}, ${elapsed(span.durationMs)}, ${span.status}`}
+                        aria-label={`${span.name}, ${elapsed(span.durationMs)}, ${span.status}${foldState}`}
                         onKeyDown={(e) => onRowKey(e, index)}
                         onClick={(e) => {
                           recordControl('inspect')
