@@ -4,6 +4,7 @@ import { server } from '../setup/msw'
 import { mockIdentityProbe } from './cloudflare-api'
 import { clearKv } from './kv'
 import { MCP_URL, modernMcpRequest, parseMcpResult, type McpToolResult } from './mcp'
+import { connectWithOAuth } from './oauth'
 
 /**
  * Drive one tool through the real worker, with outbound HTTP served from a
@@ -39,6 +40,13 @@ export interface DriveFixture {
   arguments: Record<string, unknown>
   /** `codemode` (default) is `/mcp`; `endpoint` is `/mcp?codemode=false`. */
   mode?: 'codemode' | 'endpoint'
+  /** Connect with OAuth instead of a direct API token. */
+  oauth?: {
+    scopes?: string[]
+    redirectUri?: string
+    clientName?: string
+    scopeChallenge?: 'http' | 'tool'
+  }
   http?: DriveHttp[]
   /** The recorded output. `drive.ts check` fails when the tool's output differs. */
   expected?: DriveOutput
@@ -49,8 +57,11 @@ export const DRIVE_ACCOUNT = { id: '023e105f4ecef8ad9ca31a8372d0c353', name: 'Dr
 
 const IDENTITY_PATHS = new Set(['/client/v4/user', '/client/v4/accounts'])
 
-function urlOf(mode: DriveFixture['mode']): string {
-  return mode === 'endpoint' ? `${MCP_URL}?codemode=false` : MCP_URL
+function urlOf(mode: DriveFixture['mode'], scopeChallenge?: 'http' | 'tool'): string {
+  const url = new URL(MCP_URL)
+  if (mode === 'endpoint') url.searchParams.set('codemode', 'false')
+  if (scopeChallenge) url.searchParams.set('scopeChallenge', scopeChallenge)
+  return url.toString()
 }
 
 async function bodyOf(request: Request): Promise<unknown> {
@@ -76,6 +87,18 @@ function withoutServerInfo(result: McpToolResult['result']): unknown {
  * Use a distinct `token` per recording so cached credentials can't leak between calls.
  */
 export async function drive(fixture: DriveFixture, token = 'cfat_drive'): Promise<DriveOutput> {
+  let effectiveToken = token
+  if (fixture.oauth) {
+    effectiveToken = await connectWithOAuth(
+      fixture.oauth.scopes ?? ['user:read', 'account:read'],
+      DRIVE_ACCOUNT,
+      undefined,
+      fixture.oauth.redirectUri
+    )
+  } else {
+    mockIdentityProbe({ accounts: [DRIVE_ACCOUNT] })
+  }
+
   // Keyed by MSW's request id, in the order the worker sent them.
   const requests = new Map<string, DriveRequest>()
   const bodies: Promise<void>[] = []
@@ -92,7 +115,6 @@ export async function drive(fixture: DriveFixture, token = 'cfat_drive'): Promis
   }
   server.events.on('request:start', onStart)
 
-  mockIdentityProbe({ accounts: [DRIVE_ACCOUNT] })
   const responses = fixture.http ?? []
   server.use(
     http.all('*', ({ request, requestId }) => {
@@ -111,10 +133,13 @@ export async function drive(fixture: DriveFixture, token = 'cfat_drive'): Promis
   try {
     const res = await exports.default.fetch(
       modernMcpRequest(
-        token,
+        effectiveToken,
         'tools/call',
         { name: fixture.tool, arguments: fixture.arguments },
-        { url: urlOf(fixture.mode) }
+        {
+          url: urlOf(fixture.mode, fixture.oauth?.scopeChallenge),
+          ...(fixture.oauth?.clientName && { clientInfo: { name: fixture.oauth.clientName } })
+        }
       )
     )
     const parsed = await parseMcpResult(res)

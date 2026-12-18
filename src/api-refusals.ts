@@ -6,7 +6,7 @@ import {
   findOperation,
   isRefusal
 } from './api-permissions'
-import type { Authorization, Connection } from './api-permissions'
+import type { Authorization, Connection, RefusalContext } from './api-permissions'
 import { getPermissionPaths } from './isolate-cache'
 import { endpointPermissions } from './endpoint-permissions'
 import { refusalKind } from './tool-errors'
@@ -130,7 +130,8 @@ export function refusalFor(
   body: unknown,
   method: string,
   authorization: Authorization,
-  permissions: ReadonlyArray<string> | undefined
+  permissions: ReadonlyArray<string> | undefined,
+  context?: RefusalContext
 ): Refusal | undefined {
   const scope = authorization.kind === 'missing' ? authorization.scope : undefined
   if (isRefusal(status)) {
@@ -139,7 +140,7 @@ export function refusalFor(
     }
     return {
       status,
-      hint: explainRefusal(status, authorization),
+      hint: explainRefusal(status, authorization, context),
       scope,
       filtered: false,
       kind: refusalKind(authorization.kind)
@@ -153,7 +154,7 @@ export function refusalFor(
   ) {
     return {
       status: 403,
-      hint: explainRefusal(403, authorization),
+      hint: explainRefusal(403, authorization, context),
       scope,
       filtered: true,
       kind: refusalKind(authorization.kind)
@@ -237,6 +238,11 @@ export async function reviewResponse(
     permissions
   )
 
+  const context: RefusalContext = {
+    client: connection.kind === 'oauth' ? connection.client : undefined,
+    inExecute: true
+  }
+
   if (refused) {
     // A 403 says in its body whether it refused the credential; a 401 always did.
     const text = response.status === 403 ? await response.text() : undefined
@@ -246,7 +252,8 @@ export async function reviewResponse(
       text === undefined ? undefined : parseJson(text),
       method,
       authorization,
-      permissions
+      permissions,
+      context
     )
     return refusal ? withRefusalHeaders(response, body, refusal) : withBody(response, body)
   }
@@ -255,7 +262,14 @@ export async function reviewResponse(
   }
 
   const text = await response.text()
-  const refusal = refusalFor(response.status, parseJson(text), method, authorization, permissions)
+  const refusal = refusalFor(
+    response.status,
+    parseJson(text),
+    method,
+    authorization,
+    permissions,
+    context
+  )
   if (!refusal) {
     return withBody(response, text)
   }

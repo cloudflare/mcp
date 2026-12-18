@@ -5,6 +5,8 @@
  *   npx tsx scripts/drive.ts <tool> [args]          call a tool, print its JSON-RPC result and requests
  *       args                                         inline JSON or a .json file (default {})
  *       --endpoint                                   endpoint mode (/mcp?codemode=false), not Code Mode
+ *       --oauth [scopes]                             connect with OAuth (comma-separated scopes, default baseline)
+ *       --client <chatgpt|claude|codex|other>        simulate a client for --oauth (keeps tool result text)
  *       --http <file>                                JSON array of {method, url, status?, body} to serve
  *       --record <name>                              save as tests/golden/<name>.json
  *   npx tsx scripts/drive.ts record <name>          re-run a golden file and overwrite its expected output
@@ -85,12 +87,40 @@ function goldenNames(): string[] {
     .map((file) => file.slice(0, -'.json'.length))
 }
 
+function oauthPreset(
+  client: string | undefined,
+  scopes: string[] | undefined
+): DriveFixture['oauth'] {
+  const presets: Record<string, { redirectUri?: string; clientName: string }> = {
+    chatgpt: {
+      redirectUri: 'https://chatgpt.com/connector_platform_oauth_redirect',
+      clientName: 'openai-mcp'
+    },
+    claude: { clientName: 'claude-code' },
+    codex: { clientName: 'codex-mcp-client' },
+    other: { clientName: 'other-client' }
+  }
+  const preset = client ? presets[client] : undefined
+  if (client && !preset)
+    fail(`unknown --client ${client} (expected: ${Object.keys(presets).join(', ')})`)
+  return {
+    ...(scopes && { scopes }),
+    ...preset,
+    scopeChallenge: 'tool'
+  }
+}
+
 function call(args: string[]): void {
   const [tool, ...rest] = args
   if (!tool || tool.startsWith('--'))
-    fail('usage: drive.ts <tool> [args] [--endpoint] [--http <file>] [--record <name>]')
+    fail(
+      'usage: drive.ts <tool> [args] [--endpoint] [--oauth [scopes]] [--client <name>] [--http <file>] [--record <name>]'
+    )
   const positional: string[] = []
   let endpoint = false
+  let useOauth = false
+  let oauthScopes: string[] | undefined
+  let oauthClient: string | undefined
   let httpFile: string | undefined
   let record: string | undefined
   /** The value after a flag; a missing one, or another flag, is an error rather than undefined. */
@@ -102,7 +132,22 @@ function call(args: string[]): void {
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i] ?? ''
     if (arg === '--endpoint') endpoint = true
-    else if (arg === '--http') httpFile = value(i++)
+    else if (arg === '--oauth') {
+      useOauth = true
+      const next = rest[i + 1]
+      if (
+        next !== undefined &&
+        !next.startsWith('--') &&
+        !next.startsWith('{') &&
+        !existsSync(next)
+      ) {
+        oauthScopes = next.split(',').filter(Boolean)
+        i++
+      }
+    } else if (arg === '--client') {
+      useOauth = true
+      oauthClient = value(i++)
+    } else if (arg === '--http') httpFile = value(i++)
     else if (arg === '--record') record = value(i++)
     else if (arg.startsWith('--')) fail(`unknown flag ${arg}`)
     else positional.push(arg)
@@ -112,6 +157,7 @@ function call(args: string[]): void {
     tool,
     arguments: positional[0] ? readJson(positional[0]) : {},
     ...(endpoint && { mode: 'endpoint' as const }),
+    ...(useOauth && { oauth: oauthPreset(oauthClient, oauthScopes) }),
     ...(httpFile && { http: readJson(httpFile) })
   }
   // Same token the replay uses, so a recording replays byte for byte.
