@@ -123,18 +123,18 @@ const JSON_SPEC = JSON.stringify({
 })
 
 describe('mcp Vite plugin (vite build)', () => {
-  it('pre-compiles ?openapi YAML and JSON imports into Source factories without bundling the parser/compiler', async () => {
+  it('pre-compiles ?source=openapi YAML and JSON imports into Source factories without bundling the parser/compiler', async () => {
     const acmeYaml = fixture('acme.openapi-3.0.yaml')
     const root = makeProject({
       'acme.yaml': acmeYaml,
       'spec.json': JSON_SPEC,
       'plain.json': JSON.stringify({ hello: 'world' }),
       'entry.ts': [
-        "import acme from './acme.yaml?openapi'",
-        "import jsonApi from './spec.json?openapi'",
+        "import acme from './acme.yaml?source=openapi'",
+        "import jsonApi from './spec.json?source=openapi'",
         "import plain from './plain.json'",
-        "export { default as reexported } from './spec.json?openapi'",
-        "export const loadDynamic = () => import('./spec.json?openapi')",
+        "export { default as reexported } from './spec.json?source=openapi'",
+        "export const loadDynamic = () => import('./spec.json?source=openapi')",
         'export { acme, jsonApi, plain }'
       ].join('\n')
     })
@@ -201,7 +201,7 @@ describe('mcp Vite plugin (vite build)', () => {
     expect(normalize(acmeSource?.tools ?? [])).toEqual(normalize(rawSource.tools))
   })
 
-  it('deduplicates shared $defs in the bundle, supports per-file options, and uses JSON.parse for large specs', async () => {
+  it('deduplicates shared $defs in the bundle, shares openapi options across specs, and uses JSON.parse for large specs', async () => {
     const bigPaths: JsonObject = {}
     for (let i = 0; i < 40; i++) {
       bigPaths[`/items/${i}`] = {
@@ -233,17 +233,14 @@ describe('mcp Vite plugin (vite build)', () => {
       }),
       'small.json': JSON_SPEC,
       'entry.ts': [
-        "import big from './big.json?openapi'",
-        "import small from './small.json?openapi'",
+        "import big from './big.json?source=openapi'",
+        "import small from './small.json?source=openapi'",
         'export { big, small }'
       ].join('\n')
     })
 
     const { code, exports: mod } = await buildEntry(root, 'entry.ts', {
-      openapi: (filePath) =>
-        filePath.endsWith('small.json')
-          ? { filter: (_op, endpoint) => endpoint.path === '/drop' }
-          : undefined
+      openapi: { filter: (_op, endpoint) => endpoint.path !== '/keep' }
     })
 
     expect(code).toContain('JSON.parse(')
@@ -257,7 +254,7 @@ describe('mcp Vite plugin (vite build)', () => {
     const root = makeProject({
       'broken.yaml':
         'openapi: 3.1.0\npaths:\n  /x:\n    get:\n      operationId: getX\n      parameters:\n        - $ref: "#/components/parameters/Missing"\n',
-      'entry.ts': "import api from './broken.yaml?openapi'\nexport { api }\n"
+      'entry.ts': "import api from './broken.yaml?source=openapi'\nexport { api }\n"
     })
     await expect(buildEntry(root, 'entry.ts')).rejects.toThrow(
       "Can't resolve reference: #/components/parameters/Missing"
@@ -269,7 +266,7 @@ describe('mcp Vite plugin (vite build)', () => {
       '{"openapi":"3.1.0","info":{"title":"Proto","version":"1.0"},"paths":{"/p":{"post":{"operationId":"postProto","requestBody":{"required":true,"content":{"application/json":{"schema":{"const":{"__proto__":{"a":1}}}}}}}},"/f":{"post":{"operationId":"postForm","requestBody":{"required":true,"content":{"application/x-www-form-urlencoded":{"schema":{"type":"object","properties":{"__proto__":{"type":"array","items":{"type":"string"}}}},"encoding":{"__proto__":{"style":"pipeDelimited","explode":false}}}}}}}}}'
     const root = makeProject({
       'proto.json': protoSpec,
-      'entry.ts': "import api from './proto.json?openapi'\nexport { api as jsonApi }\n"
+      'entry.ts': "import api from './proto.json?source=openapi'\nexport { api as jsonApi }\n"
     })
     const { code, exports: mod } = await buildEntry(root, 'entry.ts')
     expect(code).toContain('JSON.parse(')
@@ -301,7 +298,7 @@ describe('mcp Vite plugin (vite build)', () => {
   it('preserves ToolError custom content and _meta across built bundles', async () => {
     const root = makeProject({
       'spec.json': JSON_SPEC,
-      'entry.ts': "import api from './spec.json?openapi'\nexport { api as jsonApi }\n"
+      'entry.ts': "import api from './spec.json?source=openapi'\nexport { api as jsonApi }\n"
     })
     const { exports: mod } = await buildEntry(root, 'entry.ts', {
       openapi: { filter: (op) => !op.deprecated }
@@ -344,7 +341,7 @@ describe('mcp Vite plugin (vite build)', () => {
       join(appRoot, 'entry.ts'),
       [
         "import { ToolError } from '@cloudflare/mcp'",
-        "import api from '../shared/spec.json?openapi'",
+        "import api from '../shared/spec.json?source=openapi'",
         'export { api, ToolError }'
       ].join('\n'),
       'utf8'
@@ -402,15 +399,15 @@ describe('mcp Vite plugin (vite build)', () => {
     expect(loaded.api?.().ToolError).toBe(loaded.ToolError)
   })
 
-  it('types ?openapi imports via client.d.ts without pulling Node or Vite globals into Worker projects', () => {
+  it('types ?source=openapi imports via client.d.ts without pulling Node or Vite globals into Worker projects', () => {
     const pkgRoot = dirname(import.meta.dirname)
     const root = makeProject({
       'spec.json': JSON_SPEC,
       'worker.ts': [
         `/// <reference path=${JSON.stringify(join(pkgRoot, 'client.d.ts'))} />`,
         "import { createServer } from '@cloudflare/mcp'",
-        "import yamlApi from './spec.yaml?openapi'",
-        "import jsonApi from './spec.json?openapi'",
+        "import yamlApi from './spec.yaml?source=openapi'",
+        "import jsonApi from './spec.json?source=openapi'",
         "import rawJson from './spec.json'",
         '',
         '// @ts-expect-error Node globals must not exist when referencing client.d.ts',
@@ -451,10 +448,10 @@ describe('mcp Vite plugin (vite build)', () => {
     expect(messages).toEqual([])
   })
 
-  it('tree-shakes an unused ?openapi import and rejects malformed branded ToolError objects', async () => {
+  it('tree-shakes an unused ?source=openapi import and rejects malformed branded ToolError objects', async () => {
     const root = makeProject({
       'spec.json': JSON_SPEC,
-      'entry.ts': "import _unused from './spec.json?openapi'\nexport const ok = 1\n"
+      'entry.ts': "import _unused from './spec.json?source=openapi'\nexport const ok = 1\n"
     })
     const { code } = await buildEntry(root, 'entry.ts')
     expect(code).not.toContain('items/keep')
@@ -477,7 +474,7 @@ describe('mcp Vite plugin (vite dev)', () => {
   it('preserves ToolError custom content and _meta in dev mode', async () => {
     const root = makeProject({
       'spec.json': JSON_SPEC,
-      'entry.ts': "import jsonApi from './spec.json?openapi'\nexport { jsonApi }\n"
+      'entry.ts': "import jsonApi from './spec.json?source=openapi'\nexport { jsonApi }\n"
     })
     const server = await createViteServer({
       root,
@@ -515,18 +512,18 @@ describe('mcp Vite plugin (vite dev)', () => {
       await server.close()
     }
   })
-  it('pre-compiles ?openapi imports in dev mode and reloads on hotUpdate', async () => {
+  it('pre-compiles ?source=openapi imports in dev mode and reloads on hotUpdate', async () => {
     const acmeYaml = fixture('acme.openapi-3.0.yaml')
     const root = makeProject({
       'acme.yaml': acmeYaml,
       'spec.json': JSON_SPEC,
       'plain.json': JSON.stringify({ ok: true }),
       'entry.ts': [
-        "import acme from './acme.yaml?openapi'",
-        "import jsonApi from './spec.json?openapi'",
+        "import acme from './acme.yaml?source=openapi'",
+        "import jsonApi from './spec.json?source=openapi'",
         "import plain from './plain.json'",
-        "export { default as reexported } from './spec.json?openapi'",
-        "export const loadDynamic = () => import('./spec.json?openapi')",
+        "export { default as reexported } from './spec.json?source=openapi'",
+        "export const loadDynamic = () => import('./spec.json?source=openapi')",
         'export { acme, jsonApi, plain }'
       ].join('\n')
     })
