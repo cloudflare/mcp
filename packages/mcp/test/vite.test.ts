@@ -26,6 +26,7 @@ interface BuiltModule {
   readonly withExtraQuery?: OpenApiSourceFactory
   readonly plainOpenApi?: unknown
   readonly plainOtherSource?: unknown
+  readonly plainHashQuery?: unknown
   readonly big?: OpenApiSourceFactory
   readonly small?: OpenApiSourceFactory
   readonly loadDynamic?: () => Promise<{ readonly default?: OpenApiSourceFactory }>
@@ -132,16 +133,18 @@ describe('mcp Vite plugin (vite build)', () => {
       'acme.yaml': acmeYaml,
       'spec.json': JSON_SPEC,
       'plain.json': JSON.stringify({ hello: 'world' }),
+      'plain.js': 'export default "from-js"\n',
       'entry.ts': [
         "import acme from './acme.yaml?source=openapi'",
         "import jsonApi from './spec.json?source=openapi'",
         "import plain from './plain.json'",
         "import plainOpenApi from './plain.json?raw&openapi'",
         "import plainOtherSource from './plain.json?raw&source=other'",
+        "import plainHashQuery from './plain.js#frag?source=openapi'",
         "import withExtraQuery from './spec.json?foo=1&source=openapi'",
         "export { default as reexported } from './spec.json?source=openapi'",
         "export const loadDynamic = () => import('./spec.json?source=openapi')",
-        'export { acme, jsonApi, plain, plainOpenApi, plainOtherSource, withExtraQuery }'
+        'export { acme, jsonApi, plain, plainOpenApi, plainOtherSource, plainHashQuery, withExtraQuery }'
       ].join('\n')
     })
 
@@ -163,6 +166,7 @@ describe('mcp Vite plugin (vite build)', () => {
     expect(mod.plain).toEqual({ hello: 'world' })
     expect(mod.plainOpenApi).toBe(JSON.stringify({ hello: 'world' }))
     expect(mod.plainOtherSource).toBe(JSON.stringify({ hello: 'world' }))
+    expect(mod.plainHashQuery).toBe('from-js')
     expect(typeof mod.jsonApi).toBe('function')
     expect(typeof mod.withExtraQuery).toBe('function')
     expect(typeof mod.reexported).toBe('function')
@@ -419,6 +423,7 @@ describe('mcp Vite plugin (vite build)', () => {
         "import { createServer } from '@cloudflare/mcp'",
         "import yamlApi from './spec.yaml?source=openapi'",
         "import jsonApi from './spec.json?source=openapi'",
+        "import extraQueryApi from './spec.json?foo=1&source=openapi'",
         "import rawJson from './spec.json'",
         '// @ts-expect-error Old ?openapi suffix is not declared by client.d.ts',
         "import _oldSuffix from './spec.yaml?openapi'",
@@ -438,7 +443,8 @@ describe('mcp Vite plugin (vite build)', () => {
         '  serialization: { encodeDelimiters: false }',
         '})',
         'export const version: string = rawJson.openapi',
-        "export default createServer({ name: 'demo', version: '1.0.0', sources: [s1, s2] })"
+        "const s3 = extraQueryApi({ baseUrl: 'https://api.example.com' })",
+        "export default createServer({ name: 'demo', version: '1.0.0', sources: [s1, s2, s3] })"
       ].join('\n')
     })
 

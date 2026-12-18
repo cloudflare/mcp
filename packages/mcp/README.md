@@ -160,7 +160,7 @@ Each `?source=openapi` import exports a function that takes
 `{ baseUrl, fetch, serialization }` and returns a `Source`. Use `fromOpenApi`
 when a document is loaded or configured at runtime.
 
-Options that shape the tools live under `openapi` in `vite.config.ts`:
+Options that shape the tools live under `openapi` in `vite.config.ts` and apply to every `?source=openapi` import:
 `filter`, `toolName`, `outputSchema`, `selectRequestBody`, `schemaDirection`,
 `annotations`, `examples` (`false` by default, omitting schema examples that
 `fromOpenApi` keeps), and `serialization` (`deepObject`, `formObjects`,
