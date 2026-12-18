@@ -72,7 +72,7 @@ export default {
       return handleAnsCallback(request, env)
     }
     if (url.pathname === TEST_RECEIVER_PATH && testReceiverEnabled(env.MCP_RESOURCE)) {
-      return handleTestReceiver(request)
+      return handleTestReceiver(request, env.OAUTH_KV)
     }
     if (url.pathname === USAGE_EVENTS_PATH) {
       return handleUsageEvents(request, env, ctx)

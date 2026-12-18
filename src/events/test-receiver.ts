@@ -1,27 +1,46 @@
 // DO NOT MERGE. A throwaway subscriber for live MCP Events tests on a per-PR preview.
-// It answers only on pr-<n>.mcp.cloudflare.com, echoes the verification challenge and
-// logs each delivery whole, so the test reads it with `wrangler tail` and checks the
-// signature itself. `?status=<code>` sets the answer to an event, to test ANS retries.
+// It answers only on pr-<n>.mcp.cloudflare.com. POST echoes the verification challenge
+// and keeps each delivery in KV for an hour; GET ?subscription=<id> returns them, so
+// the test checks signatures itself. `?status=<code>` sets the answer to an event.
 
 export const TEST_RECEIVER_PATH = '/events/test-receiver'
 const PREVIEW_HOST = /^pr-\d+\.mcp\.cloudflare\.com$/
-const MOST_LOGGED_BYTES = 64 * 1024
+const SUBSCRIPTION_ID = /^sub_[a-f0-9]{64}$/
+const MOST_KEPT_BYTES = 64 * 1024
+const PREFIX = 'mcp-events-test-receiver:'
 
 export function testReceiverEnabled(mcpResource: string): boolean {
   return PREVIEW_HOST.test(new URL(mcpResource).hostname)
 }
 
-export async function handleTestReceiver(request: Request): Promise<Response> {
+export async function handleTestReceiver(request: Request, kv: KVNamespace): Promise<Response> {
+  const url = new URL(request.url)
+  if (request.method === 'GET') {
+    const subscription = url.searchParams.get('subscription') ?? ''
+    if (!SUBSCRIPTION_ID.test(subscription)) {
+      return new Response(null, { status: 400 })
+    }
+    const { keys } = await kv.list({ prefix: `${PREFIX}${subscription}:` })
+    const deliveries = await Promise.all(keys.map(({ name }) => kv.get(name, 'json')))
+    return Response.json({ deliveries: deliveries.filter(Boolean) })
+  }
   if (request.method !== 'POST') {
     return new Response(null, { status: 405 })
   }
-  const body = (await request.text()).slice(0, MOST_LOGGED_BYTES)
+  const body = (await request.text()).slice(0, MOST_KEPT_BYTES)
   const headers = Object.fromEntries(
     ['webhook-id', 'webhook-timestamp', 'webhook-signature', 'x-mcp-subscription-id'].map(
       (name) => [name, request.headers.get(name)]
     )
   )
-  console.log(JSON.stringify({ event: 'mcp_events_test_receiver', headers, body }))
+  const subscription = headers['x-mcp-subscription-id'] ?? ''
+  if (SUBSCRIPTION_ID.test(subscription)) {
+    await kv.put(
+      `${PREFIX}${subscription}:${Date.now()}:${crypto.randomUUID()}`,
+      JSON.stringify({ receivedAt: Date.now(), headers, body }),
+      { expirationTtl: 3600 }
+    )
+  }
   let parsed: unknown
   try {
     parsed = JSON.parse(body)
@@ -38,7 +57,7 @@ export async function handleTestReceiver(request: Request): Promise<Response> {
   ) {
     return Response.json({ challenge: parsed.challenge })
   }
-  const status = Number(new URL(request.url).searchParams.get('status') ?? 204)
+  const status = Number(url.searchParams.get('status') ?? 204)
   return new Response(null, {
     status: Number.isInteger(status) && status >= 200 && status <= 599 ? status : 204
   })
