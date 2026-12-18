@@ -14,7 +14,11 @@
   --ink: var(--color-text-primary, var(--text-color-kumo-default));
   --muted: var(--color-text-secondary, var(--text-color-kumo-subtle));
   --danger: var(--color-text-danger, var(--text-color-kumo-danger));
-  --accent: light-dark(#166cda, #8abdff);
+  --accent: var(--text-color-kumo-link);
+  --ok: var(--color-text-success, var(--text-color-kumo-success));
+  --warn: var(--color-text-warning, var(--text-color-kumo-warning));
+  /* A picked row, as DNS records marks one: a neutral tint the host's theme decides. */
+  --picked: light-dark(oklch(14.5% 0 0 / 0.085), oklch(100% 0 0 / 0.13));
   --ring: var(--color-ring-primary, light-dark(#0169cc, #0285ff));
   --pad: 16px;
   --indent: 15px;
@@ -179,7 +183,7 @@
   background: var(--soft);
 }
 .span[data-selected='true'] {
-  background: light-dark(#fff0e5, #493125);
+  background: var(--picked);
 }
 .operation {
   display: flex;
@@ -251,7 +255,7 @@ button.pick::after {
 }
 .bar[data-label='inside'] span {
   left: 6px;
-  color: #151922;
+  color: var(--bar-ink, var(--color-black));
 }
 .bar[data-label='before'] span {
   right: calc(100% + 5px);
@@ -416,10 +420,10 @@ button.pick::after {
   min-width: min(130px, 100%);
 }
 .status[data-status='ok'] {
-  color: light-dark(#13764c, #67d6a4);
+  color: var(--ok);
 }
 .status[data-status='warning'] {
-  color: light-dark(#8a530b, #ffd291);
+  color: var(--warn);
 }
 .facts {
   display: flex;
@@ -579,7 +583,7 @@ button.pick::after {
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--base);
-  box-shadow: 0 1px 3px #0002;
+  box-shadow: var(--shadow-sm);
   color: var(--ink);
   font: 500 12px/24px var(--font-mono, ui-monospace, monospace);
   text-align: center;
@@ -593,7 +597,7 @@ button.pick::after {
   position: absolute;
   inset: -12px auto -11px var(--cursor-x);
   width: 1px;
-  background: light-dark(#26262699, #fafafac0);
+  background: color-mix(in oklch, var(--ink) 60%, transparent);
 }
 [data-display='fullscreen'] .span {
   min-height: 44px;

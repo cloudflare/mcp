@@ -75,16 +75,22 @@ function OperationIcon({ span, fields }: { span: Span; fields?: SpanFields }) {
   return <TextAlignCenterIcon size={17} className="document-icon" />
 }
 
-type BarStyle = CSSProperties & { '--bar': string }
+type BarStyle = CSSProperties & { '--bar': string; '--bar-ink'?: string }
+
+/**
+ * A duration inside a bar is black (`--bar-ink`'s default), at least 4.5:1 on every bar but Kumo's
+ * dark-mode brand and danger, where white is.
+ */
+const INK_ON_BRAND_AND_DANGER = 'light-dark(var(--color-black), var(--color-white))'
 
 function spanStyle(span: Span, group: number | null | undefined): BarStyle {
   if (span.status === 'error') {
-    return { '--bar': 'var(--color-kumo-danger)' }
+    return { '--bar': 'var(--color-kumo-danger)', '--bar-ink': INK_ON_BRAND_AND_DANGER }
   }
   if (group === null || group === undefined) {
-    return {
-      '--bar': span.parentId ? 'var(--color-kumo-brand)' : 'var(--color-orange-500, #f6821f)'
-    }
+    return span.parentId
+      ? { '--bar': 'var(--color-kumo-brand)', '--bar-ink': INK_ON_BRAND_AND_DANGER }
+      : { '--bar': 'var(--color-orange-500, #f6821f)' }
   }
   return {
     '--bar': `light-dark(${ChartPalette.categorical(group)}, ${ChartPalette.categorical(group, true)})`
