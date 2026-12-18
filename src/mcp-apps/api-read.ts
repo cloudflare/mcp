@@ -378,13 +378,16 @@ export function apiReader(
         body: JSON.stringify(payload)
       })
       const body = await readBounded(response)
-      const { permissions, askFor } = endpointPermissions(
+      const endpoint = endpointPermissions(
         'POST',
         requestPath,
         acceptedPermissions(match.operation)
       )
+      const permissions = declared.accepts
+        ? [...new Set([...(endpoint.permissions ?? []), ...declared.accepts])]
+        : endpoint.permissions
       // The App knows it only reads: its step-up asks for what it declared, not what a write needs.
-      const call = { method: 'POST', path: requestPath, askFor: declared.askFor ?? askFor }
+      const call = { method: 'POST', path: requestPath, askFor: declared.askFor ?? endpoint.askFor }
       const authorization = authorize(context.connection, call, permissions)
       const refused = refusalFor(response.status, body, 'POST', authorization, permissions)
       if (!refused && declared.answers?.includes(response.status)) {
