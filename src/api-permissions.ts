@@ -1,18 +1,24 @@
 import { z } from 'zod'
 import { DERIVED_OAUTH_SCOPES, INTERNAL_OAUTH_SCOPES } from './auth/derived-oauth-scopes'
+import { SCOPE_TEMPLATES } from './auth/scopes'
 import { isPathParam, pathSegments, withoutPathParams } from './api-path-template'
+import type { RefusalClient } from './clients'
 import { isolate } from './lib/isolate'
 
 /**
  * Which credential a request carries, as far as Cloudflare permissions go.
  *
  * - `oauth`: a token this server issued. Its scopes are the ones Cloudflare
- *   granted the connection.
+ *   granted the connection, and `client` names the MCP client for grant steps.
  * - `direct`: a Cloudflare API token or OAuth token passed straight through.
  *   Its permissions are unknown here.
  */
 export type Connection =
-  | { readonly kind: 'oauth'; readonly scopes: ReadonlyArray<string> }
+  | {
+      readonly kind: 'oauth'
+      readonly scopes: ReadonlyArray<string>
+      readonly client?: RefusalClient
+    }
   | { readonly kind: 'direct' }
 
 /** A credential whose permissions this server doesn't know. */
@@ -40,9 +46,11 @@ const IssuedTokenAuth = z.object({ clientId: z.string().min(1), scope: z.array(z
  * @param auth - `ctx.auth` from workers-oauth-provider, or nothing.
  * @returns `oauth` with the granted scopes for a provider-issued token, else `direct`.
  */
-export function connectionFromAuth(auth: unknown): Connection {
+export function connectionFromAuth(auth: unknown, client?: RefusalClient): Connection {
   const issued = IssuedTokenAuth.safeParse(auth)
-  return issued.success ? { kind: 'oauth', scopes: issued.data.scope } : DIRECT_CONNECTION
+  return issued.success
+    ? { kind: 'oauth', scopes: issued.data.scope, ...(client && { client }) }
+    : DIRECT_CONNECTION
 }
 
 const PermissionLabels = z.array(z.string().min(1)).min(1)
@@ -331,6 +339,55 @@ export function isRefusal(status: number): status is 401 | 403 {
   return status === 401 || status === 403
 }
 
+const READ_ONLY_TEMPLATE_SCOPES: ReadonlySet<string> = new Set(SCOPE_TEMPLATES['read-only'].scopes)
+
+/** Extra context used to tailor refusal guidance to the caller's client and tool. */
+export interface RefusalContext {
+  /** Which client is calling, so grant instructions match what the user sees. */
+  readonly client?: RefusalClient
+  /** True when the refusal happened inside `execute`, where caught errors suppress any prompt. */
+  readonly inExecute?: boolean
+}
+
+function howToGrantMissingScope(
+  authorization: Extract<Authorization, { kind: 'missing' }>,
+  context?: RefusalContext
+): string {
+  const client = context?.client ?? 'other'
+  const billingOnly = authorization.options.every((scope) => scope in INTERNAL_OAUTH_SCOPES)
+  const billingScope = authorization.scope ?? authorization.options[0]
+  const readOnlyCovers = authorization.options.some((scope) => READ_ONLY_TEMPLATE_SCOPES.has(scope))
+  const templateChoice = readOnlyCovers ? 'Read only or Full access' : 'Full access'
+  const caughtFallback = context?.inExecute
+    ? ' (for example, if execute code caught this error), let the call fail without catching the error (with no earlier writes), or'
+    : ','
+
+  if (billingOnly) {
+    const manual = `open Advanced on Cloudflare’s consent screen, and add \`${billingScope}\``
+    if (client === 'chatgpt') {
+      return `Billing scopes are not included in Read only or Full access. In ChatGPT, remove and re-add the Cloudflare connector, ${manual}.`
+    }
+    const prompt =
+      client === 'claude'
+        ? `In Claude or Claude Code, approve the permission prompt to grant \`${billingScope}\`.`
+        : client === 'codex'
+          ? `Approve the permission prompt to grant \`${billingScope}\`.`
+          : `Approve the permission prompt if your client shows one.`
+    return `Billing scopes are not included in Read only or Full access. ${prompt} If no prompt appears${caughtFallback} reconnect, ${manual}.`
+  }
+
+  if (client === 'chatgpt') {
+    return `In ChatGPT, remove and re-add the Cloudflare connector, then choose ${templateChoice} on Cloudflare’s consent screen.`
+  }
+  const prompt =
+    client === 'claude'
+      ? 'In Claude or Claude Code, approve the permission prompt to grant it.'
+      : client === 'codex'
+        ? 'Approve the permission prompt to grant it.'
+        : 'Approve the permission prompt if your client shows one.'
+  return `${prompt} If no prompt appears${caughtFallback} reconnect and choose ${templateChoice} on Cloudflare’s consent screen.`
+}
+
 /**
  * Explain why Cloudflare refused a request with 401 or 403, and what to do.
  *
@@ -350,9 +407,14 @@ export function isRefusal(status: number): status is 401 | 403 {
  *
  * @param status - The HTTP status, 401 or 403.
  * @param authorization - The decision for the request, from {@link authorize}.
+ * @param context - Client and tool context for per-client scope-grant instructions.
  * @returns Guidance for the agent.
  */
-export function explainRefusal(status: 401 | 403, authorization: Authorization): string {
+export function explainRefusal(
+  status: 401 | 403,
+  authorization: Authorization,
+  context?: RefusalContext
+): string {
   switch (authorization.kind) {
     case 'unlisted':
       if (status === 401) {
@@ -377,7 +439,7 @@ export function explainRefusal(status: 401 | 403, authorization: Authorization):
       return `No OAuth scope covers this endpoint, so OAuth connections cannot use it. Connect with an API token that has one of these permissions instead: ${list(authorization.permissions)}.`
 
     case 'missing':
-      return `This connection was not granted a scope this endpoint accepts. Reconnect and grant one of: ${list(authorization.options.map(scopeLabel))}.`
+      return `This connection was not granted a scope this endpoint accepts. Needs one of: ${list(authorization.options.map(scopeLabel))}. ${howToGrantMissingScope(authorization, context)}`
 
     case 'granted': {
       const has = `This connection already has ${list(authorization.held.map(scopeLabel))}, which this endpoint accepts`

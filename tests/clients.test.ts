@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { identifyClient, SPEC_BEHAVIOR } from '../src/clients'
+import { identifyClient, refusalClientFor, SPEC_BEHAVIOR } from '../src/clients'
 
 const noRedirectUris = () => Promise.resolve([])
 const CHATGPT = { id: 'chatgpt', behavior: { scopeChallenge: 'tool', eventErrorCodes: 'draft' } }
@@ -89,5 +89,28 @@ describe('identifyClient', () => {
     })
 
     expect(client.behavior).toEqual(SPEC_BEHAVIOR)
+  })
+})
+
+describe('refusalClientFor', () => {
+  it.each([
+    [{ knownId: 'chatgpt' }, 'chatgpt'],
+    [{ knownId: 'codex' }, 'codex'],
+    [{ clientId: 'https://chatgpt.com/oauth/client.json' }, 'chatgpt'],
+    [{ clientId: 'https://chatgpt.com/oauth/1a2b3c4d/client.json' }, 'chatgpt'],
+    [{ clientId: 'https://chatgpt.com/oauth/codex/client.json' }, 'codex'],
+    [{ clientId: 'https://claude.ai/oauth/claude-code-client-metadata' }, 'claude'],
+    [{ clientName: 'openai-mcp' }, 'chatgpt'],
+    [{ clientName: 'openai-mcp (ChatGPT)' }, 'chatgpt'],
+    [{ clientName: 'openai-mcp (Codex)' }, 'codex'],
+    [{ clientName: 'codex-mcp-client' }, 'codex'],
+    [{ clientName: 'claude-code' }, 'claude'],
+    [{ clientName: 'Anthropic/ClaudeAI' }, 'claude'],
+    [{ clientName: 'Claude-User' }, 'claude'],
+    [{ clientName: 'Cursor' }, 'other'],
+    [{ clientId: 'http://claude.ai/oauth/client.json' }, 'other'],
+    [{}, 'other']
+  ] as const)('maps %j to %s', (input, expected) => {
+    expect(refusalClientFor(input)).toBe(expected)
   })
 })

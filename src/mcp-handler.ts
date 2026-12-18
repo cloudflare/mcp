@@ -18,13 +18,13 @@ import { createServer } from './server'
 import type { RequestContext, ServerOptions } from './server'
 import { connectionFromAuth } from './api-permissions'
 import { ScopeChallenge } from './scope-challenge'
-import { identifyClient, SPEC_BEHAVIOR } from './clients'
+import { identifyClient, refusalClientFor, SPEC_BEHAVIOR } from './clients'
 import type { ClientBehavior } from './clients'
 import { AuthProps as AuthPropsSchema } from './auth/types'
 import type { AuthProps } from './auth/types'
 import { cachedToolListResponse } from './tools/tool-list-response'
 import { getForgeToolList } from './isolate-cache'
-import { protocolVersionHeader, userAgentProduct } from './metrics'
+import { protocolVersionHeader, requestClientName, userAgentProduct } from './metrics'
 import { declaresMcpApps, mcpAppsLogLine } from './mcp-apps/capability'
 
 export const MCP_ROUTE = '/mcp'
@@ -284,7 +284,11 @@ export async function handleAuthenticatedMcpRequest(
       console.log(line)
     }
   }
-  const connection = connectionFromAuth(auth)
+  const refusalClient = refusalClientFor({
+    clientId: auth?.clientId,
+    clientName: requestClientName(body, request.headers.get('User-Agent'))
+  })
+  const connection = connectionFromAuth(auth, refusalClient)
   // Only tokens this server issued can step up; their tools can ask for a scope.
   const issued = connection.kind === 'oauth' ? auth : undefined
   const scopeChallenge = new ScopeChallenge(issued)
