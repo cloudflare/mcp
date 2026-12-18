@@ -182,8 +182,12 @@ describe('submit_feedback repro_steps, exact prompt intent, model and harness', 
     })
   })
 
-  it('scrubs 32-hex IDs, Cloudflare tokens, bearer tokens and emails from intent and repro_steps', async () => {
+  it('scrubs 32-hex IDs, 37-hex Global API Keys, Cloudflare tokens, bearer tokens, bare JWTs and emails from intent and repro_steps', async () => {
     const zoneId = '9f8e7d6c5b4a32109f8e7d6c5b4a3210'
+    const globalApiKey = '0123456789abcdef0123456789abcdef01234'
+    const bareJwt = ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiIxMjM0NTY3ODkwIn0', 'signature_part'].join(
+      '.'
+    )
     const authScheme = 'Bearer'
     const bearerValue = ['sample', 'header', 'part1.part2.part3'].join('_')
     const accountToken = ['cfat', 'example123'].join('_')
@@ -196,10 +200,11 @@ describe('submit_feedback repro_steps, exact prompt intent, model and harness', 
       {
         ...REPORT,
         message: 'rulesets call failed with 403',
-        intent: `Update WAF rules for alice.smith+ops@example.com on account ${ACCOUNT_ID} using ${authScheme} ${bearerValue} and ${accountToken}`,
+        intent: `Update WAF rules for alice.smith+ops@example.com on account ${ACCOUNT_ID} using ${authScheme} ${bearerValue}, ${accountToken}, key ${globalApiKey} and jwt ${bareJwt}`,
         repro_steps: [
           `1. execute PUT /accounts/${ACCOUNT_ID}/zones/${zoneId}/rulesets with ${oauthToken} and ${userToken}`,
-          `2. header Authorization: ${authScheme} ${uploadToken} sent for bob@corp.example.co.uk with ${authScheme} header note`
+          `2. header Authorization: ${authScheme} ${uploadToken} sent for bob@corp.example.co.uk with ${authScheme} header note`,
+          `3. X-Auth-Key: ${globalApiKey} token=${bareJwt}`
         ]
       },
       'codemode',
@@ -210,17 +215,21 @@ describe('submit_feedback repro_steps, exact prompt intent, model and harness', 
     expect(received).toHaveLength(1)
     expect(received[0].body.fields).toEqual({
       mcp_mode: 'codemode',
-      intent: 'Update WAF rules for <email> on account <id> using Bearer <token> and <token>'
+      intent:
+        'Update WAF rules for <email> on account <id> using Bearer <token>, <token>, key <token> and jwt <token>'
     })
     expect(received[0].body.agent).toEqual({
       repro_steps: [
         '1. execute PUT /accounts/<id>/zones/<id>/rulesets with <token> and <token>',
-        '2. header Authorization: Bearer <token> sent for <email> with Bearer header note'
+        '2. header Authorization: Bearer <token> sent for <email> with Bearer header note',
+        '3. X-Auth-Key: <token> token=<token>'
       ]
     })
     const serialized = JSON.stringify(received[0].body)
     expect(serialized).not.toContain(ACCOUNT_ID)
     expect(serialized).not.toContain(zoneId)
+    expect(serialized).not.toContain(globalApiKey)
+    expect(serialized).not.toContain(bareJwt)
     expect(serialized).not.toContain('alice.smith')
     expect(serialized).not.toContain('bob@corp')
     expect(serialized).not.toContain(accountToken)
@@ -276,20 +285,26 @@ describe('submit_feedback repro_steps, exact prompt intent, model and harness', 
     expect(received[0].body.agent).toEqual({ model: 'anthropic/claude-sonnet-4-6:2026' })
     expect(received[0].body.fields).toEqual({ mcp_mode: 'direct', model_source: 'self_reported' })
 
-    const tokenInModel = feedbackSubmission(
-      { ...REPORT, message: 'token leaked in model', model: ['cfat', 'example123'].join('_') },
-      'direct',
-      '7f0c2b8e-2f43-4c1a-9a51-0d3f6c1e8b2a'
-    )
-    const hexIdInModel = feedbackSubmission(
-      { ...REPORT, message: 'hex id leaked in model', model: ACCOUNT_ID },
-      'direct',
-      '7f0c2b8e-2f43-4c1a-9a51-0d3f6c1e8b2a'
-    )
-    expect(tokenInModel).not.toHaveProperty('agent')
-    expect(tokenInModel.fields).toEqual({ mcp_mode: 'direct' })
-    expect(hexIdInModel).not.toHaveProperty('agent')
-    expect(hexIdInModel.fields).toEqual({ mcp_mode: 'direct' })
+    const embeddedToken = 'org/' + ['cfat', 'x'].join('_')
+    const embeddedHexId = `ft:gpt-4:${ACCOUNT_ID}:run`
+    const embeddedGlobalKey = `ft:gpt-4:${'0123456789abcdef0123456789abcdef01234'}:run`
+    const embeddedJwt = 'org/' + ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiIxIn0', 'sig'].join('.')
+    for (const badModel of [
+      ['cfat', 'example123'].join('_'),
+      ACCOUNT_ID,
+      embeddedToken,
+      embeddedHexId,
+      embeddedGlobalKey,
+      embeddedJwt
+    ]) {
+      const submission = feedbackSubmission(
+        { ...REPORT, message: 'secret leaked in model', model: badModel },
+        'direct',
+        '7f0c2b8e-2f43-4c1a-9a51-0d3f6c1e8b2a'
+      )
+      expect(submission).not.toHaveProperty('agent')
+      expect(submission.fields).toEqual({ mcp_mode: 'direct' })
+    }
   })
 })
 

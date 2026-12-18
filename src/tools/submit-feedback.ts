@@ -38,11 +38,11 @@ const OTHER_TYPE_LABEL = /^\S+(?:\s+\S+){0,2}$/
 
 const MODEL_ID_PATTERN = /^[A-Za-z0-9._:/-]*$/
 
-const CLOUDFLARE_TOKEN_PREFIX = /^(?:cfat|cfut|cfoat|cfort|cfwau|cfv1)_/i
-const FULL_HEX_ID = /^[0-9a-f]{32}$/i
 const BEARER_TOKEN_PATTERN = /\bBearer\s+([A-Za-z0-9._~+/=-]{4,})/gi
 const CLOUDFLARE_TOKEN_PATTERN = /\b(?:cfat|cfut|cfoat|cfort|cfwau|cfv1)_[A-Za-z0-9._-]+/gi
+const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g
 const EMAIL_PATTERN = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\b/g
+const GLOBAL_API_KEY_PATTERN = /(?<![0-9a-fA-F])[0-9a-fA-F]{37}(?![0-9a-fA-F])/g
 const HEX_ID_PATTERN = /(?<![0-9a-fA-F])[0-9a-fA-F]{32}(?![0-9a-fA-F])/g
 
 export function scrubFeedbackText(text: string): string {
@@ -51,7 +51,9 @@ export function scrubFeedbackText(text: string): string {
       /[0-9_./+=-]/.test(token) || token.length >= 16 ? 'Bearer <token>' : match
     )
     .replaceAll(CLOUDFLARE_TOKEN_PATTERN, '<token>')
+    .replaceAll(JWT_PATTERN, '<token>')
     .replaceAll(EMAIL_PATTERN, '<email>')
+    .replaceAll(GLOBAL_API_KEY_PATTERN, '<token>')
     .replaceAll(HEX_ID_PATTERN, '<id>')
 }
 
@@ -59,7 +61,7 @@ function validModelId(model: string | undefined): string | undefined {
   if (!model || !MODEL_ID_PATTERN.test(model)) {
     return undefined
   }
-  if (CLOUDFLARE_TOKEN_PREFIX.test(model) || FULL_HEX_ID.test(model)) {
+  if (scrubFeedbackText(model) !== model) {
     return undefined
   }
   return model
