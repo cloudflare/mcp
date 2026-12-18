@@ -823,24 +823,19 @@ async () => {
 const ACCOUNT_ID_PARAM_DESCRIPTION =
   'Cloudflare account ID to run against. Optional when the session is authorized for exactly one account, and for account-independent calls such as GET /accounts.'
 
-// Built once per isolate rather than for every request's server.
 /**
  * What `execute` answers when its code read `accountId` with none resolved:
  * the account question, whose answer reruns the code, or the failure saying
- * why it wasn't asked. `undefined` leaves the failure as it is, for a client
- * that can't be asked.
+ * why it wasn't asked. `undefined` leaves the failure as it is, when the user
+ * can't be asked: the client can't show a form, the session's account list
+ * isn't known, or there is nothing to choose between.
  */
 async function answerNeedsAccount(
   ctx: ServerContext,
   props: AuthProps,
-  choice: AccountChoice,
   execution: { replaySafe: boolean },
   failure: ReturnType<typeof formatError>
 ): Promise<ReturnType<typeof formatError> | InputRequiredResult | undefined> {
-  if (choice.kind === 'declined') {
-    failure.content[0].text += `\n\n${ACCOUNT_DECLINED_HINT}`
-    return failure
-  }
   const asked = await askForAccount(
     ctx,
     props,
@@ -856,6 +851,7 @@ async function answerNeedsAccount(
   return failure
 }
 
+// Built once per isolate rather than for every request's server.
 const ExecuteInputSchema = withCachedJsonSchema(
   z.object({
     code: z.string().describe('JavaScript async arrow function to execute'),
@@ -915,6 +911,14 @@ export function registerExecuteTool(
         const choice: AccountChoice = account_id
           ? { kind: 'unasked' }
           : accountChoice(ctx, props, 'execute')
+        // Asked only after code read `accountId`, so running it again would
+        // resend its earlier requests and fail at the same place.
+        if (choice.kind === 'declined') {
+          return formatError(
+            `${missingAccountMessage(props, ACCOUNT_DISCOVERY_GUIDANCE)}\n\n${ACCOUNT_DECLINED_HINT}`,
+            'needs_account'
+          )
+        }
 
         // Undefined accountId lets account-independent requests such as
         // GET /accounts run before the caller has selected an account; code
@@ -953,7 +957,7 @@ export function registerExecuteTool(
         const kind = executionErrorKind(execution, connection)
         const failure = formatError(execution.message, kind, execution.apiStatus)
         if (execution.needsAccount && !effectiveAccountId) {
-          const answered = await answerNeedsAccount(ctx, props, choice, execution, failure)
+          const answered = await answerNeedsAccount(ctx, props, execution, failure)
           if (answered) {
             return answered
           }

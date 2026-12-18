@@ -244,6 +244,23 @@ describe('execute: the rerun to ask for an account', () => {
     expect(api.reads).toEqual([FIRST, FIRST, SECOND])
   })
 
+  it('does not rerun the code when the user declines', async () => {
+    mockMultiAccountUser()
+    const api = mockApi('workers/scripts')
+    const code = `async () => {
+      await cloudflare.request({ method: "GET", path: "/accounts/${FIRST}/workers/scripts" })
+      return cloudflare.request({ method: "GET", path: \`/accounts/\${accountId}/workers/scripts\` })
+    }`
+
+    await call(code)
+    expect(api.reads).toEqual([FIRST])
+
+    const declined = await call(code, { inputResponses: { account: { action: 'decline' } } })
+    expect(declined.result?.isError).toBe(true)
+    expect(toolText(declined)).toContain('declined to choose an account')
+    expect(api.reads).toEqual([FIRST])
+  })
+
   it('does not rerun code that changed something before it read accountId', async () => {
     mockMultiAccountUser()
     const api = mockApi('workers/scripts')
