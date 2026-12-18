@@ -676,7 +676,7 @@ describe('workers_assets_upload_create', () => {
 
   const now = () => Math.floor(Date.now() / 1000)
 
-  it('lists upload_token, which is optional', async () => {
+  it('lists upload_token as optional in the schema, since the call is planned without it', async () => {
     const tools = await listForgeTools(ACCOUNT_TOKEN)
     const tool = tools.find((t) => t.name === 'workers_assets_upload_create')!
     const others = tools.filter(

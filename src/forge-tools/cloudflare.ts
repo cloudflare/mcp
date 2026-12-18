@@ -52,7 +52,11 @@ export function takesUploadToken({
   )
 }
 
-/** `tool` with the optional `upload_token` argument, which {@link takesUploadToken} calls send as the bearer. */
+/**
+ * `tool` with the `upload_token` argument, which {@link takesUploadToken} calls send as the bearer.
+ * It stays optional here: the call is planned against this schema without the token, and
+ * `callGeneratedTool` refuses a missing one with its own message.
+ */
 function withUploadToken(tool: Tool): Tool {
   return {
     ...tool,
