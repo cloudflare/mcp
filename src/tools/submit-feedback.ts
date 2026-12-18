@@ -36,7 +36,7 @@ export const MAX_AGENT_VERSION_LENGTH = 64
 
 const OTHER_TYPE_LABEL = /^\S+(?:\s+\S+){0,2}$/
 
-const MODEL_ID_PATTERN = /^[A-Za-z0-9._:/-]*$/
+const MODEL_ID_PATTERN = /^(?:@[A-Za-z0-9._:/-]+|[A-Za-z0-9._:/-]*)$/
 
 const BEARER_TOKEN_PATTERN = /\bBearer\s+([A-Za-z0-9._~+/=-]{4,})/gi
 const CLOUDFLARE_TOKEN_PATTERN = /\b(?:cfat|cfut|cfoat|cfort|cfwau|cfv1)_[A-Za-z0-9._-]+/gi
@@ -140,7 +140,10 @@ const InputSchema = withCachedJsonSchema(
       .string()
       .trim()
       .max(128)
-      .regex(MODEL_ID_PATTERN, 'Use a model ID containing only letters, digits, and . _ : / -')
+      .regex(
+        MODEL_ID_PATTERN,
+        'Use a model ID containing only an optional leading @, letters, digits, and . _ : / -'
+      )
       .optional()
       .describe(
         'Self-reported model ID handling the task when known, e.g. "claude-sonnet-4-6", "gpt-5.4".'

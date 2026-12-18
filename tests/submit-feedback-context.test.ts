@@ -264,7 +264,8 @@ describe('submit_feedback repro_steps, exact prompt intent, model and harness', 
       { ...REPORT, message: 'step too long', repro_steps: ['a'.repeat(501)] },
       { ...REPORT, message: 'model too long', model: 'm'.repeat(129) },
       { ...REPORT, message: 'model with spaces', model: 'claude sonnet 4.6' },
-      { ...REPORT, message: 'model with email', model: 'alice@example.com' }
+      { ...REPORT, message: 'model with email', model: 'alice@example.com' },
+      { ...REPORT, message: 'bare at-sign model', model: '@' }
     ]) {
       const result = await runSubmitFeedbackTool(args, 'direct', freshUser())
       expect(result).toMatchObject({ isError: true })
@@ -284,6 +285,20 @@ describe('submit_feedback repro_steps, exact prompt intent, model and harness', 
     expect(received).toHaveLength(1)
     expect(received[0].body.agent).toEqual({ model: 'anthropic/claude-sonnet-4-6:2026' })
     expect(received[0].body.fields).toEqual({ mcp_mode: 'direct', model_source: 'self_reported' })
+
+    const validWorkersAi = await runSubmitFeedbackTool(
+      {
+        ...REPORT,
+        message: 'valid Workers AI model id',
+        model: '@cf/meta/llama-3.1-8b-instruct'
+      },
+      'direct',
+      freshUser()
+    )
+    expect(validWorkersAi.isError).toBeUndefined()
+    expect(received).toHaveLength(2)
+    expect(received[1].body.agent).toEqual({ model: '@cf/meta/llama-3.1-8b-instruct' })
+    expect(received[1].body.fields).toEqual({ mcp_mode: 'direct', model_source: 'self_reported' })
 
     const embeddedToken = 'org/' + ['cfat', 'x'].join('_')
     const embeddedHexId = `ft:gpt-4:${ACCOUNT_ID}:run`
