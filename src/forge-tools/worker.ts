@@ -28,9 +28,10 @@ import { isolate } from '../lib/isolate'
 const tools = generatedTools.map(cloudflareTool)
 
 /**
- * `tools/list` as one JSON string, with and without output schemas. A tool is
- * sent as it is: `JSON.stringify` leaves out its operation, which only the
- * server sees.
+ * `tools/list` as one JSON string, with and without output schemas. Wire
+ * listings pass through `slimForgeTool` (and `JSON.stringify` leaves out the
+ * operation symbol), while `toolsByName` and `toolsByOperation` keep the
+ * original tools for `plan()` and `checkResponse()`.
  */
 const listing = isolate.lazy(() =>
   JSON.stringify(tools.map(({ outputSchema: _outputSchema, ...tool }) => slimForgeTool(tool)))

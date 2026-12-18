@@ -23,28 +23,33 @@ const toolsJson = isolate.derived((tools: ReadonlyArray<Tool>) =>
 )
 
 const MAX_CACHED_TOOLSET_LISTINGS = 64
+const MAX_CACHED_TOOLSET_BYTES = 8 * 1024 * 1024
 
-const toolsetListingCache = isolate.derived((tools: ReadonlyArray<Tool>) => {
-  const cache = new Map<string, Uint8Array>()
-  return (toolsets: ReadonlyArray<ToolsetId>): Uint8Array => {
-    const key = toolsetCacheKey(toolsets)
-    const cached = cache.get(key)
-    if (cached) {
-      return cached
-    }
-    if (cache.size >= MAX_CACHED_TOOLSET_LISTINGS) {
-      cache.clear()
-    }
-    const encoded = new TextEncoder().encode(
+const toolsetListings = isolate.map<string, Uint8Array>({
+  maxEntries: MAX_CACHED_TOOLSET_LISTINGS,
+  maxSize: MAX_CACHED_TOOLSET_BYTES,
+  sizeOf: (bytes) => bytes.byteLength
+})
+
+const toolsetListingId = isolate.derived((_tools: ReadonlyArray<Tool>) => {
+  toolsetListings.reset()
+  return crypto.randomUUID()
+})
+
+function encodedToolsetListing(
+  tools: ReadonlyArray<Tool>,
+  toolsets: ReadonlyArray<ToolsetId>
+): Uint8Array {
+  const key = `${toolsetListingId(tools)}:${toolsetCacheKey(toolsets)}`
+  return toolsetListings.getOrSet(key, () =>
+    new TextEncoder().encode(
       JSON.stringify([
         ...localDirectTools({ toolsets }),
         ...filterToolsForToolsets(tools, toolsets)
       ])
     )
-    cache.set(key, encoded)
-    return encoded
-  }
-})
+  )
+}
 
 /** A lone 2025-era `tools/list` request for the first page, or `undefined` for anything else. */
 async function plainToolListRequestId(request: Request): Promise<string | number | undefined> {
@@ -132,7 +137,7 @@ export async function cachedToolListResponse(
     return undefined
   }
   const listed = await listTools()
-  const tools = toolsets ? toolsetListingCache(listed)(toolsets) : toolsJson(listed)
+  const tools = toolsets ? encodedToolsetListing(listed, toolsets) : toolsJson(listed)
   const body = new Blob([
     '{"result":{"tools":',
     tools,
