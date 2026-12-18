@@ -174,14 +174,17 @@ type ToolArguments = Record<string, unknown>
 
 const UPLOAD_ARGUMENT = WORKERS_ASSET_UPLOAD_TOOL.argument
 
+const MISSING_UPLOAD_TOKEN =
+  'This endpoint requires an upload JWT, so nothing was sent. Get one from workers_assets_upload_createSession (`result.jwt`) for this Worker and pass it as upload_token.'
+
 const UNUSABLE_UPLOAD_TOKEN =
   'upload_token is not an unexpired upload JWT, so nothing was sent. Get a fresh one from workers_assets_upload_createSession (`result.jwt`).'
 
 /**
  * Call one generated tool: the forge tools service plans the request from
  * `args`, checked against the tool's input schema, and this Worker sends it
- * with the session's token. The direct tools call every generated tool this
- * way, and Code Mode the few an MCP App's view calls (`appTools`).
+ * with the session's token or the upload JWT. The direct tools call every
+ * generated tool this way, and Code Mode the few an MCP App's view calls (`appTools`).
  */
 export async function callGeneratedTool(
   name: string,
@@ -213,13 +216,16 @@ export async function callGeneratedTool(
       'invalid_arguments'
     )
   }
-  // Without an upload token the call is sent as any other, with the session's token.
+  // The planner validates the arguments without the JWT, so require it here.
   const uploadToken =
     takesToken && typeof given === 'string'
       ? usableUploadToken(given, props.accessToken)
       : undefined
-  if (takesToken && given !== undefined && !uploadToken) {
-    return notSentError(UNUSABLE_UPLOAD_TOKEN, 'policy_refused')
+  if (takesToken && !uploadToken) {
+    return notSentError(
+      given === undefined ? MISSING_UPLOAD_TOKEN : UNUSABLE_UPLOAD_TOKEN,
+      'policy_refused'
+    )
   }
   return callForgeTool(name, plan, props, formatResult, ctx, { ...options, uploadToken })
 }
@@ -419,20 +425,7 @@ async function callForgeTool(
   // The upload JWT was refused: reconnecting can't help, a fresh JWT can.
   if (uploadToken && (response.status === 401 || response.status === 403)) {
     return toolError(
-      `Cloudflare did not accept the upload_token (HTTP ${response.status}). It expires; get a fresh one from workers_assets_upload_createSession (\`result.jwt\`) for this Worker.`,
-      'refused_other',
-      response.status
-    )
-  }
-
-  // The asset upload refused the session token: it wants the upload JWT, which reconnecting won't give.
-  if (
-    !uploadToken &&
-    takesUploadToken(plan) &&
-    (response.status === 401 || response.status === 403)
-  ) {
-    return toolError(
-      `Cloudflare did not accept this connection's token for the asset upload (HTTP ${response.status}). This endpoint takes the upload JWT instead: get one from workers_assets_upload_createSession (\`result.jwt\`) for this Worker and pass it as upload_token.`,
+      `Cloudflare did not accept the upload_token (HTTP ${response.status}). It expires; get a fresh one from workers_assets_upload_createSession (\`result.jwt\`) for this Worker.\n\n${formatResult(result)}`,
       'refused_other',
       response.status
     )

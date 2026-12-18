@@ -6,6 +6,7 @@ const ASSET_UPLOAD_PATHS = new Set([
   '/pages/assets/upsert-hashes'
 ])
 
+// Keep WORKERS_ASSET_UPLOAD_PATH in sync with WORKERS_ASSET_UPLOAD_TOOL.template below.
 const WORKERS_ASSET_UPLOAD_PATH = /^\/accounts\/[0-9a-f]{32}\/workers\/assets\/upload$/
 
 const JWT_SEGMENT = /^[A-Za-z0-9_-]+$/
@@ -27,7 +28,7 @@ function decodeSegment(segment: string): string {
   return atob(base64 + '='.repeat((4 - (base64.length % 4)) % 4))
 }
 
-export function isUnexpiredJwt(token: string, nowSeconds: number): boolean {
+function isUnexpiredJwt(token: string, nowSeconds: number): boolean {
   const jwt = token.startsWith(WORKERS_UPLOAD_TOKEN_PREFIX)
     ? token.slice(WORKERS_UPLOAD_TOKEN_PREFIX.length)
     : token

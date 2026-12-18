@@ -707,6 +707,8 @@ describe('workers_assets_upload_create', () => {
   it.each([
     ['an expired token', () => uploadJwt(now() - 3600)],
     ['a value that is not a JWT', () => 'not-a-jwt'],
+    ['a number', () => 123],
+    ['null', () => null],
     ['the session token', () => ACCOUNT_TOKEN]
   ])('refuses %s without sending anything', async (_case, token) => {
     const seen = captureUploads()
@@ -740,12 +742,19 @@ describe('workers_assets_upload_create', () => {
     }
   })
 
-  it('sends the session token when there is no upload token, as before', async () => {
+  it('explains how to get a missing upload token without sending anything', async () => {
     const seen = captureUploads()
 
-    await callForgeTool(ACCOUNT_TOKEN, 'workers_assets_upload_create', upload)
+    const result = await callForgeTool(ACCOUNT_TOKEN, 'workers_assets_upload_create', upload)
 
-    expect(seen.auth).toEqual([`Bearer ${ACCOUNT_TOKEN}`])
+    expect(result.result?.isError).toBe(true)
+    expect(result.result?._meta?.['cloudflare.com/notSent']).toBe(true)
+    const text = toolText(result)
+    expect(text).toContain('upload_token')
+    expect(text).toContain('workers_assets_upload_createSession')
+    expect(text).toContain('result.jwt')
+    expect(text).not.toContain('Reconnect')
+    expect(seen.auth).toEqual([])
   })
 
   it.each([401, 403])(
@@ -765,30 +774,35 @@ describe('workers_assets_upload_create', () => {
       })
 
       expect(result.result?.isError).toBe(true)
-      expect(toolText(result)).toContain('workers_assets_upload_createSession')
-      expect(toolText(result)).not.toContain('Reconnect')
+      const text = toolText(result)
+      expect(text).toContain(`HTTP ${status}`)
+      expect(text).toContain('Authentication error')
+      expect(text).toContain('10000')
+      expect(text).toContain('get a fresh one')
+      expect(text).toContain('workers_assets_upload_createSession')
+      expect(text).not.toContain('Reconnect')
     }
   )
 
-  it.each([401, 403])(
-    'points a refused session token (%i) at upload_token, not a reconnect',
-    async (status) => {
-      server.use(
-        http.post(UPLOAD_URL, () =>
-          HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
-            status
-          })
-        )
-      )
+  // A 429 is the case maxRetries: 0 turns off; a 5xx is never retried.
+  it.each([429, 503])('does not retry an upload with upload_token after a %i', async (status) => {
+    let calls = 0
+    server.use(
+      http.post(UPLOAD_URL, () => {
+        calls++
+        return new HttpResponse(null, { status })
+      })
+    )
 
-      const result = await callForgeTool(ACCOUNT_TOKEN, 'workers_assets_upload_create', upload)
+    const result = await callForgeTool(ACCOUNT_TOKEN, 'workers_assets_upload_create', {
+      ...upload,
+      upload_token: uploadJwt(now() + 300)
+    })
 
-      expect(result.result?.isError).toBe(true)
-      expect(toolText(result)).toContain('upload_token')
-      expect(toolText(result)).toContain('workers_assets_upload_createSession')
-      expect(toolText(result)).not.toContain('Reconnect')
-    }
-  )
+    expect(calls).toBe(1)
+    expect(result.result?.isError).toBe(true)
+    expect(toolText(result)).toContain(`HTTP ${status}`)
+  })
 
   it('does not take upload_token on other tools', async () => {
     const result = await callForgeTool(ACCOUNT_TOKEN, 'd1_list', {
