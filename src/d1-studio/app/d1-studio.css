@@ -53,6 +53,8 @@
     var(--color-kumo-tint),
     color-mix(in oklch, var(--color-kumo-base) 30%, var(--color-kumo-tint))
   );
+  /* The focus ring's colour: see the focus rule below. */
+  --ring: var(--color-ring-primary, light-dark(#0169cc, #0285ff));
   --sql: 12px;
   --sql-lh: 18px;
   /* Stratus's --font-mono: Paper Mono, bundled above, then the system mono. */
@@ -106,10 +108,15 @@
     touch-action: manipulation;
   }
 }
+/* Focus: one ring in every App (D1 Studio, the Worker diagram, DNS records), 2 px of the host's ring colour (--ring).
+   Claude sends --color-ring-primary; the fallback is @openai/apps-sdk-ui's own --color-ring-primary (blue-500 /
+   blue-400), so in ChatGPT it is ChatGPT's ring. 2 px is Kumo's ring width. Controls (buttons, links, the grid, the
+   SQL cell) ring on :focus-visible only, so a click draws none; fields (the SQL editor, the row field, the console's
+   editor while editable) ring on any :focus. Rings sit inside the edge where a card or scroll box would clip them. */
 .dq :focus-visible,
 /* After a Tab (useKeyboardModality), focus moved by script (the pager, "2 values changed") rings too. */
 .dq [data-focus] {
-  outline: 2px solid var(--color-kumo-focus);
+  outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
 .dq-grow {
@@ -327,7 +334,7 @@ button.dq-glyph {
   padding-right: 4px;
 }
 .dq-editor:focus-within {
-  box-shadow: inset 0 0 0 1.5px var(--color-kumo-brand);
+  box-shadow: inset 0 0 0 2px var(--ring);
 }
 .dq-editor > * {
   grid-area: 1 / 1;
@@ -389,7 +396,7 @@ button.dq-glyph {
 .dq-sql-cell:focus-visible,
 .dq-sql-cell[data-focus] {
   outline: none !important;
-  box-shadow: inset 0 0 0 1.5px var(--color-kumo-brand);
+  box-shadow: inset 0 0 0 2px var(--ring);
 }
 /* Nothing in the corner at rest. Pointer over or keyboard focus shows the failed card's Edit face as a hint of
    what a click does (the whole tray is the target, so the hint takes no pointer). Only rendered where the last line
@@ -476,9 +483,9 @@ button.dq-glyph {
 }
 .dq-cue:focus-visible,
 .dq-cue[data-focus] {
-  /* An inset 1.5 px brand ring inside the pill, so 2 px of tray stay clear of the hairline. */
+  /* The ring inside the pill, in place of its hairline. */
   outline: none !important;
-  box-shadow: inset 0 0 0 1.5px var(--color-kumo-brand) !important;
+  box-shadow: inset 0 0 0 2px var(--ring) !important;
 }
 /* One success ink for one event: the pill's ✓ Ran and the band's ✓ Ran here. */
 .dq-cue[data-on] svg {
@@ -803,7 +810,7 @@ button.dq-glyph {
   pointer-events: none;
 }
 .dq-gridwrap:has(> .dq-grid:is(:focus-visible, [data-focus]))::before {
-  box-shadow: inset 0 0 0 2px var(--color-kumo-focus);
+  box-shadow: inset 0 0 0 2px var(--ring);
 }
 .dq-grid {
   max-height: 420px;
@@ -1060,33 +1067,40 @@ button.dq-glyph {
   }
 }
 
-/* ── The second layer (Kumo LayerCard): only while the query is open. The card's surface becomes the recessed layer;
-   everything the card holds sits on a raised primary layer above it; the editor's bar, Run right-aligned where the
-   sibling has Create alert, sits on the recessed layer. ── */
-.dq {
-  transition: background-color 220ms var(--ease);
-}
+/* ── Kumo's LayerCard, as the Worker diagram's and DNS records' cards: with a band, the card's surface is the band's
+   recessed layer, and everything above the band sits on a primary layer flush with the frame's top and sides. Its top
+   corners follow the frame's (12 px less its 1 px ring), its bottom ones are Kumo's 8 px over the band, and it draws
+   only the line that parts it from the band, in the frame's colour, so the card has one ring weight all round. It
+   clips, so the table's gutter and cells follow its corners. ── */
 .dq-receipt {
   background: var(--bg);
-  transition:
-    box-shadow 220ms var(--ease),
-    border-radius 220ms var(--ease);
 }
-.dq-receipt[data-layered] {
-  border-radius: 12px;
-  background: var(--bg);
-  box-shadow: 0 0 0 1px var(--color-kumo-hairline);
+.dq:has(> .dq-band) {
+  background: var(--tray);
+}
+.dq:has(> .dq-band) > .dq-receipt {
+  position: relative;
+  overflow: clip;
+  border-radius: 11px 11px var(--border-radius-md, 8px) var(--border-radius-md, 8px);
+}
+.dq:has(> .dq-band) > .dq-receipt::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  box-shadow: inset 0 -1px 0 var(--color-kumo-line);
+  pointer-events: none;
+}
+.dq:has(> .dq-band) > .dq-band {
+  border-top: 0;
+  background: transparent;
 }
 .dq-ranhere {
   margin-right: 6px;
   padding-left: 6px;
   font-size: 12px;
   color: var(--text-color-kumo-subtle);
-}
-
-/* ── The bottom of an open card: a recessed band under the rows too. ── */
-.dq-receipt[data-layered] {
-  overflow: clip;
 }
 
 /* One receipt phrase on the left. */
@@ -1283,7 +1297,7 @@ button.dq-diff {
   box-shadow: inset 2px 0 0 var(--color-kumo-warning);
 }
 .dq-grid td[data-changed][data-tip] {
-  outline: 2px solid var(--color-kumo-focus, #2563eb);
+  outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
 /* Rows read is the one stat that gives way at 352 when the receipt has more to say; the note never does. */
@@ -1376,14 +1390,14 @@ button.dq-diff {
     cursor: text;
   }
 }
-.a17-rowfield:focus,
-.a17-rowfield[data-typing] {
+/* A field being typed in rings (the focus rule above), as the editor (.dq-editor) and DNS records' search. Under
+   .dq, so it outranks the full screen footer's resting hairline (.cx-foot .a17-rowfield), which hid the ring there. */
+.dq .a17-rowfield:focus,
+.dq .a17-rowfield[data-typing] {
   outline: none;
   color: var(--text-color-kumo-default);
   background: var(--color-kumo-base);
-  box-shadow:
-    inset 0 0 0 1px var(--color-kumo-line),
-    0 0 0 2px var(--color-kumo-focus);
+  box-shadow: inset 0 0 0 2px var(--ring);
 }
 /* 'band': rows read gives the pager its room (the ⓘ tip carries the number). */
 .dq-statsc[data-paged] .dq-rd {
@@ -1466,8 +1480,9 @@ button.dq-diff {
 .cp-act:hover {
   background: color-mix(in oklch, var(--color-kumo-base) 26%, transparent);
 }
+/* The toast is portalled outside .dq, so the ring's colour is spelled out. */
 .cp-act:focus-visible {
-  outline: 2px solid var(--color-kumo-focus, #4c8dff);
+  outline: 2px solid var(--color-ring-primary, light-dark(#0169cc, #0285ff));
   outline-offset: 1px;
 }
 .cp-spin {
@@ -1735,11 +1750,6 @@ button.dq-diff {
   font-weight: 500;
   color: var(--text-color-kumo-subtle);
 }
-.cx-labeln {
-  font-variant-numeric: tabular-nums;
-  font-weight: 400;
-  color: var(--text-color-kumo-inactive);
-}
 .cx-mini {
   width: 22px !important;
   height: 22px !important;
@@ -1980,11 +1990,11 @@ button.dq-diff {
   outline: none;
 }
 .cx-ed:has(.cx-edinput:focus-visible) {
-  outline: 2px solid var(--color-kumo-focus);
+  outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
 .cx-ed:has(.cx-edinput:not([readonly]):focus) {
-  outline: 2px solid var(--color-kumo-brand);
+  outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
 .cx-l {
@@ -2402,7 +2412,7 @@ button.dq-diff {
   }
 }
 .c18-link:focus-visible {
-  outline: 2px solid var(--color-kumo-focus);
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 .c18-erracts {

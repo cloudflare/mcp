@@ -555,32 +555,38 @@ describe('ANS synchronous delivery bridge', () => {
   })
 
   it.each([
-    ['policy_id without alert_type', { policy_id: 'policy-1' }],
-    ['alert_type without policy_id', { alert_type: alert.alert_type }],
     ['an event_id', { event_id: 'evt-1' }],
     ['an account_id', { account_id: accountId }],
-    ['another severity', { severity: 'CRITICAL' }]
-  ])('rejects a check-shaped body with %s as an invalid alert', async (_case, extra) => {
+    ['data', { data: { source: 'ans-destination-test' } }],
+    ['another severity', { severity: 'CRITICAL' }],
+    ['no severity', { severity: undefined }]
+  ])('still acknowledges a check message with %s', async (_case, extra) => {
     const deps = dependencies()
     const result = await forwardAnsWebhook(
       request({ ...destinationCheck, ...extra }),
       subscription.id,
       deps
     )
-    expect(result).toEqual({ outcome: 'invalid_payload' })
-    expect(callbackStatus(result)).toBe(400)
+    expect(result).toEqual({ outcome: 'destination_check' })
+    expect(callbackStatus(result)).toBe(204)
     expect(deps.webhookFetch).not.toHaveBeenCalled()
   })
 
-  it('rejects an alert missing policy_id or alert_type', async () => {
+  it.each([
+    ['a check-shaped body with a policy_id', { ...destinationCheck, policy_id: 'policy-1' }],
+    [
+      'a check-shaped body with an alert_type',
+      { ...destinationCheck, alert_type: alert.alert_type }
+    ],
+    ['an alert missing policy_id', { ...alert, policy_id: undefined }],
+    ['an alert missing alert_type', { ...alert, alert_type: undefined }],
+    ['an array', [destinationCheck]],
+    ['null', null]
+  ])('rejects %s as an invalid alert', async (_case, body) => {
     const deps = dependencies()
-    const { policy_id: _policy, ...withoutPolicy } = alert
-    const { alert_type: _type, ...withoutType } = alert
-    for (const invalid of [withoutPolicy, withoutType]) {
-      const result = await forwardAnsWebhook(request(invalid), subscription.id, deps)
-      expect(result).toEqual({ outcome: 'invalid_payload' })
-      expect(callbackStatus(result)).toBe(400)
-    }
+    const result = await forwardAnsWebhook(request(body), subscription.id, deps)
+    expect(result).toEqual({ outcome: 'invalid_payload' })
+    expect(callbackStatus(result)).toBe(400)
     expect(deps.webhookFetch).not.toHaveBeenCalled()
   })
 

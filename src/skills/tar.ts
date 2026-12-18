@@ -36,26 +36,28 @@ function readOctal(block: Uint8Array, offset: number, length: number): number {
   return text === '' ? 0 : Number.parseInt(text, 8)
 }
 
-/** Parse pax `"<length> <key>=<value>\n"` records. */
+/** Parse pax `"<length> <key>=<value>\n"` records (lengths are in UTF-8 bytes). */
 function readPaxRecords(bytes: Uint8Array): Map<string, string> {
   const records = new Map<string, string>()
-  const text = decoder.decode(bytes)
   let position = 0
-  while (position < text.length) {
-    const space = text.indexOf(' ', position)
+  while (position < bytes.byteLength) {
+    const space = bytes.indexOf(0x20, position)
     if (space === -1) {
       break
     }
-    const length = Number(text.slice(position, space))
-    if (!Number.isInteger(length) || length <= 0) {
+    const lengthText = decoder.decode(bytes.subarray(position, space))
+    const length = /^\d+$/.test(lengthText) ? Number(lengthText) : Number.NaN
+    const end = position + length
+    if (!Number.isInteger(length) || end <= space + 1 || end > bytes.byteLength) {
       break
     }
-    const record = text.slice(space + 1, position + length - 1)
+    const contentEnd = bytes[end - 1] === 0x0a ? end - 1 : end
+    const record = decoder.decode(bytes.subarray(space + 1, contentEnd))
     const equals = record.indexOf('=')
     if (equals !== -1) {
       records.set(record.slice(0, equals), record.slice(equals + 1))
     }
-    position += length
+    position = end
   }
   return records
 }

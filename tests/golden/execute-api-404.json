@@ -1,0 +1,43 @@
+{
+  "tool": "execute",
+  "arguments": {
+    "code": "async () => (await cloudflare.request({ method: \"GET\", path: \"/accounts/023e105f4ecef8ad9ca31a8372d0c353/workers/scripts/missing\" })).result"
+  },
+  "http": [
+    {
+      "method": "GET",
+      "url": "https://api.cloudflare.com/client/v4/accounts/023e105f4ecef8ad9ca31a8372d0c353/workers/scripts/missing",
+      "status": 404,
+      "body": {
+        "success": false,
+        "errors": [
+          {
+            "code": 10007,
+            "message": "This Worker does not exist on your account."
+          }
+        ],
+        "messages": [],
+        "result": null
+      }
+    }
+  ],
+  "expected": {
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "Error: Cloudflare API error: GET /accounts/023e105f4ecef8ad9ca31a8372d0c353/workers/scripts/missing returned HTTP 404.\n\n{\n  \"success\": false,\n  \"errors\": [\n    {\n      \"code\": 10007,\n      \"message\": \"This Worker does not exist on your account.\"\n    }\n  ],\n  \"messages\": [],\n  \"result\": null\n}"
+        }
+      ],
+      "isError": true,
+      "resultType": "complete"
+    },
+    "requests": [
+      {
+        "method": "GET",
+        "url": "https://api.cloudflare.com/client/v4/accounts/023e105f4ecef8ad9ca31a8372d0c353/workers/scripts/missing",
+        "handled": true
+      }
+    ]
+  }
+}
