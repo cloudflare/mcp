@@ -36,6 +36,7 @@ import {
   elapsed,
   revealSpan,
   inlineSpanPage,
+  rowKeyTarget,
   spanBar,
   timelineBounds,
   timelineClock,
@@ -127,6 +128,7 @@ function Waterfall({
   const nextSpans = useRef<HTMLButtonElement>(null)
   const notOpened = useRef<HTMLParagraphElement>(null)
   const searchField = useRef<HTMLInputElement>(null)
+  const view = useRef<HTMLElement>(null)
   const recordControl = useRecordControl<WorkersTraceControl>()
   const fullscreen = document.documentElement.dataset.display === 'fullscreen'
   const { spans, limitations } = trace
@@ -145,6 +147,13 @@ function Waterfall({
     }
   }
   useEffect(hideCursor, [width, fullscreen, zoomId, search, folded, spans])
+  // A key pressed anywhere in the frame brings the rings back: after a click on plain text, focus is on <body>,
+  // outside the view, and the next Tab starts there.
+  useEffect(() => {
+    const keyboard = () => view.current?.removeAttribute('data-pointer')
+    document.addEventListener('keydown', keyboard, true)
+    return () => document.removeEventListener('keydown', keyboard, true)
+  }, [])
   // Entering fullscreen from the card's View full trace removes the button that had focus. Hand focus to the
   // inspector heading, but only when this frame has focus: the host's own expand button leaves focus in the
   // host, and the App mustn't take it (as the Worker diagram does).
@@ -174,13 +183,17 @@ function Waterfall({
       row?.scrollIntoView({ block: 'nearest' })
     })
   }
-  /** Focus the inspector's heading, once it has drawn the span, and keep that span's row in view. */
+  /**
+   * Focus the inspector's heading, once it has drawn the span. Where the inspector sits above the rows, it is
+   * scrolled into view; beside them, the span's row is.
+   */
   function focusInspector(id?: string) {
     requestAnimationFrame(() => {
-      document
-        .querySelector<HTMLElement>('aside [data-insp-heading]')
-        ?.focus({ preventScroll: true })
-      if (id) {
+      const heading = document.querySelector<HTMLElement>('aside [data-insp-heading]')
+      heading?.focus({ preventScroll: true })
+      if (matchMedia(INSPECTOR_COVERS_ROWS).matches) {
+        heading?.closest('aside')?.scrollIntoView({ block: 'nearest' })
+      } else if (id) {
         rowButton(id)?.scrollIntoView({ block: 'nearest' })
       }
     })
@@ -272,36 +285,21 @@ function Waterfall({
   }
   const parents = new Set(spans.map((span) => span.parentId))
   /** The rows are one Tab stop: the arrow keys move between them, open and fold branches, and go up to the parent. */
-  function onRowKey(event: KeyboardEvent, index: number, span: Span) {
-    const to = new Map([
-      ['ArrowDown', index + 1],
-      ['ArrowUp', index - 1],
-      ['Home', 0],
-      ['End', shown.length - 1]
-    ]).get(event.key)
-    const branch = !query && parents.has(span.id)
-    if (to !== undefined) {
-      event.preventDefault()
-      if (to < 0) {
-        searchField.current?.focus()
-      } else if (shown[to]) {
-        focusRow(shown[to].id)
-      }
-    } else if (event.key === 'ArrowRight' && branch && folded.has(span.id)) {
-      event.preventDefault()
-      toggleFold(span.id)
-    } else if (event.key === 'ArrowLeft' && branch && !folded.has(span.id)) {
-      event.preventDefault()
-      toggleFold(span.id)
-    } else if (
-      event.key === 'ArrowLeft' &&
-      span.parentId &&
-      shown.some((s) => s.id === span.parentId)
-    ) {
-      event.preventDefault()
-      focusRow(span.parentId)
+  function onRowKey(event: KeyboardEvent, index: number) {
+    const target = rowKeyTarget(shown, index, event.key, { folded, parents, query })
+    if (!target) {
+      return
+    }
+    event.preventDefault()
+    if (target.kind === 'search') {
+      searchField.current?.focus()
+    } else if (target.kind === 'row') {
+      focusRow(target.id)
+    } else if (target.kind === 'fold') {
+      toggleFold(target.id)
     }
   }
+
   const errors = spans.filter((span) => span.status === 'error').length
   const spanLabel = fullscreen
     ? `${spans.length} ${spans.length === 1 ? 'span' : 'spans'}`
@@ -323,12 +321,12 @@ function Waterfall({
 
   return (
     <section
+      ref={view}
       className="waterfall"
       aria-label="Trace waterfall"
       // Whether the last press was the pointer's: Claude desktop can carry keyboard modality into a click, so
       // :focus-visible would ring a clicked row (see the CSS).
       onPointerDownCapture={(e) => e.currentTarget.toggleAttribute('data-pointer', true)}
-      onKeyDownCapture={(e) => e.currentTarget.removeAttribute('data-pointer')}
     >
       <div className="trace-layer">
         <header className="summary">
@@ -504,7 +502,7 @@ function Waterfall({
                         aria-pressed={span.id === active?.id}
                         aria-expanded={!query && parents.has(span.id) ? !closed : undefined}
                         aria-label={`${span.name}, ${elapsed(span.durationMs)}, ${span.status}`}
-                        onKeyDown={(e) => onRowKey(e, index, span)}
+                        onKeyDown={(e) => onRowKey(e, index)}
                         onClick={(e) => {
                           recordControl('inspect')
                           select(span.id)

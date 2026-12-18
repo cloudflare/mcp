@@ -12,6 +12,7 @@ import {
   timelineClock,
   timelineTicks,
   inlineSpanPage,
+  rowKeyTarget,
   visibleSpans
 } from '../src/workers-trace/app/timeline'
 
@@ -210,5 +211,62 @@ describe('Workers trace waterfall', () => {
     const folded = new Set(['a'])
     expect(visibleSpans(spans, folded, 'post')).toEqual([spans[2]])
     expect(visibleSpans(spans, folded, '').map((span) => span.id)).toEqual(['r', 'a', 'c'])
+  })
+
+  describe('row keys', () => {
+    const tree: Parameters<typeof rowKeyTarget>[0] = [
+      root,
+      { ...spans[1], parentId: 'r' },
+      { ...spans[2], parentId: 'a' },
+      { ...spans[3], parentId: 'r' }
+    ]
+    const parents = new Set(tree.map((span) => span.parentId))
+    const key = (
+      shown: typeof tree,
+      id: string,
+      name: string,
+      folded = new Set<string>(),
+      query = ''
+    ) =>
+      rowKeyTarget(
+        shown,
+        shown.findIndex((span) => span.id === id),
+        name,
+        { folded, parents, query }
+      )
+
+    it('moves between rows with the arrows, Home and End, and stays on the last row', () => {
+      expect(key(tree, 'a', 'ArrowDown')).toEqual({ kind: 'row', id: 'b' })
+      expect(key(tree, 'a', 'ArrowUp')).toEqual({ kind: 'row', id: 'r' })
+      expect(key(tree, 'b', 'Home')).toEqual({ kind: 'row', id: 'r' })
+      expect(key(tree, 'a', 'End')).toEqual({ kind: 'row', id: 'c' })
+      expect(key(tree, 'c', 'ArrowDown')).toEqual({ kind: 'none' })
+    })
+
+    it('goes up into the search from the first row', () => {
+      expect(key(tree, 'r', 'ArrowUp')).toEqual({ kind: 'search' })
+    })
+
+    it('folds an open branch on ArrowLeft and opens a folded one on ArrowRight', () => {
+      expect(key(tree, 'a', 'ArrowLeft')).toEqual({ kind: 'fold', id: 'a' })
+      const shown = visibleSpans(tree, new Set(['a']), '')
+      expect(key(shown, 'a', 'ArrowRight', new Set(['a']))).toEqual({ kind: 'fold', id: 'a' })
+      expect(key(tree, 'a', 'ArrowRight')).toBeUndefined()
+    })
+
+    it('goes to the parent on ArrowLeft from a leaf or a folded branch', () => {
+      expect(key(tree, 'b', 'ArrowLeft')).toEqual({ kind: 'row', id: 'a' })
+      const shown = visibleSpans(tree, new Set(['a']), '')
+      expect(key(shown, 'a', 'ArrowLeft', new Set(['a']))).toEqual({ kind: 'row', id: 'r' })
+      expect(key(tree, 'r', 'ArrowLeft', new Set(['r']))).toBeUndefined()
+    })
+
+    it('folds nothing while a search shows a flat list, and leaves other keys alone', () => {
+      const found = visibleSpans(tree, new Set(), 'fetch')
+      expect(key(found, 'a', 'ArrowLeft', new Set(), 'fetch')).toBeUndefined()
+      expect(key(found, 'a', 'ArrowRight', new Set(['a']), 'fetch')).toBeUndefined()
+      expect(key(tree, 'a', 'Enter')).toBeUndefined()
+      expect(key(tree, 'a', 'x')).toBeUndefined()
+    })
   })
 })

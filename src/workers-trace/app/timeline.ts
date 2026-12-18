@@ -153,3 +153,51 @@ export function visibleSpans(
     return true
   })
 }
+
+/**
+ * What a key does on the focused row (the rows are one Tab stop): move to another row, up into the search, or
+ * fold the row's branch. `none` is a key the rows own that has nowhere to go (ArrowDown on the last row);
+ * `undefined` is a key they leave alone. `parents` holds every span with children, folded or not. A search shows
+ * a flat list, so nothing folds then.
+ */
+export type RowKeyTarget =
+  | { kind: 'row'; id: string }
+  | { kind: 'search' }
+  | { kind: 'fold'; id: string }
+  | { kind: 'none' }
+
+export function rowKeyTarget(
+  shown: ReadonlyArray<Span>,
+  index: number,
+  key: string,
+  {
+    folded,
+    parents,
+    query
+  }: { folded: ReadonlySet<string>; parents: ReadonlySet<string | undefined>; query: string }
+): RowKeyTarget | undefined {
+  const span = shown[index]
+  const to = new Map([
+    ['ArrowDown', index + 1],
+    ['ArrowUp', index - 1],
+    ['Home', 0],
+    ['End', shown.length - 1]
+  ]).get(key)
+  if (to !== undefined) {
+    if (to < 0) {
+      return { kind: 'search' }
+    }
+    return shown[to] ? { kind: 'row', id: shown[to].id } : { kind: 'none' }
+  }
+  const branch = !query && parents.has(span.id)
+  if (key === 'ArrowRight' && branch && folded.has(span.id)) {
+    return { kind: 'fold', id: span.id }
+  }
+  if (key === 'ArrowLeft' && branch && !folded.has(span.id)) {
+    return { kind: 'fold', id: span.id }
+  }
+  if (key === 'ArrowLeft' && span.parentId && shown.some((s) => s.id === span.parentId)) {
+    return { kind: 'row', id: span.parentId }
+  }
+  return undefined
+}
