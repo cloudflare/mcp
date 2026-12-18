@@ -21,6 +21,7 @@ export const WWW_AUTHENTICATE_META_KEY = 'mcp/www_authenticate'
  */
 export class ScopeChallenge {
   readonly #auth: OAuthResourceAuth | undefined
+  readonly #missingScopes = new Set<string>()
   #response: Response | undefined
 
   /**
@@ -52,6 +53,9 @@ export class ScopeChallenge {
     }
     const held = this.#auth.scope.filter((granted) => granted !== 'offline_access')
     const missing = [scope, ...more]
+    for (const s of missing) {
+      this.#missingScopes.add(s)
+    }
     const response = insufficientScope(
       this.#auth,
       [...BASELINE_SCOPES, ...held, ...missing],
@@ -64,5 +68,10 @@ export class ScopeChallenge {
   /** The `403 insufficient_scope` response, once a tool call has required a scope. */
   get response(): Response | undefined {
     return this.#response
+  }
+
+  /** The missing scopes recorded by {@link require}, in order of first mention. */
+  get missingScopes(): ReadonlyArray<string> {
+    return [...this.#missingScopes]
   }
 }
