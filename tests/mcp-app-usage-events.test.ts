@@ -70,6 +70,7 @@ function turnOn(extra: Record<string, string> = {}) {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks()
   const vars = env as unknown as Record<string, unknown>
   delete vars.SPARROW_SOURCE_KEY
   delete vars.APP_EVENTS_SAMPLE_RATE
@@ -568,6 +569,45 @@ describe('handleUsageEvents', () => {
         }
       }
     ])
+  })
+
+  it('records each event that passes in Analytics Engine, anonymously, weighted by the sample rate', async () => {
+    turnOn({ APP_EVENTS_SAMPLE_RATE: '0.25' })
+    server.use(http.post(SPARROW_BATCH, () => new HttpResponse(null, { status: 200 })))
+    const writes = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    const control = { ...EVENT, action: 'control', control: 'inspect' } as const
+    const response = await handle(
+      post({ view: VIEW, events: [EVENT, control, { ...EVENT, app: 'nope' }] })
+    )
+    expect(response.status).toBe(204)
+    const points = writes.mock.calls.map(([point]) => point)
+    expect(points).toHaveLength(2)
+    expect(points[1]).toEqual({
+      indexes: ['mcp_app_event'],
+      blobs: [
+        'cloudflare-api',
+        expect.any(String),
+        null,
+        'workers_diagram',
+        'control',
+        'inspect',
+        null,
+        'claude',
+        'inline',
+        'dark',
+        '600-899',
+        'en',
+        VIEW
+      ],
+      doubles: [4]
+    })
+    expect(points[0]?.blobs?.[5]).toBeNull()
+  })
+
+  it('records nothing in Analytics Engine when usage events are off', async () => {
+    const writes = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    await handle(post({ view: VIEW, events: [EVENT] }))
+    expect(writes).not.toHaveBeenCalled()
   })
 
   it('reads a body without Content-Length, up to the cap', async () => {

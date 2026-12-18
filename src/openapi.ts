@@ -3,6 +3,8 @@
  */
 export interface OperationInfo {
   summary?: string
+  /** Present only when the API marks the operation deprecated. */
+  deprecated?: true
   /** API token permissions the operation accepts; any one is enough. OAuth scopes share these names. */
   'x-api-token-group'?: Array<string>
   description?: string
@@ -29,6 +31,7 @@ export interface OperationInfo {
 export const SPEC_TYPES = `
 interface OperationInfo {
   summary?: string;
+  deprecated?: true; // the API has retired or is retiring this operation; look for its replacement
   "x-api-token-group"?: string[]; // API token permissions the endpoint accepts (any one); OAuth scopes have the same names
   description?: string;
   tags?: string[];

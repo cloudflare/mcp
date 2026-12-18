@@ -108,6 +108,7 @@ export function resolveRefs(
 interface OperationObject {
   summary?: string
   description?: string
+  deprecated?: unknown
   tags?: Array<string>
   parameters?: unknown
   requestBody?: unknown
@@ -160,6 +161,7 @@ export function processSpec(spec: Record<string, unknown>): {
           }
           paths[path][method] = {
             summary: op.summary,
+            deprecated: op.deprecated === true ? true : undefined,
             'x-api-token-group': permissionLabels(op['x-api-token-group']),
             description: op.description,
             tags,
