@@ -156,6 +156,8 @@ const UNVERIFIED_CLIENT_ID_NOTICE =
 const CHECK_REDIRECT_NOTICE = 'Check the redirect destination below before continuing.'
 const CHOOSE_ACCESS_NOTICE =
   'This client asked for access that can change your account, so nothing is selected for you. Choose the access to grant.'
+const CHOOSE_REMEMBERED_WRITE_NOTICE =
+  'Your last choice can change your account, so nothing is selected for you. Choose the access to grant.'
 
 function unverifiedClientNotice(showsClientId: boolean): string {
   const sentences = showsClientId
@@ -323,6 +325,7 @@ const ADVANCED_SCOPES_HTML = `<details class="advanced" id="advancedScopes">
       <summary>Advanced</summary>
       <div class="advanced-body">
         <label for="scopesBox" class="field-label">Edit base scopes</label>
+        <p class="field-hint">Enter one scope ID per line (for example <code>billing:read</code>).</p>
         <textarea id="scopesBox" class="field-input" rows="6" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
         <div class="scopes-report" id="scopesReport" aria-live="polite"></div>
       </div>
@@ -336,6 +339,8 @@ const ADVANCED_SCOPES_CSS = `
     .advanced[open] > summary { border-bottom: 1px solid var(--kumo-hairline); }
     .advanced-body { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem; }
     .field-label { color: var(--kumo-text-subtle); font-size: 13px; font-weight: 500; }
+    .field-hint { color: var(--kumo-text-subtle); font-size: 12px; }
+    .field-hint code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; }
     .advanced.edited .field-label { color: var(--kumo-text-default); }
     .field-input {
       width: 100%;
@@ -352,6 +357,7 @@ const ADVANCED_SCOPES_CSS = `
     .field-input:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
     .scopes-report { display: flex; flex-direction: column; gap: 0.375rem; font-size: 12px; }
     .scopes-report:empty { display: none; }
+    .scopes-report-summary { color: var(--kumo-text-subtle); font-size: 12px; }
     .badge-warning { background: var(--kumo-warning-tint); color: var(--kumo-text-warning); }
     .badge code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; opacity: 0.75; }
     .radio-cards.overridden .radio-card { opacity: 0.45; }
@@ -386,14 +392,24 @@ const ADVANCED_SCOPES_SCRIPT = String.raw`
         return '<li class="badge badge-warning" title="Not a scope this server supports">' + escapeHtml(scope) + ' <code>unknown</code></li>';
       }
 
-      // The edited scopes by name (or, for a long list, only the ones we don't know).
+      // Readable permission names for the active scopes, showing unknown scopes first.
       function renderScopesReport(scopes) {
-        let html = '';
-        if (scopesEdited) {
-          const extra = withoutRequired(scopes);
-          const listed = extra.length <= MAX_BADGES ? extra : extra.filter(s => !KNOWN.has(s));
-          if (listed.length) html += '<ul class="scope-badges">' + listed.map(badge).join('') + '</ul>';
+        const extra = withoutRequired(scopes);
+        if (extra.length === 0) {
+          scopesReportEl.innerHTML = activeTemplate === null && !scopesEdited
+            ? ''
+            : '<p class="scopes-report-summary">Sign-in permissions only (no extra permissions).</p>';
+          return;
         }
+        const unknown = extra.filter(s => !KNOWN.has(s));
+        const known = extra.filter(s => KNOWN.has(s));
+        const shownKnown = known.slice(0, Math.max(0, MAX_BADGES - unknown.length));
+        const hiddenCount = known.length - shownKnown.length;
+        const summary = extra.length === 1 ? '1 permission selected' : extra.length + ' permissions selected';
+        let html = '<p class="scopes-report-summary">' + summary + '</p>';
+        html += '<ul class="scope-badges">' + unknown.concat(shownKnown).map(badge).join('');
+        if (hiddenCount > 0) html += '<li class="scope-badges-more">and ' + hiddenCount + ' more</li>';
+        html += '</ul>';
         scopesReportEl.innerHTML = html;
       }
 
@@ -415,6 +431,18 @@ const REQUESTED_TEMPLATE = '__requested__'
 /** Most requested scope names listed before the rest are summarised as a count. */
 const MAX_LISTED_SCOPES = 12
 
+/** First-party cookie remembering the browser's last approved built-in template. */
+export const CONSENT_TEMPLATE_COOKIE = 'cf_mcp_consent_template'
+const CONSENT_TEMPLATE_MAX_AGE_SECONDS = 365 * 24 * 60 * 60
+
+/** Plain one-sentence descriptions shown under each built-in template label. */
+// oxlint-disable-next-line quality/no-known-value-widening -- Looked up by template keys from scopeTemplates.
+const TEMPLATE_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  minimal: 'Sign in only, with apps requesting permissions as needed.',
+  'read-only': 'View Cloudflare resources without making changes.',
+  'full-access': 'View and change Cloudflare resources, excluding billing.'
+}
+
 /**
  * Find the template whose scopes, plus the required scopes, are exactly
  * `scopes`. The consent page preselects it; otherwise it offers the client's
@@ -433,6 +461,47 @@ function matchingTemplate(
     }
   }
   return undefined
+}
+
+/** Read a valid remembered template key from the browser's first-party cookie, if present. */
+export function readRememberedTemplate(
+  request: Request,
+  templates: Readonly<Record<string, ScopeTemplate>>
+): string | undefined {
+  const header = request.headers.get('Cookie')
+  if (!header) {
+    return undefined
+  }
+  for (const part of header.split(';')) {
+    const separator = part.indexOf('=')
+    if (separator === -1) {
+      continue
+    }
+    if (part.slice(0, separator).trim() !== CONSENT_TEMPLATE_COOKIE) {
+      continue
+    }
+    const value = part.slice(separator + 1).trim()
+    return Object.hasOwn(templates, value) ? value : undefined
+  }
+  return undefined
+}
+
+/**
+ * Build a `Set-Cookie` header remembering the user's chosen built-in template,
+ * or `undefined` when the approved scopes are a custom list.
+ */
+export function rememberedTemplateCookie(
+  request: Request,
+  templates: Readonly<Record<string, ScopeTemplate>>,
+  selectedScopes: ReadonlyArray<string>,
+  requiredScopes: ReadonlyArray<string>
+): string | undefined {
+  const matched = matchingTemplate(templates, selectedScopes, requiredScopes)
+  if (!matched) {
+    return undefined
+  }
+  const isHttps = URL.canParse(request.url) && new URL(request.url).protocol === 'https:'
+  return `${CONSENT_TEMPLATE_COOKIE}=${matched}; Path=/authorize; Max-Age=${CONSENT_TEMPLATE_MAX_AGE_SECONDS}; HttpOnly; SameSite=Lax${isHttps ? '; Secure' : ''}`
 }
 
 /**
@@ -474,15 +543,39 @@ export function renderApprovalDialog(request: Request, options: ApprovalDialogOp
     Object.fromEntries(Object.entries(scopeTemplates).map(([k, v]) => [k, v.name]))
   )
 
-  const initialTemplate =
+  const templateDescriptionsJson = JSON.stringify(
+    Object.fromEntries(
+      Object.entries(scopeTemplates)
+        .filter(([k]) => Object.hasOwn(TEMPLATE_DESCRIPTIONS, k))
+        .map(([k]) => [k, TEMPLATE_DESCRIPTIONS[k]])
+    )
+  )
+
+  const requestedTemplate =
     matchingTemplate(scopeTemplates, initialScopes, requiredScopes) ?? REQUESTED_TEMPLATE
   const preselectable = preselectableScopes ? new Set(preselectableScopes) : undefined
-  const preselect =
-    !preselectable ||
-    initialScopes.every((scope) => requiredSet.has(scope) || preselectable.has(scope))
+  const isPreselectable = (scopes: ReadonlyArray<string>): boolean =>
+    !preselectable || scopes.every((scope) => requiredSet.has(scope) || preselectable.has(scope))
+  const clientRequestPreselectable = isPreselectable(initialScopes)
+  // Only apply the browser's remembered choice when the client did not ask for specific scopes
+  // beyond the required baseline. The remembered choice is held to the same READ_SCOPES ceiling so
+  // an unverified client can never trigger a one-click write grant via a previous browser choice.
+  const onlyRequiredRequested = initialScopes.every((scope) => requiredSet.has(scope))
+  const rememberedTemplate =
+    clientRequestPreselectable && onlyRequiredRequested
+      ? readRememberedTemplate(request, scopeTemplates)
+      : undefined
+  const initialTemplate = rememberedTemplate ?? requestedTemplate
+  const effectiveScopes = rememberedTemplate
+    ? scopeTemplates[rememberedTemplate].scopes
+    : initialScopes
+  const preselect = clientRequestPreselectable && isPreselectable(effectiveScopes)
+  const chooseAccessNotice = !clientRequestPreselectable
+    ? CHOOSE_ACCESS_NOTICE
+    : CHOOSE_REMEMBERED_WRITE_NOTICE
   const chooseAccessHtml = preselect
     ? ''
-    : `<p class="choose-access" id="chooseAccess">${CHOOSE_ACCESS_NOTICE}</p>`
+    : `<p class="choose-access" id="chooseAccess">${chooseAccessNotice}</p>`
   // List what the client asked for beyond the identity scopes every template
   // includes. A client that asked only for those sees them listed instead.
   const extraScopes = initialScopes.filter((scope) => !requiredSet.has(scope))
@@ -601,7 +694,7 @@ export function renderApprovalDialog(request: Request, options: ApprovalDialogOp
     .radio-card {
       position: relative;
       display: flex;
-      align-items: center;
+      align-items: stretch;
       border: 1px solid var(--kumo-hairline);
       border-radius: 8px;
       background: var(--kumo-base);
@@ -611,13 +704,15 @@ export function renderApprovalDialog(request: Request, options: ApprovalDialogOp
     .radio-card-main {
       display: flex;
       flex: 1;
-      align-items: center;
+      align-items: flex-start;
       gap: 0.75rem;
       min-width: 0;
       padding: 0.625rem 0.75rem;
       cursor: pointer;
     }
-    .radio-card-label { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+    .radio-card-text { display: flex; flex: 1; flex-direction: column; gap: 0.25rem; min-width: 0; }
+    .radio-card-label { font-weight: 500; overflow-wrap: anywhere; }
+    .radio-card-desc { color: var(--kumo-text-subtle); font-size: 12px; line-height: 1.4; }
     /* Sits on the card's top-right corner so the radio stays where it is on every card */
     .radio-card-remove {
       position: absolute;
@@ -751,7 +846,7 @@ ${ADVANCED_SCOPES_CSS}
           ${ADVANCED_SCOPES_HTML}
           <div class="banner-info" id="templateHelp">
             <span class="banner-icon" aria-hidden="true"><svg viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm-4,48a12,12,0,1,1-12,12A12,12,0,0,1,124,72Zm12,112a16,16,0,0,1-16-16V128a8,8,0,0,1,0-16,16,16,0,0,1,16,16v40a8,8,0,0,1,0,16Z"/></svg></span>
-            <p class="banner-text">You can narrow scopes further, later in the authorization flow. Clients that support stepup auth can request more scopes when calling tools.</p>
+            <p class="banner-text">You can narrow scopes further, later in the authorization flow. Clients that support stepup auth can request more scopes when calling tools. Full access excludes billing permissions; add them in Advanced or approve them when requested.</p>
           </div>
         </div>
 
@@ -774,6 +869,7 @@ ${ADVANCED_SCOPES_CSS}
     (function() {
       const TEMPLATES = ${templateDataJson};
       const TEMPLATE_NAMES = ${templateNamesJson};
+      const TEMPLATE_DESCRIPTIONS = ${templateDescriptionsJson};
       const INITIAL_SCOPES = ${JSON.stringify(initialScopes)};
       const REQUIRED = new Set(${JSON.stringify(Array.from(requiredSet))});
       // The scopes the client asked for. They are the most the user can grant;
@@ -831,18 +927,31 @@ ${ADVANCED_SCOPES_CSS}
       }
 
       function renderTemplates() {
-        const entries = Object.entries(TEMPLATE_NAMES).map(([key, name]) => ({ key, name, saved: false }));
+        const entries = Object.entries(TEMPLATE_NAMES).map(([key, name]) => ({
+          key,
+          name,
+          description: TEMPLATE_DESCRIPTIONS[key] || '',
+          saved: false
+        }));
         for (const t of loadSavedTemplates()) {
-          entries.push({ key: SAVED_PREFIX + t.name, name: t.name, saved: true });
+          entries.push({ key: SAVED_PREFIX + t.name, name: t.name, description: '', saved: true });
         }
         if (INITIAL_TEMPLATE === REQUESTED) {
-          entries.push({ key: REQUESTED, name: 'Requested scopes', saved: false });
+          entries.push({
+            key: REQUESTED,
+            name: 'Requested scopes',
+            description: 'Only the permissions this app asked for.',
+            saved: false
+          });
         }
 
         templatesEl.innerHTML = entries.map(e => \`
           <div class="radio-card">
             <label class="radio-card-main">
-              <span class="radio-card-label">\${escapeHtml(e.name)}</span>
+              <span class="radio-card-text">
+                <span class="radio-card-label">\${escapeHtml(e.name)}</span>
+                \${e.description ? '<span class="radio-card-desc">' + escapeHtml(e.description) + '</span>' : ''}
+              </span>
               <input type="radio" class="radio-input" name="template" value="\${escapeHtml(e.key)}">
             </label>
             \${e.saved ? '<button type="button" class="radio-card-remove" data-name="' + escapeHtml(e.name) + '" aria-label="Remove saved template ' + escapeHtml(e.name) + '">' + REMOVE_ICON + '</button>' : ''}

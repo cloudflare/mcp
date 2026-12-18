@@ -1250,4 +1250,76 @@ describe('GET /oauth/callback', () => {
     )
     expect(validRes.status).toBe(302)
   })
+
+  it('remembers an approved built-in template in a cookie and does not set it on cancel', async () => {
+    const clientId = await registerClient()
+    const getUrl = authorizeUrl({
+      response_type: 'code',
+      client_id: clientId,
+      redirect_uri: REDIRECT_URI,
+      scope: 'user:read account:read'
+    })
+
+    // 1. Cancel does not set the remembered-choice cookie.
+    const firstGet = await exports.default.fetch(new Request(getUrl))
+    const firstHtml = await firstGet.text()
+    const firstHandle = firstHtml.match(/name="handle" value="([^"]+)"/)![1]
+    const firstCookie = firstGet.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0])
+      .join('; ')
+    const denied = await exports.default.fetch(
+      new Request(`${MCP_ORIGIN}/authorize`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Cookie: firstCookie
+        },
+        body: new URLSearchParams({ handle: firstHandle, decision: 'deny' }).toString(),
+        redirect: 'manual'
+      })
+    )
+    expect(denied.status).toBe(302)
+    expect(
+      denied.headers.getSetCookie().some((c) => c.startsWith('cf_mcp_consent_template='))
+    ).toBe(false)
+
+    // 2. Approving Read only sets the cookie, and the next baseline GET /authorize preselects it.
+    const secondGet = await exports.default.fetch(new Request(getUrl))
+    const secondHtml = await secondGet.text()
+    const secondHandle = secondHtml.match(/name="handle" value="([^"]+)"/)![1]
+    const secondCookie = secondGet.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0])
+      .join('; ')
+    const approved = await exports.default.fetch(
+      new Request(`${MCP_ORIGIN}/authorize`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Cookie: secondCookie
+        },
+        body: new URLSearchParams([
+          ['handle', secondHandle],
+          ['decision', 'approve'],
+          ...SCOPE_TEMPLATES['read-only'].scopes.map((s) => ['scopes', s])
+        ]).toString(),
+        redirect: 'manual'
+      })
+    )
+    expect(approved.status).toBe(302)
+    const remembered = approved.headers
+      .getSetCookie()
+      .find((c) => c.startsWith('cf_mcp_consent_template='))
+    expect(remembered).toContain('cf_mcp_consent_template=read-only')
+    expect(remembered).toContain('HttpOnly')
+    expect(remembered).toContain('Path=/authorize')
+
+    const reconnect = await exports.default.fetch(
+      new Request(getUrl, { headers: { Cookie: remembered!.split(';')[0] } })
+    )
+    const reconnectHtml = await reconnect.text()
+    expect(reconnectHtml).toContain('const INITIAL_TEMPLATE = "read-only";')
+    expect(reconnectHtml).toContain('const PRESELECT = true;')
+  })
 })

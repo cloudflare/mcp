@@ -80,6 +80,8 @@ interface ConsentPage {
   radio: (value: string) => FakeElement
   continueButton: FakeElement
   scopesBox: FakeElement
+  scopesReport: FakeElement
+  templatesEl: FakeElement
   requestedScopes: FakeElement | undefined
   removeButtons: () => FakeElement[]
   /** The scopes the form would post. */
@@ -88,26 +90,32 @@ interface ConsentPage {
 
 async function openConsentPage(
   initialScopes: readonly string[],
-  savedTemplates: Array<{ name: string; scopes: string[] }> = []
+  savedTemplates: Array<{ name: string; scopes: string[] }> = [],
+  cookie?: string
 ): Promise<ConsentPage> {
-  const response = renderApprovalDialog(new Request('https://mcp.cloudflare.com/authorize'), {
-    consent: {
-      clientId: 'opaque-client-id',
-      clientName: 'Test client',
-      redirectUri: 'https://callback.example/oauth/callback',
-      redirectHost: 'callback.example',
-      redirectIsLoopback: false,
-      scope: []
-    },
-    server: { name: 'Cloudflare API MCP' },
-    handle: 'test-consent-handle',
-    headers: new Headers(),
-    scopeTemplates: SCOPE_TEMPLATES,
-    scopeDefinitions: SCOPE_DEFINITIONS,
-    requiredScopes: REQUIRED_SCOPES,
-    initialScopes,
-    preselectableScopes: READ_SCOPES
-  })
+  const response = renderApprovalDialog(
+    new Request('https://mcp.cloudflare.com/authorize', {
+      ...(cookie && { headers: { Cookie: cookie } })
+    }),
+    {
+      consent: {
+        clientId: 'opaque-client-id',
+        clientName: 'Test client',
+        redirectUri: 'https://callback.example/oauth/callback',
+        redirectHost: 'callback.example',
+        redirectIsLoopback: false,
+        scope: []
+      },
+      server: { name: 'Cloudflare API MCP' },
+      handle: 'test-consent-handle',
+      headers: new Headers(),
+      scopeTemplates: SCOPE_TEMPLATES,
+      scopeDefinitions: SCOPE_DEFINITIONS,
+      requiredScopes: REQUIRED_SCOPES,
+      initialScopes,
+      preselectableScopes: READ_SCOPES
+    }
+  )
   const html = await response.text()
   // The page has one inline script, which the server writes itself.
   const start = html.indexOf('<script>')
@@ -149,6 +157,8 @@ async function openConsentPage(
     },
     continueButton: elements.get('continueBtn')!,
     scopesBox: elements.get('scopesBox')!,
+    scopesReport: elements.get('scopesReport')!,
+    templatesEl: templates,
     requestedScopes: elements.get('requestedScopes'),
     removeButtons: () => templates.querySelectorAll('.radio-card-remove'),
     submittedScopes: () => elements.get('hiddenScopes')!.children.map((input) => input.value)
@@ -207,5 +217,51 @@ describe('consent page script', () => {
     expect(page.radios().filter((radio) => radio.checked)).toEqual([])
     expect(page.scopesBox.value).toBe('')
     expect(page.continueButton.disabled).toBe(true)
+  })
+
+  it('renders template descriptions and readable scope names in Advanced before editing', async () => {
+    const page = await openConsentPage(SCOPE_TEMPLATES['read-only'].scopes)
+
+    expect(page.templatesEl.innerHTML).toContain(
+      'Sign in only, with apps requesting permissions as needed.'
+    )
+    expect(page.templatesEl.innerHTML).toContain(
+      'View Cloudflare resources without making changes.'
+    )
+    expect(page.templatesEl.innerHTML).toContain(
+      'View and change Cloudflare resources, excluding billing.'
+    )
+    // Readable scope names appear in Advanced even before editing the textarea.
+    expect(page.scopesReport.innerHTML).toContain('permissions selected')
+    expect(page.scopesReport.innerHTML).toContain('class="badge"')
+    expect(page.scopesReport.innerHTML).toContain('more</li>')
+  })
+
+  it('preselects Read only from the browser cookie on Minimal reconnect, but never Full access or write requests', async () => {
+    const rememberedRead = await openConsentPage(
+      REQUIRED_SCOPES,
+      [],
+      'cf_mcp_consent_template=read-only'
+    )
+    expect(rememberedRead.radio('read-only').checked).toBe(true)
+    expect(rememberedRead.continueButton.disabled).toBe(false)
+
+    // A remembered Full access cookie must not preselect write scopes for any client.
+    const rememberedWrite = await openConsentPage(
+      REQUIRED_SCOPES,
+      [],
+      'cf_mcp_consent_template=full-access'
+    )
+    expect(rememberedWrite.radios().filter((radio) => radio.checked)).toEqual([])
+    expect(rememberedWrite.continueButton.disabled).toBe(true)
+
+    // Client-requested write scopes stay unselected even with a remembered cookie.
+    const writeReq = await openConsentPage(
+      ['zone.write', ...REQUIRED_SCOPES],
+      [],
+      'cf_mcp_consent_template=read-only'
+    )
+    expect(writeReq.radios().filter((radio) => radio.checked)).toEqual([])
+    expect(writeReq.continueButton.disabled).toBe(true)
   })
 })
