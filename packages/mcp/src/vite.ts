@@ -59,6 +59,10 @@ function stripOpenApiQuery(source: string): string | undefined {
   if (queryIndex === -1) {
     return undefined
   }
+  const firstHashIndex = source.indexOf('#')
+  if (firstHashIndex !== -1 && firstHashIndex < queryIndex) {
+    return undefined
+  }
   const hashIndex = source.indexOf('#', queryIndex)
   const base = source.slice(0, queryIndex)
   const query =

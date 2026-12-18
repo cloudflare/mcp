@@ -23,6 +23,9 @@ interface BuiltModule {
   readonly jsonApi?: OpenApiSourceFactory
   readonly plain?: unknown
   readonly reexported?: OpenApiSourceFactory
+  readonly withExtraQuery?: OpenApiSourceFactory
+  readonly plainOpenApi?: unknown
+  readonly plainOtherSource?: unknown
   readonly big?: OpenApiSourceFactory
   readonly small?: OpenApiSourceFactory
   readonly loadDynamic?: () => Promise<{ readonly default?: OpenApiSourceFactory }>
@@ -133,9 +136,12 @@ describe('mcp Vite plugin (vite build)', () => {
         "import acme from './acme.yaml?source=openapi'",
         "import jsonApi from './spec.json?source=openapi'",
         "import plain from './plain.json'",
+        "import plainOpenApi from './plain.json?raw&openapi'",
+        "import plainOtherSource from './plain.json?raw&source=other'",
+        "import withExtraQuery from './spec.json?foo=1&source=openapi'",
         "export { default as reexported } from './spec.json?source=openapi'",
         "export const loadDynamic = () => import('./spec.json?source=openapi')",
-        'export { acme, jsonApi, plain }'
+        'export { acme, jsonApi, plain, plainOpenApi, plainOtherSource, withExtraQuery }'
       ].join('\n')
     })
 
@@ -155,7 +161,10 @@ describe('mcp Vite plugin (vite build)', () => {
     expect(code).not.toContain('UNUSED_SCHEMA_MARKER')
 
     expect(mod.plain).toEqual({ hello: 'world' })
+    expect(mod.plainOpenApi).toBe(JSON.stringify({ hello: 'world' }))
+    expect(mod.plainOtherSource).toBe(JSON.stringify({ hello: 'world' }))
     expect(typeof mod.jsonApi).toBe('function')
+    expect(typeof mod.withExtraQuery).toBe('function')
     expect(typeof mod.reexported).toBe('function')
 
     const dynamicMod = await mod.loadDynamic?.()
@@ -240,14 +249,16 @@ describe('mcp Vite plugin (vite build)', () => {
     })
 
     const { code, exports: mod } = await buildEntry(root, 'entry.ts', {
-      openapi: { filter: (_op, endpoint) => endpoint.path !== '/keep' }
+      openapi: {
+        filter: (_op, endpoint) => endpoint.path !== '/keep' && endpoint.path !== '/items/0'
+      }
     })
 
     expect(code).toContain('JSON.parse(')
-    // SharedPayload appears once in the bundle despite being referenced by 40 operations.
+    // SharedPayload appears once in the bundle despite being referenced by 39 operations.
     expect(code.split('UNIQUE_DEDUP_MARKER')).toHaveLength(2)
     expect(mod.small?.({ baseUrl: BASE_URL }).tools.map((t) => t.name)).toEqual(['items.2Fdrop'])
-    expect(mod.big?.({ baseUrl: BASE_URL }).tools).toHaveLength(40)
+    expect(mod.big?.({ baseUrl: BASE_URL }).tools).toHaveLength(39)
   })
 
   it('surfaces build-time OpenAPI validation errors during vite build', async () => {
@@ -409,6 +420,9 @@ describe('mcp Vite plugin (vite build)', () => {
         "import yamlApi from './spec.yaml?source=openapi'",
         "import jsonApi from './spec.json?source=openapi'",
         "import rawJson from './spec.json'",
+        '// @ts-expect-error Old ?openapi suffix is not declared by client.d.ts',
+        "import _oldSuffix from './spec.yaml?openapi'",
+        'void _oldSuffix',
         '',
         '// @ts-expect-error Node globals must not exist when referencing client.d.ts',
         'export const noNode = process.env',
