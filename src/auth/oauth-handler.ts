@@ -25,6 +25,7 @@ import {
 } from './workers-oauth-utils'
 import { getCloudflareOAuthUser } from './cloudflare-identity'
 import { withRefreshAdmission } from './refresh-admission-gate'
+import { resolveGrantMetrics } from './step-up-recovery'
 import { MetricsTracker, AuthUser } from '../metrics'
 import { SERVER_INFO } from '../constants'
 
@@ -407,12 +408,14 @@ export function createAuthHandlers() {
 
       const identity = await getCloudflareOAuthUser(access_token)
 
+      const approvedScopes = grantedScopes(oauthReqInfo.scope, upstreamScope)
+
       // Complete authorization
       const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
         request: oauthReqInfo,
         userId: identity.user.id,
         metadata: { label: identity.user.email },
-        scope: grantedScopes(oauthReqInfo.scope, upstreamScope),
+        scope: approvedScopes,
         props: {
           type: 'user_token',
           user: identity.user,
@@ -424,7 +427,15 @@ export function createAuthHandlers() {
         } satisfies AuthProps
       })
 
-      metrics.logEvent(new AuthUser({ userId: identity.user.id }))
+      const grant = await resolveGrantMetrics({
+        kv: env.OAUTH_KV,
+        userId: identity.user.id,
+        clientId: oauthReqInfo.clientId,
+        redirectUri: oauthReqInfo.redirectUri,
+        grantedScopes: approvedScopes,
+        lookupClient: (clientId) => env.OAUTH_PROVIDER.lookupClient(clientId)
+      })
+      metrics.logEvent(new AuthUser({ userId: identity.user.id, grant }))
 
       headers.set('Location', redirectTo)
       return new Response(null, { status: 302, headers })
