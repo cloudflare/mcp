@@ -1,6 +1,6 @@
 import type { CallToolResult, ContentBlock } from '@modelcontextprotocol/server'
 import { encodeBase64 } from './bytes.js'
-import { isObject } from './document.js'
+import { isObject } from './json.js'
 import { charsetOf, essenceOf, isJson, isText } from './media-type.js'
 
 /** Decoded HTTP response body: empty, parsed JSON, text, binary bytes, or a decode failure. */

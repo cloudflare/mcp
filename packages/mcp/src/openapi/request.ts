@@ -1,17 +1,17 @@
 import { decodeBase64 } from './bytes.js'
-import { isObject } from './document.js'
-import type { Endpoint, JsonObject } from './document.js'
-import { isJson, matchesMediaTypeRange, parseMediaTypeList } from './media-type.js'
-import { DEFAULT_SERIALIZATIONS } from './compile.js'
+import { DEFAULT_SERIALIZATIONS, isObject } from './json.js'
 import type {
   BodyPlan,
+  Endpoint,
   FileFieldPlan,
   FormEncoding,
+  JsonObject,
+  ParameterLocation,
   RequestPlan,
   Serialization,
   SerializationOptions
-} from './compile.js'
-import type { ParameterLocation } from './operations.js'
+} from './json.js'
+import { isJson, matchesMediaTypeRange, parseMediaTypeList } from './media-type.js'
 
 /** Thrown when a tool call's arguments cannot be serialized into a valid HTTP request. */
 export class RequestBuildError extends Error {
