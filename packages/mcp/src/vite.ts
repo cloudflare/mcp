@@ -31,18 +31,17 @@ export type { OpenApiCompileSerializationOptions, OpenApiPluginOptions }
 
 export interface McpViteOptions {
   /**
-   * Build-time OpenAPI compilation options for imports using the `?openapi`
-   * query suffix (for example, `import acme from './openapi.yaml?openapi'`).
-   * Pass a static options object, or a function receiving the resolved file
-   * path to configure options per document.
+   * Build-time OpenAPI compilation options for imports using the
+   * `?source=openapi` query suffix (for example,
+   * `import acme from './openapi.yaml?source=openapi'`).
    */
-  readonly openapi?: OpenApiPluginOptions | ((filePath: string) => OpenApiPluginOptions | undefined)
+  readonly openapi?: OpenApiPluginOptions
 }
 
 const VIRTUAL_PREFIX = '\0cloudflare-mcp:openapi:'
 const VIRTUAL_SUFFIX = '.js'
 const RUNTIME_PACKAGE_SPECIFIER = '@cloudflare/mcp/internal/openapi-runtime'
-const QUERY_PARAM = 'openapi'
+const QUERY_PARAM = 'source=openapi'
 
 function toVirtualId(filePath: string): string {
   return `${VIRTUAL_PREFIX}${filePath}${VIRTUAL_SUFFIX}`
@@ -58,6 +57,10 @@ function fromVirtualId(id: string): string | undefined {
 function stripOpenApiQuery(source: string): string | undefined {
   const queryIndex = source.indexOf('?')
   if (queryIndex === -1) {
+    return undefined
+  }
+  const firstHashIndex = source.indexOf('#')
+  if (firstHashIndex !== -1 && firstHashIndex < queryIndex) {
     return undefined
   }
   const hashIndex = source.indexOf('#', queryIndex)
@@ -90,8 +93,8 @@ function runtimeModulePath(): string {
 /**
  * Vite plugin for `@cloudflare/mcp`.
  *
- * Pre-compiles OpenAPI 3.x and Swagger 2.0 files imported with `?openapi`
- * (for example, `import acme from './openapi.yaml?openapi'`) at build and dev
+ * Pre-compiles OpenAPI 3.x and Swagger 2.0 files imported with `?source=openapi`
+ * (for example, `import acme from './openapi.yaml?source=openapi'`) at build and dev
  * time into an {@link OpenApiSourceFactory} backed by a minimal runtime —
  * keeping `@scalar/openapi-parser` and the OpenAPI compiler out of the Worker
  * bundle and eliminating cold-start compilation work.
@@ -165,9 +168,7 @@ export function mcp(options: McpViteOptions = {}): Plugin {
         }
         this.addWatchFile(filePath)
         const raw = await readFile(filePath, 'utf8')
-        const compileOptions =
-          typeof options.openapi === 'function' ? options.openapi(filePath) : options.openapi
-        const compiled = precompileOpenApi(raw, compileOptions)
+        const compiled = precompileOpenApi(raw, options.openapi)
         const json = JSON.stringify(compiled)
         const code = [
           `import { createCompiledOpenApi } from ${JSON.stringify(RUNTIME_PACKAGE_SPECIFIER)}`,

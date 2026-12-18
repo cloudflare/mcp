@@ -56,7 +56,7 @@ export interface OpenApiRuntimeOptions {
   readonly serialization?: OpenApiRuntimeSerializationOptions
 }
 
-/** Factory exported by a `?openapi` import when using the `@cloudflare/mcp/vite` plugin. */
+/** Factory exported by a `?source=openapi` import when using the `@cloudflare/mcp/vite` plugin. */
 export type OpenApiSourceFactory = (options: OpenApiRuntimeOptions) => OpenApiSource
 
 /**
