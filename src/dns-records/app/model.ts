@@ -325,6 +325,19 @@ export function shownNodes(nodes: ReadonlyArray<MapNode>, cap: number) {
   }
 }
 
+/** A value longer than this wraps in a names column beside mail and the other records (12.5em, in the CSS). */
+const COLUMN_VALUE_CHARS = 32
+
+/**
+ * Whether the zone card's names (each shown name's records) may be a column
+ * beside mail and the other records: at most one value is longer than
+ * {@link COLUMN_VALUE_CHARS}, so one long target (an ELB CNAME) wraps there.
+ * With more, the values keep the card's width and the sections stack.
+ */
+export const namesFitColumn = (rows: ReadonlyArray<ReadonlyArray<DnsRecord>>) =>
+  rows.filter((records) => records.map(valueText).join(' · ').length > COLUMN_VALUE_CHARS).length <=
+  1
+
 /** A branch in words: how many names, how many proxied, and the first and last (`node-0004 … 0199`). */
 export function branchSummary(branch: MapBranch) {
   const short = branch.names
