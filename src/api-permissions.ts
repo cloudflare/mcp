@@ -212,6 +212,28 @@ export type Authorization =
 
 const SAFE_METHODS = new Set(['GET', 'HEAD'])
 
+/**
+ * POST endpoints that only read: queries that take their filters in a body.
+ * They accept read scopes, so a refused request to one asks for a read scope,
+ * as a GET would, and not for write access it doesn't need. Matched on the
+ * request path.
+ *
+ * - Workers Observability's telemetry queries (`query`, `keys`, `values`) and
+ *   live tail, which accept Workers Observability Read.
+ */
+const READ_ONLY_QUERIES: ReadonlyArray<RegExp> = [
+  /^\/accounts\/[^/]+\/workers\/observability\/telemetry\/(?:query|keys|values|live-tail(?:\/heartbeat)?)\/?$/
+]
+
+/** Whether a request only reads: a GET or HEAD, or a POST to one of {@link READ_ONLY_QUERIES}. */
+function onlyReads(method: string, path: string): boolean {
+  const upper = method.toUpperCase()
+  return (
+    SAFE_METHODS.has(upper) ||
+    (upper === 'POST' && READ_ONLY_QUERIES.some((endpoint) => endpoint.test(path)))
+  )
+}
+
 function words(text: string): Set<string> {
   return new Set(
     text
@@ -248,17 +270,17 @@ function acceptedScopes(path: string, permissions: ReadonlyArray<string>): Array
 }
 
 /**
- * The one scope to ask for: read scopes for GET/HEAD and write scopes
- * otherwise, then the scope whose name shares the most words with the path.
+ * The one scope to ask for: read scopes for a request that only reads (see
+ * {@link onlyReads}) and write scopes otherwise, then the scope whose name
+ * shares the most words with the path.
  * Any of them satisfies the endpoint, so this only decides what the user is
  * asked to grant. A tie names none.
  */
 function scopeToAskFor(
-  method: string,
+  reads: boolean,
   path: string,
   options: ReadonlyArray<string>
 ): string | undefined {
-  const reads = SAFE_METHODS.has(method.toUpperCase())
   // Catalog scopes end in `.read`; the internal ones in `:read`.
   const preferred = options.filter((scope) => /[.:]read$/.test(scope) === reads)
   const pool = preferred.length > 0 ? preferred : [...options]
@@ -323,7 +345,7 @@ export function authorize(
   }
   const preferred = askFor && acceptedScopes(path, askFor).filter((s) => options.includes(s))
   const pool = preferred && preferred.length > 0 ? preferred : options
-  return { kind: 'missing', options, scope: scopeToAskFor(method, template, pool) }
+  return { kind: 'missing', options, scope: scopeToAskFor(onlyReads(method, path), template, pool) }
 }
 
 /** Whether Cloudflare refused the request. It answers a missing scope with 401 or 403, inconsistently. */

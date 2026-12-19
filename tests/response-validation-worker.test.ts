@@ -124,7 +124,10 @@ describe('direct-tool response schema checks', () => {
       'zeroTrust_access_applications_list',
       '200',
       'type',
-      '#/components/schemas/access_response_collection-8/allOf/1/properties/result/type',
+      // The schema's name ends in a counter that can change with the spec.
+      expect.stringMatching(
+        /^#\/components\/schemas\/access_response_collection-\d+\/allOf\/1\/properties\/result\/type$/
+      ),
       '/result'
     ])
   })

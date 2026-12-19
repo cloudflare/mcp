@@ -119,6 +119,37 @@ describe('authorize', () => {
     })
   })
 
+  it('names the read scope for a POST that only reads', () => {
+    // What the spec lists for Workers Observability's telemetry queries.
+    const telemetry = [
+      'Observability Write',
+      'Observability Read',
+      'Workers Metadata Read-Only',
+      'Workers Observability Write',
+      'Workers Observability Read'
+    ]
+    for (const endpoint of ['query', 'keys', 'values', 'live-tail', 'live-tail/heartbeat']) {
+      expect(
+        authorize(
+          BASELINE,
+          {
+            method: 'POST',
+            path: `/accounts/a1/workers/observability/telemetry/${endpoint}`,
+            template: `/accounts/{account_id}/workers/observability/telemetry/${endpoint}`
+          },
+          telemetry
+        )
+      ).toMatchObject({ kind: 'missing', scope: 'workers-observability.read' })
+    }
+    expect(
+      authorize(
+        BASELINE,
+        { method: 'POST', path: '/accounts/a1/workers/observability/destinations' },
+        ['Workers Observability Write', 'Workers Observability Read']
+      )
+    ).toMatchObject({ kind: 'missing', scope: 'workers-observability.write' })
+  })
+
   it('picks the account or zone variant of a permission from the path', () => {
     const access = ['Access: Apps and Policies Read']
     expect(

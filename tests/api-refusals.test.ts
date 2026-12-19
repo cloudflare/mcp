@@ -466,9 +466,10 @@ describe('a refused Spend Policies request asks for a billing scope', () => {
     const text = body.result?.content?.[0]?.text ?? ''
 
     expect(text).toContain(`GET ${POLICIES} returned HTTP 403.`)
-    expect(text).toContain(
-      'needs one of these permissions: Billing Read (`billing:read`), Billing Write (`billing:write`)'
-    )
+    // In the order the spec lists them, which can change with the spec.
+    expect(text).toMatch(/needs one of these permissions: Billing (Read|Write) \(/)
+    expect(text).toContain('Billing Read (`billing:read`)')
+    expect(text).toContain('Billing Write (`billing:write`)')
   })
 })
 
