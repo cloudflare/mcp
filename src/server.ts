@@ -145,7 +145,7 @@ export function createServer(
   // Track tool_call metrics for every Code-Mode tool registered below. The
   // metrics wrapper also mirrors tool.title into annotations.title.
   attachMetrics(server, props, requestClient)
-  registerDocsTool(server)
+  registerDocsTool(server, props, requestClient)
   registerSearchTool(server, truncateToolResult)
   registerExecuteTool(server, props, truncateToolResult, connection, scopeChallenge, requestClient)
   registerWhoamiTool(server, props)
