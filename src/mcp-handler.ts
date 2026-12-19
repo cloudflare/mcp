@@ -26,6 +26,7 @@ import { cachedToolListResponse } from './tools/tool-list-response'
 import { getForgeToolList } from './isolate-cache'
 import { protocolVersionHeader, userAgentProduct } from './metrics'
 import { declaresMcpApps, mcpAppsLogLine } from './mcp-apps/capability'
+import { MAX_REQUEST_BODY_SIZE } from './constants'
 
 export const MCP_ROUTE = '/mcp'
 
@@ -72,33 +73,109 @@ function challengeDeliveryOverride(url: string): ClientBehavior['scopeChallenge'
 const MCP_APPS_LOG_SAMPLE_RATE = 0.01
 
 /**
- * A POST's JSON-RPC body, read from a clone so the request stays readable, or
- * `undefined` when it isn't JSON or is too large; the SDK answers those.
+ * The most of an over-limit body read and thrown away before answering `413`,
+ * in bytes. Answering before the client has sent its body makes HTTP/2 clients
+ * such as Rust's hyper report a reset stream instead of the `413`; reading the
+ * rest first lets them see it. Each chunk is dropped as it arrives, so this
+ * bounds the time spent, not memory: eight times the limit, ample for an
+ * inline file that just missed it. Past it, the body is cancelled and the
+ * client may see the reset.
  */
-// oxlint-disable-next-line quality/no-unknown-returns -- An untrusted JSON-RPC body; its readers narrow the fields they use.
-async function parsedBodyOf(request: Request): Promise<unknown> {
-  if (request.method !== 'POST') {
-    return undefined
+export const MAX_DISCARDED_BODY_SIZE = 32 * 1024 * 1024
+
+/** Read and drop what is left of a request body, up to `MAX_DISCARDED_BODY_SIZE` bytes. */
+async function discardBody(body: ReadableStream<Uint8Array> | null): Promise<void> {
+  if (!body) {
+    return
   }
+  const reader = body.getReader()
+  let received = 0
   try {
-    const read = await readRequestBody(request.clone())
-    return read.tooLarge || read.text.length === 0 ? undefined : JSON.parse(read.text)
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) {
+        return
+      }
+      received += value.byteLength
+      if (received > MAX_DISCARDED_BODY_SIZE) {
+        await reader.cancel()
+        return
+      }
+    }
   } catch {
-    return undefined
+    // The client stopped sending; there is nothing left to read.
+  } finally {
+    reader.releaseLock()
+  }
+}
+
+/**
+ * The SDK's `413` for a body over `MAX_REQUEST_BODY_SIZE`, with the same JSON-RPC
+ * error and message, sent once the body has been read to its end.
+ */
+async function requestBodyTooLarge(request: Request): Promise<Response> {
+  await discardBody(request.body)
+  return withCors(
+    Response.json(
+      {
+        jsonrpc: '2.0',
+        error: {
+          code: -32_000,
+          message: `Payload Too Large: Request body must not exceed ${MAX_REQUEST_BODY_SIZE} bytes`
+        },
+        id: null
+      },
+      { status: 413 }
+    ),
+    request
+  )
+}
+
+/** Whether a request declares a body over `MAX_REQUEST_BODY_SIZE` in its `Content-Length`. */
+function declaresTooLargeBody(request: Request): boolean {
+  return Number(request.headers.get('Content-Length')) > MAX_REQUEST_BODY_SIZE
+}
+
+/** A POST's body, parsed, or `tooLarge` when it is over `MAX_REQUEST_BODY_SIZE`. */
+type ParsedBody = { readonly tooLarge: true } | { readonly tooLarge: false; readonly body: unknown }
+
+/**
+ * A POST's JSON-RPC body, read from a clone so the request stays readable. The
+ * body is `undefined` when it isn't JSON; the SDK answers that.
+ */
+async function parsedBodyOf(request: Request): Promise<ParsedBody> {
+  if (request.method !== 'POST') {
+    return { tooLarge: false, body: undefined }
+  }
+  const clone = request.clone()
+  try {
+    const read = await readRequestBody(clone, MAX_REQUEST_BODY_SIZE)
+    if (read.tooLarge) {
+      // Stop the tee buffering for the clone; the request's own body is drained.
+      await clone.body?.cancel()
+      return { tooLarge: true }
+    }
+    return { tooLarge: false, body: read.text.length === 0 ? undefined : JSON.parse(read.text) }
+  } catch {
+    return { tooLarge: false, body: undefined }
   }
 }
 
 function createAuthenticatedHandler(props: AuthProps, context: RequestContext) {
-  return createMcpHandler(({ requestInfo }) => {
-    if (!requestInfo) {
-      throw new Error('The Cloudflare MCP server requires an HTTP request')
-    }
+  return createMcpHandler(
+    ({ requestInfo }) => {
+      if (!requestInfo) {
+        throw new Error('The Cloudflare MCP server requires an HTTP request')
+      }
 
-    return createServer(props, serverOptionsFromUrl(requestInfo.url), context)
-  })
+      return createServer(props, serverOptionsFromUrl(requestInfo.url), context)
+    },
+    { maxRequestBodySize: MAX_REQUEST_BODY_SIZE }
+  )
 }
 
-// Handler options are intentionally omitted. The SDK defaults to:
+// Handler options other than maxRequestBodySize are intentionally omitted.
+// The SDK defaults to:
 // - stateless 2025 compatibility, with a fresh server and no protocol session,
 //   though 2025-era POSTs never reach it: serveLegacyAsJson answers them
 // - automatic JSON/SSE response shaping for 2026-07-28 requests (JSON unless
@@ -128,7 +205,8 @@ function createAuthenticatedHandler(props: AuthProps, context: RequestContext) {
 async function serveLegacyAsJson(request: Request, server: McpServer): Promise<Response> {
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
-    enableJsonResponse: true
+    enableJsonResponse: true,
+    maxRequestBodySize: MAX_REQUEST_BODY_SIZE
   })
   try {
     await server.connect(transport)
@@ -266,6 +344,10 @@ export async function handleAuthenticatedMcpRequest(
   }
 
   const props = AuthPropsSchema.parse(rawProps)
+  // Before any clone of the body is made.
+  if (request.method === 'POST' && declaresTooLargeBody(request)) {
+    return requestBodyTooLarge(request)
+  }
   const options = serverOptionsFromUrl(request.url)
   if (!options.codemode) {
     // 2025-era listings never carry output schemas.
@@ -274,7 +356,11 @@ export async function handleAuthenticatedMcpRequest(
       return withCors(listed, request)
     }
   }
-  const body = await parsedBodyOf(request)
+  const parsed = await parsedBodyOf(request)
+  if (parsed.tooLarge) {
+    return requestBodyTooLarge(request)
+  }
+  const { body } = parsed
   const mcpApps = declaresMcpApps(body)
   // A 1% sample of which clients declare MCP Apps, to check that the hosts
   // that render them (Claude, ChatGPT) do.
@@ -308,7 +394,8 @@ export async function handleAuthenticatedMcpRequest(
   }
 
   const response =
-    request.method === 'POST' && (await isLegacyRequest(request, body))
+    request.method === 'POST' &&
+    (await isLegacyRequest(request, body, { maxRequestBodySize: MAX_REQUEST_BODY_SIZE }))
       ? await serveLegacyAsJson(request, createServer(props, options, context))
       : await createAuthenticatedHandler(props, context).fetch(request)
 
