@@ -1,10 +1,43 @@
 import { z } from 'zod'
+import { AccountId, PolicyArguments, compilePolicyFilters } from './filters'
 import type { CallbackResult, MismatchField, TransportFailureReason } from './callback-outcome'
 
 export const MAX_EVENT_BYTES = 256 * 1024
-export const SUPPORTED_ALERT_TYPES: ReadonlySet<string> = new Set([
-  'workers_observability_real_time_issue'
+export const ISSUE_TYPE = 'workers_observability_real_time_issue'
+export const ISSUE_EVENT = `cloudflare.alert.${ISSUE_TYPE}`
+/**
+ * Catalog types never offered. ANS's test types, types ANS says aren't
+ * production ready, and monitors: their filters configure thresholds and
+ * windows rather than select events, and Switchboard gives monitors their own API.
+ * `npm run report:events-catalog -- --registry` lists the monitors (`monitor_review`).
+ */
+const WITHHELD_ALERT_TYPES: ReadonlySet<string> = new Set([
+  'test',
+  'test_internal',
+  'workers_alert',
+  'weekly_account_overview',
+  'advanced_http_alert_error',
+  'billing_budget_alert',
+  'billing_usage_alert',
+  'bot_traffic_basic_alert',
+  'clickhouse_alert_fw_anomaly',
+  'clickhouse_alert_fw_ent_anomaly',
+  'custom_analytics',
+  'custom_bot_detection_alert',
+  'dex_device_connectivity_alert',
+  'dex_synthetic_test_availability_alert',
+  'dex_synthetic_test_latency_alert',
+  'http_alert_origin_error',
+  'log_explorer_ingest_rate_limit',
+  'real_origin_monitoring',
+  'traffic_anomalies_alert',
+  'workers_observability_alert'
 ])
+
+/** Every type in the account's Notifications catalog is offered, except the withheld ones. */
+export function isOfferedAlertType(type: string): boolean {
+  return !WITHHELD_ALERT_TYPES.has(type)
+}
 
 export const CallbackUrl = z
   .string()
@@ -27,10 +60,7 @@ export const CallbackUrl = z
 
 export const AlertArguments = z
   .object({
-    account_id: z
-      .string()
-      .regex(/^[a-f0-9]{32}$/)
-      .describe('Cloudflare account to monitor'),
+    account_id: AccountId,
     service: z
       .string()
       .trim()
@@ -69,12 +99,13 @@ export const AlertArguments = z
  */
 const EventName = z.string().regex(/^cloudflare\.alert\.[a-z][a-z0-9_]*$/)
 
-/** `true` when the event name is in the catalogue this server implements. */
+/** `true` unless the event names a withheld type. Whether the account offers it is the catalog's call. */
 export function isSupportedEventName(name: string): boolean {
-  return SUPPORTED_ALERT_TYPES.has(name.slice('cloudflare.alert.'.length))
+  return isOfferedAlertType(name.slice('cloudflare.alert.'.length))
 }
 
 const WebhookMode = z.literal('webhook')
+const EventArguments = z.union([AlertArguments, PolicyArguments])
 
 /**
  * `events/subscribe` params. Follows the MCP Events draft: `cursor` and
@@ -84,7 +115,7 @@ const WebhookMode = z.literal('webhook')
 export const SubscribeParams = z
   .object({
     name: EventName,
-    arguments: AlertArguments,
+    arguments: EventArguments,
     delivery: z
       .object({
         mode: WebhookMode,
@@ -113,7 +144,7 @@ export const SubscribeParams = z
 export const UnsubscribeParams = z
   .object({
     name: EventName,
-    arguments: AlertArguments,
+    arguments: EventArguments,
     delivery: z.object({ mode: WebhookMode.optional(), url: CallbackUrl }).strict()
   })
   .strict()
@@ -135,13 +166,32 @@ export const AvailableAlert = z.object({
       })
     )
     .nullish()
-    .transform((options) => options ?? [])
+    .transform((options) => options ?? []),
+  // Checked on its own by `advertisedPayloadSchema()`, so a bad one doesn't skip the entry.
+  payload_schema: z.unknown().optional(),
+  filters_schema: z.unknown().optional()
 })
+
+/**
+ * The catalog's JSON Schema for the ANS webhook body, which deliveries carry
+ * as the event's `data`. Used only when its root is a plain object schema;
+ * nested `$ref`s and combinators pass through as the account's catalog sent them.
+ */
+export const CatalogPayloadSchema = z
+  .looseObject({
+    type: z.literal('object'),
+    $ref: z.never().optional(),
+    oneOf: z.never().optional(),
+    anyOf: z.never().optional(),
+    allOf: z.never().optional(),
+    not: z.never().optional()
+  })
+  .transform(({ $schema: _dialect, ...schema }) => schema)
 
 export const AlertPayload = z.object({
   name: z.string(),
   text: z.string(),
-  // Absent from Workers issue alerts; checked only when present.
+  // Only Workers issue alerts may omit this. See mismatchedField.
   account_id: z.string().optional(),
   account_name: z.string().optional(),
   policy_id: z.string(),
@@ -174,7 +224,7 @@ const IssueNotificationPayload = AlertPayload.extend({
 
 // oxlint-disable-next-line quality/no-known-value-widening -- The notification type comes from the alert catalog at runtime.
 const EventPayloadSchemas: Readonly<Record<string, z.ZodType<NotificationPayload>>> = {
-  workers_observability_real_time_issue: IssueNotificationPayload
+  [ISSUE_TYPE]: IssueNotificationPayload
 }
 
 /**
@@ -186,6 +236,11 @@ const EventPayloadSchemas: Readonly<Record<string, z.ZodType<NotificationPayload
 function descriptorSchema(schema: z.ZodType) {
   const { $schema: _dialect, ...rest } = z.toJSONSchema(schema)
   return rest
+}
+
+/** Where and how a value failed to parse, without the value: catalog and alert values can hold customer data. */
+function issueLocations(error: z.ZodError) {
+  return error.issues.map((issue) => ({ path: issue.path.join('.'), code: issue.code }))
 }
 
 function availableAlerts(catalog: unknown) {
@@ -200,10 +255,7 @@ function availableAlerts(catalog: unknown) {
         JSON.stringify({
           event: 'mcp_events_catalog_entry_skipped',
           product,
-          issues: alert.error.issues.map((issue) => ({
-            path: issue.path.join('.'),
-            code: issue.code
-          }))
+          issues: issueLocations(alert.error)
         })
       )
       return []
@@ -211,16 +263,61 @@ function availableAlerts(catalog: unknown) {
   )
 }
 
+/**
+ * The payload schema `events/list` advertises for an alert type: ours when
+ * `EventPayloadSchemas` has one, since deliveries are checked against it;
+ * else the catalog's when it is usable; else the generic `AlertPayload`.
+ *
+ * Deliveries of a type without our own schema are checked only against
+ * `AlertPayload`, so their data matches the catalog's schema only as long as
+ * ANS sends what its catalog says.
+ */
+export function advertisedPayloadSchema(alert: z.infer<typeof AvailableAlert>) {
+  const ours = EventPayloadSchemas[alert.type]
+  if (ours) {
+    return descriptorSchema(ours)
+  }
+  if (alert.payload_schema === undefined || alert.payload_schema === null) {
+    return descriptorSchema(AlertPayload)
+  }
+  const catalog = CatalogPayloadSchema.safeParse(alert.payload_schema)
+  if (catalog.success) {
+    return catalog.data
+  }
+  console.warn(
+    JSON.stringify({
+      event: 'mcp_events_catalog_payload_schema_ignored',
+      type: alert.type,
+      issues: issueLocations(catalog.error)
+    })
+  )
+  return descriptorSchema(AlertPayload)
+}
+
+export function catalogEvents(catalog: unknown) {
+  return availableAlerts(catalog).flatMap((alert) => {
+    if (!isOfferedAlertType(alert.type)) {
+      return []
+    }
+    const argumentsSchema =
+      alert.type === ISSUE_TYPE
+        ? AlertArguments
+        : compilePolicyFilters(alert.type, alert.filters_schema)?.argumentsSchema
+    if (!argumentsSchema) {
+      return []
+    }
+    return [{ alert, argumentsSchema }]
+  })
+}
+
 export function alertEventDefinitions(catalog: unknown) {
-  return availableAlerts(catalog)
-    .filter((alert) => SUPPORTED_ALERT_TYPES.has(alert.type))
-    .map((alert) => ({
-      name: `cloudflare.alert.${alert.type}`,
-      description: `${alert.display_name}: ${alert.description}`,
-      delivery: ['webhook'],
-      inputSchema: descriptorSchema(AlertArguments),
-      payloadSchema: descriptorSchema(EventPayloadSchemas[alert.type])
-    }))
+  return catalogEvents(catalog).map(({ alert, argumentsSchema }) => ({
+    name: `cloudflare.alert.${alert.type}`,
+    description: `${alert.display_name}: ${alert.description}`,
+    delivery: ['webhook'],
+    inputSchema: descriptorSchema(argumentsSchema),
+    payloadSchema: advertisedPayloadSchema(alert)
+  }))
 }
 
 /** Everything needed to accept one ANS callback and forward it as an MCP event. */
@@ -520,6 +617,7 @@ function mismatchedField(
   subscription: Subscription,
   alert: { account_id?: string; policy_id: string; alert_type: string }
 ): MismatchField | undefined {
+  // ANS's payload schemas don't require account_id, so only one that is sent must match.
   if (
     alert.account_id !== undefined &&
     normalizeUuid(alert.account_id) !== normalizeUuid(subscription.accountId)
@@ -529,10 +627,7 @@ function mismatchedField(
   if (normalizeUuid(alert.policy_id) !== normalizeUuid(subscription.policyId)) {
     return 'policy_id'
   }
-  if (
-    !SUPPORTED_ALERT_TYPES.has(subscription.alertType) ||
-    alert.alert_type !== subscription.alertType
-  ) {
+  if (alert.alert_type !== subscription.alertType) {
     return 'alert_type'
   }
   return undefined
@@ -619,10 +714,7 @@ export async function forwardAnsWebhook(
       JSON.stringify({
         event: 'mcp_events_payload_rejected',
         subscription: subscription.id,
-        issues: parsed.error.issues.map((issue) => ({
-          path: issue.path.join('.'),
-          code: issue.code
-        })),
+        issues: issueLocations(parsed.error),
         shape: payloadShape(raw)
       })
     )

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   MAX_EVENT_BYTES,
+  AvailableAlert,
+  advertisedPayloadSchema,
   alertEventDefinitions,
   SubscribeParams,
   UnsubscribeParams,
@@ -299,28 +301,188 @@ describe('ANS synchronous delivery bridge', () => {
     }
   })
 
+  const [issueEntry, workersAlertEntry] = genericCatalog.result['Workers Observability']
+  const { payload_schema: workersAlertSchema, ...workersAlertWithoutSchema } = workersAlertEntry
+
+  function advertised(entry: Record<string, unknown>) {
+    return advertisedPayloadSchema(AvailableAlert.parse(entry))
+  }
+
+  it('keeps our own payload schema for the Workers issue type even when the catalog has one', () => {
+    const [event] = alertEventDefinitions(genericCatalog.result)
+    expect(event.payloadSchema).not.toEqual(issueEntry.payload_schema)
+    expect(event.payloadSchema).toMatchObject({
+      type: 'object',
+      additionalProperties: false,
+      required: expect.arrayContaining(['policy_id', 'alert_type', 'data']),
+      properties: { data: { required: ['issue'] } }
+    })
+  })
+
+  it("advertises the catalog's payload schema for a type without our own", () => {
+    expect(advertised(workersAlertEntry)).toEqual(workersAlertSchema)
+  })
+
+  it("advertises the generic payload schema for a type without our own or the catalog's", () => {
+    for (const entry of [
+      workersAlertWithoutSchema,
+      { ...workersAlertEntry, payload_schema: null }
+    ]) {
+      const schema = advertised(entry)
+      expect(schema).toMatchObject({
+        type: 'object',
+        required: expect.arrayContaining(['name', 'text', 'policy_id', 'alert_type', 'ts'])
+      })
+      expect(schema).not.toHaveProperty('properties.data.required')
+    }
+  })
+
+  it('drops $schema from the catalog payload schema', () => {
+    expect(
+      advertised({
+        ...workersAlertEntry,
+        payload_schema: {
+          $schema: 'https://json-schema.org/draft/2020-12/schema',
+          ...workersAlertSchema
+        }
+      })
+    ).toEqual(workersAlertSchema)
+  })
+
+  it.each([
+    ['a string', 'object'],
+    ['an array', [workersAlertSchema]],
+    ['not an object schema', { type: 'array', items: {} }],
+    ['without a type', { properties: {} }],
+    ['a top-level oneOf', { ...workersAlertSchema, oneOf: [{ required: ['data'] }] }],
+    ['a top-level anyOf', { ...workersAlertSchema, anyOf: [{ required: ['data'] }] }],
+    ['a top-level allOf', { ...workersAlertSchema, allOf: [{ required: ['data'] }] }],
+    ['a top-level not', { ...workersAlertSchema, not: { required: ['data'] } }],
+    ['a top-level $ref', { type: 'object', $ref: '#/$defs/Alert' }]
+  ])(
+    'advertises the generic payload schema when the catalog gives %s, and logs it',
+    (_name, payload_schema) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        expect(advertised({ ...workersAlertEntry, payload_schema })).toEqual(
+          advertised(workersAlertWithoutSchema)
+        )
+        expect(warn).toHaveBeenCalledTimes(1)
+        const logged = JSON.parse(String(warn.mock.calls[0][0]))
+        expect(logged).toMatchObject({
+          event: 'mcp_events_catalog_payload_schema_ignored',
+          type: 'workers_observability_alert'
+        })
+        expect(logged.issues.length).toBeGreaterThan(0)
+        expect(Object.keys(logged.issues[0]).sort()).toEqual(['code', 'path'])
+      } finally {
+        warn.mockRestore()
+      }
+    }
+  )
+
+  it("doesn't read or log the catalog's payload schema for a type with our own", () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const [event] = alertEventDefinitions({
+        'Workers Observability': [{ ...issueEntry, payload_schema: 'object' }]
+      })
+      expect(event.payloadSchema).toEqual(
+        alertEventDefinitions(genericCatalog.result)[0].payloadSchema
+      )
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('describes nested Tunnel filters and omits unsupported or unvalidated types', () => {
+    const health = {
+      type: 'tunnel_health_event',
+      display_name: 'Tunnel health',
+      description: 'Connection status',
+      payload_schema: { type: 'object', properties: { data: { type: 'object' } } },
+      filters_schema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['new_status'],
+        properties: {
+          new_status: {
+            type: 'array',
+            description: 'Use the catalog statuses',
+            items: { type: 'string', enum: ['down', 'healthy'] },
+            minItems: 1,
+            maxItems: 1
+          }
+        }
+      }
+    }
+    const events = alertEventDefinitions({
+      Tunnel: [
+        { ...health, type: 'test_internal' },
+        { ...health, type: 'tunnel_update_event', filters_schema: undefined },
+        {
+          ...health,
+          type: 'tunnel_update_event',
+          filters_schema: { ...health.filters_schema, additionalProperties: true }
+        },
+        health
+      ]
+    })
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      name: 'cloudflare.alert.tunnel_health_event',
+      inputSchema: {
+        required: ['account_id', 'filters'],
+        additionalProperties: false,
+        properties: {
+          filters: { ...health.filters_schema }
+        }
+      },
+      payloadSchema: health.payload_schema
+    })
+  })
+
+  it('keeps the Tunnel subscription key across reordered filters but not changed values', async () => {
+    const key = {
+      name: 'cloudflare.alert.tunnel_health_event',
+      delivery: params.delivery,
+      arguments: { account_id: accountId, filters: { tunnel_id: ['one'], new_status: ['down'] } }
+    }
+    const id = await subscriptionId('user:123', key)
+    const unsubscribe = (tunnel: string) =>
+      subscriptionId('user:123', {
+        ...key,
+        delivery: { url: params.delivery.url },
+        arguments: { account_id: accountId, filters: { new_status: ['down'], tunnel_id: [tunnel] } }
+      })
+    expect(await unsubscribe('one')).toBe(id)
+    expect(await unsubscribe('two')).not.toBe(id)
+  })
+
   it('still rejects a catalog that is not a map of products to lists', () => {
     expect(() => alertEventDefinitions([])).toThrow()
     expect(() => alertEventDefinitions({ Workers: { type: 'x' } })).toThrow()
   })
 
-  it('does not accept subscriptions to events without an implemented contract', async () => {
+  it('delivers any catalog type the subscription names, and withholds monitors from new subscriptions', async () => {
     const deps = dependencies()
     deps.loadSubscription = vi.fn(async () => ({
       ...subscription,
-      alertType: 'http_alert_origin_error'
+      alertType: 'health_check_status_notification'
     }))
-    const notification = {
+    const { account_id: _accountId, ...notification } = {
       ...alert,
-      alert_type: 'http_alert_origin_error',
-      data: { zone_id: 'zone-1' }
+      alert_type: 'health_check_status_notification',
+      data: { health_check_id: 'hc-1', status: 'Unhealthy' }
     }
-    expect(await forwardAnsWebhook(request(notification), subscription.id, deps)).toEqual({
-      outcome: 'mismatch',
-      detail: 'alert_type'
+    expect(await forwardAnsWebhook(request(notification), subscription.id, deps)).toMatchObject({
+      outcome: 'delivered'
     })
-    expect(deps.webhookFetch).not.toHaveBeenCalled()
+    expect(deps.webhookFetch).toHaveBeenCalledOnce()
+    expect(isSupportedEventName('cloudflare.alert.health_check_status_notification')).toBe(true)
     expect(isSupportedEventName('cloudflare.alert.http_alert_origin_error')).toBe(false)
+    expect(isSupportedEventName('cloudflare.alert.test')).toBe(false)
     expect(isSupportedEventName(params.name)).toBe(true)
   })
 
