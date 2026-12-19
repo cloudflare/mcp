@@ -632,7 +632,10 @@ export default class CodeExecutor extends WorkerEntrypoint {
   async evaluate() {
     const cloudflare = {
       async request(options) {
-        const { method, path, query, body } = options;
+        const { method, path, query, body } = options || {};
+        if (typeof path !== "string" || !path.startsWith("/")) {
+          throw new Error('cloudflare.request() requires a path string starting with "/" (the API endpoint below the base URL), e.g. { method: "GET", path: "/accounts/.../workers/scripts" }.');
+        }
 
         const url = new URL(apiBase + path);
         if (query) {
