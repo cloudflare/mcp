@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { authorize } from '../src/api-permissions'
 import { endpointPermissions } from '../src/endpoint-permissions'
 
 const ACCOUNT = '/accounts/00000000000000000000000000000001'
@@ -51,6 +52,32 @@ describe('endpointPermissions', () => {
     // Metadata Read still reads the database itself.
     expect(endpointPermissions('GET', database, listed).permissions).toEqual(listed)
     expect(endpointPermissions('POST', `${database}/raw`, undefined).permissions).toBeUndefined()
+  })
+
+  it('fills in D1 Write for D1 database export and import where the spec lists none', () => {
+    const database = `${ACCOUNT}/d1/database/f4b2c1d0-0000-4000-8000-000000000001`
+
+    for (const endpoint of ['export', 'import']) {
+      const permissions = endpointPermissions('POST', `${database}/${endpoint}`, undefined)
+      expect(permissions).toEqual({
+        permissions: ['D1 Write'],
+        askFor: undefined
+      })
+
+      // An OAuth connection without D1 Write is challenged for that scope.
+      expect(
+        authorize(
+          { kind: 'oauth', scopes: ['user:read', 'account:read'] },
+          { method: 'POST', path: `${database}/${endpoint}` },
+          permissions.permissions
+        )
+      ).toMatchObject({ kind: 'missing', scope: 'd1.write' })
+    }
+
+    // The spec's permissions win once it lists them.
+    expect(endpointPermissions('POST', `${database}/export`, ['D1 Read']).permissions).toEqual([
+      'D1 Read'
+    ])
   })
 
   it('leaves an endpoint without permissions unlisted', () => {
