@@ -70,7 +70,12 @@ describe('execute description', () => {
     ['the upload JWT header', 'headers: { Authorization: "Bearer <upload JWT>" }'],
     ['what uses the session', "Deployments and Worker versions use the session's authorization"],
     ['where the completion JWT goes', 'version metadata at assets.jwt'],
-    ['the Worker upload example', 'path: `/accounts/${accountId}/workers/scripts/my-worker`']
+    ['the Worker upload example', 'path: `/accounts/${accountId}/workers/scripts/my-worker`'],
+    [
+      'the request size limit',
+      'The whole tools/call request, code and arguments included, is limited to 4 MiB of JSON'
+    ],
+    ['what to do with larger content', 'can be split across several calls']
   ])('keeps %s', (_fact, text) => {
     expect(description).toContain(text)
   })
