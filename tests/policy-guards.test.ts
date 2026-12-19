@@ -100,6 +100,27 @@ describe('policyRefusalHint', () => {
     expect(await policyRefusalHint(apiRequest(method, path))).toBeDefined()
   })
 
+  it.each([
+    ['PATCH', '/client/v4/zones/z1', { plan: { id: 'e592fd9519420ba7405e1307bff33214' } }],
+    ['PATCH', '/client/v4/zones/z1/argo/smart_routing', { value: 'on' }],
+    ['POST', '/client/v4/zones/z1/load_balancers', { name: 'lb.example.com' }],
+    ['POST', `${ACCOUNT}/load_balancers`, { name: 'lb.example.com' }],
+    ['POST', `${ACCOUNT}/pay-per-use/agreements`, { price_usd_microcents: 1 }],
+    ['POST', `${ACCOUNT}/pay-per-use/proposals`, { action: 'accept' }]
+  ])('refuses %s %s that starts billing', async (method, path, body) => {
+    expect(await policyRefusalHint(apiRequest(method, path, body))).toBeDefined()
+  })
+
+  it.each([
+    ['PATCH', '/client/v4/zones/z1', { paused: true }],
+    ['PATCH', '/client/v4/zones/z1/argo/smart_routing', { value: 'off' }],
+    ['PATCH', '/client/v4/zones/z1/load_balancers/lb1', { enabled: false }],
+    ['DELETE', '/client/v4/zones/z1/load_balancers/lb1', undefined],
+    ['POST', `${ACCOUNT}/load_balancers/pools`, { name: 'pool' }]
+  ])('allows %s %s that does not', async (method, path, body) => {
+    expect(await policyRefusalHint(apiRequest(method, path, body))).toBeUndefined()
+  })
+
   it('refuses a media model named in the body of the generic run endpoint', async () => {
     const body = { model: '@cf/myshell-ai/melotts', input: { prompt: 'hi' } }
     expect(await policyRefusalHint(apiRequest('POST', `${ACCOUNT}/ai/run`, body))).toBeDefined()
