@@ -16,11 +16,23 @@ if (method !== 'list') {
   const callbackUrl = process.env.MCP_EVENT_CALLBACK_URL
   if (!accountId || !callbackUrl)
     throw new Error('Set CLOUDFLARE_ACCOUNT_ID and MCP_EVENT_CALLBACK_URL')
-  params.name = 'cloudflare.alert.workers_observability_real_time_issue'
-  params.arguments = {
-    account_id: accountId,
-    afterOccurrences: 1,
-    ...(process.env.MCP_EVENT_WORKER ? { service: process.env.MCP_EVENT_WORKER } : {})
+  const type = process.env.MCP_EVENT_TYPE ?? 'workers_observability_real_time_issue'
+  const { MCP_EVENT_FILTERS: filters, MCP_EVENT_WORKER: worker } = process.env
+  params.name = `cloudflare.alert.${type}`
+  params.arguments = { account_id: accountId }
+  if (type === 'workers_observability_real_time_issue') {
+    params.arguments.afterOccurrences = 1
+    if (worker) params.arguments.service = worker
+  } else if (!['tunnel_update_event', 'tunnel_health_event'].includes(type) || worker) {
+    throw new Error('Use tunnel_update_event or tunnel_health_event without MCP_EVENT_WORKER')
+  }
+  if (filters !== undefined) {
+    if (type !== 'tunnel_health_event')
+      throw new Error('MCP_EVENT_FILTERS is for tunnel_health_event only')
+    const parsed = JSON.parse(filters)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+      throw new Error('MCP_EVENT_FILTERS must be a JSON object')
+    params.arguments.filters = parsed
   }
   params.delivery = { mode: 'webhook', url: callbackUrl }
   if (method === 'subscribe') {
