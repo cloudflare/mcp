@@ -81,7 +81,7 @@ const MCP_APPS_LOG_SAMPLE_RATE = 0.01
  * inline file that just missed it. Past it, the body is cancelled and the
  * client may see the reset.
  */
-const MAX_DISCARDED_BODY_SIZE = 32 * 1024 * 1024
+export const MAX_DISCARDED_BODY_SIZE = 32 * 1024 * 1024
 
 /** Read and drop what is left of a request body, up to `MAX_DISCARDED_BODY_SIZE` bytes. */
 async function discardBody(body: ReadableStream<Uint8Array> | null): Promise<void> {
