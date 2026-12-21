@@ -181,17 +181,17 @@ Node types into the Worker project.
 
 Pass `skills` to `createServer` to advertise and serve Agent Skills alongside your tools, resources, and prompts. `skills` accepts:
 
-- A `SkillFiles` adapter (from a Vite `?source=skills` / `?source=skill` import, `r2SkillFiles(bucket)`, or `memorySkillFiles(...)`),
+- A `SkillFiles` adapter (from a Vite `?skills` / `?skill` import, `r2SkillFiles(bucket)`, or `memorySkillFiles(...)`),
 - A `{ files, pageSize?, prefix?, cacheHint?, limits?, strict?, onWarning? }` catalog configuration (defaults to `strict: true`),
 - A preloaded `SkillsExtension` or `SkillCatalog` instance from `@cloudflare/mcp/skills`, or
 - A per-request factory `(context: HandleContext) => SkillsInput | Promise<SkillsInput>`.
 
-### Vite imports (`?source=skills` / `?source=skill`)
+### Vite imports (`?skills` / `?skill`)
 
-With `mcp()` from `@cloudflare/mcp/vite` in `vite.config.ts`, import a directory of skills with `?source=skills` or a single skill directory / `SKILL.md` with `?source=skill`. Skills are validated at build time (`strict: true`) and bundled deterministically:
+With `mcp()` from `@cloudflare/mcp/vite` in `vite.config.ts`, import a directory of skills with `?skills` or a single skill directory / `SKILL.md` with `?skill`. Skills are validated at build time (`strict: true`) and bundled deterministically:
 
 ```ts
-import skills from './skills?source=skills'
+import skills from './skills?skills'
 import { createServer } from '@cloudflare/mcp'
 
 export default createServer({
@@ -205,7 +205,7 @@ export default createServer({
 })
 ```
 
-Include `/// <reference types="@cloudflare/mcp/vite/client" />` (or `"@cloudflare/mcp/vite/client"` in `compilerOptions.types`) to type `?source=skills` and `?source=skill` imports as `SkillFiles` without pulling Node or Vite types into your Worker project.
+Include `/// <reference types="@cloudflare/mcp/vite/client" />` (or `"@cloudflare/mcp/vite/client"` in `compilerOptions.types`) to type `?skills` and `?skill` imports as `SkillFiles` without pulling Node or Vite types into your Worker project.
 
 ### R2-backed catalogs
 

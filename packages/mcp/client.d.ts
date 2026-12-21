@@ -10,25 +10,25 @@ declare module '*&source=openapi' {
   export default createSource
 }
 
-declare module '*?source=skills' {
+declare module '*?skills' {
   import type { SkillFiles } from '@cloudflare/mcp/skills'
   const skills: SkillFiles
   export default skills
 }
 
-declare module '*&source=skills' {
+declare module '*&skills' {
   import type { SkillFiles } from '@cloudflare/mcp/skills'
   const skills: SkillFiles
   export default skills
 }
 
-declare module '*?source=skill' {
+declare module '*?skill' {
   import type { SkillFiles } from '@cloudflare/mcp/skills'
   const skill: SkillFiles
   export default skill
 }
 
-declare module '*&source=skill' {
+declare module '*&skill' {
   import type { SkillFiles } from '@cloudflare/mcp/skills'
   const skill: SkillFiles
   export default skill
