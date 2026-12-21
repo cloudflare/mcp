@@ -409,10 +409,10 @@ creates real ANS policies and webhooks in the account, so use a test account. Se
   every push removes it) or a local Worker behind a tunnel (below). ANS calls the
   server back at its `MCP_RESOURCE`, so the server must be public.
 - `CLOUDFLARE_API_TOKEN`: the bearer the client signs in with. Previews have no OAuth,
-  so use an API token. Notifications Edit is enough for a type without its own scope.
+  so use an API token. The script also reads ANS, fires policy tests and cleans up
+  with it. Give it only Notifications Edit and Account Settings Read, so a pass shows
+  the server needs nothing more for a type without its own scope.
 - `CLOUDFLARE_ACCOUNT_ID`: the account to subscribe in.
-- `EVENTS_PRODUCER_TOKEN` (optional): reads ANS and fires policy tests. Defaults to
-  `CLOUDFLARE_API_TOKEN`; set it to keep the client's token minimal.
 
 Commands:
 
@@ -446,6 +446,10 @@ What the policy test can't show:
   same change on another tunnel. Only the first should arrive. ANS drops a repeat of an
   alert within a minute, so space changes at least a minute apart. Run an unfiltered
   `watch` alongside as a witness that the second change happened.
+- **Real alerts.** Cause them outside the script, so its token stays minimal: stop and
+  start a test tunnel's `cloudflared` connector for Tunnel health (Down arrives at
+  once, Healthy and Degraded 15 to 45 seconds later), and create a tunnel or deploy a
+  Pages project from the dashboard or with `cloudflared` and Wrangler signed in as you.
 - **Retries.** `watch --status 503` answers every event with a `503`. ANS retries it
   with the same event ID, which `watch` prints as a retry. Ctrl-C unsubscribes.
 

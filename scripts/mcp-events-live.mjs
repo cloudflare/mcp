@@ -2,9 +2,8 @@
 // checks every signature. Creates real ANS policies and webhooks in the account.
 //
 //   export MCP_URL=https://pr-<n>.mcp.cloudflare.com/mcp  # or a local Worker's public URL
-//   export CLOUDFLARE_API_TOKEN=...   # the bearer the client signs in with
+//   export CLOUDFLARE_API_TOKEN=...   # the client's bearer, also used for ANS: Notifications Edit, Account Settings Read
 //   export CLOUDFLARE_ACCOUNT_ID=...
-//   export EVENTS_PRODUCER_TOKEN=...  # optional: reads ANS and fires policy tests; defaults to the above
 //
 //   npm run events:live -- list
 //   npm run events:live -- run [--types a,b] [--filters '{...}'] [--arguments '{...}']
@@ -72,7 +71,6 @@ if (
 const endpoint = required('MCP_URL')
 const token = required('CLOUDFLARE_API_TOKEN')
 const accountId = required('CLOUDFLARE_ACCOUNT_ID')
-const ansToken = process.env.EVENTS_PRODUCER_TOKEN ?? token
 const ansBase = `https://api.cloudflare.com/client/v4/accounts/${accountId}/alerting/v3`
 
 function required(name) {
@@ -170,11 +168,11 @@ async function listEvents() {
   return events
 }
 
-// --- ANS, read and driven with the producer token ------------------------------
+// --- ANS, read and driven with the client's token ------------------------------
 async function ans(path, init = {}) {
   const response = await fetch(`${ansBase}${path}`, {
     ...init,
-    headers: { Authorization: `Bearer ${ansToken}`, 'Content-Type': 'application/json' }
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
   })
   return { status: response.status, body: await response.json() }
 }
