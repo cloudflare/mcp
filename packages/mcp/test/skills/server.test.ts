@@ -14,7 +14,8 @@ import {
   memorySkillFiles,
   r2SkillFiles
 } from '../../src/beta/skills/index.js'
-import type { R2BucketLike } from '../../src/beta/skills/index.js'
+import type { R2BucketLike, SkillFiles, SkillWarning } from '../../src/beta/skills/index.js'
+import { gateLegacySkillsCapability } from '../../src/beta/skills/loader.js'
 import { connect } from '../helpers.js'
 
 const BINARY_SAMPLE = new Uint8Array([0, 1, 2, 127, 255])
@@ -55,6 +56,7 @@ const InitializeResponseSchema = z.object({
   result: z.object({
     protocolVersion: z.string(),
     capabilities: z.object({
+      resources: z.object({ listChanged: z.boolean().optional() }).optional(),
       extensions: z.record(z.string(), z.unknown()).optional()
     })
   })
@@ -63,6 +65,12 @@ const InitializeResponseSchema = z.object({
 const ResourcesListResponseSchema = z.object({
   result: z.object({
     resources: z.array(z.object({ uri: z.string() }))
+  })
+})
+
+const TemplatesListResponseSchema = z.object({
+  result: z.object({
+    resourceTemplates: z.array(z.object({ uriTemplate: z.string(), name: z.string() }))
   })
 })
 
@@ -137,14 +145,14 @@ describe('createServer with beta skills', () => {
     expect(dir.resources.map((r) => r.uri)).toContain('skill://release-notes/sample.bin')
   })
 
-  it('gates capabilities.extensions[io.modelcontextprotocol/skills] by protocol version', async () => {
+  it('gates capabilities.extensions[io.modelcontextprotocol/skills] by protocol version and keeps resources.listChanged false', async () => {
     const server = createServer({
       name: 'skills-gating',
       version: '1.0.0',
       skills: sampleFiles()
     })
 
-    // 2026-07-28 server/discover advertises the skills extension.
+    // 2026-07-28 server/discover advertises the skills extension and listChanged: false.
     const discover = await postJson(
       server,
       { jsonrpc: '2.0', id: 1, method: 'server/discover', params: ENVELOPE_2026 },
@@ -154,6 +162,7 @@ describe('createServer with beta skills', () => {
     expect(discover.body).toMatchObject({
       result: {
         capabilities: {
+          resources: { listChanged: false },
           extensions: {
             [SKILLS_EXTENSION_ID]: { directoryRead: true }
           }
@@ -177,6 +186,7 @@ describe('createServer with beta skills', () => {
       result: {
         protocolVersion: '2025-11-25',
         capabilities: {
+          resources: { listChanged: false },
           extensions: {
             [SKILLS_EXTENSION_ID]: { directoryRead: true }
           }
@@ -198,7 +208,54 @@ describe('createServer with beta skills', () => {
     expect(init202503.status).toBe(200)
     const legacyResult = InitializeResponseSchema.parse(init202503.body).result
     expect(legacyResult.protocolVersion).toBe('2025-03-26')
+    expect(legacyResult.capabilities.resources?.listChanged).toBe(false)
     expect(legacyResult.capabilities.extensions).toBeUndefined()
+
+    // gateLegacySkillsCapability preserves other extensions and handles JSON-RPC batches.
+    const batchRes = await gateLegacySkillsCapability(
+      new Response(
+        JSON.stringify([
+          {
+            jsonrpc: '2.0',
+            id: 1,
+            result: {
+              protocolVersion: '2025-03-26',
+              capabilities: {
+                extensions: {
+                  [SKILLS_EXTENSION_ID]: { directoryRead: true },
+                  'example/other': { enabled: true }
+                }
+              }
+            }
+          },
+          {
+            jsonrpc: '2.0',
+            id: 2,
+            result: { tools: [] }
+          }
+        ]),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    )
+    expect(await batchRes.json()).toEqual([
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        result: {
+          protocolVersion: '2025-03-26',
+          capabilities: {
+            extensions: {
+              'example/other': { enabled: true }
+            }
+          }
+        }
+      },
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        result: { tools: [] }
+      }
+    ])
   })
 
   it('coexists with custom static resources and resourceTemplates while preserving HandleContext and thrown Response', async () => {
@@ -259,6 +316,20 @@ describe('createServer with beta skills', () => {
     expect(uris).toContain('notes://acme')
     expect(uris).toContain('skill://release-notes/SKILL.md')
     expect(uris).toContain('skill://triage/SKILL.md')
+
+    // resources/templates/list includes both the custom template and skill://{+path}.
+    const templatesRes = await postJson(
+      server,
+      { jsonrpc: '2.0', id: 10, method: 'resources/templates/list', params: ENVELOPE_2026 },
+      { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'resources/templates/list' },
+      ctx
+    )
+    expect(templatesRes.status).toBe(200)
+    const templateUris = TemplatesListResponseSchema.parse(
+      templatesRes.body
+    ).result.resourceTemplates.map((t) => t.uriTemplate)
+    expect(templateUris).toContain('notes://{id}')
+    expect(templateUris).toContain('skill://{+path}')
 
     const readStatus = await postJson(
       server,
@@ -341,6 +412,43 @@ describe('createServer with beta skills', () => {
       ctx
     )
     expect(stepUp.status).toBe(403)
+  })
+
+  it('rejects duplicate or reserved resourceTemplate names eagerly when skills are enabled', () => {
+    expect(() =>
+      createServer({
+        name: 'dup-template-name',
+        version: '1.0.0',
+        resourceTemplates: [
+          resourceTemplate({
+            uriTemplate: 'a://{id}',
+            name: 'shared',
+            handle: (uri) => ({ contents: [{ uri, text: 'a' }] })
+          }),
+          resourceTemplate({
+            uriTemplate: 'b://{id}',
+            name: 'shared',
+            handle: (uri) => ({ contents: [{ uri, text: 'b' }] })
+          })
+        ],
+        skills: sampleFiles()
+      })
+    ).toThrow(/Duplicate resource template name: shared/)
+
+    expect(() =>
+      createServer({
+        name: 'reserved-template-name',
+        version: '1.0.0',
+        resourceTemplates: [
+          resourceTemplate({
+            uriTemplate: 'custom://{id}',
+            name: SKILLS_EXTENSION_ID,
+            handle: (uri) => ({ contents: [{ uri, text: 'x' }] })
+          })
+        ],
+        skills: sampleFiles()
+      })
+    ).toThrow(/reserved when skills are enabled/)
   })
 
   it('enforces Streamable HTTP headers, pagination, cache hints, notifications, and error codes', async () => {
@@ -461,7 +569,7 @@ describe('createServer with beta skills', () => {
     expect(notification.status).toBe(202)
   })
 
-  it('supports per-request context factories, R2 buckets, preloaded SkillsExtension, and invalid pageSize rejection', async () => {
+  it('supports per-request factories, R2 buckets, preloaded SkillsExtension, caching/recovery, strict: false, and eager pageSize validation', async () => {
     const kBucket = createContextKey<R2BucketLike | undefined>(undefined)
 
     const server = createServer({
@@ -533,18 +641,80 @@ describe('createServer with beta skills', () => {
     const listed = await new SkillsClient(client).list()
     expect(listed.skills).toHaveLength(2)
 
-    // Invalid pageSize rejects with RangeError.
-    const badPageSizeServer = createServer({
-      name: 'bad-page-size',
+    // Static skills caches across requests and recovers after a transient storage failure.
+    let listCalls = 0
+    let shouldFail = true
+    const backing = sampleFiles()
+    const flakyFiles: SkillFiles = {
+      async list(dir) {
+        if (dir === '') {
+          listCalls += 1
+          if (shouldFail) {
+            shouldFail = false
+            throw new Error('transient R2 error')
+          }
+        }
+        return backing.list(dir)
+      },
+      read: (path) => backing.read(path)
+    }
+    const cachedServer = createServer({
+      name: 'cached',
       version: '1.0.0',
-      skills: { files: sampleFiles(), pageSize: 0 }
+      skills: flakyFiles
     })
     await expect(
       postJson(
-        badPageSizeServer,
-        { jsonrpc: '2.0', id: 3, method: 'skills/list', params: ENVELOPE_2026 },
+        cachedServer,
+        { jsonrpc: '2.0', id: 10, method: 'skills/list', params: ENVELOPE_2026 },
         { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'skills/list' }
       )
-    ).rejects.toThrow(RangeError)
+    ).rejects.toThrow(/transient R2 error/)
+    const recovered1 = await postJson(
+      cachedServer,
+      { jsonrpc: '2.0', id: 11, method: 'skills/list', params: ENVELOPE_2026 },
+      { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'skills/list' }
+    )
+    expect(recovered1.status).toBe(200)
+    const recovered2 = await postJson(
+      cachedServer,
+      { jsonrpc: '2.0', id: 12, method: 'skills/list', params: ENVELOPE_2026 },
+      { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'skills/list' }
+    )
+    expect(recovered2.status).toBe(200)
+    expect(listCalls).toBe(2)
+
+    // strict: false skips invalid skills and reports warnings via onWarning.
+    const warnings: Array<SkillWarning> = []
+    const lenientServer = createServer({
+      name: 'lenient',
+      version: '1.0.0',
+      skills: {
+        files: memorySkillFiles({
+          'good/SKILL.md': '---\nname: good\ndescription: Valid skill\n---\n# Good\n',
+          'broken/SKILL.md': '---\nname: broken\n---\nMissing description\n'
+        }),
+        strict: false,
+        onWarning: (warning) => warnings.push(warning)
+      }
+    })
+    const lenientRes = await postJson(
+      lenientServer,
+      { jsonrpc: '2.0', id: 13, method: 'skills/list', params: ENVELOPE_2026 },
+      { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'skills/list' }
+    )
+    expect(SkillsListResponseSchema.parse(lenientRes.body).result.skills.map((s) => s.uri)).toEqual(
+      ['skill://good/SKILL.md']
+    )
+    expect(warnings.length).toBeGreaterThan(0)
+
+    // Invalid static pageSize throws RangeError eagerly in createServer().
+    expect(() =>
+      createServer({
+        name: 'bad-page-size',
+        version: '1.0.0',
+        skills: { files: sampleFiles(), pageSize: 0 }
+      })
+    ).toThrow(RangeError)
   })
 })

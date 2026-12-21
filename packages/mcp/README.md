@@ -194,7 +194,6 @@ With `mcp()` from `@cloudflare/mcp/vite` in `vite.config.ts`, import a directory
 
 ```ts
 import skills from './skills?source=skills'
-import triage from './skills/triage/SKILL.md?source=skill'
 import { createServer } from '@cloudflare/mcp'
 
 export default createServer({
@@ -216,9 +215,12 @@ Use `r2SkillFiles` from `@cloudflare/mcp/beta/skills` to serve a skill catalog s
 
 ```ts
 import { createContext, createContextKey, createServer } from '@cloudflare/mcp'
-import { r2SkillFiles, type R2BucketLike } from '@cloudflare/mcp/beta/skills'
+import { SkillsExtension, r2SkillFiles, type R2BucketLike, type SkillCatalog } from '@cloudflare/mcp/beta/skills'
 
 const kSkillsBucket = createContextKey<R2BucketLike | undefined>(undefined)
+
+// Cache the loaded SkillCatalog per isolate so R2 isn't re-listed and re-hashed on every request.
+let cachedCatalog: Promise<SkillCatalog> | undefined
 
 const server = createServer({
   name: 'example',
@@ -228,10 +230,13 @@ const server = createServer({
     if (!bucket) {
       throw new Error('Missing SKILLS R2 binding')
     }
-    return {
-      files: r2SkillFiles(bucket, 'skills/'),
+    return (cachedCatalog ??= SkillsExtension.load(r2SkillFiles(bucket, 'skills/'), {
+      strict: true,
       cacheHint: { ttlMs: 3_600_000, cacheScope: 'public' }
-    }
+    }).catch((err) => {
+      cachedCatalog = undefined
+      throw err
+    }))
   }
 })
 
@@ -241,7 +246,7 @@ export default {
 }
 ```
 
-Use a dedicated, immutable key prefix per published catalog release so R2 listings and file reads stay consistent.
+Use a dedicated, immutable key prefix per published catalog release so R2 listings and file reads stay consistent. Returning a raw `SkillFiles` adapter from a per-request factory reloads and hashes the bucket on every request; cache a preloaded `SkillCatalog` per isolate (as above) when the prefix is static.
 
 ## Definitions
 

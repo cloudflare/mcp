@@ -15,7 +15,7 @@ export interface R2ObjectsLike {
   readonly objects: ReadonlyArray<R2ObjectLike>
   readonly delimitedPrefixes: ReadonlyArray<string>
   readonly truncated: boolean
-  readonly cursor?: string
+  readonly cursor?: string | undefined
 }
 
 /** Minimal listing options accepted by an R2 bucket. */

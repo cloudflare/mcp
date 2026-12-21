@@ -43,7 +43,19 @@ function isRecord(value: unknown): value is JsonRecord {
 }
 
 function isCatalogConfig(value: SkillsInput): value is SkillsCatalogConfig {
-  return 'files' in value
+  return 'files' in value && (!('list' in value) || typeof value.list !== 'function')
+}
+
+function assertValidPageSize(pageSize: number | undefined): void {
+  if (
+    pageSize !== undefined &&
+    pageSize !== Number.POSITIVE_INFINITY &&
+    (!Number.isSafeInteger(pageSize) || pageSize <= 0)
+  ) {
+    throw new RangeError(
+      `skills pageSize must be a positive integer or Infinity (got ${String(pageSize)})`
+    )
+  }
 }
 
 /**
@@ -57,28 +69,25 @@ export async function loadSkillsExtension(input: SkillsInput): Promise<SkillsExt
     return input
   }
   const { files, ...options } = isCatalogConfig(input) ? input : { files: input }
-  if (
-    options.pageSize !== undefined &&
-    options.pageSize !== Number.POSITIVE_INFINITY &&
-    (!Number.isSafeInteger(options.pageSize) || options.pageSize <= 0)
-  ) {
-    throw new RangeError(
-      `skills pageSize must be a positive integer or Infinity (got ${String(options.pageSize)})`
-    )
-  }
-  return SkillsExtension.load(files, { strict: true, ...options })
+  assertValidPageSize(options.pageSize)
+  return SkillsExtension.load(files, { ...options, strict: options.strict ?? true })
 }
 
 /**
  * Builds a resolver that returns a {@link SkillsExtension} for each request.
- * Static inputs are loaded once and cached across requests (clearing the cache
- * on failure so transient storage errors can recover).
+ * Static inputs are validated eagerly for invalid `pageSize`, then loaded once
+ * and cached across requests (clearing the cache on failure so transient
+ * storage errors can recover).
  */
 export function createSkillsResolver(
   skills: SkillsOption
 ): (context: HandleContext) => Promise<SkillsExtension> {
   if (typeof skills === 'function') {
     return async (context) => loadSkillsExtension(await skills(context))
+  }
+  // oxlint-disable-next-line @nkzw/no-instanceof -- SkillsExtension is a class from @modelcontextprotocol/server/ext/skills.
+  if (!(skills instanceof SkillsExtension) && isCatalogConfig(skills)) {
+    assertValidPageSize(skills.pageSize)
   }
   let cached: Promise<SkillsExtension> | undefined
   return async () => {
@@ -137,6 +146,15 @@ export async function gateLegacySkillsCapability(response: Response): Promise<Re
     return response
   }
   const rawText = await response.text()
+  if (!rawText.includes(SKILLS_EXTENSION_ID)) {
+    const headers = new Headers(response.headers)
+    headers.delete('content-length')
+    return new Response(rawText, {
+      status: response.status,
+      statusText: response.statusText,
+      headers
+    })
+  }
   let parsed: unknown
   try {
     parsed = JSON.parse(rawText)

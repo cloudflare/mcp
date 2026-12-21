@@ -61,10 +61,12 @@ function createMockR2Bucket(
         }
       }
 
-      if (truncated) {
-        return { objects, delimitedPrefixes, truncated, cursor: String(next) }
+      return {
+        objects,
+        delimitedPrefixes,
+        truncated,
+        cursor: truncated ? String(next) : undefined
       }
-      return { objects, delimitedPrefixes, truncated }
     },
 
     async get(key: string) {
@@ -88,6 +90,7 @@ describe('r2SkillFiles', () => {
     const bucket = createMockR2Bucket(
       {
         'skills/': '',
+        'skills/a-skill/': '',
         'skills/z-skill/SKILL.md': '---\nname: z-skill\ndescription: Last skill\n---\n# Z\n',
         'skills/a-skill/SKILL.md': '---\nname: a-skill\ndescription: First skill\n---\n# A\n',
         'skills/a-skill/references/guide.md': '# Guide\n',
@@ -147,7 +150,7 @@ describe('r2SkillFiles', () => {
     await expect(files.read('missing/SKILL.md')).rejects.toThrow(/Missing R2 skill file/)
   })
 
-  it('detects stalled R2 pagination and file/directory key collisions', async () => {
+  it('detects stalled pagination, missing cursor, out-of-prefix keys, bad prefixes, and collisions', async () => {
     const stalledBucket: R2BucketLike = {
       async list() {
         return {
@@ -162,6 +165,53 @@ describe('r2SkillFiles', () => {
       }
     }
     await expect(r2SkillFiles(stalledBucket).list('')).rejects.toThrow(/stalled/i)
+
+    const missingCursorBucket: R2BucketLike = {
+      async list() {
+        return {
+          objects: [{ key: 'skills/a.txt' }],
+          delimitedPrefixes: [],
+          truncated: true,
+          cursor: undefined
+        }
+      },
+      async get() {
+        return null
+      }
+    }
+    await expect(r2SkillFiles(missingCursorBucket).list('')).rejects.toThrow(/stalled/i)
+
+    const outOfPrefixBucket: R2BucketLike = {
+      async list() {
+        return {
+          objects: [{ key: 'other/a.txt' }],
+          delimitedPrefixes: [],
+          truncated: false
+        }
+      },
+      async get() {
+        return null
+      }
+    }
+    await expect(r2SkillFiles(outOfPrefixBucket).list('')).rejects.toThrow(
+      /Unexpected R2 skill key/
+    )
+
+    const badSubdirBucket: R2BucketLike = {
+      async list() {
+        return {
+          objects: [],
+          delimitedPrefixes: ['skills/no-trailing-slash'],
+          truncated: false
+        }
+      },
+      async get() {
+        return null
+      }
+    }
+    await expect(r2SkillFiles(badSubdirBucket).list('')).rejects.toThrow(
+      /Unexpected R2 skill prefix/
+    )
 
     const collisionBucket: R2BucketLike = {
       async list() {

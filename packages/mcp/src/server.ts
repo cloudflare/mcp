@@ -24,6 +24,7 @@ import type {
   ServerOptions as SdkServerOptions,
   Tool as SdkTool
 } from '@modelcontextprotocol/server'
+import { SKILLS_EXTENSION_ID } from '@modelcontextprotocol/server/ext/skills'
 import type { SkillsExtension } from '@modelcontextprotocol/server/ext/skills'
 import { createSkillsResolver, gateLegacySkillsCapability } from './beta/skills/loader.js'
 import type { SkillsOption } from './beta/skills/loader.js'
@@ -407,12 +408,23 @@ export function createServer(options: ServerOptions): Server {
 
   const resolveSkills =
     options.skills === undefined ? undefined : createSkillsResolver(options.skills)
+  if (resolveSkills !== undefined) {
+    const templateNames = new Map<string, string>()
+    for (const { definition } of templates.values()) {
+      if (definition.name === SKILLS_EXTENSION_ID) {
+        throw new Error(
+          `Resource template name "${SKILLS_EXTENSION_ID}" is reserved when skills are enabled`
+        )
+      }
+      addUnique(templateNames, 'resource template name', definition.name, definition.uriTemplate)
+    }
+  }
 
   const capabilities: ServerCapabilities = {}
   if (tools.size > 0) {
     capabilities.tools = { listChanged: false }
   }
-  if (resolveSkills === undefined && (resources.size > 0 || templates.size > 0)) {
+  if (resolveSkills !== undefined || resources.size > 0 || templates.size > 0) {
     capabilities.resources = { listChanged: false }
   }
   if (prompts.size > 0) {
@@ -610,7 +622,7 @@ export function createServer(options: ServerOptions): Server {
   return {
     async fetch(request, { context = createContext() } = {}) {
       let skillsExtension: SkillsExtension | undefined
-      if (resolveSkills !== undefined) {
+      if (resolveSkills !== undefined && request.method === 'POST') {
         try {
           skillsExtension = await resolveSkills(handleContext(request.signal, context))
         } catch (error) {

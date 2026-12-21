@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { existsSync } from 'node:fs'
 import { lstat, readdir, readFile } from 'node:fs/promises'
-import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   SkillCatalogError,
@@ -67,7 +67,7 @@ const VIRTUAL_OPENAPI_PREFIX = '\0cloudflare-mcp:openapi:'
 const VIRTUAL_SKILLS_PREFIX = '\0cloudflare-mcp:skills:'
 const VIRTUAL_SUFFIX = '.js'
 const RUNTIME_PACKAGE_SPECIFIER = '@cloudflare/mcp/internal/openapi-runtime'
-const SKILLS_SDK_SPECIFIER = '@modelcontextprotocol/server/ext/skills'
+const SKILLS_PACKAGE_SPECIFIER = '@cloudflare/mcp/beta/skills'
 const OPENAPI_QUERY_PARAM = 'source=openapi'
 const SKILLS_QUERY_PARAM = 'source=skills'
 const SKILL_QUERY_PARAM = 'source=skill'
@@ -76,6 +76,8 @@ interface SkillsVirtualTarget {
   readonly folder: string
   readonly single: boolean
 }
+
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true })
 
 function compareCodeUnits(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0
@@ -101,7 +103,12 @@ function fromSkillsVirtualId(id: string): SkillsVirtualTarget | undefined {
     return undefined
   }
   const raw = id.slice(VIRTUAL_SKILLS_PREFIX.length, -VIRTUAL_SUFFIX.length)
-  const parsed: unknown = JSON.parse(raw)
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return undefined
+  }
   if (
     !Array.isArray(parsed) ||
     parsed.length !== 2 ||
@@ -149,13 +156,29 @@ function runtimeModulePath(): string {
   return fileURLToPath(new URL('./openapi/runtime.ts', import.meta.url))
 }
 
-function skillsSdkFallbackPath(): string {
-  return fileURLToPath(import.meta.resolve(SKILLS_SDK_SPECIFIER))
+function skillsModulePath(): string {
+  const jsPath = fileURLToPath(new URL('./beta/skills/index.js', import.meta.url))
+  if (existsSync(jsPath)) {
+    return jsPath
+  }
+  return fileURLToPath(new URL('./beta/skills/index.ts', import.meta.url))
 }
 
 function isWithinRoot(folder: string, root: string): boolean {
-  const normalizedRoot = root.endsWith(sep) ? root : `${root}${sep}`
-  return folder.startsWith(normalizedRoot)
+  const rel = relative(resolve(root), resolve(folder))
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
+}
+
+function encodeSkillValue(data: Buffer): string {
+  try {
+    const text = utf8Decoder.decode(data)
+    if (!text.includes('\0')) {
+      return JSON.stringify(text)
+    }
+  } catch {
+    // Non-UTF-8 binary payload; fall through to base64.
+  }
+  return `/* @__PURE__ */ Uint8Array.from(atob(${JSON.stringify(data.toString('base64'))}), (c) => c.charCodeAt(0))`
 }
 
 /**
@@ -172,6 +195,7 @@ function isWithinRoot(folder: string, root: string): boolean {
  */
 export function mcp(options: McpViteOptions = {}): Plugin {
   const runtimePath = runtimeModulePath()
+  const skillsRuntimePath = skillsModulePath()
   const importersBySpec = new Map<string, string>()
   const skillsWatches = new Map<string, string>()
   const importersBySkillId = new Map<string, string>()
@@ -180,7 +204,7 @@ export function mcp(options: McpViteOptions = {}): Plugin {
   return {
     name: 'cloudflare-mcp',
     configResolved(config) {
-      projectRoot = config.root
+      projectRoot = resolve(config.root)
     },
     resolveId: {
       order: 'pre',
@@ -213,7 +237,7 @@ export function mcp(options: McpViteOptions = {}): Plugin {
         }
 
         if (
-          source === SKILLS_SDK_SPECIFIER &&
+          source === SKILLS_PACKAGE_SPECIFIER &&
           importer &&
           fromSkillsVirtualId(importer) !== undefined
         ) {
@@ -235,7 +259,7 @@ export function mcp(options: McpViteOptions = {}): Plugin {
               return resolved
             }
           }
-          return skillsSdkFallbackPath()
+          return skillsRuntimePath
         }
 
         if (
@@ -259,7 +283,9 @@ export function mcp(options: McpViteOptions = {}): Plugin {
             folder = dirname(folder)
           }
           if (projectRoot === undefined || !isWithinRoot(folder, projectRoot)) {
-            this.error('Only project subdirectories are supported for ?source=skills imports')
+            this.error(
+              `Only project subdirectories are supported for ?source=${single ? 'skill' : 'skills'} imports`
+            )
           }
           const id = toSkillsVirtualId({ folder, single })
           skillsWatches.set(id, folder)
@@ -295,9 +321,17 @@ export function mcp(options: McpViteOptions = {}): Plugin {
           let parent = root
           for (const part of relative(root, folder).split(sep)) {
             parent = join(parent, part)
-            const stat = await lstat(parent)
+            let stat
+            try {
+              stat = await lstat(parent)
+            } catch {
+              this.error(`Skill directory not found: ${parent}`)
+            }
+            if (stat.isSymbolicLink()) {
+              this.error(`Symlinks are not supported in skills: ${parent}`)
+            }
             if (!stat.isDirectory()) {
-              this.error(`Expected directory, not symlink: ${parent}`)
+              this.error(`Expected directory: ${parent}`)
             }
           }
 
@@ -358,13 +392,13 @@ export function mcp(options: McpViteOptions = {}): Plugin {
             this.error(`Unexpected skill count in ${folder}`)
           }
 
-          const packed = [...files.entries()]
+          const entriesCode = [...files.entries()]
             .toSorted(([a], [b]) => compareCodeUnits(a, b))
-            .map(([path, data]) => [path, data.toString('base64')])
+            .map(([path, data]) => `  ${JSON.stringify(path)}: ${encodeSkillValue(data)}`)
+            .join(',\n')
           const code = [
-            `import { memorySkillFiles } from ${JSON.stringify(SKILLS_SDK_SPECIFIER)}`,
-            `const bytes = ${JSON.stringify(packed)}.map(([path, b64]) => [path, Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))])`,
-            'export default /* @__PURE__ */ memorySkillFiles(Object.fromEntries(bytes))',
+            `import { memorySkillFiles } from ${JSON.stringify(SKILLS_PACKAGE_SPECIFIER)}`,
+            `export default /* @__PURE__ */ memorySkillFiles({\n${entriesCode}\n})`,
             ''
           ].join('\n')
           return { code, map: { mappings: '' }, moduleType: 'js' }
@@ -393,8 +427,9 @@ export function mcp(options: McpViteOptions = {}): Plugin {
         this.environment.moduleGraph.invalidateModule(openApiMod)
         changed.add(openApiMod)
       }
+      const resolvedFile = resolve(file)
       for (const [id, folder] of skillsWatches) {
-        if (file === folder || isWithinRoot(file, folder)) {
+        if (resolvedFile === folder || isWithinRoot(resolvedFile, folder)) {
           const skillMod = this.environment.moduleGraph.getModuleById(id)
           if (skillMod) {
             this.environment.moduleGraph.invalidateModule(skillMod)
