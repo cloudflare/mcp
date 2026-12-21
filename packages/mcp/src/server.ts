@@ -3,6 +3,7 @@ import {
   ProtocolError,
   ProtocolErrorCode,
   ResourceNotFoundError,
+  ResourceTemplate as SdkResourceTemplate,
   UriTemplate,
   WebStandardStreamableHTTPServerTransport,
   createMcpHandler,
@@ -17,11 +18,15 @@ import type {
   PromptArgument,
   ReadResourceResult,
   Resource as SdkResource,
+  ResourceMetadata as SdkResourceMetadata,
   ResourceTemplateType,
   ServerCapabilities,
   ServerOptions as SdkServerOptions,
   Tool as SdkTool
 } from '@modelcontextprotocol/server'
+import type { SkillsExtension } from '@modelcontextprotocol/server/ext/skills'
+import { createSkillsResolver, gateLegacySkillsCapability } from './beta/skills/loader.js'
+import type { SkillsOption } from './beta/skills/loader.js'
 import { handleContext, createContext } from './context.js'
 import type { HandleContext, Context } from './context.js'
 import type { Prompt } from './prompt.js'
@@ -48,6 +53,16 @@ export interface ServerOptions extends Source {
   readonly instructions?: string
   /** Further tools, resources and prompts, grouped in sources. */
   readonly sources?: ReadonlyArray<Source>
+  /**
+   * Agent Skills served via the MCP Skills extension (`io.modelcontextprotocol/skills`).
+   * Accepts a `SkillFiles` adapter (such as a Vite `?source=skills` import or
+   * `r2SkillFiles(env.SKILLS)`), a `{ files, ...options }` catalog configuration,
+   * a preloaded `SkillsExtension` / `SkillCatalog`, or a per-request factory
+   * receiving {@link HandleContext}.
+   *
+   * @beta Both the MCP Skills wire spec and this API are Beta and may change with breaking updates.
+   */
+  readonly skills?: SkillsOption
 }
 
 /** Options for one call to `server.fetch`. */
@@ -202,7 +217,7 @@ function promptEntry(definition: Prompt): PromptEntry {
 
 /** Copies the resource metadata `resources/list` and `resources/templates/list` send onto `target`. */
 function copyResourceMetadata(
-  target: SdkResource | ResourceTemplateType,
+  target: SdkResource | ResourceTemplateType | SdkResourceMetadata,
   definition: Resource | ResourceTemplate
 ): void {
   copyMetadata(target, definition)
@@ -212,6 +227,15 @@ function copyResourceMetadata(
   if (definition.annotations) {
     target.annotations = definition.annotations
   }
+}
+
+function resourceMetadata(definition: Resource | ResourceTemplate): SdkResourceMetadata {
+  const metadata: SdkResourceMetadata = {}
+  copyResourceMetadata(metadata, definition)
+  if ('size' in definition && definition.size !== undefined) {
+    metadata.size = definition.size
+  }
+  return metadata
 }
 
 function resourceListing(resource: Resource): SdkResource {
@@ -381,11 +405,14 @@ export function createServer(options: ServerOptions): Server {
     }
   }
 
+  const resolveSkills =
+    options.skills === undefined ? undefined : createSkillsResolver(options.skills)
+
   const capabilities: ServerCapabilities = {}
   if (tools.size > 0) {
     capabilities.tools = { listChanged: false }
   }
-  if (resources.size > 0 || templates.size > 0) {
+  if (resolveSkills === undefined && (resources.size > 0 || templates.size > 0)) {
     capabilities.resources = { listChanged: false }
   }
   if (prompts.size > 0) {
@@ -486,7 +513,11 @@ export function createServer(options: ServerOptions): Server {
    * SDK's signal, which aborts when the client cancels the call or the
    * request is aborted. The first `Response` a call throws is kept in `state`.
    */
-  function createSdkServer(values: Context, state: RequestState): McpServer {
+  function createSdkServer(
+    values: Context,
+    state: RequestState,
+    skillsExtension?: SkillsExtension
+  ): McpServer {
     /** Runs a call with its context. */
     const run = async <T>(
       signal: AbortSignal,
@@ -521,7 +552,42 @@ export function createServer(options: ServerOptions): Server {
         )
       )
     }
-    if (resources.size > 0 || templates.size > 0) {
+    if (skillsExtension !== undefined) {
+      // Register custom resources and templates via McpServer so they coexist
+      // with the skill://{+path} resource template attached by SkillsExtension.
+      for (const definition of resources.values()) {
+        server.registerResource(
+          definition.name,
+          definition.uri,
+          resourceMetadata(definition),
+          (_uri, ctx) =>
+            run(ctx.mcpReq.signal, (context) => Promise.resolve(definition.handle(context)))
+        )
+      }
+      for (const { definition } of templates.values()) {
+        const template = new SdkResourceTemplate(definition.uriTemplate, {
+          list: definition.list
+            ? async (ctx) => ({
+                resources: [
+                  ...(await run(ctx.mcpReq.signal, (context) =>
+                    Promise.resolve(definition.list?.(context) ?? [])
+                  ))
+                ]
+              })
+            : undefined
+        })
+        server.registerResource(
+          definition.name,
+          template,
+          resourceMetadata(definition),
+          (uri, variables, ctx) =>
+            run(ctx.mcpReq.signal, (context) =>
+              Promise.resolve(definition.handle(uri.href, variables, context))
+            )
+        )
+      }
+      skillsExtension.attach(server)
+    } else if (resources.size > 0 || templates.size > 0) {
       sdk.setRequestHandler('resources/list', async (_message, ctx) => ({
         resources: await run(ctx.mcpReq.signal, listResources)
       }))
@@ -543,19 +609,34 @@ export function createServer(options: ServerOptions): Server {
 
   return {
     async fetch(request, { context = createContext() } = {}) {
+      let skillsExtension: SkillsExtension | undefined
+      if (resolveSkills !== undefined) {
+        try {
+          skillsExtension = await resolveSkills(handleContext(request.signal, context))
+        } catch (error) {
+          // oxlint-disable-next-line @nkzw/no-instanceof -- A thrown Response answers the HTTP request, and only its class identifies it.
+          if (error instanceof Response) {
+            return error
+          }
+          throw error
+        }
+      }
       const state: RequestState = {}
-      const factory = () => createSdkServer(context, state)
+      const factory = () => createSdkServer(context, state, skillsExtension)
+      const legacy = request.method === 'POST' && (await isLegacyRequest(request))
       // Always one JSON response, so a thrown `Response` can still replace it.
       // A handler for each request, so its calls get the request's values.
-      const response =
-        request.method === 'POST' && (await isLegacyRequest(request))
-          ? await serveLegacyAsJson(request, factory())
-          : await createMcpHandler(factory, { responseMode: 'json' }).fetch(request)
-      if (!state.answer) {
-        return response
+      let response = legacy
+        ? await serveLegacyAsJson(request, factory())
+        : await createMcpHandler(factory, { responseMode: 'json' }).fetch(request)
+      if (state.answer) {
+        await response.body?.cancel()
+        return state.answer
       }
-      await response.body?.cancel()
-      return state.answer
+      if (legacy && skillsExtension !== undefined) {
+        response = await gateLegacySkillsCapability(response)
+      }
+      return response
     }
   }
 }

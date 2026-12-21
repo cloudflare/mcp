@@ -1,8 +1,14 @@
 /// <reference types="node" />
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { lstat, readdir, readFile } from 'node:fs/promises'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  SkillCatalogError,
+  SkillsExtension,
+  memorySkillFiles
+} from '@modelcontextprotocol/server/ext/skills'
+import type { SkillCatalogOptions } from '@modelcontextprotocol/server/ext/skills'
 import type { Plugin } from 'vite'
 import { precompileOpenApi } from './openapi/precompile.js'
 import type {
@@ -29,6 +35,17 @@ export type {
 } from './openapi/runtime.js'
 export type { OpenApiCompileSerializationOptions, OpenApiPluginOptions }
 
+/**
+ * Build-time Agent Skills compilation options for imports using the
+ * `?source=skills` or `?source=skill` query suffix.
+ *
+ * @beta Both the MCP Skills wire spec and this API are Beta and may change with breaking updates.
+ */
+export interface SkillsPluginOptions {
+  /** Publication limits per skill checked at build time. */
+  readonly limits?: SkillCatalogOptions['limits']
+}
+
 export interface McpViteOptions {
   /**
    * Build-time OpenAPI compilation options for imports using the
@@ -36,25 +53,67 @@ export interface McpViteOptions {
    * `import acme from './openapi.yaml?source=openapi'`).
    */
   readonly openapi?: OpenApiPluginOptions
+  /**
+   * Build-time Agent Skills compilation options for imports using the
+   * `?source=skills` or `?source=skill` query suffix (for example,
+   * `import skills from './skills?source=skills'`).
+   *
+   * @beta Both the MCP Skills wire spec and this API are Beta and may change with breaking updates.
+   */
+  readonly skills?: SkillsPluginOptions
 }
 
-const VIRTUAL_PREFIX = '\0cloudflare-mcp:openapi:'
+const VIRTUAL_OPENAPI_PREFIX = '\0cloudflare-mcp:openapi:'
+const VIRTUAL_SKILLS_PREFIX = '\0cloudflare-mcp:skills:'
 const VIRTUAL_SUFFIX = '.js'
 const RUNTIME_PACKAGE_SPECIFIER = '@cloudflare/mcp/internal/openapi-runtime'
-const QUERY_PARAM = 'source=openapi'
+const SKILLS_SDK_SPECIFIER = '@modelcontextprotocol/server/ext/skills'
+const OPENAPI_QUERY_PARAM = 'source=openapi'
+const SKILLS_QUERY_PARAM = 'source=skills'
+const SKILL_QUERY_PARAM = 'source=skill'
 
-function toVirtualId(filePath: string): string {
-  return `${VIRTUAL_PREFIX}${filePath}${VIRTUAL_SUFFIX}`
+interface SkillsVirtualTarget {
+  readonly folder: string
+  readonly single: boolean
 }
 
-function fromVirtualId(id: string): string | undefined {
-  if (!id.startsWith(VIRTUAL_PREFIX) || !id.endsWith(VIRTUAL_SUFFIX)) {
+function compareCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+function toOpenApiVirtualId(filePath: string): string {
+  return `${VIRTUAL_OPENAPI_PREFIX}${filePath}${VIRTUAL_SUFFIX}`
+}
+
+function fromOpenApiVirtualId(id: string): string | undefined {
+  if (!id.startsWith(VIRTUAL_OPENAPI_PREFIX) || !id.endsWith(VIRTUAL_SUFFIX)) {
     return undefined
   }
-  return id.slice(VIRTUAL_PREFIX.length, -VIRTUAL_SUFFIX.length)
+  return id.slice(VIRTUAL_OPENAPI_PREFIX.length, -VIRTUAL_SUFFIX.length)
 }
 
-function stripOpenApiQuery(source: string): string | undefined {
+function toSkillsVirtualId(target: SkillsVirtualTarget): string {
+  return `${VIRTUAL_SKILLS_PREFIX}${JSON.stringify([target.folder, target.single])}${VIRTUAL_SUFFIX}`
+}
+
+function fromSkillsVirtualId(id: string): SkillsVirtualTarget | undefined {
+  if (!id.startsWith(VIRTUAL_SKILLS_PREFIX) || !id.endsWith(VIRTUAL_SUFFIX)) {
+    return undefined
+  }
+  const raw = id.slice(VIRTUAL_SKILLS_PREFIX.length, -VIRTUAL_SUFFIX.length)
+  const parsed: unknown = JSON.parse(raw)
+  if (
+    !Array.isArray(parsed) ||
+    parsed.length !== 2 ||
+    typeof parsed[0] !== 'string' ||
+    typeof parsed[1] !== 'boolean'
+  ) {
+    return undefined
+  }
+  return { folder: parsed[0], single: parsed[1] }
+}
+
+function stripQueryParam(source: string, param: string): string | undefined {
   const queryIndex = source.indexOf('?')
   if (queryIndex === -1) {
     return undefined
@@ -69,7 +128,7 @@ function stripOpenApiQuery(source: string): string | undefined {
     hashIndex === -1 ? source.slice(queryIndex + 1) : source.slice(queryIndex + 1, hashIndex)
   const hash = hashIndex === -1 ? '' : source.slice(hashIndex)
   const parts = query.split('&')
-  const filtered = parts.filter((part) => part !== QUERY_PARAM)
+  const filtered = parts.filter((part) => part !== param)
   if (filtered.length === parts.length) {
     return undefined
   }
@@ -90,18 +149,32 @@ function runtimeModulePath(): string {
   return fileURLToPath(new URL('./openapi/runtime.ts', import.meta.url))
 }
 
+function skillsSdkFallbackPath(): string {
+  return fileURLToPath(import.meta.resolve(SKILLS_SDK_SPECIFIER))
+}
+
+function isWithinRoot(folder: string, root: string): boolean {
+  const normalizedRoot = root.endsWith(sep) ? root : `${root}${sep}`
+  return folder.startsWith(normalizedRoot)
+}
+
 /**
  * Vite plugin for `@cloudflare/mcp`.
  *
- * Pre-compiles OpenAPI 3.x and Swagger 2.0 files imported with `?source=openapi`
- * (for example, `import acme from './openapi.yaml?source=openapi'`) at build and dev
- * time into an {@link OpenApiSourceFactory} backed by a minimal runtime —
- * keeping `@scalar/openapi-parser` and the OpenAPI compiler out of the Worker
- * bundle and eliminating cold-start compilation work.
+ * - Pre-compiles OpenAPI 3.x and Swagger 2.0 files imported with `?source=openapi`
+ *   (for example, `import acme from './openapi.yaml?source=openapi'`) at build and dev
+ *   time into an {@link OpenApiSourceFactory} backed by a minimal runtime —
+ *   keeping `@scalar/openapi-parser` and the OpenAPI compiler out of the Worker
+ *   bundle and eliminating cold-start compilation work.
+ * - Validates and bundles Agent Skills directories imported with `?source=skills`
+ *   (or a single skill directory / `SKILL.md` with `?source=skill`) into a
+ *   `SkillFiles` adapter backed by `memorySkillFiles`.
  */
 export function mcp(options: McpViteOptions = {}): Plugin {
   const runtimePath = runtimeModulePath()
   const importersBySpec = new Map<string, string>()
+  const skillsWatches = new Map<string, string>()
+  const importersBySkillId = new Map<string, string>()
   let projectRoot: string | undefined
 
   return {
@@ -113,7 +186,7 @@ export function mcp(options: McpViteOptions = {}): Plugin {
       order: 'pre',
       async handler(source, importer, resolveOptions) {
         if (source === RUNTIME_PACKAGE_SPECIFIER) {
-          const specPath = importer ? fromVirtualId(importer) : undefined
+          const specPath = importer ? fromOpenApiVirtualId(importer) : undefined
           const candidates = [
             specPath ?? importer,
             specPath ? importersBySpec.get(specPath) : undefined,
@@ -138,14 +211,67 @@ export function mcp(options: McpViteOptions = {}): Plugin {
           )
           return runtimePath
         }
-        if (fromVirtualId(source) !== undefined) {
+
+        if (
+          source === SKILLS_SDK_SPECIFIER &&
+          importer &&
+          fromSkillsVirtualId(importer) !== undefined
+        ) {
+          const candidates = [
+            importersBySkillId.get(importer),
+            projectRoot ? join(projectRoot, 'package.json') : undefined
+          ]
+          const tried = new Set<string | undefined>()
+          for (const candidate of candidates) {
+            if (tried.has(candidate)) {
+              continue
+            }
+            tried.add(candidate)
+            const resolved = await this.resolve(source, candidate, {
+              ...resolveOptions,
+              skipSelf: true
+            })
+            if (resolved) {
+              return resolved
+            }
+          }
+          return skillsSdkFallbackPath()
+        }
+
+        if (
+          fromOpenApiVirtualId(source) !== undefined ||
+          fromSkillsVirtualId(source) !== undefined
+        ) {
           return source
         }
-        const stripped = stripOpenApiQuery(source)
-        if (stripped === undefined) {
+
+        const strippedSkills = stripQueryParam(source, SKILLS_QUERY_PARAM)
+        const strippedSingleSkill =
+          strippedSkills === undefined ? stripQueryParam(source, SKILL_QUERY_PARAM) : undefined
+        if (strippedSkills !== undefined || strippedSingleSkill !== undefined) {
+          if (!importer) {
+            return null
+          }
+          const single = strippedSingleSkill !== undefined
+          const rawTarget = stripQueryAndHash(strippedSkills ?? strippedSingleSkill ?? '')
+          let folder = resolve(dirname(stripQueryAndHash(importer)), rawTarget)
+          if (single && basename(folder) === 'SKILL.md') {
+            folder = dirname(folder)
+          }
+          if (projectRoot === undefined || !isWithinRoot(folder, projectRoot)) {
+            this.error('Only project subdirectories are supported for ?source=skills imports')
+          }
+          const id = toSkillsVirtualId({ folder, single })
+          skillsWatches.set(id, folder)
+          importersBySkillId.set(id, importer)
+          return id
+        }
+
+        const strippedOpenApi = stripQueryParam(source, OPENAPI_QUERY_PARAM)
+        if (strippedOpenApi === undefined) {
           return null
         }
-        const resolved = await this.resolve(stripped, importer, {
+        const resolved = await this.resolve(strippedOpenApi, importer, {
           ...resolveOptions,
           skipSelf: true
         })
@@ -156,13 +282,95 @@ export function mcp(options: McpViteOptions = {}): Plugin {
         if (importer !== undefined) {
           importersBySpec.set(filePath, importer)
         }
-        return toVirtualId(filePath)
+        return toOpenApiVirtualId(filePath)
       }
     },
     load: {
       order: 'pre',
       async handler(id) {
-        const filePath = fromVirtualId(id)
+        const skillTarget = fromSkillsVirtualId(id)
+        if (skillTarget !== undefined) {
+          const { folder, single } = skillTarget
+          const root = projectRoot ?? dirname(folder)
+          let parent = root
+          for (const part of relative(root, folder).split(sep)) {
+            parent = join(parent, part)
+            const stat = await lstat(parent)
+            if (!stat.isDirectory()) {
+              this.error(`Expected directory, not symlink: ${parent}`)
+            }
+          }
+
+          const files = new Map<string, Buffer>()
+          const walk = async (dir: string): Promise<void> => {
+            this.addWatchFile(dir)
+            const entries = (await readdir(dir, { withFileTypes: true })).toSorted((a, b) =>
+              compareCodeUnits(a.name, b.name)
+            )
+            for (const entry of entries) {
+              if (entry.name.startsWith('.')) {
+                continue
+              }
+              const fullPath = join(dir, entry.name)
+              const stat = await lstat(fullPath)
+              if (stat.isSymbolicLink()) {
+                this.error(`Symlinks are not supported in skills: ${fullPath}`)
+              }
+              if (stat.isDirectory()) {
+                await walk(fullPath)
+                continue
+              }
+              if (!stat.isFile()) {
+                this.error(`Unsupported file in skills: ${fullPath}`)
+              }
+              this.addWatchFile(fullPath)
+              const key = relative(single ? dirname(folder) : folder, fullPath)
+                .split(sep)
+                .join('/')
+              files.set(key, await readFile(fullPath))
+            }
+          }
+          await walk(folder)
+
+          if (single && !files.has(`${basename(folder)}/SKILL.md`)) {
+            this.error(`Missing SKILL.md in ${folder}`)
+          }
+
+          const loadOptions: SkillCatalogOptions =
+            options.skills?.limits === undefined
+              ? { strict: true }
+              : { strict: true, limits: options.skills.limits }
+          let catalog
+          try {
+            catalog = await SkillsExtension.load(
+              memorySkillFiles(Object.fromEntries(files)),
+              loadOptions
+            )
+          } catch (error) {
+            const detail = SkillCatalogError.isInstance(error)
+              ? JSON.stringify(error.problems)
+              : error instanceof Error
+                ? error.message
+                : String(error)
+            this.error(`${relative(root, folder)}: ${detail}`)
+          }
+          if (catalog.entries.length === 0 || (single && catalog.entries.length !== 1)) {
+            this.error(`Unexpected skill count in ${folder}`)
+          }
+
+          const packed = [...files.entries()]
+            .toSorted(([a], [b]) => compareCodeUnits(a, b))
+            .map(([path, data]) => [path, data.toString('base64')])
+          const code = [
+            `import { memorySkillFiles } from ${JSON.stringify(SKILLS_SDK_SPECIFIER)}`,
+            `const bytes = ${JSON.stringify(packed)}.map(([path, b64]) => [path, Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))])`,
+            'export default /* @__PURE__ */ memorySkillFiles(Object.fromEntries(bytes))',
+            ''
+          ].join('\n')
+          return { code, map: { mappings: '' }, moduleType: 'js' }
+        }
+
+        const filePath = fromOpenApiVirtualId(id)
         if (filePath === undefined) {
           return null
         }
@@ -179,12 +387,25 @@ export function mcp(options: McpViteOptions = {}): Plugin {
       }
     },
     hotUpdate({ file, modules }) {
-      const mod = this.environment.moduleGraph.getModuleById(toVirtualId(file))
-      if (!mod) {
+      const changed = new Set(modules)
+      const openApiMod = this.environment.moduleGraph.getModuleById(toOpenApiVirtualId(file))
+      if (openApiMod) {
+        this.environment.moduleGraph.invalidateModule(openApiMod)
+        changed.add(openApiMod)
+      }
+      for (const [id, folder] of skillsWatches) {
+        if (file === folder || isWithinRoot(file, folder)) {
+          const skillMod = this.environment.moduleGraph.getModuleById(id)
+          if (skillMod) {
+            this.environment.moduleGraph.invalidateModule(skillMod)
+            changed.add(skillMod)
+          }
+        }
+      }
+      if (changed.size === modules.length) {
         return
       }
-      this.environment.moduleGraph.invalidateModule(mod)
-      return [...modules, mod]
+      return [...changed]
     }
   }
 }

@@ -63,6 +63,7 @@ then those of each source. It throws when two of them share a name or URI.
 | `resourceTemplates` | `ResourceTemplate`s, from `resourceTemplate`            |
 | `prompts`           | `Prompt`s, from `prompt`                                |
 | `sources`           | `Source`s: further tools, resources and prompts         |
+| `skills`            | Agent Skills (`io.modelcontextprotocol/skills`, Beta)   |
 
 The server declares only the capabilities it has: a server without prompts
 doesn't advertise `prompts`.
@@ -175,6 +176,72 @@ For TypeScript, add `/// <reference types="@cloudflare/mcp/vite/client" />` to
 a `.d.ts` file (or include `"@cloudflare/mcp/vite/client"` in
 `compilerOptions.types`). That types `?source=openapi` imports without pulling Vite or
 Node types into the Worker project.
+
+## Skills (Beta)
+
+> **Beta:** Both the MCP Skills wire specification (`io.modelcontextprotocol/skills`, SEP-2640) and this API are beta and may change with breaking updates.
+
+Pass `skills` to `createServer` to advertise and serve Agent Skills alongside your tools, resources, and prompts. `skills` accepts:
+
+- A `SkillFiles` adapter (from a Vite `?source=skills` / `?source=skill` import, `r2SkillFiles(bucket)`, or `memorySkillFiles(...)`),
+- A `{ files, pageSize?, prefix?, cacheHint?, limits?, strict?, onWarning? }` catalog configuration (defaults to `strict: true`),
+- A preloaded `SkillsExtension` or `SkillCatalog` instance from `@cloudflare/mcp/beta/skills`, or
+- A per-request factory `(context: HandleContext) => SkillsInput | Promise<SkillsInput>`.
+
+### Vite imports (`?source=skills` / `?source=skill`)
+
+With `mcp()` from `@cloudflare/mcp/vite` in `vite.config.ts`, import a directory of skills with `?source=skills` or a single skill directory / `SKILL.md` with `?source=skill`. Skills are validated at build time (`strict: true`) and bundled deterministically:
+
+```ts
+import skills from './skills?source=skills'
+import triage from './skills/triage/SKILL.md?source=skill'
+import { createServer } from '@cloudflare/mcp'
+
+export default createServer({
+  name: 'example',
+  version: '1.0.0',
+  skills: {
+    files: skills,
+    pageSize: 50,
+    cacheHint: { ttlMs: 3_600_000, cacheScope: 'public' }
+  }
+})
+```
+
+Include `/// <reference types="@cloudflare/mcp/vite/client" />` (or `"@cloudflare/mcp/vite/client"` in `compilerOptions.types`) to type `?source=skills` and `?source=skill` imports as `SkillFiles` without pulling Node or Vite types into your Worker project.
+
+### R2-backed catalogs
+
+Use `r2SkillFiles` from `@cloudflare/mcp/beta/skills` to serve a skill catalog stored in a Cloudflare R2 bucket (passing the bucket via `Context`):
+
+```ts
+import { createContext, createContextKey, createServer } from '@cloudflare/mcp'
+import { r2SkillFiles, type R2BucketLike } from '@cloudflare/mcp/beta/skills'
+
+const kSkillsBucket = createContextKey<R2BucketLike | undefined>(undefined)
+
+const server = createServer({
+  name: 'example',
+  version: '1.0.0',
+  skills: (context) => {
+    const bucket = context.get(kSkillsBucket)
+    if (!bucket) {
+      throw new Error('Missing SKILLS R2 binding')
+    }
+    return {
+      files: r2SkillFiles(bucket, 'skills/'),
+      cacheHint: { ttlMs: 3_600_000, cacheScope: 'public' }
+    }
+  }
+})
+
+export default {
+  fetch: (request: Request, env: { SKILLS: R2BucketLike }) =>
+    server.fetch(request, { context: createContext().set(kSkillsBucket, env.SKILLS) })
+}
+```
+
+Use a dedicated, immutable key prefix per published catalog release so R2 listings and file reads stay consistent.
 
 ## Definitions
 
