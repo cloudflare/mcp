@@ -259,6 +259,8 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
   const journals = new Map<string, EventJournal>()
   const activeStreams = new Map<string, Set<ActiveStream>>()
   const webhookSubscriptions = new Map<string, ActiveWebhookSubscription>()
+  // Only in-flight requests own reservations; failures release them in finally.
+  const pending = new Map<string, { principal: string; event: string; id: string; users: number }>()
   const webhooksByEvent = new Map<string, Set<ActiveWebhookSubscription>>()
   const pendingControlDeliveries: Array<PendingControlDelivery> = []
   const verificationCache = new Map<string, number>()
@@ -794,6 +796,10 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
         aad: item.aad,
         rawBody: JSON.stringify(item.body)
       })
+      // Unsubscribe or replacement may have removed this control while awaiting I/O.
+      if (!pendingControlDeliveries.includes(item)) {
+        continue
+      }
       if (!result) {
         // Abandon undecryptable control delivery without crashing flush() for other subscriptions.
         markGapDropped(item)
@@ -827,13 +833,13 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
         progressed = true
         continue
       }
-      if (!webhookSubscriptions.has(sub.id)) {
+      if (webhookSubscriptions.get(sub.id) !== sub) {
         continue
       }
 
       // oxlint-disable-next-line unicorn/no-useless-spread -- Callbacks can mutate this collection during delivery; iterate a snapshot.
       for (const item of [...sub.inFlight]) {
-        if (!webhookSubscriptions.has(sub.id)) {
+        if (webhookSubscriptions.get(sub.id) !== sub) {
           break
         }
         if (item.settled) {
@@ -1140,10 +1146,27 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
     ): Promise<boolean> {
       await expireSubscriptions(now(), input.event)
       const sub = webhookSubscriptions.get(input.subscriptionId)
+      const guard = input[refreshGuard]
       if (!sub || sub.principal !== input.principal || sub.event !== input.event) {
+        if (guard && !sub) {
+          const reservation = pending.get(input.subscriptionId) ?? {
+            users: 0,
+            principal: input.principal,
+            event: input.event,
+            id: crypto.randomUUID()
+          }
+          reservation.users++
+          pending.set(input.subscriptionId, reservation)
+          guard.reservation = reservation.id
+          guard.release = () => {
+            reservation.users--
+            if (reservation.users === 0 && pending.get(input.subscriptionId) === reservation) {
+              pending.delete(input.subscriptionId)
+            }
+          }
+        }
         return false
       }
-      const guard = input[refreshGuard]
       if (guard) {
         guard.version = sub.version
       }
@@ -1156,14 +1179,18 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
 
       // Do not authorize against one subscription and activate a different one.
       const expected = input[refreshGuard]?.version
+      const reservation = input[refreshGuard]?.reservation
       const checkRefresh = () => {
         if (
-          expected !== undefined &&
-          webhookSubscriptions.get(input.subscriptionId)?.version !== expected
+          (expected !== undefined &&
+            webhookSubscriptions.get(input.subscriptionId)?.version !== expected) ||
+          (reservation !== undefined &&
+            (pending.get(input.subscriptionId)?.id !== reservation ||
+              webhookSubscriptions.has(input.subscriptionId)))
         ) {
           throw new ProtocolError(
             ProtocolErrorCode.InternalError,
-            'Subscription changed during refresh'
+            'Subscription changed during authorization'
           )
         }
       }
@@ -1334,6 +1361,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
           enqueueWebhookOccurrence(sub, entry, postMs)
         }
 
+        pending.delete(sub.id)
         webhookSubscriptions.set(sub.id, sub)
         addToSetMap(webhooksByEvent, sub.event, sub)
 
@@ -1359,6 +1387,10 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
 
     async unsubscribe(input: RuntimeUnsubscribeInput): Promise<RuntimeUnsubscribeResult> {
       await expireSubscriptions(now(), input.event)
+      const reservation = pending.get(input.subscriptionId)
+      if (reservation?.principal === input.principal && reservation.event === input.event) {
+        pending.delete(input.subscriptionId)
+      }
       const sub = webhookSubscriptions.get(input.subscriptionId)
       if (
         !sub ||
@@ -1379,6 +1411,14 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
       const currentMs = now()
       await expireSubscriptions(currentMs, input.event)
 
+      for (const [id, reservation] of pending) {
+        if (
+          reservation.principal === input.principal &&
+          (input.event === undefined || reservation.event === input.event)
+        ) {
+          pending.delete(id)
+        }
+      }
       const streamTargets: Array<ActiveStream> = []
       const eventStreams = input.event !== undefined ? activeStreams.get(input.event) : undefined
       const streamBuckets: Iterable<Set<ActiveStream>> =

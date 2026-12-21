@@ -1,3 +1,4 @@
+import type { RefreshGuard } from './shared.js'
 import { refreshGuard } from './shared.js'
 import type { EventFields } from './event.js'
 import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server'
@@ -333,81 +334,85 @@ async function handleSubscribe(
     { requireMode: true, validateSecret: true }
   )
 
-  const guard = { [refreshGuard]: {} }
-  const isRefresh = runtime.hasActiveSubscription
-    ? await runtime.hasActiveSubscription({
-        ...guard,
-        subscriptionId,
-        principal,
-        event: params.name
-      })
-    : false
+  const guard: RefreshGuard = { [refreshGuard]: {} }
+  try {
+    const isRefresh = runtime.hasActiveSubscription
+      ? await runtime.hasActiveSubscription({
+          ...guard,
+          subscriptionId,
+          principal,
+          event: params.name
+        })
+      : false
 
-  // Step 1: authorize (runs with 'refresh' on existing active subscription, 'subscribe' otherwise).
-  const authGrant = await authorizeWebhookRequest(
-    entry.webhookConfig.authorize,
-    { args, action: isRefresh ? 'refresh' : 'subscribe', subscriptionId, url },
-    runtime,
-    callCtx
-  )
+    // Step 1: authorize (runs with 'refresh' on existing active subscription, 'subscribe' otherwise).
+    const authGrant = await authorizeWebhookRequest(
+      entry.webhookConfig.authorize,
+      { args, action: isRefresh ? 'refresh' : 'subscribe', subscriptionId, url },
+      runtime,
+      callCtx
+    )
 
-  // Step 2: reconcile TTL against event maxTtlMs/defaultTtlMs, authorize/token maxTtlMs, and JS Date bounds.
-  const currentMs = authGrant.nowMs
-  const grantedTtlMs = reconcileWebhookTtlMs(
-    entry.webhookConfig,
-    params.ttlMs,
-    authGrant.maxTtlMs,
-    currentMs
-  )
-  const expiresAtMs = grantedTtlMs === null ? null : currentMs + grantedTtlMs
-  const refreshBefore = expiresAtMs === null ? null : new Date(expiresAtMs).toISOString()
+    // Step 2: reconcile TTL against event maxTtlMs/defaultTtlMs, authorize/token maxTtlMs, and JS Date bounds.
+    const currentMs = authGrant.nowMs
+    const grantedTtlMs = reconcileWebhookTtlMs(
+      entry.webhookConfig,
+      params.ttlMs,
+      authGrant.maxTtlMs,
+      currentMs
+    )
+    const expiresAtMs = grantedTtlMs === null ? null : currentMs + grantedTtlMs
+    const refreshBefore = expiresAtMs === null ? null : new Date(expiresAtMs).toISOString()
 
-  const matches = bindMatcher(entry, args)
-  const { onSubscribe, onUnsubscribe } = entry.webhookConfig
-  const backgroundUnsubscribe =
-    onUnsubscribe !== undefined
-      ? ({
-          subscriptionId: id,
-          reason
-        }: {
-          readonly subscriptionId: string
-          readonly reason: WebhookUnsubscribeReason
-        }) => onUnsubscribe({ subscriptionId: id, event: params.name, args, reason })
-      : undefined
+    const matches = bindMatcher(entry, args)
+    const { onSubscribe, onUnsubscribe } = entry.webhookConfig
+    const backgroundUnsubscribe =
+      onUnsubscribe !== undefined
+        ? ({
+            subscriptionId: id,
+            reason
+          }: {
+            readonly subscriptionId: string
+            readonly reason: WebhookUnsubscribeReason
+          }) => onUnsubscribe({ subscriptionId: id, event: params.name, args, reason })
+        : undefined
 
-  // Steps 3–5 inside runtime.subscribe:
-  //   3. Verification handshake (cached per (principal, canonicalUrl), throttled)
-  //   4. beforeActivate -> delivery.webhook.onSubscribe (throws abort cleanly)
-  //   5. Encrypt secret, persist & activate (rolls back via onUnsubscribe on failure)
-  if (!secret) {
-    throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Missing webhook secret')
-  }
-  const result = await runtime.subscribe({
-    ...guard,
-    subscriptionId,
-    principal,
-    event: params.name,
-    canonicalArgs,
-    url,
-    secret,
-    cursor: params.cursor ?? null,
-    ...(params.maxAgeMs !== undefined && { maxAgeMs: params.maxAgeMs }),
-    expiresAtMs,
-    ...(serverName !== undefined && { serverName }),
-    ...(matches !== undefined && { matches }),
-    ...(onSubscribe !== undefined && {
-      beforeActivate: () => onSubscribe({ subscriptionId, args, isRefresh }, callCtx)
-    }),
-    ...(backgroundUnsubscribe !== undefined && { onUnsubscribe: backgroundUnsubscribe })
-  })
+    // Steps 3–5 inside runtime.subscribe:
+    //   3. Verification handshake (cached per (principal, canonicalUrl), throttled)
+    //   4. beforeActivate -> delivery.webhook.onSubscribe (throws abort cleanly)
+    //   5. Encrypt secret, persist & activate (rolls back via onUnsubscribe on failure)
+    if (!secret) {
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Missing webhook secret')
+    }
+    const result = await runtime.subscribe({
+      ...guard,
+      subscriptionId,
+      principal,
+      event: params.name,
+      canonicalArgs,
+      url,
+      secret,
+      cursor: params.cursor ?? null,
+      ...(params.maxAgeMs !== undefined && { maxAgeMs: params.maxAgeMs }),
+      expiresAtMs,
+      ...(serverName !== undefined && { serverName }),
+      ...(matches !== undefined && { matches }),
+      ...(onSubscribe !== undefined && {
+        beforeActivate: () => onSubscribe({ subscriptionId, args, isRefresh }, callCtx)
+      }),
+      ...(backgroundUnsubscribe !== undefined && { onUnsubscribe: backgroundUnsubscribe })
+    })
 
-  return {
-    resultType: 'complete' as const,
-    id: result.id,
-    refreshBefore,
-    cursor: result.cursor,
-    truncated: result.truncated,
-    ...(result.deliveryStatus !== undefined && { deliveryStatus: result.deliveryStatus })
+    return {
+      resultType: 'complete' as const,
+      id: result.id,
+      refreshBefore,
+      cursor: result.cursor,
+      truncated: result.truncated,
+      ...(result.deliveryStatus !== undefined && { deliveryStatus: result.deliveryStatus })
+    }
+  } finally {
+    guard[refreshGuard]?.release?.()
   }
 }
 

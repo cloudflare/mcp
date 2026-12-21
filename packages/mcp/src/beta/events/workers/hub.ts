@@ -32,6 +32,7 @@ import type {
   HubJournalRecord,
   HubMatchCanonicalArgs,
   HubPolicyConfig,
+  HubGapJob,
   HubRpcMap,
   HubStreamFrame,
   HubStreamRequest,
@@ -41,7 +42,6 @@ import type {
 import type {
   WorkersDurableObjectState,
   WorkersEventDeliveryMessage,
-  WorkersGapDeliveryMessage,
   WorkersSqlStorageValue,
   WorkersTerminatedDeliveryMessage
 } from './types.js'
@@ -288,13 +288,18 @@ function toExpiredRef(row: {
   }
 }
 
-function coalesceGapJobs(
-  jobs: ReadonlyArray<WorkersGapDeliveryMessage>
-): Array<WorkersGapDeliveryMessage> {
+// New subscriptions start with a unique operation ID. Refresh rotates the
+// operation token but keeps that initial ID for already queued gap notices.
+function generation(operationId: string): string {
+  const separator = operationId.indexOf(':')
+  return separator === -1 ? operationId : operationId.slice(0, separator)
+}
+
+function coalesceGapJobs(jobs: ReadonlyArray<HubGapJob>): Array<HubGapJob> {
   if (jobs.length <= 1) {
     return [...jobs]
   }
-  const bySub = new Map<string, WorkersGapDeliveryMessage>()
+  const bySub = new Map<string, HubGapJob>()
   for (const job of jobs) {
     bySub.set(job.subscriptionId, job)
   }
@@ -652,11 +657,15 @@ export class McpEventHub<Env = unknown> {
     epoch: string,
     baseSeq: number,
     currentMs: number
-  ): Array<WorkersGapDeliveryMessage> {
+  ): Array<HubGapJob> {
     const orphanCutoffMs = currentMs - MAX_UNSETTLED_DELIVERY_RETENTION_MS
-    const gapJobs: Array<WorkersGapDeliveryMessage> = []
-    const subs = this.queryAll<{ subscription_id: string; watermark_seq: number }>(
-      'SELECT subscription_id, watermark_seq FROM webhook_subscriptions WHERE event_name = ?',
+    const gapJobs: Array<HubGapJob> = []
+    const subs = this.queryAll<{
+      subscription_id: string
+      watermark_seq: number
+      operation_id: string
+    }>(
+      'SELECT subscription_id, watermark_seq, operation_id FROM webhook_subscriptions WHERE event_name = ?',
       eventName
     )
 
@@ -695,6 +704,7 @@ export class McpEventHub<Env = unknown> {
       const finalWatermark = this.advanceWatermark(sub.subscription_id)
       gapJobs.push({
         kind: 'gap',
+        generation: generation(sub.operation_id),
         subscriptionId: sub.subscription_id,
         event: eventName,
         webhookId: mintWebhookId('gap'),
@@ -711,7 +721,7 @@ export class McpEventHub<Env = unknown> {
     currentBaseSeq: number,
     maxEvictedSeq: number,
     currentMs: number
-  ): { readonly newBaseSeq: number; readonly gapJobs: Array<WorkersGapDeliveryMessage> } {
+  ): { readonly newBaseSeq: number; readonly gapJobs: Array<HubGapJob> } {
     const newBaseSeq = Math.max(currentBaseSeq, maxEvictedSeq)
     if (newBaseSeq > currentBaseSeq) {
       this.sql.exec(
@@ -756,11 +766,11 @@ export class McpEventHub<Env = unknown> {
     readonly epoch: string
     readonly headSeq: number
     readonly baseSeq: number
-    readonly gapJobs: Array<WorkersGapDeliveryMessage>
+    readonly gapJobs: Array<HubGapJob>
   } {
     const meta = this.getOrCreateEventMeta(eventName)
     let baseSeq = meta.baseSeq
-    const gapJobs: Array<WorkersGapDeliveryMessage> = []
+    const gapJobs: Array<HubGapJob> = []
     let evictedAny = false
 
     if (config.retentionMs !== undefined) {
@@ -1281,6 +1291,27 @@ export class McpEventHub<Env = unknown> {
   ): Promise<HubRpcMap['/has-active-subscription']['res']> {
     return this.runExpiringTx(req.currentMs, req.event, (expired) => {
       const operationId = this.activeOperation(req)
+      if (req.reserve && operationId === undefined) {
+        // Do not store the URL, arguments or secret before authorization. Reuse
+        // the pending lease until an authorized operation claims it or it expires.
+        this.sql.exec('DELETE FROM pending_subscribes WHERE expires_at_ms <= ?', req.currentMs)
+        const old = this.queryOne<{ operation_id: string }>(
+          'SELECT operation_id FROM pending_subscribes WHERE subscription_id = ?',
+          req.subscriptionId
+        )
+        const reservation = old?.operation_id ?? crypto.randomUUID()
+        if (!old) {
+          this.sql.exec(
+            'INSERT INTO pending_subscribes (subscription_id, operation_id, principal, event_name, expires_at_ms) VALUES (?, ?, ?, ?, ?)',
+            req.subscriptionId,
+            reservation,
+            req.principal,
+            req.event,
+            req.currentMs + PENDING_SUBSCRIBE_TTL_MS
+          )
+        }
+        return { active: false, reservation, expired }
+      }
       return {
         active: operationId !== undefined,
         ...(operationId !== undefined && { operationId }),
@@ -1306,7 +1337,17 @@ export class McpEventHub<Env = unknown> {
       // the pending operation. Unsubscribe and revoke invalidate that reservation.
       const active = this.activeOperation(req)
       const wasActiveBefore = active !== undefined
-      if (req.expectedOperationId !== undefined && active !== req.expectedOperationId) {
+      if (
+        (req.expectedOperationId !== undefined && active !== req.expectedOperationId) ||
+        (req.reservation !== undefined &&
+          (wasActiveBefore ||
+            !this.hasRow(
+              'SELECT 1 AS found FROM pending_subscribes WHERE subscription_id = ? AND operation_id = ? AND expires_at_ms > ?',
+              req.subscriptionId,
+              req.reservation,
+              req.currentMs
+            )))
+      ) {
         return { status: 'stale' as const, wasActiveBefore, expired }
       }
 
@@ -1469,7 +1510,7 @@ export class McpEventHub<Env = unknown> {
             req.serverName,
             req.expiresAtMs,
             watermarkSeq,
-            req.operationId,
+            `${generation(existing.operation_id)}:${req.operationId}`,
             req.currentMs,
             req.currentMs,
             existing.subscription_id
@@ -1610,7 +1651,14 @@ export class McpEventHub<Env = unknown> {
         ]
         const whereClause =
           'subscription_id = ? AND principal = ? AND event_name = ? AND canonical_args = ? AND url = ?'
-        this.sql.exec(`DELETE FROM pending_subscribes WHERE ${whereClause}`, ...matchBindings)
+        // The ID already binds the canonical URL and arguments, including for
+        // pre-authorization reservations where those fields are not stored.
+        this.sql.exec(
+          'DELETE FROM pending_subscribes WHERE subscription_id = ? AND principal = ? AND event_name = ?',
+          req.subscriptionId,
+          req.principal,
+          req.event
+        )
         if (
           !this.hasRow(
             `SELECT 1 AS found FROM webhook_subscriptions WHERE ${whereClause} LIMIT 1`,
@@ -1807,11 +1855,11 @@ export class McpEventHub<Env = unknown> {
       ) {
         return undefined
       }
-      const sub = this.queryOne<{ event_name: string }>(
-        'SELECT event_name FROM webhook_subscriptions WHERE subscription_id = ? LIMIT 1',
+      const sub = this.queryOne<{ event_name: string; operation_id: string }>(
+        'SELECT event_name,operation_id FROM webhook_subscriptions WHERE subscription_id = ? LIMIT 1',
         req.subscriptionId
       )
-      if (!sub) {
+      if (!sub || (req.eventSeq === undefined && req.generation !== generation(sub.operation_id))) {
         return
       }
       const iso = new Date(req.atMs).toISOString()
@@ -1855,6 +1903,7 @@ export class McpEventHub<Env = unknown> {
         const { epoch } = this.getOrCreateEventMeta(sub.event_name)
         return {
           kind: 'gap' as const,
+          generation: generation(sub.operation_id),
           subscriptionId: req.subscriptionId,
           event: sub.event_name,
           webhookId: mintWebhookId('gap'),
@@ -1877,7 +1926,7 @@ export class McpEventHub<Env = unknown> {
           req.subscriptionId,
           req.event
         )
-        if (!sub) {
+        if (!sub || generation(sub.operation_id) !== req.generation) {
           return { deliver: false as const, expired }
         }
         const meta = this.getOrCreateEventMeta(req.event)

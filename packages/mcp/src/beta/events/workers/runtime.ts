@@ -55,6 +55,7 @@ import type {
   ExpiredSubscriptionRef,
   HubJournalRecord,
   HubPolicyConfig,
+  HubGapJob,
   HubRpcMap,
   HubStreamFrame,
   HubStreamRequest
@@ -93,7 +94,8 @@ function safeCall(fn: () => unknown): Promise<void> {
   }
 }
 
-function isQueueMessage(value: unknown): value is WorkersQueueMessage {
+type QueuedDelivery = Exclude<WorkersQueueMessage, WorkersGapDeliveryMessage> | HubGapJob
+function isQueueMessage(value: unknown): value is QueuedDelivery {
   if (!isObject(value) || typeof value.kind !== 'string') {
     return false
   }
@@ -108,7 +110,10 @@ function isQueueMessage(value: unknown): value is WorkersQueueMessage {
     return typeof value.eventSeq === 'number' && Number.isFinite(value.eventSeq)
   }
   if (value.kind === 'gap') {
-    return value.cursor === null || typeof value.cursor === 'string'
+    return (
+      typeof value.generation === 'string' &&
+      (value.cursor === null || typeof value.cursor === 'string')
+    )
   }
   if (value.kind === 'terminated') {
     return typeof value.url === 'string' && isObject(value.sealedSecret) && isObject(value.error)
@@ -516,11 +521,12 @@ export function workersEventRuntime(
   }
 
   async function reportDeliveryOutcome(
-    gaps: Map<string, WorkersGapDeliveryMessage>,
+    gaps: Map<string, HubGapJob>,
     stub: WorkersDurableObjectStub,
     body: {
       readonly subscriptionId: string
       readonly eventSeq?: number
+      readonly generation?: string
       readonly webhookId: string
     },
     outcome: HubRpcMap['/delivery-outcome']['req']['outcome'],
@@ -534,6 +540,7 @@ export function workersEventRuntime(
       webhookId: body.webhookId,
       subscriptionId: body.subscriptionId,
       ...(body.eventSeq !== undefined && { eventSeq: body.eventSeq }),
+      ...(body.generation !== undefined && { generation: body.generation }),
       outcome,
       ...(extra.reason !== undefined && { reason: extra.reason }),
       ...(extra.exhausted !== undefined && { exhausted: extra.exhausted }),
@@ -907,12 +914,16 @@ export function workersEventRuntime(
     if (!cfg.webhooksEnabled) {
       return false
     }
+    const guard = input[refreshGuard]
     const res = await callHub(getHubStub(cfg, input.event), '/has-active-subscription', {
       ...input,
+      reserve: guard !== undefined,
       currentMs: now()
     })
     await invokeUnsubscribeHooks(res.expired, 'expired')
-    const guard = input[refreshGuard]
+    if (guard && res.reservation !== undefined) {
+      guard.reservation = res.reservation
+    }
     if (guard && res.operationId !== undefined) {
       guard.version = res.operationId
     }
@@ -933,8 +944,10 @@ export function workersEventRuntime(
 
     const stub = getHubStub(cfg, input.event)
     const expectedOperationId = input[refreshGuard]?.version
+    const reservation = input[refreshGuard]?.reservation
     const check = await callHub(stub, '/verification-check', {
       ...(expectedOperationId !== undefined && { expectedOperationId }),
+      ...(reservation !== undefined && { reservation }),
       subscriptionId: input.subscriptionId,
       principal: input.principal,
       event: input.event,
@@ -947,7 +960,7 @@ export function workersEventRuntime(
     if (check.status === 'stale') {
       throw new ProtocolError(
         ProtocolErrorCode.InternalError,
-        'Subscription changed during refresh'
+        'Subscription changed during authorization'
       )
     }
     if (check.status === 'throttled') {
@@ -1187,9 +1200,9 @@ export function workersEventRuntime(
   }
 
   async function deliverWebhook(
-    gaps: Map<string, WorkersGapDeliveryMessage>,
+    gaps: Map<string, HubGapJob>,
     cfg: WebhookEnabledConfig,
-    body: WorkersQueueMessage,
+    body: QueuedDelivery,
     attempt: number,
     isLastAttempt: boolean,
     emit: (
@@ -1231,6 +1244,7 @@ export function workersEventRuntime(
     } else if (body.kind === 'gap') {
       stub = getHubStub(cfg, body.event)
       const prep = await callHub(stub, '/control-prepare', {
+        generation: body.generation,
         subscriptionId: body.subscriptionId,
         event: body.event,
         currentMs: now()
@@ -1321,7 +1335,7 @@ export function workersEventRuntime(
 
     // Coalesce drops within this batch. Control delivery reads the latest safe
     // watermark and a failed control envelope never produces another gap.
-    const gaps = new Map<string, WorkersGapDeliveryMessage>()
+    const gaps = new Map<string, HubGapJob>()
     async function processMessage(msg: WorkersMessage<unknown>): Promise<void> {
       const attempt =
         typeof msg.attempts === 'number' && Number.isFinite(msg.attempts) && msg.attempts >= 1
@@ -1387,7 +1401,17 @@ export function workersEventRuntime(
         }
       })
     )
-    await sendToQueue(cfg, [...gaps.values()])
+    try {
+      await sendToQueue(cfg, [...gaps.values()])
+    } catch (error) {
+      // The event is settled, so a redelivery cannot regenerate this gap.
+      // Retry the same IDs once; a partial batch must remain deduplicable.
+      const queue = cfg.queue
+      if (!queue) {
+        throw error
+      }
+      await Promise.all([...gaps.values()].map((gap) => queue.send(gap)))
+    }
   }
 
   const baseMethods = {

@@ -3,10 +3,10 @@ import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server'
 import { decodeBase64, encodeBase64 } from '../../openapi/bytes.js'
 
 // A private per-request observation shared by the built-in runtimes and
-// the extension. No persistent state or public runtime API is needed.
+// the extension. Fresh subscriptions reserve absence until activation.
 export const refreshGuard = Symbol('refreshGuard')
 export interface RefreshGuard {
-  readonly [refreshGuard]?: { version?: string }
+  readonly [refreshGuard]?: { version?: string; reservation?: string; release?: () => void }
 }
 
 export const DEFAULT_MAX_JOURNAL_SIZE = 1000

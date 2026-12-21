@@ -22,6 +22,11 @@ export type HubUnsubscribeHook = (input: {
   readonly reason: WebhookUnsubscribeReason
 }) => void | Promise<void>
 
+// Private Queue metadata: never sent to the webhook receiver.
+export interface HubGapJob extends WorkersGapDeliveryMessage {
+  readonly generation: string
+}
+
 export interface ScopedHubHooks {
   readonly matchCanonicalArgs?: HubMatchCanonicalArgs
   readonly onUnsubscribe?: HubUnsubscribeHook
@@ -134,7 +139,7 @@ export type HubStreamFrame =
       readonly truncated: boolean
       readonly heartbeatMs: number
       readonly replay: ReadonlyArray<HubJournalRecord>
-      readonly gapJobs?: ReadonlyArray<WorkersGapDeliveryMessage>
+      readonly gapJobs?: ReadonlyArray<HubGapJob>
     }
   | {
       readonly type: 'event'
@@ -161,7 +166,7 @@ export interface HubRpcMap {
       readonly cursor: string
       readonly deduplicated: boolean
       readonly eventJobs: ReadonlyArray<WorkersEventDeliveryMessage>
-      readonly gapJobs: ReadonlyArray<WorkersGapDeliveryMessage>
+      readonly gapJobs: ReadonlyArray<HubGapJob>
       readonly expired: ReadonlyArray<ExpiredSubscriptionRef>
     }
   }
@@ -188,11 +193,12 @@ export interface HubRpcMap {
       readonly truncated: boolean
       readonly hasMore: boolean
       readonly nextPollMs: number
-      readonly gapJobs: ReadonlyArray<WorkersGapDeliveryMessage>
+      readonly gapJobs: ReadonlyArray<HubGapJob>
     }
   }
   readonly '/has-active-subscription': {
     readonly req: {
+      readonly reserve?: boolean
       readonly subscriptionId: string
       readonly principal: string
       readonly event: string
@@ -200,12 +206,14 @@ export interface HubRpcMap {
     }
     readonly res: {
       readonly active: boolean
+      readonly reservation?: string
       readonly operationId?: string
       readonly expired: ReadonlyArray<ExpiredSubscriptionRef>
     }
   }
   readonly '/verification-check': {
     readonly req: {
+      readonly reservation?: string
       readonly expectedOperationId?: string
       readonly subscriptionId: string
       readonly principal: string
@@ -259,7 +267,7 @@ export interface HubRpcMap {
           readonly refreshed: boolean
           readonly deliveryStatus?: WebhookDeliveryStatus
           readonly replayJobs: ReadonlyArray<WorkersEventDeliveryMessage>
-          readonly gapJobs: ReadonlyArray<WorkersGapDeliveryMessage>
+          readonly gapJobs: ReadonlyArray<HubGapJob>
           readonly expired: ReadonlyArray<ExpiredSubscriptionRef>
         }
   }
@@ -321,16 +329,18 @@ export interface HubRpcMap {
     readonly req: {
       readonly subscriptionId: string
       readonly eventSeq?: number
+      readonly generation?: string
       readonly webhookId: string
       readonly outcome: 'ok' | 'fail' | 'retry' | 'decrypt_error'
       readonly reason?: CallbackErrorReason
       readonly exhausted?: boolean
       readonly atMs: number
     }
-    readonly res: { readonly ok: true; readonly gap?: WorkersGapDeliveryMessage }
+    readonly res: { readonly ok: true; readonly gap?: HubGapJob }
   }
   readonly '/control-prepare': {
     readonly req: {
+      readonly generation: string
       readonly subscriptionId: string
       readonly event: string
       readonly currentMs: number

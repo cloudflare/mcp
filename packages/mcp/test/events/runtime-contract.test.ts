@@ -99,11 +99,140 @@ function createContractHarness(
   }
 }
 
+function pausePoint() {
+  let entered!: () => void
+  let resume!: () => void
+  const started = new Promise<void>((resolve) => {
+    entered = resolve
+  })
+  const gate = new Promise<void>((resolve) => {
+    resume = resolve
+  })
+  return { entered, resume, started, gate }
+}
+
+it('stops a memory flush when the same identity subscribes again without replay', async () => {
+  const { entered, resume, started, gate } = pausePoint()
+  const event = defineEvent({
+    name: 'contract.detach',
+    payloadSchema: z.object({}),
+    delivery: { webhook: true }
+  })
+  const hook = createEchoWebhookHandler(async () => {
+    entered()
+    await gate
+    return new Response(null)
+  })
+  const runtime = memoryEventRuntime({ onWebhook: hook.handler })
+  const server = createServer({
+    name: 'detached',
+    version: '1',
+    eventRuntime: runtime,
+    events: [event],
+    resolvePrincipal: () => 'alice'
+  })
+  const url = 'https://receiver.example.com/detached'
+  await subscribeWebhook(server, event.name, url, makeSecret(15).header)
+  await server.events.publish(event, { eventId: 'first', data: {} })
+  await server.events.publish(event, { eventId: 'second', data: {} })
+  const flushing = runtime.flush()
+  await started
+  await unsubscribeWebhook(server, event.name, url)
+  await subscribeWebhook(server, event.name, url, makeSecret(16).header)
+  resume()
+  await flushing
+  expect(hook.deliveries.map((d) => d.json.eventId)).toEqual(['first'])
+})
+
 describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
   'EventRuntime parity contract (%s)',
   (kind) => {
     afterEach(() => {
       vi.restoreAllMocks()
+    })
+
+    it.each(['subscribe', 'revoke', 'unsubscribe'])(
+      'fences initial authorization against concurrent %s',
+      async (action) => {
+        const { entered, resume, started, gate } = pausePoint()
+        let first = true
+        const event = defineEvent({
+          name: 'contract.initial',
+          payloadSchema: z.object({}),
+          delivery: {
+            webhook: {
+              authorize: async ({ action: permission }) => {
+                if (permission === 'refresh') {
+                  return false as const
+                }
+                if (first) {
+                  first = false
+                  entered()
+                  await gate
+                }
+                return true as const
+              }
+            }
+          }
+        })
+        const { server, deliveries, flushWebhooks } = createContractHarness(kind, {
+          name: 'initial',
+          events: [event]
+        })
+        const url = 'https://receiver.example.com/initial'
+        const pending = subscribeWebhook(server, event.name, url, makeSecret(11).header)
+        await started
+        const winner = makeSecret(12)
+        if (action === 'subscribe') {
+          await subscribeWebhook(server, event.name, url, winner.header)
+        } else if (action === 'revoke') {
+          await server.events.revoke({ principal: 'alice' })
+        } else {
+          await unsubscribeWebhook(server, event.name, url)
+        }
+        resume()
+        const result = await pending
+        await server.events.publish(event, { eventId: 'later', data: {} })
+        await flushWebhooks()
+        expect(result.error).toBeDefined()
+        const delivery = deliveries[0]
+        expect(delivery ? await verifySig(delivery, winner.bytes) : undefined).toBe(
+          action === 'subscribe' ? true : undefined
+        )
+      }
+    )
+
+    it('does not apply a late failed gap to a replacement subscription', async () => {
+      const { entered, resume, started, gate } = pausePoint()
+      const event = defineEvent({
+        name: 'contract.lategap',
+        payloadSchema: z.object({}),
+        delivery: { webhook: true }
+      })
+      const { server, flushWebhooks } = createContractHarness(kind, {
+        name: 'late-gap',
+        events: [event],
+        onDelivery: async ({ json }) => {
+          if (json.type === 'gap') {
+            entered()
+            await gate
+          }
+          return new Response(null, { status: 410 })
+        }
+      })
+      const url = 'https://receiver.example.com/late-gap'
+      await subscribeWebhook(server, event.name, url, makeSecret(13).header)
+      await server.events.publish(event, { eventId: 'failed', data: {} })
+      const flushing = flushWebhooks()
+      await started
+      await unsubscribeWebhook(server, event.name, url)
+      const secret = makeSecret(14)
+      await subscribeWebhook(server, event.name, url, secret.header)
+      resume()
+      await flushing
+      const refresh = await subscribeWebhook(server, event.name, url, secret.header)
+      expect(refresh.result.truncated).toBe(false)
+      expect(refresh.result.deliveryStatus.lastError).toBeNull()
     })
 
     it.each(['unsubscribe', 'revoke', 'replacement'])(

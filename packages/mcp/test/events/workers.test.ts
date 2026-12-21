@@ -3064,6 +3064,97 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       expect(queue.pending).toHaveLength(0)
     })
 
+    it('reuses the same gap ID if batch enqueue fails after event settlement', async () => {
+      const event = defineEvent({
+        name: 'enqueue.gap',
+        payloadSchema: z.object({}),
+        delivery: { webhook: true }
+      })
+      const { server, queue, runtime, webhook } = createWorkersFixture({
+        name: 'gap-fallback',
+        events: [event],
+        runtimeOptions: { maxRetryAttempts: 1 },
+        onDelivery: ({ json }) => new Response(null, { status: json.type === 'gap' ? 200 : 503 })
+      })
+      const url = 'https://receiver.example.com/enqueue'
+      const secret = makeSecret(23)
+      await subscribeWebhook(server, event.name, url, secret.header)
+      await server.events.publish(event, { eventId: 'dropped', data: {} })
+      const batch = vi
+        .spyOn(queue, 'sendBatch')
+        .mockRejectedValueOnce(new Error('temporary enqueue failure'))
+      await queue.deliverIndex(runtime, 0)
+      const attempted = Array.from(batch.mock.calls[0]?.[0] ?? [])[0]?.body
+      expect(attempted).toMatchObject({ kind: 'gap' })
+      expect(queue.pending.map((m) => m.body)).toEqual([attempted])
+      await queue.drainDue(runtime)
+      const gap = webhook?.deliveries.find((d) => d.json.type === 'gap')
+      if (!gap) {
+        throw new Error('Missing recovered gap')
+      }
+      expect(await verifySig(gap, secret.bytes)).toBe(true)
+      expect(
+        (await subscribeWebhook(server, event.name, url, secret.header)).result.truncated
+      ).toBe(true)
+    })
+
+    it('surfaces a sustained gap queue outage and keeps the refresh truncation flag', async () => {
+      const event = defineEvent({
+        name: 'enqueue.outage',
+        payloadSchema: z.object({}),
+        delivery: { webhook: true }
+      })
+      const { server, queue, runtime } = createWorkersFixture({
+        name: 'gap-outage',
+        events: [event],
+        runtimeOptions: { maxRetryAttempts: 1 },
+        onDelivery: () => new Response(null, { status: 503 })
+      })
+      const url = 'https://receiver.example.com/outage'
+      const secret = makeSecret(24)
+      await subscribeWebhook(server, event.name, url, secret.header)
+      await server.events.publish(event, { eventId: 'lost', data: {} })
+      vi.spyOn(queue, 'sendBatch').mockRejectedValue(new Error('batch unavailable'))
+      const retry = vi.spyOn(queue, 'send').mockRejectedValue(new Error('queue unavailable'))
+      await expect(queue.deliverIndex(runtime, 0)).rejects.toThrow('queue unavailable')
+      expect(retry).toHaveBeenCalledTimes(1)
+      expect(
+        (await subscribeWebhook(server, event.name, url, secret.header)).result.truncated
+      ).toBe(true)
+    })
+
+    it.each(['replace', 'refresh'])(
+      'checks gap identity across %s even at the same timestamp',
+      async (action) => {
+        const event = defineEvent({
+          name: 'queued.gap',
+          payloadSchema: z.object({}),
+          delivery: { webhook: true }
+        })
+        const { server, queue, runtime, webhook, baseHub } = createWorkersFixture({
+          name: 'queued-gap',
+          events: [event],
+          onDelivery: ({ json }) => new Response(null, { status: json.type === 'gap' ? 200 : 410 })
+        })
+        const url = 'https://receiver.example.com/queued'
+        await subscribeWebhook(server, event.name, url, makeSecret(21).header)
+        await server.events.publish(event, { eventId: 'failed', data: {} })
+        await queue.deliverIndex(runtime, 0)
+        expect(queue.pending[0]?.body).toMatchObject({ kind: 'gap' })
+        if (action === 'replace') {
+          await unsubscribeWebhook(server, event.name, url)
+        }
+        const secret = makeSecret(22)
+        await subscribeWebhook(server, event.name, url, secret.header)
+        baseHub.restartAll()
+        await queue.drainDue(runtime)
+        const gap = webhook?.deliveries.find((d) => d.json.type === 'gap')
+        expect(gap ? await verifySig(gap, secret.bytes) : undefined).toBe(
+          action === 'refresh' ? true : undefined
+        )
+      }
+    )
+
     it('ignores an old 410 after a replacement subscription replays the same occurrence', async () => {
       let entered!: () => void
       let resume!: () => void
