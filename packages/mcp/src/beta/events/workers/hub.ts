@@ -1309,6 +1309,14 @@ export class McpEventHub<Env = unknown> {
             req.event,
             req.currentMs + PENDING_SUBSCRIBE_TTL_MS
           )
+        } else {
+          // Verification claims the row by writing the canonical URL. A new
+          // authorization gets a full window, but cannot prolong that claim.
+          this.sql.exec(
+            "UPDATE pending_subscribes SET expires_at_ms = MAX(expires_at_ms, ?) WHERE subscription_id = ? AND url = ''",
+            req.currentMs + PENDING_SUBSCRIBE_TTL_MS,
+            req.subscriptionId
+          )
         }
         return { active: false, reservation, expired }
       }

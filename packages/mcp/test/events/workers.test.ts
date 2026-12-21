@@ -3064,6 +3064,93 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       expect(queue.pending).toHaveLength(0)
     })
 
+    it('renews an unclaimed subscription lease without changing its ID after denial', async () => {
+      let allow = false
+      let reused: unknown
+      const event = defineEvent({
+        name: 'lease.fresh',
+        payloadSchema: z.object({}),
+        delivery: {
+          webhook: {
+            authorize: () => {
+              if (!allow) {
+                return false as const
+              }
+              reused = lease()
+              clock.advance(200)
+              return true as const
+            }
+          }
+        }
+      })
+      const { server, clock, baseHub } = createWorkersFixture({
+        name: 'lease-fresh',
+        events: [event]
+      })
+      const subscribe = () =>
+        subscribeWebhook(
+          server,
+          event.name,
+          'https://receiver.example.com/fresh',
+          makeSecret(11).header
+        )
+      expect((await subscribe()).error.code).toBe(EventErrorCode.Forbidden)
+      const lease = () =>
+        baseHub.partitions
+          .get(event.name)
+          ?.db.prepare('SELECT operation_id FROM pending_subscribes')
+          .get()
+      const first = lease()
+      expect(first).toBeDefined()
+      clock.advance(59_900)
+      allow = true
+      const result = await subscribe()
+      expect(reused).toEqual(first)
+      expect(result.result?.id).toMatch(/^sub_/)
+    })
+
+    it('does not extend a claimed activation when a concurrent request is denied', async () => {
+      let allow = true
+      let entered!: () => void
+      let resume!: () => void
+      const started = new Promise<void>((resolve) => {
+        entered = resolve
+      })
+      const gate = new Promise<void>((resolve) => {
+        resume = resolve
+      })
+      const event = defineEvent({
+        name: 'lease.claimed',
+        payloadSchema: z.object({}),
+        delivery: {
+          webhook: {
+            authorize: () => allow,
+            onSubscribe: async () => {
+              entered()
+              await gate
+            }
+          }
+        }
+      })
+      const { server, clock } = createWorkersFixture({ name: 'lease-claimed', events: [event] })
+      const subscribe = () =>
+        subscribeWebhook(
+          server,
+          event.name,
+          'https://receiver.example.com/claimed',
+          makeSecret(12).header
+        )
+      const initial = subscribe()
+      await started
+      clock.advance(59_900)
+      allow = false
+      const denied = await subscribe()
+      clock.advance(200)
+      resume()
+      expect(denied.error.code).toBe(EventErrorCode.Forbidden)
+      expect((await initial).error?.code).toBe(ProtocolErrorCode.InternalError)
+    })
+
     it('reuses the same gap ID if batch enqueue fails after event settlement', async () => {
       const event = defineEvent({
         name: 'enqueue.gap',
