@@ -578,16 +578,17 @@ export class McpEventHub<Env = unknown> {
     )
   }
 
-  private settleDelivery(subscriptionId: string, eventSeq: number, eventName?: string): void {
+  private settleDelivery(subscriptionId: string, eventSeq: number, eventName?: string): number {
     this.sql.exec(
       'UPDATE webhook_deliveries SET settled = 1 WHERE subscription_id = ? AND event_seq = ?',
       subscriptionId,
       eventSeq
     )
-    this.advanceWatermark(subscriptionId)
+    const watermark = this.advanceWatermark(subscriptionId)
     if (eventName !== undefined) {
       this.cleanupEvictedJournalRow(eventName, eventSeq)
     }
+    return watermark
   }
 
   private deleteSubscriptionRecords(subscriptionId: string): void {
@@ -1278,27 +1279,36 @@ export class McpEventHub<Env = unknown> {
   private handleHasActiveSubscription(
     req: HubRpcMap['/has-active-subscription']['req']
   ): Promise<HubRpcMap['/has-active-subscription']['res']> {
-    return this.runExpiringTx(req.currentMs, req.event, (expired) => ({
-      active: this.hasRow(
-        'SELECT 1 AS found FROM webhook_subscriptions WHERE subscription_id = ? AND principal = ? AND event_name = ? LIMIT 1',
-        req.subscriptionId,
-        req.principal,
-        req.event
-      ),
-      expired
-    }))
+    return this.runExpiringTx(req.currentMs, req.event, (expired) => {
+      const operationId = this.activeOperation(req)
+      return {
+        active: operationId !== undefined,
+        ...(operationId !== undefined && { operationId }),
+        expired
+      }
+    })
+  }
+
+  private activeOperation(req: HubRpcMap['/has-active-subscription']['req']) {
+    return this.queryOne<{ operation_id: string }>(
+      'SELECT operation_id FROM webhook_subscriptions WHERE subscription_id = ? AND principal = ? AND event_name = ? LIMIT 1',
+      req.subscriptionId,
+      req.principal,
+      req.event
+    )?.operation_id
   }
 
   private handleVerificationCheck(
     req: HubRpcMap['/verification-check']['req']
   ): Promise<HubRpcMap['/verification-check']['res']> {
     return this.runExpiringTx(req.currentMs, req.event, (expired) => {
-      const wasActiveBefore = this.hasRow(
-        'SELECT 1 AS found FROM webhook_subscriptions WHERE subscription_id = ? AND principal = ? AND event_name = ? LIMIT 1',
-        req.subscriptionId,
-        req.principal,
-        req.event
-      )
+      // Check the authorization snapshot in the same transaction that reserves
+      // the pending operation. Unsubscribe and revoke invalidate that reservation.
+      const active = this.activeOperation(req)
+      const wasActiveBefore = active !== undefined
+      if (req.expectedOperationId !== undefined && active !== req.expectedOperationId) {
+        return { status: 'stale' as const, wasActiveBefore, expired }
+      }
 
       const recordPendingSubscribe = (): string => {
         const meta = this.getOrCreateEventMeta(req.event)
@@ -1477,7 +1487,7 @@ export class McpEventHub<Env = unknown> {
           }
         }
 
-        let truncated = false
+        let truncated: boolean
         let watermarkSeq = meta.headSeq
         let replayRecords: Array<HubJournalRecord> = []
 
@@ -1510,6 +1520,8 @@ export class McpEventHub<Env = unknown> {
         } else {
           // Replay { subscriptionId }-scoped occurrences published between /verification-check
           // (e.g. from onSubscribe enabling an upstream trigger) and /subscribe-activate.
+          // Evicted rows may have targeted this subscription, even if none remain.
+          truncated = Number(pending.start_seq) < meta.baseSeq
           const pendingStartSeq = Math.max(Number(pending.start_seq), meta.baseSeq)
           const scopedRows = this.queryAll<JournalRow>(
             `${JOURNAL_SELECT} WHERE event_name = ? AND subscription_id = ? AND event_seq > ? ORDER BY event_seq ASC`,
@@ -1522,7 +1534,7 @@ export class McpEventHub<Env = unknown> {
               records: scopedRows.map((row) => parseOccurrence(req.event, row)),
               startSeq: pendingStartSeq,
               headSeq: meta.headSeq,
-              initialTruncated: false,
+              initialTruncated: truncated,
               currentMs: req.currentMs,
               ...(req.maxAgeMs !== undefined && { maxAgeMs: req.maxAgeMs })
             })
@@ -1778,8 +1790,23 @@ export class McpEventHub<Env = unknown> {
     )
   }
 
-  private handleDeliveryOutcome(req: HubRpcMap['/delivery-outcome']['req']): { readonly ok: true } {
-    this.runTransaction(() => {
+  private handleDeliveryOutcome(
+    req: HubRpcMap['/delivery-outcome']['req']
+  ): HubRpcMap['/delivery-outcome']['res'] {
+    const gap = this.runTransaction(() => {
+      // A replacement can replay the same sequence under the same subscription ID.
+      // Only the still-unsettled delivery that made this request owns its outcome.
+      if (
+        req.eventSeq !== undefined &&
+        !this.hasRow(
+          'SELECT 1 AS found FROM webhook_deliveries WHERE subscription_id = ? AND event_seq = ? AND webhook_id = ? AND settled = 0',
+          req.subscriptionId,
+          req.eventSeq,
+          req.webhookId
+        )
+      ) {
+        return undefined
+      }
       const sub = this.queryOne<{ event_name: string }>(
         'SELECT event_name FROM webhook_subscriptions WHERE subscription_id = ? LIMIT 1',
         req.subscriptionId
@@ -1824,11 +1851,18 @@ export class McpEventHub<Env = unknown> {
         req.subscriptionId
       )
       if (isPermanentDrop && req.eventSeq !== undefined) {
-        this.settleDelivery(req.subscriptionId, req.eventSeq, sub.event_name)
+        const watermark = this.settleDelivery(req.subscriptionId, req.eventSeq, sub.event_name)
+        const { epoch } = this.getOrCreateEventMeta(sub.event_name)
+        return {
+          kind: 'gap' as const,
+          subscriptionId: req.subscriptionId,
+          event: sub.event_name,
+          webhookId: mintWebhookId('gap'),
+          cursor: encodeCursor(epoch, sub.event_name, watermark)
+        }
       }
     })
-    // oxlint-disable-next-line quality/no-known-value-widening -- The RPC contract fixes the return shape across success and fallback paths.
-    return { ok: true }
+    return { ok: true, ...(gap && { gap }) }
   }
 
   private handleControlPrepare(

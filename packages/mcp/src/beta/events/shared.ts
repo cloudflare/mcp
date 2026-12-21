@@ -2,6 +2,13 @@ import type { EventFields } from './event.js'
 import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server'
 import { decodeBase64, encodeBase64 } from '../../openapi/bytes.js'
 
+// A private per-request observation shared by the built-in runtimes and
+// the extension. No persistent state or public runtime API is needed.
+export const refreshGuard = Symbol('refreshGuard')
+export interface RefreshGuard {
+  readonly [refreshGuard]?: { version?: string }
+}
+
 export const DEFAULT_MAX_JOURNAL_SIZE = 1000
 export const DEFAULT_MAX_EVENTS = 100
 export const DEFAULT_NEXT_POLL_MS = 30_000

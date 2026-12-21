@@ -632,10 +632,14 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       data: { orderId: 'o1', status: 'fulfilled' }
     })
     await runtime.flush()
-    expect(hook.deliveries.length).toBe(deliveriesBefore302 + 2)
+    expect(
+      hook.deliveries.slice(deliveriesBefore302).map((d) => d.json.type ?? d.json.eventId)
+    ).toEqual(['evt_redirect', 'evt_redirect', 'gap', 'gap'])
     // Calling flush again does NOT retry the 302
     await runtime.flush()
-    expect(hook.deliveries.length).toBe(deliveriesBefore302 + 2)
+    expect(
+      hook.deliveries.slice(deliveriesBefore302).map((d) => d.json.type ?? d.json.eventId)
+    ).toEqual(['evt_redirect', 'evt_redirect', 'gap', 'gap'])
 
     // Payload size cap: oversized body is non-retryable and never posted over egress
     deliveryResponseStatus = 200
@@ -646,7 +650,10 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       _meta: { huge: 'x'.repeat(1024) }
     })
     await runtime.flush()
-    expect(hook.deliveries.length).toBe(deliveriesBeforeOversize)
+    expect(hook.deliveries.slice(deliveriesBeforeOversize).map((d) => d.json.type)).toEqual([
+      'gap',
+      'gap'
+    ])
 
     // Refresh shows lastError: 'http_4xx' after oversized / 302 failure
     const refresh = await sendAs(server, 'alice', 'events/subscribe', {
@@ -1927,6 +1934,9 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         }
         return res
       }
+      if (json.type === 'gap') {
+        return new Response(null)
+      }
       deliveryAttempts += 1
       const res = new Response('ok', { status: 200 })
       Object.defineProperty(res, 'redirected', { value: true })
@@ -2129,7 +2139,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       .mockRejectedValueOnce(new Error('KMS key revoked for subscription A'))
     await expect(runtime.flush()).resolves.toBeUndefined()
     decryptSpy.mockRestore()
-    expect(hook.deliveries).toHaveLength(1)
+    expect(hook.deliveries.map((d) => d.json.type ?? d.json.eventId)).toEqual(['evt_iso', 'gap'])
     expect(hook.deliveries[0]!.headers.get(MCP_SUBSCRIPTION_ID_HEADER)).toBe(subB.body.result.id)
     expect(hook.deliveries[0]!.json.eventId).toBe('evt_iso')
   })
@@ -3901,7 +3911,9 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     let clock = 1_700_000_000_000
     let deliveryResponse: () => Response = () => new Response('temporary outage', { status: 503 })
 
-    const hook = createEchoWebhookHandler(() => deliveryResponse())
+    const hook = createEchoWebhookHandler(({ json }) =>
+      json.type === 'gap' ? new Response(null) : deliveryResponse()
+    )
     const runtime = memoryEventRuntime({
       now: () => clock,
       maxRetryAttempts: 3,
@@ -3932,7 +3944,12 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     await runtime.flush()
     clock += 2000
     await runtime.flush()
-    expect(hook.deliveries).toHaveLength(3)
+    expect(hook.deliveries.map((d) => d.json.type ?? d.json.eventId)).toEqual([
+      'evt_will_drop',
+      'evt_will_drop',
+      'evt_will_drop',
+      'gap'
+    ])
 
     // Next refresh reports truncated: true so the client knows at least one event was dropped permanently
     const refreshAfterDrop = await sendAs(server, 'alice', 'events/subscribe', {
@@ -4249,7 +4266,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       data: { orderId: 'o1', status: 'placed' }
     })
     await runtime.flush()
-    expect(hook.deliveries).toHaveLength(1)
+    expect(hook.deliveries.map((d) => d.json.type ?? d.json.eventId)).toEqual(['evt_410', 'gap'])
 
     const refreshed = await sendAs(server, 'alice', 'events/subscribe', {
       name: 'order.alert',

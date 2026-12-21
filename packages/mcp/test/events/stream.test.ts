@@ -1690,6 +1690,89 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
     }
   })
 
+  it.each(['principal', 'open'])(
+    'rejects a stream when authorization expires during %s resolution',
+    async (stage) => {
+      let now = 1000
+      const base = memoryEventRuntime({ now: () => now })
+      const closed: Array<string> = []
+      const event = defineEvent({
+        name: 'setup.expiry',
+        payloadSchema: z.object({ n: z.number() }),
+        delivery: { push: { authorize: () => ({ allow: true as const, expiresAtMs: 1010 }) } }
+      })
+      const server = createServer({
+        name: 'setup',
+        version: '1',
+        events: [event],
+        resolvePrincipal: () => {
+          if (stage === 'principal') {
+            now += 11
+          }
+          return 'alice'
+        },
+        eventRuntime: {
+          ...base,
+          openStream: async (input) => {
+            const stream = await base.openStream(input)
+            now += 11
+            return {
+              ...stream,
+              close: () => {
+                closed.push('closed')
+                return stream.close()
+              }
+            }
+          }
+        }
+      })
+      const response = await sendModern(server, 'events/stream', { name: event.name, cursor: null })
+      expect(response.body.error?.code).toBe(EventErrorCode.Forbidden)
+      expect(closed).toEqual(stage === 'open' ? ['closed'] : [])
+    }
+  )
+
+  it.each(['timer', 'publish'])(
+    'uses the original deadline after slow stream setup (%s)',
+    async (trigger) => {
+      vi.useFakeTimers()
+      vi.setSystemTime(1000)
+      const event = defineEvent({
+        name: 'slow.stream',
+        payloadSchema: z.object({ n: z.number() }),
+        delivery: { push: { authorize: () => ({ allow: true as const, maxDurationMs: 100 }) } }
+      })
+      const server = createServer({
+        name: 'slow',
+        version: '1',
+        events: [event],
+        resolvePrincipal: () => {
+          vi.setSystemTime(1080)
+          return 'alice'
+        }
+      })
+      const stream = openSseReader(
+        await server.fetch(modernRequest('events/stream', { name: event.name, cursor: null }))
+      )
+      try {
+        expect((await stream.next()).method).toBe('notifications/events/active')
+        if (trigger === 'timer') {
+          await vi.advanceTimersByTimeAsync(20)
+        } else {
+          // Move the clock past expiry without giving the scheduled timer a turn.
+          vi.setSystemTime(1101)
+          await server.events.publish(event, { eventId: 'late', data: { n: 1 } })
+        }
+        expect(await stream.next()).toMatchObject({
+          method: 'notifications/events/terminated',
+          params: { error: { code: EventErrorCode.Forbidden } }
+        })
+      } finally {
+        await stream.cancel()
+      }
+    }
+  )
+
   it('bounds SSE push stream lifetime via PushAuthorizeResult maxDurationMs and expiresAtMs', async () => {
     const now = 1_700_000_000_000
     let authResponse: PushAuthorizeResult = true

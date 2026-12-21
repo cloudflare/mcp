@@ -1,3 +1,5 @@
+import { refreshGuard } from '../shared.js'
+import type { RefreshGuard } from '../shared.js'
 import type { EventFields } from '../event.js'
 import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server'
 import type { EventOccurrence, PublishResult, WebhookUnsubscribeReason } from '../event.js'
@@ -63,6 +65,7 @@ import type {
   WorkersDurableObjectStub,
   WorkersEventRuntime,
   WorkersEventRuntimeOptions,
+  WorkersGapDeliveryMessage,
   WorkersMessage,
   WorkersMessageBatch,
   WorkersQueue,
@@ -512,17 +515,23 @@ export function workersEventRuntime(
     })
   }
 
-  function reportDeliveryOutcome(
+  async function reportDeliveryOutcome(
+    gaps: Map<string, WorkersGapDeliveryMessage>,
     stub: WorkersDurableObjectStub,
-    body: { readonly subscriptionId: string; readonly eventSeq?: number },
+    body: {
+      readonly subscriptionId: string
+      readonly eventSeq?: number
+      readonly webhookId: string
+    },
     outcome: HubRpcMap['/delivery-outcome']['req']['outcome'],
     extra: {
       readonly reason?: CallbackErrorReason
       readonly exhausted?: boolean
       readonly atMs?: number
     } = {}
-  ): Promise<{ readonly ok: true }> {
-    return callHub(stub, '/delivery-outcome', {
+  ): Promise<void> {
+    const { gap } = await callHub(stub, '/delivery-outcome', {
+      webhookId: body.webhookId,
       subscriptionId: body.subscriptionId,
       ...(body.eventSeq !== undefined && { eventSeq: body.eventSeq }),
       outcome,
@@ -530,6 +539,9 @@ export function workersEventRuntime(
       ...(extra.exhausted !== undefined && { exhausted: extra.exhausted }),
       atMs: extra.atMs ?? now()
     })
+    if (gap) {
+      gaps.set(gap.subscriptionId, gap)
+    }
   }
 
   async function sendToQueue(
@@ -884,11 +896,13 @@ export function workersEventRuntime(
     }
   }
 
-  async function hasActiveSubscription(input: {
-    readonly subscriptionId: string
-    readonly principal: string
-    readonly event: string
-  }): Promise<boolean> {
+  async function hasActiveSubscription(
+    input: RefreshGuard & {
+      readonly subscriptionId: string
+      readonly principal: string
+      readonly event: string
+    }
+  ): Promise<boolean> {
     const cfg = ensureResolved()
     if (!cfg.webhooksEnabled) {
       return false
@@ -898,10 +912,16 @@ export function workersEventRuntime(
       currentMs: now()
     })
     await invokeUnsubscribeHooks(res.expired, 'expired')
+    const guard = input[refreshGuard]
+    if (guard && res.operationId !== undefined) {
+      guard.version = res.operationId
+    }
     return res.active
   }
 
-  async function subscribe(input: RuntimeSubscribeInput): Promise<RuntimeSubscribeResult> {
+  async function subscribe(
+    input: RuntimeSubscribeInput & RefreshGuard
+  ): Promise<RuntimeSubscribeResult> {
     const cfg = requireWebhooks(ensureResolved())
     assertServerNameConsistent(cfg.configuredServerName, input.serverName)
     assertServerNameConsistent(boundServerName, input.serverName)
@@ -912,7 +932,9 @@ export function workersEventRuntime(
     }
 
     const stub = getHubStub(cfg, input.event)
+    const expectedOperationId = input[refreshGuard]?.version
     const check = await callHub(stub, '/verification-check', {
+      ...(expectedOperationId !== undefined && { expectedOperationId }),
       subscriptionId: input.subscriptionId,
       principal: input.principal,
       event: input.event,
@@ -922,6 +944,12 @@ export function workersEventRuntime(
     })
     await invokeUnsubscribeHooks(check.expired, 'expired')
 
+    if (check.status === 'stale') {
+      throw new ProtocolError(
+        ProtocolErrorCode.InternalError,
+        'Subscription changed during refresh'
+      )
+    }
     if (check.status === 'throttled') {
       throw new ProtocolError(
         EventErrorCode.ResourceExhausted,
@@ -1117,7 +1145,7 @@ export function workersEventRuntime(
         ? [{ stub: getHubStub(cfg, input.event), event: input.event }]
         : [...knownEvents].map((eventName) => ({ stub: getHubStubForKey(cfg, eventName) }))
 
-    const results = await Promise.all(
+    const results = await Promise.allSettled(
       targets.map((target) =>
         callHub(target.stub, '/revoke', {
           principal: input.principal,
@@ -1133,22 +1161,33 @@ export function workersEventRuntime(
     const revokedRefs: Array<ExpiredSubscriptionRef> = []
     const expiredRefs: Array<ExpiredSubscriptionRef> = []
 
-    for (const res of results) {
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        continue
+      }
+      const res = result.value
       revokedCount += res.revokedCount
       terminatedJobs.push(...res.terminatedJobs)
       revokedRefs.push(...res.unsubscribed)
       expiredRefs.push(...res.expired)
     }
 
-    await sendToQueue(cfg, terminatedJobs)
+    // Successful hubs have already deleted the subscriptions. A retry cannot
+    // recover their teardown hooks, even when a sibling hub or the Queue failed.
     await Promise.all([
       invokeUnsubscribeHooks(revokedRefs, 'revoked'),
       invokeUnsubscribeHooks(expiredRefs, 'expired')
     ])
+    await sendToQueue(cfg, terminatedJobs)
+    const failed = results.find((result) => result.status === 'rejected')
+    if (failed) {
+      throw failed.reason
+    }
     return { revokedCount }
   }
 
   async function deliverWebhook(
+    gaps: Map<string, WorkersGapDeliveryMessage>,
     cfg: WebhookEnabledConfig,
     body: WorkersQueueMessage,
     attempt: number,
@@ -1226,7 +1265,7 @@ export function workersEventRuntime(
       if (!stub) {
         throw new Error('Missing event hub for delivery report')
       }
-      const req = reportDeliveryOutcome(stub, body, outcome, extra)
+      const req = reportDeliveryOutcome(gaps, stub, body, outcome, extra)
       if (body.kind === 'gap') {
         await req.catch(() => {})
       } else {
@@ -1280,6 +1319,9 @@ export function workersEventRuntime(
       )
     }
 
+    // Coalesce drops within this batch. Control delivery reads the latest safe
+    // watermark and a failed control envelope never produces another gap.
+    const gaps = new Map<string, WorkersGapDeliveryMessage>()
     async function processMessage(msg: WorkersMessage<unknown>): Promise<void> {
       const attempt =
         typeof msg.attempts === 'number' && Number.isFinite(msg.attempts) && msg.attempts >= 1
@@ -1312,7 +1354,7 @@ export function workersEventRuntime(
         })
 
       try {
-        const decision = await deliverWebhook(cfg, body, attempt, isLastAttempt, emit)
+        const decision = await deliverWebhook(gaps, cfg, body, attempt, isLastAttempt, emit)
         if (decision === 'ack') {
           msg.ack()
         } else {
@@ -1320,7 +1362,7 @@ export function workersEventRuntime(
         }
       } catch {
         if (isLastAttempt && body.kind !== 'terminated') {
-          await reportDeliveryOutcome(getHubStub(cfg, body.event), body, 'retry', {
+          await reportDeliveryOutcome(gaps, getHubStub(cfg, body.event), body, 'retry', {
             exhausted: true
           }).catch(() => {})
         }
@@ -1345,6 +1387,7 @@ export function workersEventRuntime(
         }
       })
     )
+    await sendToQueue(cfg, [...gaps.values()])
   }
 
   const baseMethods = {

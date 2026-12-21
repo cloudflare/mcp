@@ -38,6 +38,7 @@ function createContractHarness(
   opts: {
     readonly name: string
     readonly events: ReadonlyArray<EventSpec>
+    readonly maxRetryAttempts?: number
     readonly maxJournalSize?: number
     readonly retentionMs?: number
     readonly onDelivery?: (req: RecordedWebhook) => Response | Promise<Response>
@@ -48,6 +49,7 @@ function createContractHarness(
     const echo = createEchoWebhookHandler(opts.onDelivery)
     const runtime = memoryEventRuntime({
       now: clock.now,
+      ...(opts.maxRetryAttempts !== undefined && { maxRetryAttempts: opts.maxRetryAttempts }),
       ...(opts.maxJournalSize !== undefined && { maxJournalSize: opts.maxJournalSize }),
       ...(opts.retentionMs !== undefined && { retentionMs: opts.retentionMs }),
       onWebhook: echo.handler
@@ -78,6 +80,7 @@ function createContractHarness(
     events: opts.events,
     ...(opts.onDelivery !== undefined && { onDelivery: opts.onDelivery }),
     runtimeOptions: {
+      ...(opts.maxRetryAttempts !== undefined && { maxRetryAttempts: opts.maxRetryAttempts }),
       ...(opts.maxJournalSize !== undefined && { maxJournalSize: opts.maxJournalSize }),
       ...(opts.retentionMs !== undefined && { retentionMs: opts.retentionMs })
     }
@@ -102,6 +105,163 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
     afterEach(() => {
       vi.restoreAllMocks()
     })
+
+    it.each(['unsubscribe', 'revoke', 'replacement'])(
+      'does not reactivate a refresh after %s during authorization',
+      async (action) => {
+        let started!: () => void
+        let resume!: () => void
+        const entered = new Promise<void>((resolve) => {
+          started = resolve
+        })
+        const paused = new Promise<void>((resolve) => {
+          resume = resolve
+        })
+        const event = defineEvent({
+          name: 'contract.refresh',
+          payloadSchema: z.object({ seq: z.number() }),
+          delivery: {
+            webhook: {
+              authorize: async (input) => {
+                if (input.action === 'refresh') {
+                  started()
+                  await paused
+                }
+                return true as const
+              }
+            }
+          }
+        })
+        const harness = createContractHarness(kind, { name: 'refresh', events: [event] })
+        const url = 'https://refresh.example.com/hook'
+        const secret = makeSecret(32)
+        const subscribe = () => subscribeWebhook(harness.server, event.name, url, secret.header)
+        expect((await subscribe()).result.id).toMatch(/^sub_/)
+        const pending = subscribe()
+        await entered
+        const replacement = makeSecret(42)
+        if (action === 'revoke') {
+          await harness.server.events.revoke({ principal: 'alice' })
+        } else {
+          await unsubscribeWebhook(harness.server, event.name, url)
+          if (action === 'replacement') {
+            await subscribeWebhook(harness.server, event.name, url, replacement.header)
+          }
+        }
+        resume()
+        expect((await pending).error).toBeDefined()
+        await harness.server.events.publish(event, { eventId: 'later', data: { seq: 1 } })
+        await harness.flushWebhooks()
+        const later = harness.deliveries.find((d) => d.json.eventId === 'later')
+        expect(later ? await verifySig(later, replacement.bytes) : undefined).toBe(
+          action === 'replacement' ? true : undefined
+        )
+      }
+    )
+
+    it('keeps the gap cursor behind an earlier unsettled delivery', async () => {
+      const event = defineEvent({
+        name: 'contract.watermark',
+        payloadSchema: z.object({ seq: z.number() }),
+        delivery: { webhook: true }
+      })
+      const harness = createContractHarness(kind, {
+        name: 'watermark',
+        events: [event],
+        maxRetryAttempts: 2,
+        onDelivery: ({ json }) =>
+          new Response(null, {
+            status: json.type === 'gap' ? 200 : json.eventId === 'waiting' ? 503 : 410
+          })
+      })
+      const sub = await subscribeWebhook(
+        harness.server,
+        event.name,
+        'https://receiver.example.com/watermark',
+        makeSecret(4).header
+      )
+      await harness.server.events.publish(event, { eventId: 'waiting', data: { seq: 1 } })
+      await harness.server.events.publish(event, { eventId: 'lost', data: { seq: 2 } })
+      await harness.flushWebhooks()
+      const gap = harness.deliveries.find((d) => d.json.type === 'gap')
+      expect(gap?.json.cursor).toBe(sub.result.cursor)
+    })
+
+    it('posts one signed gap after exhausted events and does not recurse on a failed gap', async () => {
+      const event = defineEvent({
+        name: 'contract.gap',
+        payloadSchema: z.object({ seq: z.number() }),
+        delivery: { webhook: true }
+      })
+      const harness = createContractHarness(kind, {
+        name: 'gap',
+        events: [event],
+        maxRetryAttempts: 1,
+        onDelivery: () => new Response(null, { status: 503 })
+      })
+      const secret = makeSecret(33)
+      await subscribeWebhook(
+        harness.server,
+        event.name,
+        'https://gap.example.com/hook',
+        secret.header,
+        { ttlMs: null }
+      )
+      await harness.server.events.publish(event, { eventId: 'first', data: { seq: 1 } })
+      const last = await harness.server.events.publish(event, {
+        eventId: 'second',
+        data: { seq: 2 }
+      })
+      await harness.flushWebhooks()
+      const gaps = harness.deliveries.filter((d) => d.json.type === 'gap')
+      expect(gaps).toHaveLength(1)
+      const gap = gaps[0]
+      if (!gap) {
+        throw new Error('Expected gap')
+      }
+      expect(gap.json.cursor).toBe(last.cursor)
+      expect(await verifySig(gap, secret.bytes)).toBe(true)
+    })
+
+    it.each([true, false])(
+      'reports journal eviction during activation (surviving scoped row: %s)',
+      async (scoped) => {
+        const event = defineEvent({
+          name: 'contract.evicted',
+          payloadSchema: z.object({ n: z.number() }),
+          delivery: {
+            webhook: {
+              onSubscribe: async ({ subscriptionId }) => {
+                await harness.server.events.publish(
+                  event,
+                  { eventId: 'first', data: { n: 1 } },
+                  { subscriptionId }
+                )
+                await harness.server.events.publish(
+                  event,
+                  { eventId: 'second', data: { n: 2 } },
+                  scoped ? { subscriptionId } : undefined
+                )
+              }
+            }
+          }
+        })
+        const harness = createContractHarness(kind, {
+          name: 'eviction',
+          events: [event],
+          maxJournalSize: 1
+        })
+        const sub = await subscribeWebhook(
+          harness.server,
+          event.name,
+          'https://eviction.example.com/hook',
+          makeSecret(34).header
+        )
+        expect(sub.result.truncated).toBe(true)
+        await harness.flushWebhooks()
+        expect(harness.deliveries.map((d) => d.json.eventId)).toEqual(scoped ? ['second'] : [])
+      }
+    )
 
     it('supports poll cursor pagination, argument filtering, and eventId deduplication', async () => {
       const OrderEvent = defineEvent({

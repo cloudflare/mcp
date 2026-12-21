@@ -200,11 +200,13 @@ export interface HubRpcMap {
     }
     readonly res: {
       readonly active: boolean
+      readonly operationId?: string
       readonly expired: ReadonlyArray<ExpiredSubscriptionRef>
     }
   }
   readonly '/verification-check': {
     readonly req: {
+      readonly expectedOperationId?: string
       readonly subscriptionId: string
       readonly principal: string
       readonly event: string
@@ -213,7 +215,7 @@ export interface HubRpcMap {
       readonly currentMs: number
     }
     readonly res: {
-      readonly status: 'cached' | 'verify' | 'throttled'
+      readonly status: 'cached' | 'verify' | 'throttled' | 'stale'
       readonly wasActiveBefore: boolean
       readonly operationId?: string
       readonly expired: ReadonlyArray<ExpiredSubscriptionRef>
@@ -319,12 +321,13 @@ export interface HubRpcMap {
     readonly req: {
       readonly subscriptionId: string
       readonly eventSeq?: number
+      readonly webhookId: string
       readonly outcome: 'ok' | 'fail' | 'retry' | 'decrypt_error'
       readonly reason?: CallbackErrorReason
       readonly exhausted?: boolean
       readonly atMs: number
     }
-    readonly res: { readonly ok: true }
+    readonly res: { readonly ok: true; readonly gap?: WorkersGapDeliveryMessage }
   }
   readonly '/control-prepare': {
     readonly req: {

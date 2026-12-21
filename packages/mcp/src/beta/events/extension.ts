@@ -1,3 +1,4 @@
+import { refreshGuard } from './shared.js'
 import type { EventFields } from './event.js'
 import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server'
 import type { ServerContext, ServerExtension } from '@modelcontextprotocol/server'
@@ -332,8 +333,14 @@ async function handleSubscribe(
     { requireMode: true, validateSecret: true }
   )
 
+  const guard = { [refreshGuard]: {} }
   const isRefresh = runtime.hasActiveSubscription
-    ? await runtime.hasActiveSubscription({ subscriptionId, principal, event: params.name })
+    ? await runtime.hasActiveSubscription({
+        ...guard,
+        subscriptionId,
+        principal,
+        event: params.name
+      })
     : false
 
   // Step 1: authorize (runs with 'refresh' on existing active subscription, 'subscribe' otherwise).
@@ -376,6 +383,7 @@ async function handleSubscribe(
     throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Missing webhook secret')
   }
   const result = await runtime.subscribe({
+    ...guard,
     subscriptionId,
     principal,
     event: params.name,

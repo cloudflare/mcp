@@ -115,22 +115,24 @@ export async function authorizePushRequest(
   runtime: EventRuntime,
   callCtx: HandleContext
 ): Promise<number | undefined> {
-  const preTokenMs = resolveTokenRemainingMs(callCtx, nowMs(runtime))
+  const initialMs = nowMs(runtime)
+  const preTokenMs = resolveTokenRemainingMs(callCtx, initialMs)
   if (!authorizer) {
-    return preTokenMs
+    return preTokenMs === undefined ? undefined : initialMs + preTokenMs
   }
   const result = await runAuthorizer(() => authorizer({ args }, callCtx), callCtx.signal)
   const currentMs = nowMs(runtime)
   const tokenRemainingMs = resolveTokenRemainingMs(callCtx, currentMs)
   if (!isObject(result)) {
-    return tokenRemainingMs
+    return tokenRemainingMs === undefined ? undefined : currentMs + tokenRemainingMs
   }
   const authLifetimeMs = resolveBoundedLifetimeMs(
     result.maxDurationMs,
     result.expiresAtMs,
     currentMs
   )
-  return minOptional(authLifetimeMs, tokenRemainingMs)
+  const lifetime = minOptional(authLifetimeMs, tokenRemainingMs)
+  return lifetime === undefined ? undefined : currentMs + lifetime
 }
 
 export async function authorizeWebhookRequest(

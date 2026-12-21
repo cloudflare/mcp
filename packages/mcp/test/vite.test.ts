@@ -1,9 +1,10 @@
 /// <reference types="node" />
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import ts from 'typescript'
 import { build, createServer as createViteServer } from 'vite'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -124,6 +125,21 @@ const JSON_SPEC = JSON.stringify({
       Unused: { type: 'string', description: 'UNUSED_SCHEMA_MARKER' }
     }
   }
+})
+
+it('initializes a default server at workerd module scope outside a request', async () => {
+  const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url))
+  const root = makeProject({
+    'entry.ts': `import { createServer } from ${JSON.stringify(entry)}
+      const server = createServer({ name: 'plain', version: '1' })
+      export default { test() { if (!server.fetch) throw new Error('Expected a server') } }`,
+    'test.capnp': `using Workerd = import "/workerd/workerd.capnp";
+      const config :Workerd.Config = (services = [(name = "plain", worker = (
+        compatibilityDate = "2026-07-28", modules = [(name = "entry.js", esModule = embed "dist/out.js")]
+      ))]);`
+  })
+  await buildEntry(root, 'entry.ts')
+  expect(() => execFileSync('workerd', ['test', 'test.capnp'], { cwd: root })).not.toThrow()
 })
 
 describe('mcp Vite plugin (vite build)', () => {

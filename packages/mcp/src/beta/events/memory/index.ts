@@ -1,3 +1,5 @@
+import { refreshGuard } from '../shared.js'
+import type { RefreshGuard } from '../shared.js'
 import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server'
 import type { EventOccurrence, PublishResult, WebhookUnsubscribeReason } from '../event.js'
 import { EventErrorCode } from '../runtime.js'
@@ -179,6 +181,7 @@ interface ActiveWebhookSubscription {
   watermarkSeq: number
   inFlight: Array<PendingEventDelivery>
   deliveredEventIds: Set<string>
+  version: string
   active: boolean
   lastDeliveryAt: string | null
   lastError: CallbackErrorReason | null
@@ -250,7 +253,9 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
 
   const secretCipher: SecretCipher = createAesGcmSecretCipher()
 
-  const epoch = crypto.randomUUID()
+  // Workers disallow randomness at module scope, where servers are often created.
+  let epoch: string | undefined
+  const getEpoch = () => (epoch ??= crypto.randomUUID())
   const journals = new Map<string, EventJournal>()
   const activeStreams = new Map<string, Set<ActiveStream>>()
   const webhookSubscriptions = new Map<string, ActiveWebhookSubscription>()
@@ -491,7 +496,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
         sub.watermarkSeq = safeUpperSeq
       }
       advanceWatermark(sub)
-      enqueueGapEnvelope(sub, encodeCursor(epoch, sub.event, sub.watermarkSeq), currentMs)
+      enqueueGapEnvelope(sub, encodeCursor(getEpoch(), sub.event, sub.watermarkSeq), currentMs)
     }
     if (droppedAny) {
       cleanupEvictedJournalEntries(journal)
@@ -617,7 +622,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
       }
     }
     const decoded = decodeCursor(cursor, event)
-    if (decoded.epoch !== epoch || decoded.seq > journal.headSeq) {
+    if (decoded.epoch !== getEpoch() || decoded.seq > journal.headSeq) {
       return {
         entries: [] as Array<JournalEntry>,
         nextSeq: journal.headSeq,
@@ -697,9 +702,13 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
   }
 
   function dropEventDelivery(sub: ActiveWebhookSubscription, item: PendingEventDelivery): void {
+    if (webhookSubscriptions.get(sub.id) !== sub || item.settled) {
+      return
+    }
     sub.hadDroppedEvent = true
     item.settled = true
     advanceWatermark(sub)
+    enqueueGapEnvelope(sub, encodeCursor(getEpoch(), sub.event, sub.watermarkSeq), now())
     const journal = journals.get(sub.event)
     if (journal) {
       cleanupEvictedJournalEntries(journal)
@@ -840,7 +849,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
           (other) => !other.settled && other.seq < item.seq
         )
         const payloadCursor = encodeCursor(
-          epoch,
+          getEpoch(),
           sub.event,
           hasEarlierUnsettled ? sub.watermarkSeq : item.seq
         )
@@ -929,7 +938,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
       if (existingSeq !== undefined) {
         return {
           eventId: occurrence.eventId,
-          cursor: encodeCursor(epoch, occurrence.name, existingSeq),
+          cursor: encodeCursor(getEpoch(), occurrence.name, existingSeq),
           deduplicated: true
         }
       }
@@ -948,7 +957,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
         evictOldest(journal, currentMs)
       }
 
-      const cursor = encodeCursor(epoch, occurrence.name, seq)
+      const cursor = encodeCursor(getEpoch(), occurrence.name, seq)
 
       // Fan out unscoped occurrences to live push streams synchronously so
       // replay-to-live transitions cannot drop or reorder occurrences.
@@ -1032,7 +1041,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
 
       return {
         events: replay.entries.map((entry) => entry.occurrence),
-        cursor: encodeCursor(epoch, event, replay.nextSeq),
+        cursor: encodeCursor(getEpoch(), event, replay.nextSeq),
         truncated: replay.truncated,
         hasMore: replay.hasMore,
         nextPollMs: DEFAULT_NEXT_POLL_MS
@@ -1073,7 +1082,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
       })
       const replay: Array<RuntimeStreamEvent> = scanned.entries.map((entry) => ({
         occurrence: entry.occurrence,
-        cursor: encodeCursor(epoch, event, entry.seq)
+        cursor: encodeCursor(getEpoch(), event, entry.seq)
       }))
 
       // Atomically register the live listener before returning (no awaits between
@@ -1113,28 +1122,52 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
       }
 
       return {
-        cursor: encodeCursor(epoch, event, scanned.activeSeq),
+        cursor: encodeCursor(getEpoch(), event, scanned.activeSeq),
         truncated: scanned.truncated,
         heartbeatMs,
         replay,
-        currentCursor: () => encodeCursor(epoch, event, journal.headSeq),
+        currentCursor: () => encodeCursor(getEpoch(), event, journal.headSeq),
         close: closeStream
       }
     },
 
-    async hasActiveSubscription(input: {
-      readonly subscriptionId: string
-      readonly principal: string
-      readonly event: string
-    }): Promise<boolean> {
+    async hasActiveSubscription(
+      input: RefreshGuard & {
+        readonly subscriptionId: string
+        readonly principal: string
+        readonly event: string
+      }
+    ): Promise<boolean> {
       await expireSubscriptions(now(), input.event)
       const sub = webhookSubscriptions.get(input.subscriptionId)
-      return sub !== undefined && sub.principal === input.principal && sub.event === input.event
+      if (!sub || sub.principal !== input.principal || sub.event !== input.event) {
+        return false
+      }
+      const guard = input[refreshGuard]
+      if (guard) {
+        guard.version = sub.version
+      }
+      return true
     },
 
-    async subscribe(input: RuntimeSubscribeInput): Promise<RuntimeSubscribeResult> {
+    async subscribe(input: RuntimeSubscribeInput & RefreshGuard): Promise<RuntimeSubscribeResult> {
       const currentMs = now()
       await expireSubscriptions(currentMs, input.event)
+
+      // Do not authorize against one subscription and activate a different one.
+      const expected = input[refreshGuard]?.version
+      const checkRefresh = () => {
+        if (
+          expected !== undefined &&
+          webhookSubscriptions.get(input.subscriptionId)?.version !== expected
+        ) {
+          throw new ProtocolError(
+            ProtocolErrorCode.InternalError,
+            'Subscription changed during refresh'
+          )
+        }
+      }
+      checkRefresh()
 
       // Validate cursor format before sending any outbound verification POST or
       // running upstream provisioning (`beforeActivate` / `onSubscribe`).
@@ -1178,6 +1211,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
       // Expire any subscription that lapsed during verification before running `beforeActivate`.
       await expireSubscriptions(now(), input.event)
 
+      checkRefresh()
       // Step 4: Optional upstream provisioning (`onSubscribe`) BEFORE persisting/activating.
       if (input.beforeActivate) {
         await input.beforeActivate()
@@ -1199,11 +1233,13 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
         const journal = getJournal(input.event)
         pruneExpired(journal, postMs)
 
+        checkRefresh()
         const existing = webhookSubscriptions.get(input.subscriptionId)
         if (existing && existing.principal === input.principal && existing.event === input.event) {
           const deliveryStatus = buildDeliveryStatus(existing)
           const truncated = existing.hadDroppedEvent
           existing.hadDroppedEvent = false
+          existing.version = crypto.randomUUID()
           existing.sealedSecret = sealedSecret
           existing.aad = aad
           existing.expiresAtMs = input.expiresAtMs
@@ -1223,7 +1259,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
           }
           return {
             id: existing.id,
-            cursor: encodeCursor(epoch, existing.event, existing.watermarkSeq),
+            cursor: encodeCursor(getEpoch(), existing.event, existing.watermarkSeq),
             truncated,
             deliveryStatus
           }
@@ -1233,7 +1269,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
         // or replay { subscriptionId }-scoped entries published after startSeq when cursor is null.
         let replayEntries: Array<JournalEntry> = []
         let activeSeq = journal.headSeq
-        let truncated = false
+        let truncated: boolean
 
         if (input.cursor !== null) {
           const replay = scanJournalReplay(journal, {
@@ -1248,6 +1284,8 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
           activeSeq = replay.activeSeq
           truncated = replay.truncated
         } else {
+          // Evicted rows may have targeted this subscription, even if none remain.
+          truncated = startSeq < journal.baseSeq
           const pendingStartSeq = Math.max(startSeq, journal.baseSeq)
           const floorMs = input.maxAgeMs !== undefined ? postMs - input.maxAgeMs : undefined
           let skippedMaxSeq = pendingStartSeq
@@ -1270,6 +1308,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
         }
 
         const sub: ActiveWebhookSubscription = {
+          version: crypto.randomUUID(),
           id: input.subscriptionId,
           principal: input.principal,
           event: input.event,
@@ -1300,7 +1339,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
 
         return {
           id: sub.id,
-          cursor: encodeCursor(epoch, sub.event, sub.watermarkSeq),
+          cursor: encodeCursor(getEpoch(), sub.event, sub.watermarkSeq),
           truncated
         }
       } catch (error) {

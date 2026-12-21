@@ -1002,8 +1002,8 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
         events: [OrderEvent],
         keySeed: 55,
         runtimeOptions: { maxRetryAttempts: 2 },
-        onDelivery: () =>
-          forceFail503
+        onDelivery: ({ json }) =>
+          forceFail503 && json.type !== 'gap'
             ? new Response('unavailable', { status: 503 })
             : new Response('ok', { status: 200 })
       })
@@ -1088,7 +1088,11 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       clock.advance(2500)
       await queue.drainDue(runtime)
       expect(queue.pending).toHaveLength(0)
-      expect(webhook!.deliveries).toHaveLength(2)
+      expect(webhook!.deliveries.map((d) => d.json.type ?? d.json.eventId)).toEqual([
+        'exhaust-1',
+        'exhaust-1',
+        'gap'
+      ])
 
       forceFail503 = false
       const afterExhaust = await subscribeWebhook(
@@ -1151,7 +1155,8 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
         events: [RetryEvent],
         keySeed: 72,
         runtimeOptions: { userAgent: 'my-app/1.0', serverName: 'retry-default-srv' },
-        onDelivery: () => new Response('unavailable', { status: 503 })
+        onDelivery: ({ json }) =>
+          json.type === 'gap' ? new Response(null) : new Response('unavailable', { status: 503 })
       })
 
       const sub = await subscribeWebhook(
@@ -1172,7 +1177,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
           clock.advance(advanceMs)
         }
         await queue.drainDue(runtime)
-        expect(webhook!.deliveries).toHaveLength(attempt)
+        expect(webhook!.deliveries.filter((d) => d.json.eventId === 'r1')).toHaveLength(attempt)
         expect(queue.pending).toHaveLength(attempt < 4 ? 1 : 0)
       }
 
@@ -2748,7 +2753,8 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       clock.advance(2000)
       await queue.drainDue(runtime)
       expect(queue.pending).toHaveLength(0)
-      expect(observed.at(-1)).toMatchObject({
+      expect(observed.at(-1)).toMatchObject({ kind: 'gap', outcome: 'delivered' })
+      expect(observed.at(-2)).toMatchObject({
         kind: 'event',
         event: 'obs.event',
         subscriptionId: subId,
@@ -2763,7 +2769,8 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       scriptedResponses.push(new Response('gone', { status: 410 }))
       await server.events.publish(ObsEvent, { eventId: 'obs-410', data: { n: 3 } })
       await queue.drainDue(runtime)
-      expect(observed.at(-1)).toMatchObject({
+      expect(observed.at(-1)).toMatchObject({ kind: 'gap', outcome: 'delivered' })
+      expect(observed.at(-2)).toMatchObject({
         kind: 'event',
         event: 'obs.event',
         subscriptionId: subId,
@@ -2774,6 +2781,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       })
 
       // 4. Gap envelope delivery observed with status: 200
+      observed.length = 0
       await server.events.publish(ObsEvent, { eventId: 'obs-gap-1', data: { n: 11 } })
       clock.advance(60 * 60 * 1000 + 1000)
       await server.events.publish(ObsEvent, { eventId: 'obs-gap-2', data: { n: 12 } })
@@ -3054,6 +3062,123 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       clock.advance(120_000)
       await queue.drainDue(runtime)
       expect(queue.pending).toHaveLength(0)
+    })
+
+    it('ignores an old 410 after a replacement subscription replays the same occurrence', async () => {
+      let entered!: () => void
+      let resume!: () => void
+      const started = new Promise<void>((resolve) => {
+        entered = resolve
+      })
+      const paused = new Promise<void>((resolve) => {
+        resume = resolve
+      })
+      const event = defineEvent({
+        name: 'replacement.alert',
+        payloadSchema: z.object({ n: z.number() }),
+        delivery: { webhook: true }
+      })
+      const { server, queue, runtime, webhook } = createWorkersFixture({
+        name: 'replacement',
+        events: [event],
+        onDelivery: async () => {
+          entered()
+          await paused
+          return new Response(null, { status: 410 })
+        }
+      })
+      const url = 'https://receiver.example.com/replay'
+      const initial = await subscribeWebhook(server, event.name, url, makeSecret(12).header)
+      await server.events.publish(event, { eventId: 'replay', data: { n: 1 } })
+      const pending = queue.deliverIndex(runtime, 0)
+      await started
+      await unsubscribeWebhook(server, event.name, url)
+      const next = makeSecret(13)
+      const replacement = await subscribeWebhook(server, event.name, url, next.header, {
+        cursor: initial.result.cursor
+      })
+      expect(replacement.result.id).toBe(initial.result.id)
+      resume()
+      await pending
+      const refresh = await subscribeWebhook(server, event.name, url, next.header)
+      expect(refresh.result.truncated).toBe(false)
+      expect(refresh.result.cursor).toBe(initial.result.cursor)
+      await queue.deliverIndex(runtime, 0)
+      const replay = webhook?.deliveries[1]
+      if (!replay) {
+        throw new Error('Missing replay')
+      }
+      expect(replay.json.eventId).toBe('replay')
+      expect(await verifySig(replay, next.bytes)).toBe(true)
+    })
+
+    it('runs teardown for committed partitions even when another hub fails to revoke', async () => {
+      const revoked: Array<string> = []
+      const events = ['one', 'two'].map((name) =>
+        defineEvent({
+          name,
+          payloadSchema: z.object({}),
+          delivery: {
+            webhook: {
+              onUnsubscribe: () => {
+                revoked.push(name)
+              }
+            }
+          }
+        })
+      )
+      let failOnce = true
+      const hub = wrapHub(
+        new SqliteHubNamespace(createWorkersHubFactory(events)),
+        async (path, next) => {
+          if (path === '/revoke' && failOnce) {
+            failOnce = false
+            throw new Error('hub unavailable')
+          }
+          return next()
+        }
+      )
+      const { server } = createWorkersFixture({ name: 'partitions', events, hub })
+      for (const event of events) {
+        await subscribeWebhook(
+          server,
+          event.name,
+          'https://receiver.example.com/partitions',
+          makeSecret(20).header
+        )
+      }
+      await expect(server.events.revoke({ principal: 'alice' })).rejects.toThrow('hub unavailable')
+      expect(revoked).toHaveLength(1)
+      expect(await server.events.revoke({ principal: 'alice' })).toEqual({ revokedCount: 1 })
+      expect(new Set(revoked)).toEqual(new Set(['one', 'two']))
+    })
+
+    it('runs teardown after committed revocation even if the termination queue fails', async () => {
+      const reasons: Array<string> = []
+      const event = defineEvent({
+        name: 'revoked.alert',
+        payloadSchema: z.object({ n: z.number() }),
+        delivery: {
+          webhook: {
+            onUnsubscribe: ({ reason }) => {
+              reasons.push(reason)
+            }
+          }
+        }
+      })
+      const { server, queue } = createWorkersFixture({ name: 'teardown', events: [event] })
+      await subscribeWebhook(
+        server,
+        event.name,
+        'https://receiver.example.com/cleanup',
+        makeSecret(15).header
+      )
+      vi.spyOn(queue, 'sendBatch').mockRejectedValueOnce(new Error('queue unavailable'))
+      await expect(server.events.revoke({ principal: 'alice' })).rejects.toThrow(
+        'queue unavailable'
+      )
+      expect(await server.events.revoke({ principal: 'alice' })).toEqual({ revokedCount: 0 })
+      expect(reasons).toEqual(['revoked'])
     })
 
     it('sets had_dropped_event on retry exhaustion and permanent failure, reporting truncated: true on next refresh and clearing it', async () => {

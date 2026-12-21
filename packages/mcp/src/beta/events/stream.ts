@@ -1,11 +1,11 @@
 import type { EventFields } from './event.js'
-import { SUBSCRIPTION_ID_META_KEY } from '@modelcontextprotocol/server'
+import { ProtocolError, SUBSCRIPTION_ID_META_KEY } from '@modelcontextprotocol/server'
 import type { ServerContext } from '@modelcontextprotocol/server'
 import type { HandleContext } from '../../context.js'
 import { authorizePushRequest } from './authorize.js'
 import type { PrincipalResolver } from './extension.js'
 import type { StreamEventsParams } from './params.js'
-import { bindMatcher, resolveEventCall } from './registry.js'
+import { bindMatcher, nowMs, resolveEventCall } from './registry.js'
 import type { EventRegistry } from './registry.js'
 import { EventErrorCode } from './runtime.js'
 import type {
@@ -17,6 +17,11 @@ import type {
 } from './runtime.js'
 import { canonicalJson } from './webhook/index.js'
 
+const expiredError = {
+  code: EventErrorCode.Forbidden,
+  message: 'Forbidden',
+  data: { reason: 'Authorization expired' }
+}
 const MAX_TIMEOUT_MS = 2_147_483_647
 
 /** @internal Disable Cloudflare edge compression on SSE streams so frames flush immediately without compressor buffering. */
@@ -54,7 +59,13 @@ export async function handleStream(
     'push',
     typeof runtime.openStream === 'function'
   )
-  let remainingExpiryMs = await authorizePushRequest(entry.pushAuthorizer, args, runtime, callCtx)
+  const deadline = await authorizePushRequest(entry.pushAuthorizer, args, runtime, callCtx)
+  const expired = () => deadline !== undefined && nowMs(runtime) >= deadline
+  const checkSetup = () => {
+    if (expired()) {
+      throw new ProtocolError(EventErrorCode.Forbidden, 'Authorization expired')
+    }
+  }
 
   const principal = await resolvePrincipal(callCtx)
   const subscriptionMeta = { [SUBSCRIPTION_ID_META_KEY]: ctx.mcpReq.id }
@@ -62,6 +73,7 @@ export async function handleStream(
     return { resultType: 'complete' as const, _meta: subscriptionMeta }
   }
 
+  checkSetup()
   const matches = bindMatcher(entry, args)
 
   let finished = false
@@ -126,6 +138,16 @@ export async function handleStream(
       return false
     }
     try {
+      // Replay and queued live notifications can outlast their authorization
+      // even before the expiry timer gets a turn to run.
+      if (notification.method !== 'notifications/events/terminated' && expired()) {
+        await ctx.mcpReq.notify({
+          method: 'notifications/events/terminated',
+          params: { error: expiredError, _meta: subscriptionMeta }
+        })
+        finish()
+        return false
+      }
       await ctx.mcpReq.notify(notification)
       return true
     } catch {
@@ -211,28 +233,24 @@ export async function handleStream(
       finish()
     })
 
-  const scheduleExpiry = () => {
+  const scheduleExpiry = (remainingExpiryMs: number) => {
     clearExpiry()
-    if (finished || callCtx.signal.aborted || remainingExpiryMs === undefined) {
+    if (finished || callCtx.signal.aborted || deadline === undefined) {
       return
     }
-    const delayMs = Math.min(remainingExpiryMs, MAX_TIMEOUT_MS)
-    remainingExpiryMs -= delayMs
+    const remaining = Math.max(0, Math.min(remainingExpiryMs, deadline - nowMs(runtime)))
+    const delayMs = Math.min(remaining, MAX_TIMEOUT_MS)
     expiryTimer = setTimeout(() => {
       expiryTimer = undefined
       if (finished || callCtx.signal.aborted) {
         return
       }
-      if (remainingExpiryMs !== undefined && remainingExpiryMs > 0) {
-        scheduleExpiry()
+      if (remaining > delayMs && !expired()) {
+        scheduleExpiry(remaining - delayMs)
         return
       }
       clearHeartbeat()
-      void emitTerminated({
-        code: EventErrorCode.Forbidden,
-        message: 'Forbidden',
-        data: { reason: 'Authorization expired' }
-      })
+      void emitTerminated(expiredError)
       void Promise.resolve(handle?.close()).catch(() => {})
     }, delayMs)
   }
@@ -269,6 +287,7 @@ export async function handleStream(
         })
     })
 
+    checkSetup()
     if (
       await sendNotification(
         makeActiveNotification(handle.cursor, handle.truncated, handle.heartbeatMs)
@@ -289,7 +308,9 @@ export async function handleStream(
       ready = true
       releaseGate()
       scheduleHeartbeat()
-      scheduleExpiry()
+      if (deadline !== undefined) {
+        scheduleExpiry(deadline - nowMs(runtime))
+      }
       await done
     }
   } finally {
