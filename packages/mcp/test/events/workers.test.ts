@@ -52,6 +52,52 @@ import {
   wrapHub
 } from './helpers.js'
 
+async function expiryFixture() {
+  const cleanup: Array<{ subscriptionId: string; reason: string }> = []
+  let advanceDuringActivation = false
+  const event = defineEvent({
+    name: 'expiry.queue',
+    payloadSchema: z.object({}),
+    delivery: {
+      webhook: {
+        onSubscribe: () => {
+          if (advanceDuringActivation) {
+            clock.advance(1000)
+          }
+        },
+        onUnsubscribe: ({ subscriptionId, reason }) => {
+          cleanup.push({ subscriptionId, reason })
+        }
+      }
+    }
+  })
+  const { server, clock, queue } = createWorkersFixture({
+    name: 'expiry-queue',
+    events: [event]
+  })
+  const secret = makeSecret(27).header
+  const old = await subscribeWebhook(
+    server,
+    event.name,
+    'https://receiver.example.com/old',
+    secret,
+    { ttlMs: 1000 }
+  )
+  return {
+    queue,
+    clock,
+    cleanup,
+    expired: { subscriptionId: old.result.id, reason: 'expired' },
+    publish: () => server.events.publish(event, { eventId: 'queued', data: {} }),
+    subscribe: (expire = false) => {
+      advanceDuringActivation = expire
+      return subscribeWebhook(server, event.name, 'https://receiver.example.com/current', secret, {
+        cursor: old.result.cursor
+      })
+    }
+  }
+}
+
 describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)', () => {
   afterEach(() => {
     vi.restoreAllMocks()
@@ -4088,6 +4134,28 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       expect(refreshRes.error).toBeDefined()
       // Must NOT invoke onUnsubscribe a second time!
       expect(unsubReasons).toEqual(['unsubscribe'])
+    })
+
+    it('cleans up expired subscriptions once when publish enqueue fails', async () => {
+      const { queue, clock, cleanup, expired, publish, subscribe } = await expiryFixture()
+      await subscribe()
+      clock.advance(1000)
+      const failure = new Error('queue unavailable')
+      vi.spyOn(queue, 'sendBatch').mockRejectedValueOnce(failure)
+      await expect(publish()).rejects.toBe(failure)
+      expect(cleanup).toEqual([expired])
+      expect((await publish()).deduplicated).toBe(true)
+      expect(cleanup).toEqual([expired])
+    })
+
+    it('cleans up expired subscriptions once when subscribe replay enqueue fails', async () => {
+      const { queue, cleanup, expired, publish, subscribe } = await expiryFixture()
+      await publish()
+      vi.spyOn(queue, 'sendBatch').mockRejectedValueOnce(new Error('queue unavailable'))
+      // Cross the old TTL in onSubscribe, after verification but before activation.
+      expect((await subscribe(true)).error.code).toBe(ProtocolErrorCode.InternalError)
+      const retry = await subscribe()
+      expect(cleanup).toEqual([expired, { subscriptionId: retry.result.id, reason: 'unsubscribe' }])
     })
 
     it('recovers unsettled webhook deliveries on deduplicated publish retry after sendBatch failure and does not re-enqueue after settlement', async () => {

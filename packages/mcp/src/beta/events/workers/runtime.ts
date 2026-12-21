@@ -620,8 +620,9 @@ export function workersEventRuntime(
       config: cfg.policyConfig
     })
 
-    await sendToQueue(cfg, [...response.gapJobs, ...response.eventJobs])
+    // Expiry is already committed; a publish retry cannot recover these rows.
     await invokeUnsubscribeHooks(response.expired, 'expired')
+    await sendToQueue(cfg, [...response.gapJobs, ...response.eventJobs])
 
     return {
       eventId: response.eventId,
@@ -1108,9 +1109,9 @@ export function workersEventRuntime(
       )
     }
 
+    await notifyOtherExpired(activated.expired)
     try {
       await sendToQueue(cfg, [...activated.gapJobs, ...activated.replayJobs])
-      await notifyOtherExpired(activated.expired)
     } catch (error) {
       if (!activated.refreshed) {
         const rollback = await callHub(stub, '/rollback-subscribe', {
