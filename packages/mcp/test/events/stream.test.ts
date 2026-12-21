@@ -1843,7 +1843,9 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
     }
 
     // 5. Durations > MAX_TIMEOUT_MS re-arm cleanly until the full deadline elapses
-    vi.useFakeTimers()
+    // Advance the stream's timeouts, not the SDK's 15-second keep-alive interval.
+    // Otherwise the 2.5-billion-ms jump also emits over 166,000 SSE comments.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       authResponse = { allow: true, maxDurationMs: 2_500_000_000 }
       const res4 = await server.fetch(
