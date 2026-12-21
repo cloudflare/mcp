@@ -131,7 +131,6 @@ describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
     })
 
     const { code, exports: mod } = await buildEntry(root, 'entry.ts')
-    // UTF-8 markdown is emitted directly as plain strings, while binary files use base64.
     expect(code).toContain('# Release Notes')
     expect(code).toContain('atob(')
 
@@ -143,14 +142,8 @@ describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
       throw new Error('Expected SkillFiles exports')
     }
 
-    // Verify full collection via createServer + SkillsClient.
-    const allServer = createServer({
-      name: 'vite-all',
-      version: '1.0.0',
-      skills: mod.all
-    })
-    const allClient = await connect(allServer, { protocolVersion: '2026-07-28' })
-    const allSkills = new SkillsClient(allClient)
+    const allServer = createServer({ name: 'vite-all', version: '1.0.0', skills: mod.all })
+    const allSkills = new SkillsClient(await connect(allServer, { protocolVersion: '2026-07-28' }))
     const listed = await allSkills.list()
     expect(listed.skills.map((s) => s.uri)).toEqual([
       'skill://release-notes/SKILL.md',
@@ -162,47 +155,45 @@ describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
     }
     expect((await allSkills.read(release, 'sample.bin')).bytes).toEqual(BINARY_BYTES)
 
-    // Verify single-skill directory import lists only release-notes.
-    const oneServer = createServer({
-      name: 'vite-one',
-      version: '1.0.0',
-      skills: mod.one
-    })
-    const oneClient = await connect(oneServer, { protocolVersion: '2026-07-28' })
-    expect((await new SkillsClient(oneClient).list()).skills.map((s) => s.uri)).toEqual([
-      'skill://release-notes/SKILL.md'
-    ])
+    const oneServer = createServer({ name: 'vite-one', version: '1.0.0', skills: mod.one })
+    expect(
+      (
+        await new SkillsClient(await connect(oneServer, { protocolVersion: '2026-07-28' })).list()
+      ).skills.map((s) => s.uri)
+    ).toEqual(['skill://release-notes/SKILL.md'])
 
-    // Verify SKILL.md?mcp-skill entry import lists only triage.
     const entryServer = createServer({
       name: 'vite-entry',
       version: '1.0.0',
       skills: mod.entryFile
     })
-    const entryClient = await connect(entryServer, { protocolVersion: '2026-07-28' })
-    expect((await new SkillsClient(entryClient).list()).skills.map((s) => s.uri)).toEqual([
-      'skill://triage/SKILL.md'
-    ])
+    expect(
+      (
+        await new SkillsClient(await connect(entryServer, { protocolVersion: '2026-07-28' })).list()
+      ).skills.map((s) => s.uri)
+    ).toEqual(['skill://triage/SKILL.md'])
   })
 
-  it('fails at build time for invalid SKILL.md, empty dirs, missing SKILL.md, limits, symlinks, and paths outside root', async () => {
+  it('reports readable build-time errors for invalid SKILL.md, empty dirs, missing SKILL.md, and limits', async () => {
     const invalidRoot = makeProject({
       'skills/broken/SKILL.md': '---\nname: broken\n---\nMissing description\n',
       'entry.ts': "export { default } from './skills?mcp-skills'\n"
     })
-    await expect(buildEntry(invalidRoot, 'entry.ts')).rejects.toThrow(/description|broken/i)
+    await expect(buildEntry(invalidRoot, 'entry.ts')).rejects.toThrow(/broken.*description/i)
 
     const emptyRoot = makeProject({
       'skills/.gitkeep': '',
       'entry.ts': "export { default } from './skills?mcp-skills'\n"
     })
-    await expect(buildEntry(emptyRoot, 'entry.ts')).rejects.toThrow(/Unexpected skill count/)
+    await expect(buildEntry(emptyRoot, 'entry.ts')).rejects.toThrow(/No skills found/)
 
     const missingSingleRoot = makeProject({
       'skills/triage/notes.md': '# Not a SKILL.md\n',
       'entry.ts': "export { default } from './skills/triage?mcp-skill'\n"
     })
-    await expect(buildEntry(missingSingleRoot, 'entry.ts')).rejects.toThrow(/Missing SKILL\.md/)
+    await expect(buildEntry(missingSingleRoot, 'entry.ts')).rejects.toThrow(
+      /Missing SKILL\.md.*use \?mcp-skills/
+    )
 
     const limitsRoot = makeProject({
       'skills/triage/SKILL.md': TRIAGE_SKILL,
@@ -212,7 +203,9 @@ describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
     await expect(
       buildEntry(limitsRoot, 'entry.ts', { skills: { limits: { files: 1 } } })
     ).rejects.toThrow(/limit|files/i)
+  })
 
+  it('rejects paths outside project root and symlinks (both files and parent directories)', async () => {
     const outsideRoot = makeProject({
       'entry.ts': "export { default } from '../outside?mcp-skill'\n"
     })
@@ -240,9 +233,10 @@ describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
     )
   })
 
-  it('invalidates the virtual skills module via the plugin hotUpdate hook when a skill file changes in dev', async () => {
+  it('invalidates the virtual skills module on hotUpdate for files inside the folder, ignoring sibling prefixes', async () => {
     const root = makeProject({
       'skills/triage/SKILL.md': TRIAGE_SKILL,
+      'skills-other/triage/SKILL.md': TRIAGE_SKILL,
       'entry.ts': "export { default } from './skills?mcp-skills'\n"
     })
 
@@ -258,18 +252,17 @@ describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
       if (!isSkillFiles(firstMod.default)) {
         throw new Error('Expected SkillFiles default export')
       }
-      const firstMd = new TextDecoder().decode(await firstMod.default.read('triage/SKILL.md'))
-      expect(firstMd).toContain('Triage issues')
-
-      const skillPath = join(root, 'skills/triage/SKILL.md')
-      writeFileSync(skillPath, TRIAGE_SKILL.replace('Triage issues', 'Updated triage'), 'utf8')
+      expect(new TextDecoder().decode(await firstMod.default.read('triage/SKILL.md'))).toContain(
+        'Triage issues'
+      )
 
       const ssrEnv = server.environments.ssr
       if (!ssrEnv) {
         throw new Error('Expected Vite SSR environment')
       }
-      const virtualId = `\0cloudflare-mcp:skills:${JSON.stringify([join(root, 'skills'), false])}.js`
-      const virtualMod = ssrEnv.moduleGraph.getModuleById(virtualId)
+      const virtualMod = [...ssrEnv.moduleGraph.idToModuleMap.values()].find((m) =>
+        m.id?.startsWith('\0cloudflare-mcp:skills:')
+      )
       expect(virtualMod).toBeDefined()
 
       const plugin = server.config.plugins.find((p) => p.name === 'cloudflare-mcp')
@@ -277,34 +270,49 @@ describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
         plugin && typeof plugin.hotUpdate === 'function' ? plugin.hotUpdate : undefined
       expect(hotUpdate).toBeDefined()
 
-      const updated = await hotUpdate?.call(
-        {
-          environment: ssrEnv,
-          meta: { rollupVersion: '', rolldownVersion: '', viteVersion: '', watchMode: true },
-          debug: () => {},
-          info: () => {},
-          warn: () => {},
-          error: (err) => {
-            throw new Error(typeof err === 'string' ? err : err.message)
-          }
-        },
-        {
-          type: 'update',
-          file: skillPath,
-          timestamp: Date.now(),
-          modules: [],
-          read: () => Promise.resolve(''),
-          server
+      const hookCtx = {
+        environment: ssrEnv,
+        meta: { rollupVersion: '', rolldownVersion: '', viteVersion: '', watchMode: true },
+        debug: () => {},
+        info: () => {},
+        warn: () => {},
+        error: (err: string | { readonly message: string }) => {
+          throw new Error(typeof err === 'string' ? err : err.message)
         }
-      )
+      }
+
+      // Sibling folder sharing the "skills" prefix must NOT invalidate the virtual module.
+      const siblingPath = join(root, 'skills-other/triage/SKILL.md')
+      const siblingResult = await hotUpdate?.call(hookCtx, {
+        type: 'update',
+        file: siblingPath,
+        timestamp: Date.now(),
+        modules: [],
+        read: () => Promise.resolve(''),
+        server
+      })
+      expect(siblingResult).toBeUndefined()
+
+      // Updating a file inside skills/ invalidates and reloads the virtual module.
+      const skillPath = join(root, 'skills/triage/SKILL.md')
+      writeFileSync(skillPath, TRIAGE_SKILL.replace('Triage issues', 'Updated triage'), 'utf8')
+      const updated = await hotUpdate?.call(hookCtx, {
+        type: 'update',
+        file: skillPath,
+        timestamp: Date.now(),
+        modules: [],
+        read: () => Promise.resolve(''),
+        server
+      })
       expect(updated).toEqual(virtualMod ? [virtualMod] : [])
 
       const secondMod = asBuiltSkillsModule(await server.ssrLoadModule('/entry.ts'))
       if (!isSkillFiles(secondMod.default)) {
         throw new Error('Expected SkillFiles default export')
       }
-      const secondMd = new TextDecoder().decode(await secondMod.default.read('triage/SKILL.md'))
-      expect(secondMd).toContain('Updated triage')
+      expect(new TextDecoder().decode(await secondMod.default.read('triage/SKILL.md'))).toContain(
+        'Updated triage'
+      )
     } finally {
       await server.close()
     }

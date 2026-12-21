@@ -17,40 +17,7 @@ import {
 import type { R2BucketLike, SkillFiles, SkillWarning } from '../../src/skills/index.js'
 import { gateLegacySkillsCapability } from '../../src/skills/loader.js'
 import { connect } from '../helpers.js'
-
-const BINARY_SAMPLE = new Uint8Array([0, 1, 2, 127, 255])
-
-function sampleFiles() {
-  return memorySkillFiles({
-    'triage/SKILL.md': [
-      '---',
-      'name: triage',
-      'description: Triage incoming issues',
-      '---',
-      '# Triage',
-      'Check severity and assign an owner.',
-      ''
-    ].join('\n'),
-    'release-notes/SKILL.md': [
-      '---',
-      'name: release-notes',
-      'description: Draft release notes',
-      '---',
-      '# Release Notes',
-      'Summarize user-visible changes.',
-      ''
-    ].join('\n'),
-    'release-notes/references/style.md': '# Style\nKeep bullet points concise.\n',
-    'release-notes/sample.bin': BINARY_SAMPLE
-  })
-}
-
-const ENVELOPE_2026 = {
-  _meta: {
-    'io.modelcontextprotocol/protocolVersion': '2026-07-28',
-    'io.modelcontextprotocol/clientCapabilities': {}
-  }
-}
+import { BINARY_SAMPLE, createMockR2Bucket, post2026, postJson, sampleFiles } from './helpers.js'
 
 const InitializeResponseSchema = z.object({
   result: z.object({
@@ -64,7 +31,14 @@ const InitializeResponseSchema = z.object({
 
 const ResourcesListResponseSchema = z.object({
   result: z.object({
-    resources: z.array(z.object({ uri: z.string() }))
+    resources: z.array(
+      z.object({
+        uri: z.string(),
+        description: z.string().optional(),
+        mimeType: z.string().optional(),
+        size: z.number().optional()
+      })
+    )
   })
 })
 
@@ -82,29 +56,6 @@ const SkillsListResponseSchema = z.object({
     cacheScope: z.string().optional()
   })
 })
-
-async function postJson(
-  server: ReturnType<typeof createServer>,
-  body: unknown,
-  headers: Readonly<Record<string, string>> = {},
-  context = createContext()
-): Promise<{ readonly status: number; readonly body: unknown }> {
-  const request = new Request('http://localhost/mcp', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      accept: 'application/json, text/event-stream',
-      ...headers
-    },
-    body: JSON.stringify(body)
-  })
-  const response = await server.fetch(request, { context })
-  const text = await response.text()
-  return {
-    status: response.status,
-    body: text.length > 0 ? (JSON.parse(text) as unknown) : null
-  }
-}
 
 describe('createServer with skills', () => {
   it('serves skills end-to-end via SkillsClient on 2026-07-28 with pagination, binary verification, and directoryRead', async () => {
@@ -131,14 +82,11 @@ describe('createServer with skills', () => {
     expect(fetched.frontmatter.name).toBe('release-notes')
     expect(fetched.frontmatter.description).toBe('Draft release notes')
 
-    const manifest = await skillsClient.read(fetched)
-    expect(manifest.text).toContain('# Release Notes')
-
-    const style = await skillsClient.read(fetched, 'references/style.md')
-    expect(style.text).toContain('Keep bullet points concise.')
-
-    const bin = await skillsClient.read(fetched, 'sample.bin')
-    expect(bin.bytes).toEqual(BINARY_SAMPLE)
+    expect((await skillsClient.read(fetched)).text).toContain('# Release Notes')
+    expect((await skillsClient.read(fetched, 'references/style.md')).text).toContain(
+      'Keep bullet points concise.'
+    )
+    expect((await skillsClient.read(fetched, 'sample.bin')).bytes).toEqual(BINARY_SAMPLE)
 
     const dir = await skillsClient.readDirectory('skill://release-notes')
     expect(dir.resources.map((r) => r.uri)).toContain('skill://release-notes/SKILL.md')
@@ -152,25 +100,17 @@ describe('createServer with skills', () => {
       skills: sampleFiles()
     })
 
-    // 2026-07-28 server/discover advertises the skills extension and listChanged: false.
-    const discover = await postJson(
-      server,
-      { jsonrpc: '2.0', id: 1, method: 'server/discover', params: ENVELOPE_2026 },
-      { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'server/discover' }
-    )
+    const discover = await post2026(server, 'server/discover')
     expect(discover.status).toBe(200)
     expect(discover.body).toMatchObject({
       result: {
         capabilities: {
           resources: { listChanged: false },
-          extensions: {
-            [SKILLS_EXTENSION_ID]: { directoryRead: true }
-          }
+          extensions: { [SKILLS_EXTENSION_ID]: { directoryRead: true } }
         }
       }
     })
 
-    // 2025-11-25 initialize advertises the skills extension.
     const init202511 = await postJson(server, {
       jsonrpc: '2.0',
       id: 2,
@@ -187,14 +127,11 @@ describe('createServer with skills', () => {
         protocolVersion: '2025-11-25',
         capabilities: {
           resources: { listChanged: false },
-          extensions: {
-            [SKILLS_EXTENSION_ID]: { directoryRead: true }
-          }
+          extensions: { [SKILLS_EXTENSION_ID]: { directoryRead: true } }
         }
       }
     })
 
-    // Legacy 2025-03-26 initialize gates the skills extension OFF.
     const init202503 = await postJson(server, {
       jsonrpc: '2.0',
       id: 3,
@@ -210,8 +147,9 @@ describe('createServer with skills', () => {
     expect(legacyResult.protocolVersion).toBe('2025-03-26')
     expect(legacyResult.capabilities.resources?.listChanged).toBe(false)
     expect(legacyResult.capabilities.extensions).toBeUndefined()
+  })
 
-    // gateLegacySkillsCapability preserves other extensions and handles JSON-RPC batches.
+  it('preserves other extensions and handles JSON-RPC batches in gateLegacySkillsCapability', async () => {
     const batchRes = await gateLegacySkillsCapability(
       new Response(
         JSON.stringify([
@@ -228,11 +166,7 @@ describe('createServer with skills', () => {
               }
             }
           },
-          {
-            jsonrpc: '2.0',
-            id: 2,
-            result: { tools: [] }
-          }
+          { jsonrpc: '2.0', id: 2, result: { tools: [] } }
         ]),
         { status: 200, headers: { 'content-type': 'application/json' } }
       )
@@ -243,22 +177,14 @@ describe('createServer with skills', () => {
         id: 1,
         result: {
           protocolVersion: '2025-03-26',
-          capabilities: {
-            extensions: {
-              'example/other': { enabled: true }
-            }
-          }
+          capabilities: { extensions: { 'example/other': { enabled: true } } }
         }
       },
-      {
-        jsonrpc: '2.0',
-        id: 2,
-        result: { tools: [] }
-      }
+      { jsonrpc: '2.0', id: 2, result: { tools: [] } }
     ])
   })
 
-  it('coexists with custom static resources and resourceTemplates while preserving HandleContext and thrown Response', async () => {
+  it('coexists with custom resources and resourceTemplates, preserving metadata, HandleContext, and thrown Response', async () => {
     const kTenant = createContextKey<string>('default')
 
     const status = resource({
@@ -266,6 +192,7 @@ describe('createServer with skills', () => {
       name: 'status',
       description: 'Server status',
       mimeType: 'text/plain',
+      size: 7,
       handle: (ctx) => ({
         contents: [{ uri: 'demo://status', mimeType: 'text/plain', text: `ok:${ctx.get(kTenant)}` }]
       })
@@ -304,87 +231,50 @@ describe('createServer with skills', () => {
     })
 
     const ctx = createContext().set(kTenant, 'acme')
-    const listed = await postJson(
-      server,
-      { jsonrpc: '2.0', id: 1, method: 'resources/list', params: ENVELOPE_2026 },
-      { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'resources/list' },
-      ctx
-    )
+    const listed = await post2026(server, 'resources/list', {}, { context: ctx })
     expect(listed.status).toBe(200)
-    const uris = ResourcesListResponseSchema.parse(listed.body).result.resources.map((r) => r.uri)
-    expect(uris).toContain('demo://status')
-    expect(uris).toContain('notes://acme')
-    expect(uris).toContain('skill://release-notes/SKILL.md')
-    expect(uris).toContain('skill://triage/SKILL.md')
-
-    // resources/templates/list includes both the custom template and skill://{+path}.
-    const templatesRes = await postJson(
-      server,
-      { jsonrpc: '2.0', id: 10, method: 'resources/templates/list', params: ENVELOPE_2026 },
-      { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'resources/templates/list' },
-      ctx
+    const resources = ResourcesListResponseSchema.parse(listed.body).result.resources
+    expect(resources.map((r) => r.uri)).toEqual(
+      expect.arrayContaining([
+        'demo://status',
+        'notes://acme',
+        'skill://release-notes/SKILL.md',
+        'skill://triage/SKILL.md'
+      ])
     )
-    expect(templatesRes.status).toBe(200)
-    const templateUris = TemplatesListResponseSchema.parse(
-      templatesRes.body
-    ).result.resourceTemplates.map((t) => t.uriTemplate)
-    expect(templateUris).toContain('notes://{id}')
-    expect(templateUris).toContain('skill://{+path}')
+    expect(resources.find((r) => r.uri === 'demo://status')).toMatchObject({
+      description: 'Server status',
+      mimeType: 'text/plain',
+      size: 7
+    })
 
-    const readStatus = await postJson(
-      server,
-      {
-        jsonrpc: '2.0',
-        id: 2,
-        method: 'resources/read',
-        params: { uri: 'demo://status', ...ENVELOPE_2026 }
-      },
-      {
-        'mcp-protocol-version': '2026-07-28',
-        'mcp-method': 'resources/read',
-        'mcp-name': 'demo://status'
-      },
-      ctx
-    )
-    expect(readStatus.body).toMatchObject({
+    const templatesRes = await post2026(server, 'resources/templates/list', {}, { context: ctx })
+    expect(
+      TemplatesListResponseSchema.parse(templatesRes.body).result.resourceTemplates.map(
+        (t) => t.uriTemplate
+      )
+    ).toEqual(expect.arrayContaining(['notes://{id}', 'skill://{+path}']))
+
+    expect(
+      (await post2026(server, 'resources/read', { uri: 'demo://status' }, { context: ctx })).body
+    ).toMatchObject({
       result: { contents: [{ uri: 'demo://status', text: 'ok:acme' }] }
     })
-
-    const readNote = await postJson(
-      server,
-      {
-        jsonrpc: '2.0',
-        id: 3,
-        method: 'resources/read',
-        params: { uri: 'notes://hello', ...ENVELOPE_2026 }
-      },
-      {
-        'mcp-protocol-version': '2026-07-28',
-        'mcp-method': 'resources/read',
-        'mcp-name': 'notes://hello'
-      },
-      ctx
-    )
-    expect(readNote.body).toMatchObject({
+    expect(
+      (await post2026(server, 'resources/read', { uri: 'notes://hello' }, { context: ctx })).body
+    ).toMatchObject({
       result: { contents: [{ uri: 'notes://hello', text: 'note:hello:acme' }] }
     })
-
-    const readSkillRef = await postJson(
-      server,
-      {
-        jsonrpc: '2.0',
-        id: 4,
-        method: 'resources/read',
-        params: { uri: 'skill://release-notes/references/style.md', ...ENVELOPE_2026 }
-      },
-      {
-        'mcp-protocol-version': '2026-07-28',
-        'mcp-method': 'resources/read',
-        'mcp-name': 'skill://release-notes/references/style.md'
-      },
-      ctx
-    )
-    expect(readSkillRef.body).toMatchObject({
+    expect(
+      (
+        await post2026(
+          server,
+          'resources/read',
+          { uri: 'skill://release-notes/references/style.md' },
+          { context: ctx }
+        )
+      ).body
+    ).toMatchObject({
       result: {
         contents: [
           {
@@ -395,21 +285,11 @@ describe('createServer with skills', () => {
       }
     })
 
-    // Thrown Response from a custom resource template replaces the JSON-RPC response.
-    const stepUp = await postJson(
+    const stepUp = await post2026(
       server,
-      {
-        jsonrpc: '2.0',
-        id: 5,
-        method: 'resources/read',
-        params: { uri: 'notes://secret', ...ENVELOPE_2026 }
-      },
-      {
-        'mcp-protocol-version': '2026-07-28',
-        'mcp-method': 'resources/read',
-        'mcp-name': 'notes://secret'
-      },
-      ctx
+      'resources/read',
+      { uri: 'notes://secret' },
+      { context: ctx }
     )
     expect(stepUp.status).toBe(403)
   })
@@ -451,9 +331,9 @@ describe('createServer with skills', () => {
     ).toThrow(/reserved when skills are enabled/)
   })
 
-  it('enforces Streamable HTTP headers, pagination, cache hints, notifications, and error codes', async () => {
+  it('paginates skills/list with cache hints and rejects unknown cursors, URIs, and files', async () => {
     const server = createServer({
-      name: 'hardening',
+      name: 'pagination',
       version: '1.0.0',
       skills: {
         files: sampleFiles(),
@@ -462,88 +342,45 @@ describe('createServer with skills', () => {
       }
     })
 
-    // Page 1 returns 1 skill, nextCursor, and cache hints on 2026-07-28.
-    const page1 = await postJson(
-      server,
-      { jsonrpc: '2.0', id: 1, method: 'skills/list', params: ENVELOPE_2026 },
-      { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'skills/list' }
-    )
-    expect(page1.status).toBe(200)
+    const page1 = await post2026(server, 'skills/list')
     const p1Result = SkillsListResponseSchema.parse(page1.body).result
-    expect(p1Result.skills).toHaveLength(1)
-    expect(p1Result.skills[0]?.uri).toBe('skill://release-notes/SKILL.md')
+    expect(p1Result.skills.map((s) => s.uri)).toEqual(['skill://release-notes/SKILL.md'])
     expect(p1Result.nextCursor).toBeTypeOf('string')
     expect(p1Result.ttlMs).toBe(3_600_000)
     expect(p1Result.cacheScope).toBe('public')
 
-    // Page 2 completes the listing without nextCursor.
-    const page2 = await postJson(
-      server,
-      {
-        jsonrpc: '2.0',
-        id: 2,
-        method: 'skills/list',
-        params: { cursor: p1Result.nextCursor, ...ENVELOPE_2026 }
-      },
-      { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'skills/list' }
-    )
+    const page2 = await post2026(server, 'skills/list', { cursor: p1Result.nextCursor })
     const p2Result = SkillsListResponseSchema.parse(page2.body).result
     expect(p2Result.skills.map((s) => s.uri)).toEqual(['skill://triage/SKILL.md'])
     expect(p2Result.nextCursor).toBeUndefined()
 
-    // Unknown cursor -> -32602.
-    const badCursor = await postJson(
-      server,
-      {
-        jsonrpc: '2.0',
-        id: 3,
-        method: 'skills/list',
-        params: { cursor: 'not-a-valid-cursor', ...ENVELOPE_2026 }
-      },
-      { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'skills/list' }
-    )
-    expect(badCursor.body).toMatchObject({ error: { code: -32_602 } })
+    expect((await post2026(server, 'skills/list', { cursor: 'bogus' })).body).toMatchObject({
+      error: { code: -32_602 }
+    })
+    expect(
+      (await post2026(server, 'skills/get', { uri: 'skill://does-not-exist/SKILL.md' })).body
+    ).toMatchObject({ error: { code: -32_602 } })
+    expect(
+      (await post2026(server, 'resources/read', { uri: 'skill://release-notes/missing.md' })).body
+    ).toMatchObject({ error: { code: -32_602 } })
+  })
 
-    // Unknown URI on skills/get -> -32602.
-    const missingSkill = await postJson(
-      server,
-      {
-        jsonrpc: '2.0',
-        id: 4,
-        method: 'skills/get',
-        params: { uri: 'skill://does-not-exist/SKILL.md', ...ENVELOPE_2026 }
-      },
-      { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'skills/get' }
-    )
-    expect(missingSkill.body).toMatchObject({ error: { code: -32_602 } })
+  it('enforces Streamable HTTP headers (Mcp-Method, Accept) and returns 202 for notifications', async () => {
+    const server = createServer({
+      name: 'http-compliance',
+      version: '1.0.0',
+      skills: sampleFiles()
+    })
 
-    // Unknown skill file on resources/read -> -32602.
-    const missingFile = await postJson(
+    const mismatch = await post2026(
       server,
-      {
-        jsonrpc: '2.0',
-        id: 5,
-        method: 'resources/read',
-        params: { uri: 'skill://release-notes/missing.md', ...ENVELOPE_2026 }
-      },
-      {
-        'mcp-protocol-version': '2026-07-28',
-        'mcp-method': 'resources/read',
-        'mcp-name': 'skill://release-notes/missing.md'
-      }
-    )
-    expect(missingFile.body).toMatchObject({ error: { code: -32_602 } })
-
-    // SEP-2243 Mcp-Method mismatch -> 400 with -32020.
-    const mismatch = await postJson(
-      server,
-      { jsonrpc: '2.0', id: 6, method: 'skills/list', params: ENVELOPE_2026 },
-      { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'skills/get' }
+      'skills/list',
+      {},
+      { headers: { 'mcp-method': 'skills/get' } }
     )
     expect(mismatch.status).toBe(400)
     expect(mismatch.body).toMatchObject({ error: { code: -32_020 } })
 
-    // Missing Accept: application/json on legacy Streamable HTTP -> 406.
     const badAccept = await server.fetch(
       new Request('http://localhost/mcp', {
         method: 'POST',
@@ -552,16 +389,11 @@ describe('createServer with skills', () => {
           accept: 'text/plain',
           'mcp-protocol-version': '2025-11-25'
         },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 7,
-          method: 'skills/list'
-        })
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'skills/list' })
       })
     )
     expect(badAccept.status).toBe(406)
 
-    // Notification -> 202 Accepted.
     const notification = await postJson(server, {
       jsonrpc: '2.0',
       method: 'notifications/initialized'
@@ -569,13 +401,15 @@ describe('createServer with skills', () => {
     expect(notification.status).toBe(202)
   })
 
-  it('supports per-request factories, R2 buckets, preloaded SkillsExtension, caching/recovery, strict: false, and eager pageSize validation', async () => {
+  it('supports per-request factories, R2 buckets, thrown Responses, and skips factory on non-POST', async () => {
     const kBucket = createContextKey<R2BucketLike | undefined>(undefined)
+    let factoryCalls = 0
 
     const server = createServer({
       name: 'r2-factory',
       version: '1.0.0',
       skills: (ctx) => {
+        factoryCalls += 1
         const bucket = ctx.get(kBucket)
         if (!bucket) {
           throw new Response(null, { status: 401 })
@@ -584,53 +418,30 @@ describe('createServer with skills', () => {
       }
     })
 
+    // Non-POST requests do not invoke the skills factory.
+    const getRes = await server.fetch(new Request('http://localhost/mcp', { method: 'GET' }))
+    expect(getRes.status).toBe(405)
+    expect(factoryCalls).toBe(0)
+
     // Missing bucket throws a 401 Response.
-    const unauth = await postJson(
-      server,
-      { jsonrpc: '2.0', id: 1, method: 'skills/list', params: ENVELOPE_2026 },
-      { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'skills/list' }
-    )
-    expect(unauth.status).toBe(401)
+    expect((await post2026(server, 'skills/list')).status).toBe(401)
 
-    // With bucket in context, serves R2 skills.
-    const encoder = new TextEncoder()
-    const skillBytes = encoder.encode('---\nname: r2-demo\ndescription: From R2\n---\n# R2 Demo\n')
-    const bucket: R2BucketLike = {
-      async list(opts) {
-        if (opts?.prefix === 'skills/') {
-          return { objects: [], delimitedPrefixes: ['skills/r2-demo/'], truncated: false }
-        }
-        return {
-          objects: [{ key: 'skills/r2-demo/SKILL.md' }],
-          delimitedPrefixes: [],
-          truncated: false
-        }
-      },
-      async get(key) {
-        if (key !== 'skills/r2-demo/SKILL.md') {
-          return null
-        }
-        const copy = skillBytes.slice()
-        return {
-          async arrayBuffer() {
-            return copy.buffer
-          }
-        }
-      }
-    }
-
-    const r2Res = await postJson(
+    const bucket = createMockR2Bucket({
+      'skills/r2-demo/SKILL.md': '---\nname: r2-demo\ndescription: From R2\n---\n# R2 Demo\n'
+    })
+    const r2Res = await post2026(
       server,
-      { jsonrpc: '2.0', id: 2, method: 'skills/list', params: ENVELOPE_2026 },
-      { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'skills/list' },
-      createContext().set(kBucket, bucket)
+      'skills/list',
+      {},
+      { context: createContext().set(kBucket, bucket) }
     )
     expect(r2Res.status).toBe(200)
     expect(r2Res.body).toMatchObject({
       result: { skills: [{ uri: 'skill://r2-demo/SKILL.md' }] }
     })
+  })
 
-    // Preloaded SkillsExtension works directly.
+  it('caches static skills across requests, recovers from transient failures, and supports preloaded SkillsExtension', async () => {
     const preloaded = await SkillsExtension.load(sampleFiles(), { strict: true })
     const preloadedServer = createServer({
       name: 'preloaded',
@@ -638,10 +449,8 @@ describe('createServer with skills', () => {
       skills: preloaded
     })
     const client = await connect(preloadedServer, { protocolVersion: '2026-07-28' })
-    const listed = await new SkillsClient(client).list()
-    expect(listed.skills).toHaveLength(2)
+    expect((await new SkillsClient(client).list()).skills).toHaveLength(2)
 
-    // Static skills caches across requests and recovers after a transient storage failure.
     let listCalls = 0
     let shouldFail = true
     const backing = sampleFiles()
@@ -663,28 +472,13 @@ describe('createServer with skills', () => {
       version: '1.0.0',
       skills: flakyFiles
     })
-    await expect(
-      postJson(
-        cachedServer,
-        { jsonrpc: '2.0', id: 10, method: 'skills/list', params: ENVELOPE_2026 },
-        { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'skills/list' }
-      )
-    ).rejects.toThrow(/transient R2 error/)
-    const recovered1 = await postJson(
-      cachedServer,
-      { jsonrpc: '2.0', id: 11, method: 'skills/list', params: ENVELOPE_2026 },
-      { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'skills/list' }
-    )
-    expect(recovered1.status).toBe(200)
-    const recovered2 = await postJson(
-      cachedServer,
-      { jsonrpc: '2.0', id: 12, method: 'skills/list', params: ENVELOPE_2026 },
-      { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'skills/list' }
-    )
-    expect(recovered2.status).toBe(200)
+    await expect(post2026(cachedServer, 'skills/list')).rejects.toThrow(/transient R2 error/)
+    expect((await post2026(cachedServer, 'skills/list')).status).toBe(200)
+    expect((await post2026(cachedServer, 'skills/list')).status).toBe(200)
     expect(listCalls).toBe(2)
+  })
 
-    // strict: false skips invalid skills and reports warnings via onWarning.
+  it('supports strict: false with onWarning and rejects invalid pageSize eagerly or per request', async () => {
     const warnings: Array<SkillWarning> = []
     const lenientServer = createServer({
       name: 'lenient',
@@ -698,23 +492,25 @@ describe('createServer with skills', () => {
         onWarning: (warning) => warnings.push(warning)
       }
     })
-    const lenientRes = await postJson(
-      lenientServer,
-      { jsonrpc: '2.0', id: 13, method: 'skills/list', params: ENVELOPE_2026 },
-      { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'skills/list' }
-    )
+    const lenientRes = await post2026(lenientServer, 'skills/list')
     expect(SkillsListResponseSchema.parse(lenientRes.body).result.skills.map((s) => s.uri)).toEqual(
       ['skill://good/SKILL.md']
     )
     expect(warnings.length).toBeGreaterThan(0)
 
-    // Invalid static pageSize throws RangeError eagerly in createServer().
     expect(() =>
       createServer({
-        name: 'bad-page-size',
+        name: 'bad-static-page-size',
         version: '1.0.0',
         skills: { files: sampleFiles(), pageSize: 0 }
       })
     ).toThrow(RangeError)
+
+    const badDynamicServer = createServer({
+      name: 'bad-dynamic-page-size',
+      version: '1.0.0',
+      skills: () => ({ files: sampleFiles(), pageSize: -1 })
+    })
+    await expect(post2026(badDynamicServer, 'skills/list')).rejects.toThrow(RangeError)
   })
 })

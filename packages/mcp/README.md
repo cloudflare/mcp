@@ -205,46 +205,28 @@ export default createServer({
 })
 ```
 
-Include `/// <reference types="@cloudflare/mcp/vite/client" />` (or `"@cloudflare/mcp/vite/client"` in `compilerOptions.types`) to type `?mcp-skills` and `?mcp-skill` imports as `SkillFiles` without pulling Node or Vite types into your Worker project.
+Include `/// <reference types="@cloudflare/mcp/vite/client" />` (or `"@cloudflare/mcp/vite/client"` in `compilerOptions.types`) to type `?mcp-skills` and `?mcp-skill` imports as `SkillFiles` without pulling Node or Vite types into your Worker project. If you raise `skills.limits` in `vite.config.ts`, pass the same `limits` to `createServer({ skills: { files, limits } })` so runtime loading uses them too.
 
 ### R2-backed catalogs
 
-Use `r2SkillFiles` from `@cloudflare/mcp/skills` to serve a skill catalog stored in a Cloudflare R2 bucket (passing the bucket via `Context`):
+Use `r2SkillFiles` from `@cloudflare/mcp/skills` to serve a skill catalog stored in a Cloudflare R2 bucket. With `cloudflare:workers`, pass the binding directly so `createServer` loads and caches the catalog once per isolate:
 
 ```ts
-import { createContext, createContextKey, createServer } from '@cloudflare/mcp'
-import { SkillsExtension, r2SkillFiles, type R2BucketLike, type SkillCatalog } from '@cloudflare/mcp/skills'
+import { env } from 'cloudflare:workers'
+import { createServer } from '@cloudflare/mcp'
+import { r2SkillFiles } from '@cloudflare/mcp/skills'
 
-const kSkillsBucket = createContextKey<R2BucketLike | undefined>(undefined)
-
-// Cache the loaded SkillCatalog per isolate so R2 isn't re-listed and re-hashed on every request.
-let cachedCatalog: Promise<SkillCatalog> | undefined
-
-const server = createServer({
+export default createServer({
   name: 'example',
   version: '1.0.0',
-  skills: (context) => {
-    const bucket = context.get(kSkillsBucket)
-    if (!bucket) {
-      throw new Error('Missing SKILLS R2 binding')
-    }
-    return (cachedCatalog ??= SkillsExtension.load(r2SkillFiles(bucket, 'skills/'), {
-      strict: true,
-      cacheHint: { ttlMs: 3_600_000, cacheScope: 'public' }
-    }).catch((err) => {
-      cachedCatalog = undefined
-      throw err
-    }))
+  skills: {
+    files: r2SkillFiles(env.SKILLS, 'skills/'),
+    cacheHint: { ttlMs: 3_600_000, cacheScope: 'public' }
   }
 })
-
-export default {
-  fetch: (request: Request, env: { SKILLS: R2BucketLike }) =>
-    server.fetch(request, { context: createContext().set(kSkillsBucket, env.SKILLS) })
-}
 ```
 
-Use a dedicated, immutable key prefix per published catalog release so R2 listings and file reads stay consistent. Returning a raw `SkillFiles` adapter from a per-request factory reloads and hashes the bucket on every request; cache a preloaded `SkillCatalog` per isolate (as above) when the prefix is static.
+Use a dedicated, immutable key prefix per published catalog release so R2 listings and file reads stay consistent. If you instead pass a per-request factory `skills: (context) => ...`, returning a raw `SkillFiles` adapter reloads and hashes the bucket on every request; return a cached `SkillCatalog` when the prefix is static.
 
 ## Definitions
 

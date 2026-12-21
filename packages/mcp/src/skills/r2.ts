@@ -54,6 +54,9 @@ function normalizePrefix(prefix: string): string {
     return ''
   }
   const trimmed = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix
+  if (trimmed === '') {
+    throw new Error(`Invalid R2 skill path: ${prefix}`)
+  }
   return `${relativePath(trimmed)}/`
 }
 

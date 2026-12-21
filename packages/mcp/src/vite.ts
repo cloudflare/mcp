@@ -144,20 +144,12 @@ function stripQueryAndHash(id: string): string {
   return match ? id.slice(0, match.index) : id
 }
 
-function runtimeModulePath(): string {
-  const jsPath = fileURLToPath(new URL('./openapi/runtime.js', import.meta.url))
+function localModulePath(relativeBase: string): string {
+  const jsPath = fileURLToPath(new URL(`${relativeBase}.js`, import.meta.url))
   if (existsSync(jsPath)) {
     return jsPath
   }
-  return fileURLToPath(new URL('./openapi/runtime.ts', import.meta.url))
-}
-
-function skillsModulePath(): string {
-  const jsPath = fileURLToPath(new URL('./skills/index.js', import.meta.url))
-  if (existsSync(jsPath)) {
-    return jsPath
-  }
-  return fileURLToPath(new URL('./skills/index.ts', import.meta.url))
+  return fileURLToPath(new URL(`${relativeBase}.ts`, import.meta.url))
 }
 
 function isWithinRoot(folder: string, root: string): boolean {
@@ -177,6 +169,13 @@ function encodeSkillValue(data: Buffer): string {
   return `/* @__PURE__ */ Uint8Array.from(atob(${JSON.stringify(data.toString('base64'))}), (c) => c.charCodeAt(0))`
 }
 
+function formatCatalogError(error: unknown): string {
+  if (SkillCatalogError.isInstance(error)) {
+    return error.problems.map((p) => `${p.path}: ${p.message}`).join('; ')
+  }
+  return error instanceof Error ? error.message : String(error)
+}
+
 /**
  * Vite plugin for `@cloudflare/mcp`.
  *
@@ -190,8 +189,8 @@ function encodeSkillValue(data: Buffer): string {
  *   `SkillFiles` adapter backed by `memorySkillFiles`.
  */
 export function mcp(options: McpViteOptions = {}): Plugin {
-  const runtimePath = runtimeModulePath()
-  const skillsRuntimePath = skillsModulePath()
+  const runtimePath = localModulePath('./openapi/runtime')
+  const skillsRuntimePath = localModulePath('./skills/index')
   const importersBySpec = new Map<string, string>()
   const skillsWatches = new Map<string, string>()
   const importersBySkillId = new Map<string, string>()
@@ -205,13 +204,11 @@ export function mcp(options: McpViteOptions = {}): Plugin {
     resolveId: {
       order: 'pre',
       async handler(source, importer, resolveOptions) {
-        if (source === RUNTIME_PACKAGE_SPECIFIER) {
-          const specPath = importer ? fromOpenApiVirtualId(importer) : undefined
-          const candidates = [
-            specPath ?? importer,
-            specPath ? importersBySpec.get(specPath) : undefined,
-            projectRoot ? join(projectRoot, 'package.json') : undefined
-          ]
+        const resolveFromCandidates = async (
+          candidates: ReadonlyArray<string | undefined>,
+          fallbackPath: string,
+          warnOnFallback: boolean
+        ) => {
           const tried = new Set<string | undefined>()
           for (const candidate of candidates) {
             if (tried.has(candidate)) {
@@ -226,10 +223,25 @@ export function mcp(options: McpViteOptions = {}): Plugin {
               return resolved
             }
           }
-          this.warn(
-            `Could not resolve "${RUNTIME_PACKAGE_SPECIFIER}" from the project; falling back to the local plugin path`
+          if (warnOnFallback) {
+            this.warn(
+              `Could not resolve "${source}" from the project; falling back to the local plugin path`
+            )
+          }
+          return fallbackPath
+        }
+
+        if (source === RUNTIME_PACKAGE_SPECIFIER) {
+          const specPath = importer ? fromOpenApiVirtualId(importer) : undefined
+          return resolveFromCandidates(
+            [
+              specPath ?? importer,
+              specPath ? importersBySpec.get(specPath) : undefined,
+              projectRoot ? join(projectRoot, 'package.json') : undefined
+            ],
+            runtimePath,
+            true
           )
-          return runtimePath
         }
 
         if (
@@ -237,25 +249,14 @@ export function mcp(options: McpViteOptions = {}): Plugin {
           importer &&
           fromSkillsVirtualId(importer) !== undefined
         ) {
-          const candidates = [
-            importersBySkillId.get(importer),
-            projectRoot ? join(projectRoot, 'package.json') : undefined
-          ]
-          const tried = new Set<string | undefined>()
-          for (const candidate of candidates) {
-            if (tried.has(candidate)) {
-              continue
-            }
-            tried.add(candidate)
-            const resolved = await this.resolve(source, candidate, {
-              ...resolveOptions,
-              skipSelf: true
-            })
-            if (resolved) {
-              return resolved
-            }
-          }
-          return skillsRuntimePath
+          return resolveFromCandidates(
+            [
+              importersBySkillId.get(importer),
+              projectRoot ? join(projectRoot, 'package.json') : undefined
+            ],
+            skillsRuntimePath,
+            false
+          )
         }
 
         if (
@@ -363,7 +364,9 @@ export function mcp(options: McpViteOptions = {}): Plugin {
           await walk(folder)
 
           if (single && !files.has(`${basename(folder)}/SKILL.md`)) {
-            this.error(`Missing SKILL.md in ${folder}`)
+            this.error(
+              `Missing SKILL.md in ${folder} (use ?mcp-skills to import a directory of multiple skills)`
+            )
           }
 
           const loadOptions: SkillCatalogOptions =
@@ -377,15 +380,13 @@ export function mcp(options: McpViteOptions = {}): Plugin {
               loadOptions
             )
           } catch (error) {
-            const detail = SkillCatalogError.isInstance(error)
-              ? JSON.stringify(error.problems)
-              : error instanceof Error
-                ? error.message
-                : String(error)
-            this.error(`${relative(root, folder)}: ${detail}`)
+            this.error(`${relative(root, folder)}: ${formatCatalogError(error)}`)
           }
-          if (catalog.entries.length === 0 || (single && catalog.entries.length !== 1)) {
-            this.error(`Unexpected skill count in ${folder}`)
+          if (catalog.entries.length === 0) {
+            this.error(`No skills found in ${folder}`)
+          }
+          if (single && catalog.entries.length !== 1) {
+            this.error(`Expected 1 skill in ${folder}, found ${catalog.entries.length}`)
           }
 
           const entriesCode = [...files.entries()]

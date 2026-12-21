@@ -1,88 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { SkillsExtension, r2SkillFiles } from '../../src/skills/index.js'
-import type {
-  R2BucketLike,
-  R2ListOptionsLike,
-  R2ObjectLike,
-  R2ObjectsLike
-} from '../../src/skills/index.js'
-
-const encoder = new TextEncoder()
-
-function toBytes(value: string | Uint8Array): Uint8Array {
-  return typeof value === 'string' ? encoder.encode(value) : value
-}
-
-function createMockR2Bucket(
-  entries: Readonly<Record<string, string | Uint8Array>>,
-  options: { readonly pageLimit?: number } = {}
-): R2BucketLike {
-  const store = new Map<string, Uint8Array>(
-    Object.entries(entries).map(([key, value]) => [key, toBytes(value)])
-  )
-  const pageLimit = options.pageLimit ?? 1000
-
-  return {
-    async list(listOptions: R2ListOptionsLike = {}): Promise<R2ObjectsLike> {
-      const prefix = listOptions.prefix ?? ''
-      const delimiter = listOptions.delimiter
-      const matchedKeys = [...store.keys()].filter((k) => k.startsWith(prefix)).toSorted()
-
-      const items: Array<{ readonly kind: 'object' | 'prefix'; readonly value: string }> = []
-      const seenPrefixes = new Set<string>()
-      for (const key of matchedKeys) {
-        if (delimiter !== undefined && key !== prefix) {
-          const rest = key.slice(prefix.length)
-          const idx = rest.indexOf(delimiter)
-          if (idx !== -1) {
-            const sub = `${prefix}${rest.slice(0, idx + delimiter.length)}`
-            if (!seenPrefixes.has(sub)) {
-              seenPrefixes.add(sub)
-              items.push({ kind: 'prefix', value: sub })
-            }
-            continue
-          }
-        }
-        items.push({ kind: 'object', value: key })
-      }
-
-      const start = listOptions.cursor === undefined ? 0 : Number.parseInt(listOptions.cursor, 10)
-      const slice = items.slice(start, start + pageLimit)
-      const next = start + pageLimit
-      const truncated = next < items.length
-
-      const objects: Array<R2ObjectLike> = []
-      const delimitedPrefixes: Array<string> = []
-      for (const item of slice) {
-        if (item.kind === 'object') {
-          objects.push({ key: item.value })
-        } else {
-          delimitedPrefixes.push(item.value)
-        }
-      }
-
-      return {
-        objects,
-        delimitedPrefixes,
-        truncated,
-        cursor: truncated ? String(next) : undefined
-      }
-    },
-
-    async get(key: string) {
-      const bytes = store.get(key)
-      if (!bytes) {
-        return null
-      }
-      const copy = bytes.slice()
-      return {
-        async arrayBuffer() {
-          return copy.buffer
-        }
-      }
-    }
-  }
-}
+import type { R2BucketLike } from '../../src/skills/index.js'
+import { createMockR2Bucket } from './helpers.js'
 
 describe('r2SkillFiles', () => {
   it('lists directories and reads text and binary files across paginated R2 responses', async () => {
@@ -101,19 +20,15 @@ describe('r2SkillFiles', () => {
     )
 
     const files = r2SkillFiles(bucket)
-    const rootEntries = await files.list('')
-    expect(rootEntries).toEqual([
+    expect(await files.list('')).toEqual([
       { name: 'a-skill', kind: 'directory' },
       { name: 'z-skill', kind: 'directory' }
     ])
-
-    const aEntries = await files.list('a-skill')
-    expect(aEntries).toEqual([
+    expect(await files.list('a-skill')).toEqual([
       { name: 'SKILL.md', kind: 'file' },
       { name: 'references', kind: 'directory' },
       { name: 'sample.bin', kind: 'file' }
     ])
-
     expect(await files.read('a-skill/sample.bin')).toEqual(binary)
 
     const catalog = await SkillsExtension.load(files, { strict: true })
@@ -139,8 +54,9 @@ describe('r2SkillFiles', () => {
     expect(nestedCatalog.entries.map((s) => s.uri)).toEqual(['skill://triage/SKILL.md'])
   })
 
-  it('rejects invalid paths, traversal attempts, and missing files', async () => {
+  it('rejects invalid prefixes, path traversal, and missing files', async () => {
     const bucket = createMockR2Bucket({})
+    expect(() => r2SkillFiles(bucket, '/')).toThrow('Invalid R2 skill path: /')
     expect(() => r2SkillFiles(bucket, '../escape')).toThrow(/Invalid R2 skill path/)
     expect(() => r2SkillFiles(bucket, String.raw`a\b`)).toThrow(/Invalid R2 skill path/)
 
@@ -150,7 +66,7 @@ describe('r2SkillFiles', () => {
     await expect(files.read('missing/SKILL.md')).rejects.toThrow(/Missing R2 skill file/)
   })
 
-  it('detects stalled pagination, missing cursor, out-of-prefix keys, bad prefixes, and collisions', async () => {
+  it('rejects stalled pagination and missing cursors', async () => {
     const stalledBucket: R2BucketLike = {
       async list() {
         return {
@@ -180,7 +96,9 @@ describe('r2SkillFiles', () => {
       }
     }
     await expect(r2SkillFiles(missingCursorBucket).list('')).rejects.toThrow(/stalled/i)
+  })
 
+  it('rejects out-of-prefix keys, malformed delimited prefixes, and file/directory collisions', async () => {
     const outOfPrefixBucket: R2BucketLike = {
       async list() {
         return {

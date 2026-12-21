@@ -97,6 +97,16 @@ function isJsonContentType(header: string | null): boolean {
   return header !== null && header.toLowerCase().includes('application/json')
 }
 
+function rebuildResponse(response: Response, body: string): Response {
+  const headers = new Headers(response.headers)
+  headers.delete('content-length')
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  })
+}
+
 function stripLegacySkillsCapability(message: unknown): JsonRecord | undefined {
   if (!isRecord(message) || !isRecord(message.result)) {
     return undefined
@@ -139,25 +149,13 @@ export async function gateLegacySkillsCapability(response: Response): Promise<Re
   }
   const rawText = await response.text()
   if (!rawText.includes(SKILLS_EXTENSION_ID)) {
-    const headers = new Headers(response.headers)
-    headers.delete('content-length')
-    return new Response(rawText, {
-      status: response.status,
-      statusText: response.statusText,
-      headers
-    })
+    return rebuildResponse(response, rawText)
   }
   let parsed: unknown
   try {
     parsed = JSON.parse(rawText)
   } catch {
-    const headers = new Headers(response.headers)
-    headers.delete('content-length')
-    return new Response(rawText, {
-      status: response.status,
-      statusText: response.statusText,
-      headers
-    })
+    return rebuildResponse(response, rawText)
   }
 
   let updated: JsonRecord | Array<unknown> | undefined
@@ -178,11 +176,5 @@ export async function gateLegacySkillsCapability(response: Response): Promise<Re
     updated = stripLegacySkillsCapability(parsed)
   }
 
-  const headers = new Headers(response.headers)
-  headers.delete('content-length')
-  return new Response(updated === undefined ? rawText : JSON.stringify(updated), {
-    status: response.status,
-    statusText: response.statusText,
-    headers
-  })
+  return rebuildResponse(response, updated === undefined ? rawText : JSON.stringify(updated))
 }
