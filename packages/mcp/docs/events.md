@@ -214,7 +214,7 @@ Follow these practices so agents and MCP clients handle your events safely and e
    })
    ```
 
-3. Export `McpEventHub`, create a lazy `workersEventRuntime`, wire `createOAuth`, and export `fetch` and `queue` in `src/index.ts`. `@cloudflare/mcp/beta/events/workers` exports two runtime values: `workersEventRuntime` and `createEventHub`. Subclass `extends createEventHub({ events })` if you need custom Durable Object methods.
+3. Export `McpEventHub`, create a lazy `workersEventRuntime`, wire `createOAuth`, and export `fetch` and `queue` in `src/index.ts`. `@cloudflare/mcp/beta/events/workers` exports two runtime values: `workersEventRuntime` and `createEventHub`. If you need custom Durable Object methods, define a class that extends the class returned by `createEventHub({ events })`.
 
    ```ts
    // src/index.ts
@@ -369,7 +369,7 @@ Call `eventsExt.events.publish(...)` and `eventsExt.events.revoke(...)` the same
 - **Fenced subscription mutations:** `McpEventHub` fences subscribe, unsubscribe, and revoke operations so concurrent requests cannot resurrect a revoked or unsubscribed webhook.
 - **Deduplicated `publish` retry recovery:** If `server.events.publish(...)` fails while enqueuing webhook deliveries after committing to `McpEventHub`, retrying `publish` with the same `eventId` returns `deduplicated: true` and re-enqueues only unsettled webhook deliveries without re-sending already settled ones.
 - **Bounded retries, retry-safe eviction, and gap signaling:** Failed webhook deliveries retry with bounded `Retry-After` delays and jitter. Journal eviction retains occurrences referenced by unsettled webhook deliveries until they settle (or hit the 1-hour orphan cleanup window). When retry exhaustion or orphan expiry drops an event, or when poll or replay cursors fall behind `maxJournalSize` or `retentionMs`, the runtime delivers a gap notice and reports `truncated: true` on refresh or replay.
-- **Dynamic webhook capability advertisement:** When using a lazy `workersEventRuntime(() => ({ ... }))`, `events/list` trims whitespace on `secretKey`, omits `'webhook'` (and omits webhook-only events completely) whenever `queue` is absent or `secretKey` is blank or unset, and advertises webhooks once both are configured.
+- **Dynamic webhook capability advertisement:** With a lazy `workersEventRuntime(() => ({ ... }))`, `events/list` advertises `webhook` only when the runtime has a `queue`, a nonempty `secretKey` (after trimming strings), and `strictlyPublicFetch: true`. Otherwise it omits the `webhook` delivery mode and hides webhook-only events.
 - **Unbuffered SSE delivery:** `createServer` and `eventsExt.handleRequest` apply `Content-Encoding: identity` to `text/event-stream` responses so Cloudflare edge compression does not buffer live SSE frames.
 - **Isolated observers:** The runtime catches and ignores errors thrown by `onDelivery`, `onEventCall`, and `onCall` so telemetry failures never fail or retry a webhook delivery or RPC call.
 
@@ -380,6 +380,7 @@ Intentional Beta scope boundaries and operational limits apply in this release:
 - **DO commit vs. `sendToQueue()` crash window:** `server.events.publish(...)` commits to `McpEventHub` before calling `EVENT_QUEUE.send(...)`. If the Worker isolate crashes between the DO commit and queue enqueue, deliveries remain unsettled until the caller or upstream retries `publish` with the same `eventId`. Beta does not run a background DO outbox sweeper for unretried publishes.
 - **Gap enqueue failures:** If enqueueing a batch of gap notices after event settlement fails, the Workers runtime retries each notice once with the same webhook ID. If both attempts fail or the Worker stops before enqueueing the notice, the next refresh still reports `truncated: true`, but clients that never refresh can miss the gap. There is no persistent outbox for these notices.
 - **In-flight duplicate `publish` re-enqueue:** A concurrent duplicate `publish` arriving while the first Queue job is still in flight can enqueue a second delivery with the same `webhook-id` (valid at-least-once delivery; receivers deduplicate on `webhook-id` per Standard Webhooks, and duplicates after settlement produce no extra queue jobs).
+- **Slow SSE readers:** The Workers hub buffers up to 1 MiB of encoded live events per listener. If the next frame would exceed that budget, the hub closes just that stream after its queued frames drain. Reconnect with the last cursor you received. The initial replay is separate from the live budget.
 - **Record-count SSE replay (`maxJournalSize`):** `McpEventHub` bounds journal retention and SSE reconnect replay by record count (`maxJournalSize`, default `1000`) rather than total byte size. Keep event payloads minimal so reconnect replays stay fast and within Worker memory limits.
 - **Static `events/list`:** `events/list` filters events only by runtime capabilities, while delivery `authorize` hooks run per-caller eligibility checks.
 - **Independently fed `events/stream` journal:** `events/stream` assumes an independent publisher feeds the journal instead of starting and stopping upstream subscriptions per SSE connection.

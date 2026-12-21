@@ -418,6 +418,50 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       ac2.abort()
     })
 
+    it('bounds live bytes per listener and replays from the slow reader’s last cursor', async () => {
+      const hub = new SqliteHubNamespace()
+      const event = 'stream.budget'
+      const stub = hub.get(hub.idFromName(event))
+      const open = async (cursor: string | null) =>
+        openSseReader(
+          await stub.fetch('https://example.com/stream', {
+            method: 'POST',
+            body: JSON.stringify({ event, cursor, currentMs: Date.now() })
+          })
+        )
+      // UTF-8 encodes each character as two bytes. Three frames fit; four don't.
+      const data = { text: 'é'.repeat(150_000) }
+      const healthy = await open(null)
+      const stalled = await open(null)
+      try {
+        expect((await healthy.next()).type).toBe('init')
+        expect((await stalled.next()).type).toBe('init')
+        for (let seq = 1; seq <= 8; seq++) {
+          await publishToHub(hub, event, String(seq), data, Date.now())
+          expect((await healthy.next()).seq).toBe(seq)
+        }
+        // The stalled listener drains its accepted frames, then sees EOF, not
+        // a cursor for the frame that would have crossed the limit.
+        const frames = await stalled.drain()
+        expect(frames.map((frame) => frame.seq)).toEqual([1, 2, 3])
+        const resumed = await open(frames.at(-1).cursor)
+        try {
+          // Replay alone is larger than 1 MiB. Publish before reading that
+          // snapshot to ensure the next live event still has room.
+          await publishToHub(hub, event, '9', data, Date.now())
+          const init = await resumed.next()
+          expect(init.replay.map((record: { seq: number }) => record.seq)).toEqual([4, 5, 6, 7, 8])
+          expect((await resumed.next()).seq).toBe(9)
+          expect((await healthy.next()).seq).toBe(9)
+        } finally {
+          await resumed.cancel()
+        }
+      } finally {
+        await healthy.cancel()
+        await stalled.cancel()
+      }
+    })
+
     it('closes outer events/stream cleanly on unexpected DO /stream EOF without hanging on heartbeats', async () => {
       const baseHub = new SqliteHubNamespace()
       let forceCloseDoStream!: () => void

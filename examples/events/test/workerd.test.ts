@@ -1,4 +1,6 @@
-import { exports } from 'cloudflare:workers'
+import { env, exports } from 'cloudflare:workers'
+import { runInDurableObject } from 'cloudflare:test'
+import type { Env } from '../src/index.ts'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -222,6 +224,51 @@ describe('example-events in workerd', () => {
     expect(await forbiddenAlertRes.json()).toMatchObject({
       error: { code: EventErrorCode.Forbidden }
     })
+  })
+
+  it('drains the buffered prefix and ends a stalled hub stream in workerd', async () => {
+    // Read inside the object so native HTTP buffering cannot mask backpressure.
+    const hubs = (env as Cloudflare.Env & Env).EVENT_HUB
+    const stub = hubs.get(hubs.idFromName('slow-reader'))
+    const received = await runInDurableObject(stub, async (hub) => {
+      const event = 'stream.budget'
+      const post = (path: string, body: object) =>
+        hub.fetch(
+          new Request('https://example.com' + path, {
+            method: 'POST',
+            body: JSON.stringify({ ...body, currentMs: Date.now() })
+          })
+        )
+      const stream = await post('/stream', { event, cursor: null })
+      const reader = createSseReader(stream.body!)
+      try {
+        const payload = { text: 'é'.repeat(150_000) }
+        for (let seq = 1; seq <= 4; seq++) {
+          const response = await post('/publish', {
+            occurrence: {
+              eventId: String(seq),
+              name: event,
+              timestamp: new Date().toISOString(),
+              data: payload
+            }
+          })
+          if (!response.ok) {
+            throw new Error('Failed to publish test event')
+          }
+          await response.text()
+        }
+        const init = JSON.parse((await reader.nextEvent()).data)
+        const frames: Array<number> = []
+        for (let n = 0; n < 3; n++) {
+          frames.push(JSON.parse((await reader.nextEvent()).data).seq)
+        }
+        await expect(reader.nextEvent()).rejects.toThrow('SSE stream ended')
+        return { type: init.type, frames }
+      } finally {
+        await reader.cancel()
+      }
+    })
+    expect(received).toEqual({ type: 'init', frames: [1, 2, 3] })
   })
 
   it('streams live order.updated SSE frames from McpEventHub DO and cleanly closes on AbortController abort', async () => {

@@ -155,6 +155,7 @@ const JOURNAL_SELECT =
   'SELECT event_seq, event_id, subscription_id, timestamp, recorded_at_ms, payload_json, meta_json FROM event_journal'
 
 const DEFAULT_POLICY: HubPolicyConfig = { maxJournalSize: DEFAULT_MAX_JOURNAL_SIZE }
+const MAX_LIVE_STREAM_BYTES = 1024 * 1024
 const PENDING_SUBSCRIBE_TTL_MS = 60_000
 const MAX_UNSETTLED_DELIVERY_RETENTION_MS = 60 * 60 * 1000
 
@@ -1233,7 +1234,8 @@ export class McpEventHub<Env = unknown> {
       }
     }
 
-    const body = new ReadableStream<Uint8Array>({
+    let sendingSnapshot = true
+    const source: UnderlyingDefaultSource<Uint8Array> = {
       start: (controller) => {
         const close = () => {
           removeStream()
@@ -1248,7 +1250,14 @@ export class McpEventHub<Env = unknown> {
             return
           }
           try {
-            controller.enqueue(encodeSseFrame(frame))
+            const bytes = encodeSseFrame(frame)
+            if (frame.type === 'event' && bytes.byteLength > (controller.desiredSize ?? 0)) {
+              // Drain already accepted frames, then let the reader resume from
+              // its last cursor. Never block publishing to other listeners.
+              close()
+              return
+            }
+            controller.enqueue(bytes)
           } catch {
             removeStream()
           }
@@ -1276,8 +1285,15 @@ export class McpEventHub<Env = unknown> {
           replay: snapshot.replay,
           ...(snapshot.gapJobs.length > 0 && { gapJobs: snapshot.gapJobs })
         })
+        sendingSnapshot = false
       },
       cancel: removeStream
+    }
+    const body = new ReadableStream<Uint8Array>(source, {
+      highWaterMark: MAX_LIVE_STREAM_BYTES,
+      // The initial replay is journal-bounded, not a live backlog. Charge one
+      // unit: workerd skips zero-sized chunks, including the initial frame.
+      size: (chunk) => (sendingSnapshot ? 1 : chunk.byteLength)
     })
 
     return new Response(body, {
