@@ -37,7 +37,7 @@ export type { OpenApiCompileSerializationOptions, OpenApiPluginOptions }
 
 /**
  * Build-time Agent Skills compilation options for imports using the
- * `?skills` or `?skill` query suffix.
+ * `?mcp-skills` or `?mcp-skill` query suffix.
  */
 export interface SkillsPluginOptions {
   /** Publication limits per skill checked at build time. */
@@ -53,8 +53,8 @@ export interface McpViteOptions {
   readonly openapi?: OpenApiPluginOptions
   /**
    * Build-time Agent Skills compilation options for imports using the
-   * `?skills` or `?skill` query suffix (for example,
-   * `import skills from './skills?skills'`).
+   * `?mcp-skills` or `?mcp-skill` query suffix (for example,
+   * `import skills from './skills?mcp-skills'`).
    */
   readonly skills?: SkillsPluginOptions
 }
@@ -65,8 +65,8 @@ const VIRTUAL_SUFFIX = '.js'
 const RUNTIME_PACKAGE_SPECIFIER = '@cloudflare/mcp/internal/openapi-runtime'
 const SKILLS_PACKAGE_SPECIFIER = '@cloudflare/mcp/skills'
 const OPENAPI_QUERY_PARAM = 'source=openapi'
-const SKILLS_QUERY_PARAM = 'skills'
-const SKILL_QUERY_PARAM = 'skill'
+const SKILLS_QUERY_PARAM = 'mcp-skills'
+const SKILL_QUERY_PARAM = 'mcp-skill'
 
 interface SkillsVirtualTarget {
   readonly folder: string
@@ -185,8 +185,8 @@ function encodeSkillValue(data: Buffer): string {
  *   time into an {@link OpenApiSourceFactory} backed by a minimal runtime —
  *   keeping `@scalar/openapi-parser` and the OpenAPI compiler out of the Worker
  *   bundle and eliminating cold-start compilation work.
- * - Validates and bundles Agent Skills directories imported with `?skills`
- *   (or a single skill directory / `SKILL.md` with `?skill`) into a
+ * - Validates and bundles Agent Skills directories imported with `?mcp-skills`
+ *   (or a single skill directory / `SKILL.md` with `?mcp-skill`) into a
  *   `SkillFiles` adapter backed by `memorySkillFiles`.
  */
 export function mcp(options: McpViteOptions = {}): Plugin {
@@ -280,7 +280,7 @@ export function mcp(options: McpViteOptions = {}): Plugin {
           }
           if (projectRoot === undefined || !isWithinRoot(folder, projectRoot)) {
             this.error(
-              `Only project subdirectories are supported for ?${single ? 'skill' : 'skills'} imports`
+              `Only project subdirectories are supported for ?mcp-${single ? 'skill' : 'skills'} imports`
             )
           }
           const id = toSkillsVirtualId({ folder, single })

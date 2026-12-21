@@ -113,8 +113,8 @@ const TRIAGE_SKILL = [
 
 const BINARY_BYTES = new Uint8Array([0, 1, 2, 128, 255])
 
-describe('mcp Vite plugin (?skills and ?skill)', () => {
-  it('bundles ?skills directories and ?skill single entries with UTF-8 strings and binary base64', async () => {
+describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
+  it('bundles ?mcp-skills directories and ?mcp-skill single entries with UTF-8 strings and binary base64', async () => {
     const root = makeProject({
       'skills/.DS_Store': 'hidden',
       'skills/release-notes/SKILL.md': RELEASE_SKILL,
@@ -122,10 +122,10 @@ describe('mcp Vite plugin (?skills and ?skill)', () => {
       'skills/release-notes/sample.bin': BINARY_BYTES,
       'skills/triage/SKILL.md': TRIAGE_SKILL,
       'entry.ts': [
-        "import all from './skills?skills'",
-        "import one from './skills/release-notes?skill'",
-        "import entryFile from './skills/triage/SKILL.md?skill'",
-        "import withExtra from './skills?foo=1&skills'",
+        "import all from './skills?mcp-skills'",
+        "import one from './skills/release-notes?mcp-skill'",
+        "import entryFile from './skills/triage/SKILL.md?mcp-skill'",
+        "import withExtra from './skills?foo=1&mcp-skills'",
         'export { all, one, entryFile, withExtra }'
       ].join('\n')
     })
@@ -173,7 +173,7 @@ describe('mcp Vite plugin (?skills and ?skill)', () => {
       'skill://release-notes/SKILL.md'
     ])
 
-    // Verify SKILL.md?skill entry import lists only triage.
+    // Verify SKILL.md?mcp-skill entry import lists only triage.
     const entryServer = createServer({
       name: 'vite-entry',
       version: '1.0.0',
@@ -188,42 +188,42 @@ describe('mcp Vite plugin (?skills and ?skill)', () => {
   it('fails at build time for invalid SKILL.md, empty dirs, missing SKILL.md, limits, symlinks, and paths outside root', async () => {
     const invalidRoot = makeProject({
       'skills/broken/SKILL.md': '---\nname: broken\n---\nMissing description\n',
-      'entry.ts': "export { default } from './skills?skills'\n"
+      'entry.ts': "export { default } from './skills?mcp-skills'\n"
     })
     await expect(buildEntry(invalidRoot, 'entry.ts')).rejects.toThrow(/description|broken/i)
 
     const emptyRoot = makeProject({
       'skills/.gitkeep': '',
-      'entry.ts': "export { default } from './skills?skills'\n"
+      'entry.ts': "export { default } from './skills?mcp-skills'\n"
     })
     await expect(buildEntry(emptyRoot, 'entry.ts')).rejects.toThrow(/Unexpected skill count/)
 
     const missingSingleRoot = makeProject({
       'skills/triage/notes.md': '# Not a SKILL.md\n',
-      'entry.ts': "export { default } from './skills/triage?skill'\n"
+      'entry.ts': "export { default } from './skills/triage?mcp-skill'\n"
     })
     await expect(buildEntry(missingSingleRoot, 'entry.ts')).rejects.toThrow(/Missing SKILL\.md/)
 
     const limitsRoot = makeProject({
       'skills/triage/SKILL.md': TRIAGE_SKILL,
       'skills/triage/extra.md': '# Extra\n',
-      'entry.ts': "export { default } from './skills?skills'\n"
+      'entry.ts': "export { default } from './skills?mcp-skills'\n"
     })
     await expect(
       buildEntry(limitsRoot, 'entry.ts', { skills: { limits: { files: 1 } } })
     ).rejects.toThrow(/limit|files/i)
 
     const outsideRoot = makeProject({
-      'entry.ts': "export { default } from '../outside?skill'\n"
+      'entry.ts': "export { default } from '../outside?mcp-skill'\n"
     })
     await expect(buildEntry(outsideRoot, 'entry.ts')).rejects.toThrow(
-      /Only project subdirectories are supported for \?skill imports/
+      /Only project subdirectories are supported for \?mcp-skill imports/
     )
 
     const symlinkFileRoot = makeProject({
       'skills/triage/SKILL.md': TRIAGE_SKILL,
       'other.txt': 'hello',
-      'entry.ts': "export { default } from './skills?skills'\n"
+      'entry.ts': "export { default } from './skills?mcp-skills'\n"
     })
     symlinkSync(join(symlinkFileRoot, 'other.txt'), join(symlinkFileRoot, 'skills/triage/link.txt'))
     await expect(buildEntry(symlinkFileRoot, 'entry.ts')).rejects.toThrow(
@@ -232,7 +232,7 @@ describe('mcp Vite plugin (?skills and ?skill)', () => {
 
     const symlinkParentRoot = makeProject({
       'real-skills/triage/SKILL.md': TRIAGE_SKILL,
-      'entry.ts': "export { default } from './skills?skills'\n"
+      'entry.ts': "export { default } from './skills?mcp-skills'\n"
     })
     symlinkSync(join(symlinkParentRoot, 'real-skills'), join(symlinkParentRoot, 'skills'))
     await expect(buildEntry(symlinkParentRoot, 'entry.ts')).rejects.toThrow(
@@ -243,7 +243,7 @@ describe('mcp Vite plugin (?skills and ?skill)', () => {
   it('invalidates the virtual skills module via the plugin hotUpdate hook when a skill file changes in dev', async () => {
     const root = makeProject({
       'skills/triage/SKILL.md': TRIAGE_SKILL,
-      'entry.ts': "export { default } from './skills?skills'\n"
+      'entry.ts': "export { default } from './skills?mcp-skills'\n"
     })
 
     const server = await createViteServer({
@@ -310,15 +310,15 @@ describe('mcp Vite plugin (?skills and ?skill)', () => {
     }
   })
 
-  it('types ?skills and ?skill imports via client.d.ts without Node or Vite types', () => {
+  it('types ?mcp-skills and ?mcp-skill imports via client.d.ts without Node or Vite types', () => {
     const pkgRoot = join(import.meta.dirname, '../..')
     const root = makeProject({
       'consumer.ts': [
         `/// <reference path="${join(pkgRoot, 'client.d.ts')}" />`,
-        "import skills from './skills?skills'",
-        "import skillsExtra from './skills?v=1&skills'",
-        "import one from './skills/triage?skill'",
-        "import oneExtra from './skills/triage/SKILL.md?v=1&skill'",
+        "import skills from './skills?mcp-skills'",
+        "import skillsExtra from './skills?v=1&mcp-skills'",
+        "import one from './skills/triage?mcp-skill'",
+        "import oneExtra from './skills/triage/SKILL.md?v=1&mcp-skill'",
         "import { createServer } from '@cloudflare/mcp'",
         'export const server = createServer({ name: "typed", version: "1.0.0", skills })',
         'export const listAll = [skills, skillsExtra, one, oneExtra]'

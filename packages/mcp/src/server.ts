@@ -56,7 +56,7 @@ export interface ServerOptions extends Source {
   readonly sources?: ReadonlyArray<Source>
   /**
    * Agent Skills served via the MCP Skills extension (`io.modelcontextprotocol/skills`).
-   * Accepts a `SkillFiles` adapter (such as a Vite `?skills` import or
+   * Accepts a `SkillFiles` adapter (such as a Vite `?mcp-skills` import or
    * `r2SkillFiles(env.SKILLS)`), a `{ files, ...options }` catalog configuration,
    * a preloaded `SkillsExtension` / `SkillCatalog`, or a per-request factory
    * receiving {@link HandleContext}.
