@@ -203,7 +203,7 @@ function triggerLabel(kind: string): string {
 }
 
 /** Inline receipt: one view, two bottom actions, in-place disclosures reach every item. */
-function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostBridge }) {
+export function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostBridge }) {
   const [trafficOpen, setTrafficOpen] = useState(false)
   const [bindingsOpen, setBindingsOpen] = useState(false)
   const [coverageOpen, setCoverageOpen] = useState(false)
@@ -234,8 +234,9 @@ function InlineReceipt({ model, host }: { model: CompactWorkerModel; host: HostB
     (routeItems.length - shownRoutes.length) +
     triggerKinds.reduce((n, k) => n + k.items.length - 1, 0) +
     previews.length
-  // The count is exactly what this card lists: URLs, previews, triggers and tail producers.
-  const trafficCount = urlCount + previews.length + triggerItems.length
+  // The count is the full map's Domains count (workers.dev once with its previews, when on) plus
+  // the triggers and tail producers this card lists.
+  const trafficCount = traffic.totalEntryPoints + triggerItems.length
   const trafficIncomplete =
     model.inputs[0].incomplete ||
     traffic.incomingWorkersIncomplete ||

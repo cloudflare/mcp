@@ -718,6 +718,85 @@ button.dns-also-more {
 .dns-para {
   padding: 8px 12px 10px;
 }
+/* The line under the names (beside them, in columns) takes no room: it is drawn over the first pixel of the sections
+   after them, which a border took. */
+.dns-names {
+  box-shadow:
+    0 1px var(--line),
+    1px 0 var(--line);
+}
+.dns-names + .dns-side {
+  padding-top: 1px;
+}
+
+/* Sections as columns. On a card 600 px or wider whose names have at most one long value (data-columns,
+   namesFitColumn in model.ts), the names are a column only as wide as they need and mail and the rest sit beside
+   them in what is left, if that is at least 220 px, so a zone of short values (100::, an IPv4) leaves no empty band.
+   A value counts at most 12.5em towards the names' width (min-width keeps it filling its cell): longer, it wraps in
+   the column. Names that still need more wrap the rest onto its own line: the sections stack as before. */
+.dns-box[data-columns] {
+  display: flex;
+  flex-wrap: wrap;
+}
+.dns-box[data-columns] > .dns-names {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.dns-box[data-columns] > .dns-side,
+.dns-box[data-mail-below] .dns-mail + .dns-line {
+  flex: 999 1 220px;
+  min-width: 0;
+}
+/* The map's tracks as on a stacked card, the name at least 10em and the type 5em (CNAME whole) in the column. */
+.dns-box[data-columns] .dns-map {
+  grid-template-columns:
+    22px fit-content(max(30%, 10em)) fit-content(max(16%, 5em))
+    minmax(0, 1fr) auto;
+}
+.dns-box[data-columns] .dns-map .dns-val {
+  max-width: 12.5em;
+  min-width: 100%;
+}
+/* The "+N more" names never widen the column: they take the row the other names give it. */
+.dns-box[data-columns] .dns-more-t {
+  contain: inline-size;
+}
+/* A section beside the names narrower than 24em puts its label above it, its mail slots two by two and its other
+   records on up to two lines, so the values keep the column's width. */
+.dns-box[data-columns] .dns-line {
+  container: dns-section / inline-size;
+}
+@container dns-section (max-width: 24em) {
+  .dns-line > * {
+    grid-column: 1 / -1;
+  }
+  .dns-slots {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dns-also {
+    align-items: start;
+  }
+  .dns-also .dns-ct {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+/* Mail under both columns (data-mail-below, useBalancedColumns in parts.tsx): beside a few short names, the other
+   records alone end nearer level with them. */
+.dns-box[data-mail-below] > .dns-side {
+  display: contents;
+}
+.dns-box[data-mail-below] .dns-mail {
+  order: 1;
+  flex-basis: 100%;
+  border-top: 1px solid var(--line);
+}
+.dns-box[data-mail-below] .dns-mail + .dns-line {
+  border-top: 0;
+}
 /* An empty answer's card: the short states' cloud, faint and still, standing on the band like a horizon at the
    card's end, nearly whole: the band cuts only its dashed floor and the end edge a sliver, so it reads as clouds at
    every size rather than one hatched circle. Container queries size it from the room it has: beside the words (the

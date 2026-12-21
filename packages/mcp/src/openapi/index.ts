@@ -1,24 +1,27 @@
-import { ProtocolError } from '@modelcontextprotocol/server'
 import type { ToolAnnotations } from '@modelcontextprotocol/server'
 import type { HandleContext } from '../context.js'
-import type { Source } from '../source.js'
-import { ToolError, tool } from '../tool.js'
 import type { Tool } from '../tool.js'
 import { compileOperation } from './compile.js'
-import type { CompiledOperation, SelectedMediaType, SerializationOptions } from './compile.js'
-import { References, isObject, loadDocument } from './document.js'
-import type { Endpoint, JsonObject, OperationObject } from './document.js'
+import type { SelectedMediaType, SerializationOptions } from './compile.js'
+import { References, loadDocument } from './document.js'
+import type { Endpoint, OperationObject } from './document.js'
 import { ToolNames } from './naming.js'
 import { readOperations } from './operations.js'
-import type { MediaType } from './operations.js'
+import type { FilterEndpoint, MediaType } from './operations.js'
+import { normalizeBaseUrl, openApiTool } from './runtime.js'
+import type { OpenApiSource } from './runtime.js'
 import { SchemaLibrary } from './schema.js'
 import type { SchemaDirectionMode } from './schema.js'
-import { RequestBuildError, encodeBody, fillPath, queryString, requestHeaders } from './request.js'
-import { toolResult } from './response.js'
 
 export { byOperationId } from './naming.js'
 export type { Endpoint, HttpMethod, JsonObject, JsonValue, OperationObject } from './document.js'
-export type { MediaType, ParameterLocation } from './operations.js'
+export type { FilterEndpoint, MediaType, ParameterLocation } from './operations.js'
+export type {
+  OpenApiRuntimeOptions,
+  OpenApiRuntimeSerializationOptions,
+  OpenApiSource,
+  OpenApiSourceFactory
+} from './runtime.js'
 export type { SchemaDirectionMode } from './schema.js'
 export type {
   ContentParamKind,
@@ -44,6 +47,15 @@ export interface OpenApiOptions {
    * directly to the MCP client.
    */
   readonly fetch?: (request: Request, context: HandleContext) => Promise<Response>
+  /**
+   * Selects which operations to include. Receives each raw operation object
+   * and its HTTP method/path template (including OpenAPI 3.2 `query` or custom
+   * `additionalOperations` methods). Return `true` to keep or `false` to
+   * exclude. Excluded operations are skipped before validation; unsupported
+   * OpenAPI 3.2 methods still throw unless `filter` returns `false` for them.
+   * When omitted, all operations are included.
+   */
+  readonly filter?: (operation: OperationObject, endpoint: FilterEndpoint) => boolean
   /**
    * Generates the MCP tool name for each operation from its raw operation
    * object and HTTP method/path. Must return a unique string of 1 to 128
@@ -89,11 +101,6 @@ export interface OpenApiOptions {
   ) => ToolAnnotations
 }
 
-/** Tool source generated from an OpenAPI document, with one tool per operation in document order. */
-export interface OpenApiSource extends Source {
-  readonly tools: ReadonlyArray<Tool>
-}
-
 /**
  * Compiles an OpenAPI 3.x or Swagger 2.0 document into an MCP tool source.
  * Each operation becomes a tool with arguments grouped by request location
@@ -113,31 +120,7 @@ export interface OpenApiSource extends Source {
  */
 // oxlint-disable-next-line quality/no-object-parameters -- A parsed document of any static type, read as JSON.
 export function fromOpenApi(document: string | object, options: OpenApiOptions): OpenApiSource {
-  if (
-    typeof options.baseUrl !== 'string' ||
-    options.baseUrl !== options.baseUrl.trim() ||
-    /[\t\r\n]/.test(options.baseUrl)
-  ) {
-    throw new Error(`The baseUrl ${JSON.stringify(options.baseUrl)} is not an absolute URL`)
-  }
-  let parsedBase: URL
-  try {
-    parsedBase = new URL(options.baseUrl)
-  } catch {
-    throw new Error(`The baseUrl ${JSON.stringify(options.baseUrl)} is not an absolute URL`)
-  }
-  if (
-    (parsedBase.protocol !== 'http:' && parsedBase.protocol !== 'https:') ||
-    parsedBase.search !== '' ||
-    parsedBase.hash !== '' ||
-    options.baseUrl.includes('?') ||
-    options.baseUrl.includes('#')
-  ) {
-    throw new Error(
-      `The baseUrl ${JSON.stringify(options.baseUrl)} must be an http(s) URL without a query or fragment`
-    )
-  }
-  const normalizedBaseUrl = parsedBase.href.replace(/\/+$/, '')
+  const normalizedBaseUrl = normalizeBaseUrl(options.baseUrl)
   const spec = loadDocument(document)
   const references = new References(spec)
   const library = new SchemaLibrary(references, options.schemaDirection ?? 'strip')
@@ -145,77 +128,10 @@ export function fromOpenApi(document: string | object, options: OpenApiOptions):
   const names = new ToolNames(options.toolName)
   const compileOptions = { ...options, baseUrl: normalizedBaseUrl }
   const tools: Array<Tool> = []
-  for (const operation of readOperations(spec, references)) {
+  for (const operation of readOperations(spec, references, options.filter)) {
     tools.push(
       openApiTool(compileOperation(operation, names.name(operation), library, compileOptions), send)
     )
   }
   return { tools }
-}
-
-/** Extracts one argument group (`path`, `query`, `headers`, or `cookies`), defaulting to an empty object. */
-function groupOf(value: unknown): JsonObject {
-  return isObject(value) ? value : {}
-}
-
-/** Wraps a compiled OpenAPI operation as an executable MCP tool. */
-function openApiTool(
-  { tool: compiled, plan }: CompiledOperation,
-  send: (request: Request, context: HandleContext) => Promise<Response>
-): Tool {
-  const structured = compiled.outputSchema !== undefined
-  return tool({
-    name: compiled.name,
-    description: compiled.description,
-    inputSchema: compiled.inputSchema,
-    ...(compiled.outputSchema && { outputSchema: compiled.outputSchema }),
-    annotations: compiled.annotations,
-    async handle(args, context) {
-      const path = groupOf(args.path)
-      const query = groupOf(args.query)
-      const headerValues = groupOf(args.headers)
-      const cookies = groupOf(args.cookies)
-      const { body } = args
-      let request: Request
-      try {
-        const url = plan.baseUrl + fillPath(plan, path) + queryString(plan, query)
-        const headers = requestHeaders(plan, headerValues, cookies)
-        const encoded =
-          plan.body && body !== undefined
-            ? encodeBody(plan.body, body, plan.serializationOptions, plan.endpoint)
-            : undefined
-        if (encoded?.contentType) {
-          headers.set('content-type', encoded.contentType)
-        }
-        request = new Request(url, {
-          method: plan.method,
-          headers,
-          ...(encoded && { body: encoded.content }),
-          signal: context.signal
-        })
-      } catch (error) {
-        if (error instanceof RequestBuildError) {
-          return { content: [{ type: 'text', text: error.message }], isError: true }
-        }
-        throw error
-      }
-      let response: Response
-      try {
-        response = await send(request, context)
-      } catch (error) {
-        if (
-          context.signal.aborted ||
-          // oxlint-disable-next-line @nkzw/no-instanceof -- A thrown Response answers the HTTP request, and only its class identifies it.
-          error instanceof Response ||
-          error instanceof ToolError ||
-          ProtocolError.isInstance(error)
-        ) {
-          throw error
-        }
-        const reason = error instanceof Error ? error.message : String(error)
-        throw new Error(`${request.method} ${request.url} failed: ${reason}`, { cause: error })
-      }
-      return toolResult(response, { url: request.url, structured })
-    }
-  })
 }

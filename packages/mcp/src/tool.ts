@@ -49,11 +49,14 @@ export interface ToolErrorOptions {
   readonly cause?: unknown
 }
 
+const TOOL_ERROR_BRAND = Symbol.for('@cloudflare/mcp/ToolError')
+
 /**
  * Error thrown from a tool or `fromOpenApi`'s `fetch` to return a `CallToolResult`
  * with `isError: true`, keeping `_meta` and custom `content`.
  */
 export class ToolError extends Error {
+  readonly [TOOL_ERROR_BRAND] = true
   readonly result: CallToolResult
 
   constructor(message: string, options: ToolErrorOptions = {}) {
@@ -64,6 +67,24 @@ export class ToolError extends Error {
       isError: true,
       ...(options._meta !== undefined && { _meta: options._meta })
     }
+  }
+
+  static override [Symbol.hasInstance](value: unknown): boolean {
+    if (Function.prototype[Symbol.hasInstance].call(this, value)) {
+      return true
+    }
+    if (this !== ToolError || typeof value !== 'object' || value === null) {
+      return false
+    }
+    if (!(TOOL_ERROR_BRAND in value)) {
+      return false
+    }
+    const candidate = value as { readonly [TOOL_ERROR_BRAND]?: unknown; readonly result?: unknown }
+    return (
+      candidate[TOOL_ERROR_BRAND] === true &&
+      typeof candidate.result === 'object' &&
+      candidate.result !== null
+    )
   }
 }
 

@@ -336,7 +336,10 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
   const previews = deployment?.previews ?? []
   const shownDomains = urlsOpen ? domainItems : domainItems.slice(0, 2)
   const shownRoutes = urlsOpen ? routeItems : routeItems.slice(0, 1)
-  const urlCount = devItems.length + domainItems.length + routeItems.length + previews.length
+  const urlRowCount = devItems.length + domainItems.length + routeItems.length + previews.length
+  // The badge is the full map's Domains count: workers.dev once (with its preview URLs) when on,
+  // every custom domain and route. A workers.dev row that's Off is listed but not counted.
+  const urlCount = traffic.totalEntryPoints
   const hiddenUrls =
     domainItems.length -
     shownDomains.length +
@@ -372,7 +375,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
   // Nothing configured and nothing unread: the card says nothing, rather than "no triggers".
   const hasTriggers = triggerKinds.length > 0 || triggerGaps.length > 0
   // With triggers and no URL, the card leaves URLs out; with neither, it says no URL reaches it.
-  const showUrls = narrow || urlCount > 0 || urlsIncomplete || !hasTriggers
+  const showUrls = narrow || urlRowCount > 0 || urlsIncomplete || !hasTriggers
 
   const visibleBindings = bindOpen ? bindings.items : bindings.inlineItems
   const hasOutputs = outputs.count > 0 || outputs.incomplete
@@ -409,7 +412,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
             </li>
           ))
         : null}
-      {urlCount === 0 && !urlsIncomplete ? (
+      {urlRowCount === 0 && !urlsIncomplete ? (
         <li className="wd-fs-empty">No URL reaches this Worker</li>
       ) : null}
       {traffic.workersDevIncomplete ? (
@@ -674,7 +677,7 @@ export function InlineFlow({ model, host }: { model: CompactWorkerModel; host: H
         { from: 'worker', to: 'bindings', side: 'down' }
       ]
     : [
-        { from: 'urls', to: 'worker', side: 'down', empty: urlCount === 0 && !urlsIncomplete },
+        { from: 'urls', to: 'worker', side: 'down', empty: urlRowCount === 0 && !urlsIncomplete },
         ...(hasTriggers ? [{ from: 'triggers', to: 'worker', side: 'down' as const }] : []),
         {
           from: 'worker',

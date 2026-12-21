@@ -49,7 +49,7 @@ The telemetry above does not include:
 
 ## Feedback you send
 
-The `submit_feedback` tool sends a report only when an agent calls it: at your request, or when a task hits a Cloudflare problem. The agent is requested to tell you after feedback has been accepted. Cloudflare receives the fields of the report, whether the connection uses Code Mode or the direct tools, and a keyed hash of your user or account ID, so reports from one caller can be grouped. Refer to [Agent feedback](https://developers.cloudflare.com/cf/agent-feedback/).
+The `submit_feedback` tool sends a report only when an agent calls it: at your request, or when a task hits a Cloudflare problem. The agent is requested to tell you after feedback has been accepted. Cloudflare receives the fields of the report, whether the connection uses Code Mode or the direct tools, and a keyed hash of your user or account ID, so reports from one caller can be grouped. Cloudflare also receives the MCP client's name and version (from its client info or User-Agent), along with any self-reported model ID and reproduction steps the agent includes in the report. Before sending, the server runs a pattern-based, best-effort scrub on `intent` and `repro_steps` to replace 32-hex IDs, 37-hex Global API Keys, known Cloudflare token prefixes, bearer tokens, bare JWTs and email addresses, and drops self-reported `model` values that match those patterns. Refer to [Agent feedback](https://developers.cloudflare.com/cf/agent-feedback/).
 
 ## How can I view the telemetry code?
 

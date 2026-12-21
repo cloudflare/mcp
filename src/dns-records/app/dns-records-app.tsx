@@ -28,6 +28,7 @@ import {
   cardContext,
   count,
   bandCaption,
+  breakParts,
   dateText,
   hasPriority,
   hiddenByType,
@@ -38,6 +39,7 @@ import {
   lengthMark,
   mailGroups,
   mailRoleOf,
+  namesFitColumn,
   plural,
   proxyState,
   readTitle,
@@ -61,6 +63,7 @@ import {
   layoutWidth,
   Proxy,
   selectText,
+  useBalancedColumns,
   useCutMarks,
   useLayoutWidth
 } from './parts'
@@ -169,9 +172,18 @@ function ttlOf(records: ReadonlyArray<DnsRecord>): string {
 /**
  * Where a name points. Several values (A and AAAA, two name servers) wrap
  * between values and never hide one; one value takes two lines, one on
- * phones, and says its length when cut short. A TTL other than Auto trails it.
+ * phones, and says its length when cut short; in a column beside the other
+ * sections it wraps after a dot. A TTL other than Auto trails it.
  */
-function Points({ records, narrow }: { records: ReadonlyArray<DnsRecord>; narrow: boolean }) {
+function Points({
+  records,
+  narrow,
+  inColumn
+}: {
+  records: ReadonlyArray<DnsRecord>
+  narrow: boolean
+  inColumn: boolean
+}) {
   const delegated = records.every((r) => r.type === 'NS')
   const values = records.map(valueText)
   const many = values.length > 1
@@ -200,7 +212,14 @@ function Points({ records, narrow }: { records: ReadonlyArray<DnsRecord>; narrow
                 </span>{' '}
               </Fragment>
             ))
-          : values[0]}
+          : inColumn
+            ? breakParts(values[0] ?? '').map((part, i) => (
+                <Fragment key={i}>
+                  {i > 0 && <wbr />}
+                  {part}
+                </Fragment>
+              ))
+            : values[0]}
       </span>
       {mark && <span className="dns-len">{mark}</span>}
       {!many && ttlEl}
@@ -220,12 +239,14 @@ function NameRow({
   node,
   apex,
   last,
-  narrow
+  narrow,
+  inColumn
 }: {
   node: MapName
   apex?: boolean
   last?: boolean
   narrow: boolean
+  inColumn: boolean
 }) {
   const state = proxyState(node.records)
   return (
@@ -244,7 +265,7 @@ function NameRow({
         {apex ? <Apex name={node.name} /> : node.label}
       </span>
       <span className="dns-types">{typesOf(node.records).join(' · ')}</span>
-      <Points records={node.records} narrow={narrow} />
+      <Points records={node.records} narrow={narrow} inColumn={inColumn} />
       {!narrow && state !== 'delegated' && <Proxy state={state} />}
     </li>
   )
@@ -285,6 +306,7 @@ function Names({
   result,
   map,
   narrow,
+  inColumn,
   cap,
   all,
   onMore
@@ -292,6 +314,8 @@ function Names({
   result: DnsRecordsResult
   map: ReturnType<typeof zoneMap>
   narrow: boolean
+  /** A column beside mail and the other records (`.dns-box[data-columns]`). */
+  inColumn: boolean
   cap: number
   /** Every name, groups opened into their names: a host refused full screen. */
   all?: boolean
@@ -315,7 +339,7 @@ function Names({
     </>
   )
   return (
-    <div className="dns-sec">
+    <div className="dns-sec dns-names">
       <ul
         className="dns-map"
         aria-label={`Names in ${toUnicode(zone)} and where each points`}
@@ -328,6 +352,7 @@ function Names({
             apex
             last={!shown.length && !hidden.length}
             narrow={narrow}
+            inColumn={inColumn}
           />
         ) : (
           <li className="dns-row" data-apex>
@@ -342,7 +367,7 @@ function Names({
           return node.kind === 'branch' ? (
             <BranchRow key={node.label} node={node} last={last} />
           ) : (
-            <NameRow key={node.name} node={node} last={last} narrow={narrow} />
+            <NameRow key={node.name} node={node} last={last} narrow={narrow} inColumn={inColumn} />
           )
         })}
         {more &&
@@ -374,7 +399,7 @@ function Names({
 
 function MailSlots({ groups }: { groups: ReadonlyArray<MailGroup> }) {
   return (
-    <div className="dns-sec dns-line">
+    <div className="dns-sec dns-line dns-mail">
       <span className="dns-label">Mail</span>
       <ul className="dns-slots" aria-label="Mail records by role">
         {groups.map((g) => (
@@ -477,33 +502,52 @@ function ZoneCard({
   const map = zoneMap(result.records, zone)
   const whole = isWholeZone(result)
   const hasNames = map.apex.length > 0 || map.nodes.length > 0
+  const namesCap = narrow ? (result.complete ? 4 : 3) : width < 540 ? 5 : 6
+  // Sections as columns (.dns-box[data-columns] in the CSS) on a card 600 px or wider, unless a host refused full
+  // screen and everything is opened in place.
+  const columns =
+    width >= 600 &&
+    !opened &&
+    namesFitColumn([
+      map.apex,
+      ...shownNodes(map.nodes, namesCap).shown.flatMap((n) =>
+        n.kind === 'name' ? [n.records] : []
+      )
+    ])
+  const box = useRef<HTMLDivElement>(null)
+  useBalancedColumns(box)
   // Without the whole zone, mail records are listed as they are: an empty slot would claim more than was read.
   const rest = whole ? map.also : [...map.mail, ...map.also]
   return (
     <section className="dns-card">
       <div className="dns-layer">
         <Head title={toUnicode(zone)} sub={isIdn(zone) ? `stored as ${zone}` : undefined} />
-        <div className="dns-box">
+        <div ref={box} className="dns-box" data-columns={columns || undefined}>
           {hasNames && (
             <Names
               result={result}
               map={map}
               narrow={narrow}
+              inColumn={columns}
               all={opened}
-              cap={narrow ? (result.complete ? 4 : 3) : width < 540 ? 5 : 6}
+              cap={namesCap}
               onMore={open ? (id) => open('more', { jump: id }) : undefined}
             />
           )}
-          {whole && <MailSlots groups={mailGroups(result)} />}
-          {rest.length > 0 && (
-            <Also
-              records={rest}
-              zone={zone}
-              label={hasNames || whole ? 'Also' : 'Records'}
-              narrow={narrow}
-              all={opened}
-              onMore={open ? (id) => open('more-also', { jump: id }) : undefined}
-            />
+          {(whole || rest.length > 0) && (
+            <div className="dns-side">
+              {whole && <MailSlots groups={mailGroups(result)} />}
+              {rest.length > 0 && (
+                <Also
+                  records={rest}
+                  zone={zone}
+                  label={hasNames || whole ? 'Also' : 'Records'}
+                  narrow={narrow}
+                  all={opened}
+                  onMore={open ? (id) => open('more-also', { jump: id }) : undefined}
+                />
+              )}
+            </div>
           )}
         </div>
       </div>

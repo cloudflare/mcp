@@ -114,6 +114,68 @@ custom `toolName`). Optional settings cover `outputSchema`, `selectRequestBody`,
 `schemaDirection`, `annotations`, and `serialization` (`deepObject`,
 `formObjects`, `encodeDelimiters`, `serialize`).
 
+#### Vite plugin
+
+To compile static OpenAPI documents at build time instead of in the Worker,
+add `mcp` from `@cloudflare/mcp/vite` to `vite.config.ts` and import `.yaml`,
+`.yml` or `.json` files with `?source=openapi`:
+
+```ts
+// vite.config.ts
+import { cloudflare } from '@cloudflare/vite-plugin'
+import { byOperationId, mcp } from '@cloudflare/mcp/vite'
+import { defineConfig } from 'vite'
+
+export default defineConfig({
+  plugins: [
+    cloudflare(),
+    mcp({
+      openapi: {
+        filter: (operation, endpoint) =>
+          !operation.deprecated && endpoint.path.startsWith('/tickets'),
+        toolName: byOperationId('_')
+      }
+    })
+  ]
+})
+```
+
+```ts
+// src/index.ts
+import acme from './openapi.yaml?source=openapi'
+import { createServer } from '@cloudflare/mcp'
+
+const api = acme({
+  baseUrl: 'https://api.example.com/v1',
+  fetch: (request, context) => {
+    request.headers.set('authorization', `Bearer ${context.get(kToken)}`)
+    return fetch(request)
+  }
+})
+
+export default createServer({ name: 'example', version: '1.0.0', sources: [api] })
+```
+
+Each `?source=openapi` import exports a function that takes
+`{ baseUrl, fetch, serialization }` and returns a `Source`. Use `fromOpenApi`
+when a document is loaded or configured at runtime.
+
+Options that shape the tools live under `openapi` in `vite.config.ts` and apply to every `?source=openapi` import:
+`filter`, `toolName`, `outputSchema`, `selectRequestBody`, `schemaDirection`,
+`annotations`, `examples` (`false` by default, omitting schema examples that
+`fromOpenApi` keeps), and `serialization` (`deepObject`, `formObjects`,
+`encodeDelimiters`, `customSerialize`). At runtime, pass `baseUrl`, `fetch`,
+and `serialization` (`encodeDelimiters`, `serialize`) to the imported function;
+if you pass a custom `serialize`, also set
+`serialization: { customSerialize: true }` in `vite.config.ts` (and when
+`customSerialize: true` is set, calling the imported function without
+`serialize` throws).
+
+For TypeScript, add `/// <reference types="@cloudflare/mcp/vite/client" />` to
+a `.d.ts` file (or include `"@cloudflare/mcp/vite/client"` in
+`compilerOptions.types`). That types `?source=openapi` imports without pulling Vite or
+Node types into the Worker project.
+
 ## Definitions
 
 - **Schemas.** Tool inputs and outputs, and prompt arguments, take any

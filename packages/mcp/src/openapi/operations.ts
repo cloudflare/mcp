@@ -1,11 +1,10 @@
 import { HTTP_METHODS, isArray, isObject } from './document.js'
 import type { HttpMethod, JsonObject, JsonValue, OperationObject, References } from './document.js'
+import { LOCATIONS } from './json.js'
+import type { ParameterLocation } from './json.js'
 
-/** OpenAPI parameter locations in the order they appear in tool input schemas. */
-export const LOCATIONS = ['path', 'query', 'header', 'cookie'] as const
-
-/** Location of a parameter in an HTTP request. */
-export type ParameterLocation = (typeof LOCATIONS)[number]
+export { LOCATIONS }
+export type { ParameterLocation }
 
 function isLocation(value: string): value is ParameterLocation {
   return LOCATIONS.some((location) => location === value)
@@ -360,16 +359,24 @@ function readResponses(
   return responses
 }
 
+/** Endpoint metadata passed to an operation `filter`, including OpenAPI 3.2 `query` or custom methods. */
+export interface FilterEndpoint {
+  readonly method: string
+  readonly path: string
+}
+
 /**
  * Iterates over all operations in `document` in document order, resolving
  * `$ref` links on path items, parameters, request bodies, and responses while
- * leaving schemas untouched.
+ * leaving schemas untouched. When `filter` is provided, excluded operations
+ * are skipped before their parameters, request bodies, and responses are read.
  *
  * @throws If the document contains malformed or unsupported OpenAPI constructs.
  */
 export function* readOperations(
   document: JsonObject,
-  references: References
+  references: References,
+  filter?: (operation: OperationObject, endpoint: FilterEndpoint) => boolean
 ): Generator<Operation> {
   if (document.paths === undefined) {
     return
@@ -395,10 +402,29 @@ export function* readOperations(
       throw new Error(`Path ${JSON.stringify(path)} must be a Path Item object`)
     }
     if (item.query !== undefined) {
-      throw new Error(`${path}: OpenAPI 3.2 'query' method is not supported`)
+      const excluded =
+        filter !== undefined &&
+        isObject(item.query) &&
+        !filter(item.query, { method: 'query', path })
+      if (!excluded) {
+        throw new Error(`${path}: OpenAPI 3.2 'query' method is not supported`)
+      }
     }
     if (item.additionalOperations !== undefined) {
-      throw new Error(`${path}: OpenAPI 3.2 'additionalOperations' is not supported`)
+      const entries = isObject(item.additionalOperations)
+        ? Object.entries(item.additionalOperations)
+        : undefined
+      const excluded =
+        filter !== undefined &&
+        entries !== undefined &&
+        entries.length > 0 &&
+        entries.every(
+          ([customMethod, customOp]) =>
+            isObject(customOp) && !filter(customOp, { method: customMethod.toLowerCase(), path })
+        )
+      if (!excluded) {
+        throw new Error(`${path}: OpenAPI 3.2 'additionalOperations' is not supported`)
+      }
     }
     for (const method of HTTP_METHODS) {
       const operation = item[method]
@@ -408,6 +434,9 @@ export function* readOperations(
       const endpoint = `${method.toUpperCase()} ${path}`
       if (!isObject(operation)) {
         throw new Error(`${endpoint}: operation must be an object`)
+      }
+      if (filter && !filter(operation, { method, path })) {
+        continue
       }
       const parameters = mergeParameters(
         endpoint,
