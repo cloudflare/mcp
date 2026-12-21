@@ -14,6 +14,7 @@ import {
   listArguments,
   LONG_VALUE,
   localRows,
+  namesFitColumn,
   ownIdn,
   planOf,
   readTitle,
@@ -120,6 +121,26 @@ describe('zoneMap', () => {
     const { shown, hidden } = shownNodes(zoneMap(names, ZONE).nodes, 2)
     expect(shown.map((n) => n.label).sort()).toEqual(['a', 'www'])
     expect(hidden.map((n) => n.label)).toContain('_acme-challenge')
+  })
+})
+
+describe('namesFitColumn', () => {
+  const elb = rec('CNAME', `app.${ZONE}`, 'acme-prod-alb-1832749201.us-east-1.elb.amazonaws.com')
+  const azure = rec('CNAME', `www.${ZONE}`, 'www-production-frontend-4b7c2.azurewebsites.net')
+
+  it('lets short values and one long target be a column beside the other sections', () => {
+    const short = [[rec('AAAA', ZONE, '100::')], [rec('CNAME', `www.${ZONE}`, ZONE)]]
+    expect(namesFitColumn(short)).toBe(true)
+    expect(namesFitColumn([...short, [elb]])).toBe(true)
+  })
+
+  it('stacks the sections when two names point at long values', () => {
+    expect(namesFitColumn([[elb], [azure]])).toBe(false)
+  })
+
+  it('reads a name with several values as the line they make', () => {
+    const apex = ['203.0.113.10', '203.0.113.11', '203.0.113.12'].map((ip) => rec('A', ZONE, ip))
+    expect(namesFitColumn([apex, [elb]])).toBe(false)
   })
 })
 

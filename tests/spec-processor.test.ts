@@ -196,6 +196,23 @@ describe('processSpec', () => {
     expect(item.put['x-api-token-group']).toBeUndefined()
   })
 
+  it('keeps the deprecated flag only when it is true', () => {
+    const result = processSpec({
+      paths: {
+        '/zones/{zone_id}/analytics/dashboard': {
+          get: { summary: 'Get dashboard', deprecated: true },
+          post: { summary: 'Other', deprecated: 'yes' }
+        },
+        '/zones/{zone_id}/dns_records': { get: { summary: 'List', deprecated: false } }
+      }
+    })
+    const dashboard = result.paths['/zones/{zone_id}/analytics/dashboard'] as Record<string, any>
+    expect(dashboard.get.deprecated).toBe(true)
+    expect(dashboard.post.deprecated).toBeUndefined()
+    const records = result.paths['/zones/{zone_id}/dns_records'] as Record<string, any>
+    expect(records.get.deprecated).toBeUndefined()
+  })
+
   it('keeps every response schema as the API sends it, envelope included', () => {
     const json = (schema: unknown) => ({ content: { 'application/json': { schema } } })
     const zone = { type: 'object', properties: { id: { type: 'string' } } }

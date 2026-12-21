@@ -56,6 +56,36 @@ export function useCutMarks(ref: RefObject<HTMLElement | null>) {
   })
 }
 
+/**
+ * Balance the zone card's columns: when the sections sit side by side
+ * (`.dns-box[data-columns]` in the CSS), mail goes under both columns
+ * (`data-mail-below`) if the other records alone end nearer the names' height
+ * than mail and the other records together, as beside a few short names. Only
+ * the layout moves: the reading order stays names, mail, the rest. After every
+ * render, before the cut marks are measured.
+ */
+export function useBalancedColumns(ref: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const box = ref.current
+    if (!box) {
+      return
+    }
+    box.removeAttribute('data-mail-below')
+    const names = box.querySelector<HTMLElement>(':scope > .dns-names')
+    const side = box.querySelector<HTMLElement>(':scope > .dns-side')
+    const mail = side?.querySelector<HTMLElement>(':scope > .dns-mail')
+    const rest = side?.querySelector<HTMLElement>(':scope > .dns-mail + .dns-line')
+    if (!names || !mail || !rest || side?.offsetTop !== names.offsetTop) {
+      return
+    }
+    // The names' own height: their section stretches to the column beside it.
+    const height = names.firstElementChild?.getBoundingClientRect().height ?? 0
+    const below = Math.abs(height - rest.offsetHeight)
+    const beside = Math.abs(height - mail.offsetHeight - rest.offsetHeight)
+    box.toggleAttribute('data-mail-below', below < beside)
+  })
+}
+
 /** What the host offers this view. */
 export interface Host {
   readonly app: App

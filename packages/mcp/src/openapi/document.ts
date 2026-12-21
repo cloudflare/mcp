@@ -1,46 +1,25 @@
 import { normalize, upgrade } from '@scalar/openapi-parser'
 import type { OperationObject as OperationObject31 } from '@scalar/openapi-types/3.1'
 import type { OperationObject as OperationObject32 } from '@scalar/openapi-types/3.2'
+import { HTTP_METHODS, isArray, isObject } from './json.js'
+import type { Endpoint, HttpMethod, JsonObject, JsonValue } from './json.js'
 
-/** Any valid JSON value. */
-export type JsonValue = null | boolean | number | string | ReadonlyArray<JsonValue> | JsonObject
-
-/** A JSON object with string keys. */
-export interface JsonObject {
-  [key: string]: JsonValue
-}
+export { HTTP_METHODS, isArray, isObject }
+export type { Endpoint, HttpMethod, JsonObject, JsonValue }
 
 /** Raw OpenAPI 3.1 or 3.2 operation object with `$ref` entries left unresolved. */
 export type OperationObject = OperationObject31 | OperationObject32
 
-export const HTTP_METHODS = [
-  'get',
-  'put',
-  'post',
-  'delete',
-  'options',
-  'head',
-  'patch',
-  'trace'
-] as const
+const SUPPORTED_OPENAPI_VERSION = /^3\.[12]\.\d+(?:[-+].*)?$/
 
-export type HttpMethod = (typeof HTTP_METHODS)[number]
-
-/** Identifies a single OpenAPI operation by HTTP method and path template. */
-export interface Endpoint {
-  readonly method: HttpMethod
-  readonly path: string
-}
-
-export function isObject(value: JsonValue | undefined): value is JsonObject
-export function isObject(value: unknown): value is JsonObject
-export function isObject(value: unknown): value is JsonObject {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-/** Narrows a JSON value to a readonly array of JSON values (`Array.isArray` otherwise widens to `any[]`). */
-export function isArray(value: JsonValue | undefined): value is ReadonlyArray<JsonValue> {
-  return Array.isArray(value)
+/** Returns `true` when `input` is already a parsed OpenAPI 3.1/3.2 object requiring no upgrade. */
+export function isUpgradedDocument(input: unknown): input is JsonObject {
+  return (
+    isObject(input) &&
+    input.swagger === undefined &&
+    typeof input.openapi === 'string' &&
+    SUPPORTED_OPENAPI_VERSION.test(input.openapi)
+  )
 }
 
 /**
@@ -59,6 +38,9 @@ export function isArray(value: JsonValue | undefined): value is ReadonlyArray<Js
  */
 // oxlint-disable-next-line quality/no-object-parameters -- A parsed document of any static type, read as JSON.
 export function loadDocument(input: string | object): JsonObject {
+  if (isUpgradedDocument(input)) {
+    return input
+  }
   // Parses a string as JSON or YAML, and returns an object as-is.
   const parsed: unknown = normalize(input)
   if (!isObject(parsed)) {
@@ -69,7 +51,7 @@ export function loadDocument(input: string | object): JsonObject {
   if (
     !isObject(specification) ||
     typeof specification.openapi !== 'string' ||
-    !/^3\.[12]\.\d+(?:[-+].*)?$/.test(specification.openapi)
+    !SUPPORTED_OPENAPI_VERSION.test(specification.openapi)
   ) {
     throw new Error('Not an OpenAPI document: no supported `openapi` or `swagger` version')
   }
