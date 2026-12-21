@@ -13,6 +13,7 @@ import type {
   GetPromptResult,
   Icon,
   Implementation,
+  McpServerOptions as SdkMcpServerOptions,
   Prompt as SdkPrompt,
   PromptArgument,
   ReadResourceResult,
@@ -22,6 +23,23 @@ import type {
   ServerOptions as SdkServerOptions,
   Tool as SdkTool
 } from '@modelcontextprotocol/server'
+import { withServerEvents } from './beta/events/context.js'
+import { buildEventsExtension, safeCancel } from './beta/events/extension.js'
+import type {
+  EventCallObserver,
+  EventRuntime,
+  EventSpec,
+  PrincipalResolver,
+  ServerEvents
+} from './beta/events/index.js'
+import { memoryEventRuntime } from './beta/events/memory/index.js'
+import {
+  bindRuntimeEvents,
+  buildEventRegistry,
+  createServerEvents,
+  defaultResolvePrincipal
+} from './beta/events/registry.js'
+import { ensureSseFlushHeader } from './beta/events/stream.js'
 import { handleContext, createContext } from './context.js'
 import type { HandleContext, Context } from './context.js'
 import type { Prompt } from './prompt.js'
@@ -48,6 +66,31 @@ export interface ServerOptions extends Source {
   readonly instructions?: string
   /** Further tools, resources and prompts, grouped in sources. */
   readonly sources?: ReadonlyArray<Source>
+  /**
+   * Event types served via the MCP Events Beta extension (`io.modelcontextprotocol/events`).
+   *
+   * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
+   */
+  readonly events?: ReadonlyArray<EventSpec>
+  /**
+   * State and delivery runtime for MCP Events. Defaults to `memoryEventRuntime()` when omitted.
+   *
+   * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
+   */
+  readonly eventRuntime?: EventRuntime
+  /**
+   * Resolves the canonical principal identifier for an MCP request (used for event identity and revocation).
+   * Defaults to `authOf(ctx)?.userId ?? authOf(ctx)?.clientId`.
+   *
+   * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
+   */
+  readonly resolvePrincipal?: PrincipalResolver
+  /**
+   * Optional observer invoked after every `events/*` RPC call with safe telemetry metadata.
+   *
+   * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
+   */
+  readonly onEventCall?: EventCallObserver
 }
 
 /** Options for one call to `server.fetch`. */
@@ -66,10 +109,20 @@ export interface ServeOptions {
  */
 export interface Server {
   /**
-   * Serves an MCP request. The response is one JSON response, sent once the
-   * request's calls finish, or the `Response` a handler threw.
+   * Returns JSON unless notifications start a stream. A thrown `Response`
+   * can replace the answer before streaming starts.
    */
   fetch(request: Request, options?: ServeOptions): Promise<Response>
+}
+
+/** A server created by createServer, including its event publisher. */
+export interface EventServer extends Server {
+  /**
+   * Publishes event occurrences and revokes principal access for events registered on this server.
+   *
+   * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
+   */
+  readonly events: ServerEvents
 }
 
 /**
@@ -345,7 +398,7 @@ function misplacedHints(schema: JsonSchema, args: unknown): Array<string> {
  *
  * @throws If two tools, prompts or resources share a name or URI, or a tool or prompt schema doesn't describe an object.
  */
-export function createServer(options: ServerOptions): Server {
+export function createServer(options: ServerOptions): EventServer {
   const tools = new Map<string, ToolEntry>()
   const prompts = new Map<string, PromptEntry>()
   const resources = new Map<string, Resource>()
@@ -381,6 +434,15 @@ export function createServer(options: ServerOptions): Server {
     }
   }
 
+  const eventRuntime = options.eventRuntime ?? memoryEventRuntime()
+  const eventRegistry = buildEventRegistry(options.events ?? [], {
+    supportsPush: typeof eventRuntime.openStream === 'function',
+    supportsWebhook:
+      typeof eventRuntime.subscribe === 'function' && typeof eventRuntime.unsubscribe === 'function'
+  })
+  bindRuntimeEvents(eventRuntime, eventRegistry, options.name)
+  const resolvePrincipal = options.resolvePrincipal ?? defaultResolvePrincipal
+  const serverEvents = createServerEvents(eventRegistry, eventRuntime)
   const capabilities: ServerCapabilities = {}
   if (tools.size > 0) {
     capabilities.tools = { listChanged: false }
@@ -486,21 +548,27 @@ export function createServer(options: ServerOptions): Server {
    * SDK's signal, which aborts when the client cancels the call or the
    * request is aborted. The first `Response` a call throws is kept in `state`.
    */
-  function createSdkServer(values: Context, state: RequestState): McpServer {
+  function createSdkServer(
+    values: Context,
+    state: RequestState,
+    era: 'legacy' | 'modern'
+  ): McpServer {
+    const effectiveValues =
+      eventRegistry.entries.size > 0 ? withServerEvents(values, serverEvents) : values
     /** Runs a call with its context. */
     const run = async <T>(
       signal: AbortSignal,
       call: (context: HandleContext) => Promise<T>
     ): Promise<T> => {
       try {
-        return await call(handleContext(signal, values))
+        return await call(handleContext(signal, effectiveValues))
       } catch (error) {
         // oxlint-disable-next-line @nkzw/no-instanceof -- A thrown Response answers the HTTP request, and only its class identifies it.
         if (!(error instanceof Response)) {
           throw error
         }
         if (state.answer) {
-          await error.body?.cancel()
+          await safeCancel(error)
         } else {
           state.answer = error
         }
@@ -511,7 +579,23 @@ export function createServer(options: ServerOptions): Server {
         )
       }
     }
-    const server = new McpServer(identity, serverOptions)
+    const mcpServerOptions: SdkMcpServerOptions = {
+      ...serverOptions,
+      capabilities: { ...capabilities }
+    }
+    if (era === 'modern' && eventRegistry.entries.size > 0) {
+      mcpServerOptions.extensions = [
+        buildEventsExtension(
+          eventRegistry,
+          eventRuntime,
+          resolvePrincipal,
+          run,
+          options.name,
+          options.onEventCall
+        )
+      ]
+    }
+    const server = new McpServer(identity, mcpServerOptions)
     const sdk = server.server
     if (tools.size > 0) {
       sdk.setRequestHandler('tools/list', () => ({ tools: toolList }))
@@ -542,19 +626,19 @@ export function createServer(options: ServerOptions): Server {
   }
 
   return {
+    events: serverEvents,
     async fetch(request, { context = createContext() } = {}) {
       const state: RequestState = {}
-      const factory = () => createSdkServer(context, state)
-      // Always one JSON response, so a thrown `Response` can still replace it.
-      // A handler for each request, so its calls get the request's values.
       const response =
         request.method === 'POST' && (await isLegacyRequest(request))
-          ? await serveLegacyAsJson(request, factory())
-          : await createMcpHandler(factory, { responseMode: 'json' }).fetch(request)
+          ? await serveLegacyAsJson(request, createSdkServer(context, state, 'legacy'))
+          : await createMcpHandler(({ era }) => createSdkServer(context, state, era), {
+              responseMode: 'auto'
+            }).fetch(request)
       if (!state.answer) {
-        return response
+        return ensureSseFlushHeader(response)
       }
-      await response.body?.cancel()
+      await safeCancel(response)
       return state.answer
     }
   }

@@ -322,6 +322,7 @@ export function createResourceAuth<Env = unknown, Props = unknown>(
         scopes: verified.scope,
         ...(verified.clientId !== undefined && { clientId: verified.clientId }),
         ...(verified.userId !== undefined && { userId: verified.userId }),
+        ...(verified.expiresAt !== undefined && { expiresAt: verified.expiresAt }),
         ...(props !== undefined && { props })
       }
       return {

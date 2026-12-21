@@ -2,23 +2,15 @@ import { insufficientScope } from '@cloudflare/workers-oauth-provider'
 import type { OAuthResourceAuth } from '@cloudflare/workers-oauth-provider'
 import { ToolError, createContext, createContextKey } from '../index.js'
 import type { Context, HandleContext } from '../index.js'
+import { kAuth } from './auth.js'
+import type { AuthContext } from './auth.js'
+export { authOf } from './auth.js'
+export type { AuthContext } from './auth.js'
 import { unionScopes } from './client.js'
 import type { OAuth2Token } from './client.js'
 
 /** Metadata key read by clients that handle scope step-up in tool results (Codex, ChatGPT). */
 export const WWW_AUTHENTICATE_META_KEY = 'mcp/www_authenticate'
-
-/** Verified OAuth grant details attached to a request context. */
-export interface AuthContext<Props = unknown> {
-  /** Scopes granted to the access token. */
-  readonly scopes: ReadonlyArray<string>
-  /** OAuth client ID the token was issued to, when known. */
-  readonly clientId?: string
-  /** User ID who approved the grant, when known. */
-  readonly userId?: string
-  /** Custom grant data returned by `resolveGrant` or a token validator. */
-  readonly props?: Props
-}
 
 /** Challenge returned by {@link stepUpChallenge}. */
 export interface StepUpChallengeResult {
@@ -43,7 +35,6 @@ type ChallengeBuilder = (
   message: string
 ) => StepUpChallengeResult | undefined
 
-const kAuth = createContextKey<AuthContext | undefined>(undefined, { description: 'oauth auth' })
 const kUpstreamToken = createContextKey<OAuth2Token | undefined>(undefined, {
   description: 'oauth upstream token'
 })
@@ -256,6 +247,7 @@ export function oauthContext<Props = unknown>(
     scopes: verified.scope,
     ...(verified.clientId !== undefined && { clientId: verified.clientId }),
     ...(verified.userId !== undefined && { userId: verified.userId }),
+    ...(verified.expiresAt !== undefined && { expiresAt: verified.expiresAt }),
     ...(props !== undefined && { props })
   }
   const supported = options.scopes ? new Set(options.scopes) : undefined
@@ -317,12 +309,6 @@ export function accessToken(context: HandleContext): string {
 /** Returns the full upstream {@link OAuth2Token} for the current call, or `undefined`. */
 export function tokenOf(context: HandleContext): OAuth2Token | undefined {
   return context.get(kUpstreamToken)
-}
-
-/** Returns the verified OAuth grant for the current call, or `undefined` if unauthenticated. */
-export function authOf<Props = unknown>(context: HandleContext): AuthContext<Props> | undefined {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Callers specify the Props type stored by their grant resolver or validator.
-  return context.get(kAuth) as AuthContext<Props> | undefined
 }
 
 function stepUpMessage(scopes: readonly [string, ...Array<string>], description?: string): string {

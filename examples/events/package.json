@@ -1,0 +1,9 @@
+{
+  "name": "example-events",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run && vitest run --config vitest.workerd.config.ts"
+  }
+}

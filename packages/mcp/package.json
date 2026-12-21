@@ -27,11 +27,24 @@
     },
     "./vite/client": {
       "types": "./client.d.ts"
+    },
+    "./beta/events": {
+      "types": "./dist/beta/events/index.d.ts",
+      "default": "./dist/beta/events/index.js"
+    },
+    "./beta/events/memory": {
+      "types": "./dist/beta/events/memory/index.d.ts",
+      "default": "./dist/beta/events/memory/index.js"
+    },
+    "./beta/events/workers": {
+      "types": "./dist/beta/events/workers/index.d.ts",
+      "default": "./dist/beta/events/workers/index.js"
     }
   },
   "files": [
     "dist",
-    "client.d.ts"
+    "client.d.ts",
+    "docs/events.md"
   ],
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
@@ -54,12 +67,12 @@
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "^1.4.0",
-    "@modelcontextprotocol/server": "^2.4.0",
+    "@modelcontextprotocol/server": "2.5.0",
     "@scalar/openapi-parser": "^0.29.35",
     "@scalar/openapi-types": "^0.9.10"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "^2.4.0",
+    "@modelcontextprotocol/client": "2.5.0",
     "@types/node": "^25.0.6",
     "oxfmt": "^0.74.0",
     "oxlint": "1.94.0",

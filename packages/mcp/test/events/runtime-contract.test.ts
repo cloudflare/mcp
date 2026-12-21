@@ -1,0 +1,438 @@
+// These protocol fixtures read heterogeneous JSON-RPC envelopes and deliberately
+// submit invalid values. Assertions check the wire shape for each scenario.
+/* oxlint-disable typescript/no-unsafe-call, typescript/no-unsafe-return, typescript/no-unsafe-type-assertion */
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import { createServer } from '../../src/index.js'
+import { defineEvent } from '../../src/beta/events/index.js'
+import type { EventSpec } from '../../src/beta/events/index.js'
+import { memoryEventRuntime } from '../../src/beta/events/memory/index.js'
+import {
+  createEchoWebhookHandler,
+  createWorkersFixture,
+  kUser,
+  makeSecret,
+  modernRequest,
+  openSseReader,
+  rpc,
+  stubClock,
+  subscribeWebhook,
+  unsubscribeWebhook,
+  userContext,
+  verifySig
+} from './helpers.js'
+import type { RecordedWebhook } from './helpers.js'
+
+type RuntimeKind = 'memoryEventRuntime' | 'workersEventRuntime'
+
+interface ContractHarness {
+  readonly server: ReturnType<typeof createServer>
+  readonly deliveries: Array<RecordedWebhook>
+  advance(deltaMs: number): void
+  flushWebhooks(): Promise<void>
+  triggerExpiry(deltaMs: number): Promise<void>
+}
+
+function createContractHarness(
+  kind: RuntimeKind,
+  opts: {
+    readonly name: string
+    readonly events: ReadonlyArray<EventSpec>
+    readonly maxJournalSize?: number
+    readonly retentionMs?: number
+    readonly onDelivery?: (req: RecordedWebhook) => Response | Promise<Response>
+  }
+): ContractHarness {
+  if (kind === 'memoryEventRuntime') {
+    const clock = stubClock()
+    const echo = createEchoWebhookHandler(opts.onDelivery)
+    const runtime = memoryEventRuntime({
+      now: clock.now,
+      ...(opts.maxJournalSize !== undefined && { maxJournalSize: opts.maxJournalSize }),
+      ...(opts.retentionMs !== undefined && { retentionMs: opts.retentionMs }),
+      onWebhook: echo.handler
+    })
+    const server = createServer({
+      name: opts.name,
+      version: '1.0.0',
+      events: opts.events,
+      eventRuntime: runtime,
+      resolvePrincipal: (ctx) => ctx.get(kUser)
+    })
+    return {
+      server,
+      deliveries: echo.deliveries,
+      advance: (deltaMs) => clock.advance(deltaMs),
+      flushWebhooks: async () => {
+        await runtime.flush()
+      },
+      triggerExpiry: async (deltaMs) => {
+        clock.advance(deltaMs)
+        await runtime.flush()
+      }
+    }
+  }
+
+  const fixture = createWorkersFixture({
+    name: opts.name,
+    events: opts.events,
+    ...(opts.onDelivery !== undefined && { onDelivery: opts.onDelivery }),
+    runtimeOptions: {
+      ...(opts.maxJournalSize !== undefined && { maxJournalSize: opts.maxJournalSize }),
+      ...(opts.retentionMs !== undefined && { retentionMs: opts.retentionMs })
+    }
+  })
+  return {
+    server: fixture.server,
+    deliveries: fixture.webhook!.deliveries,
+    advance: (deltaMs) => fixture.clock.advance(deltaMs),
+    flushWebhooks: async () => {
+      await fixture.queue.drainDue(fixture.runtime)
+    },
+    triggerExpiry: async (deltaMs) => {
+      fixture.clock.advance(deltaMs)
+      await fixture.baseHub.triggerDueAlarms(fixture.clock.now())
+    }
+  }
+}
+
+describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
+  'EventRuntime parity contract (%s)',
+  (kind) => {
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('supports poll cursor pagination, argument filtering, and eventId deduplication', async () => {
+      const OrderEvent = defineEvent({
+        name: 'contract.order',
+        inputSchema: z.object({ tenant: z.string() }),
+        payloadSchema: z.object({ tenant: z.string(), seq: z.number() }),
+        matches: ({ args, event }) => args.tenant === event.data.tenant,
+        delivery: { poll: true }
+      })
+
+      const harness = createContractHarness(kind, {
+        name: `contract-poll-${kind}`,
+        events: [OrderEvent]
+      })
+      const init = await rpc(harness.server, 'events/poll', {
+        name: 'contract.order',
+        arguments: { tenant: 't1' },
+        cursor: null
+      })
+      expect(init.result.events).toEqual([])
+
+      await harness.server.events.publish(OrderEvent, {
+        eventId: 'e1',
+        data: { tenant: 't1', seq: 1 }
+      })
+      await harness.server.events.publish(OrderEvent, {
+        eventId: 'e1',
+        data: { tenant: 't1', seq: 1 }
+      }) // duplicate
+      await harness.server.events.publish(OrderEvent, {
+        eventId: 'e2',
+        data: { tenant: 't2', seq: 2 }
+      }) // unmatched
+      await harness.server.events.publish(OrderEvent, {
+        eventId: 'e3',
+        data: { tenant: 't1', seq: 3 }
+      })
+
+      const page1 = await rpc(harness.server, 'events/poll', {
+        name: 'contract.order',
+        arguments: { tenant: 't1' },
+        cursor: init.result.cursor,
+        maxEvents: 1
+      })
+      expect(page1.result.events.map((e: any) => e.eventId)).toEqual(['e1'])
+      expect(page1.result.hasMore).toBe(true)
+
+      const page2 = await rpc(harness.server, 'events/poll', {
+        name: 'contract.order',
+        arguments: { tenant: 't1' },
+        cursor: page1.result.cursor,
+        maxEvents: 10
+      })
+      expect(page2.result.events.map((e: any) => e.eventId)).toEqual(['e3'])
+      expect(page2.result.hasMore).toBe(false)
+    })
+
+    it('supports live SSE push replay and filtered fan-out', async () => {
+      const StreamEvent = defineEvent({
+        name: 'contract.stream',
+        inputSchema: z.object({ room: z.string() }),
+        payloadSchema: z.object({ room: z.string(), text: z.string() }),
+        matches: ({ args, event }) => args.room === event.data.room,
+        delivery: { poll: true, push: true }
+      })
+
+      const harness = createContractHarness(kind, {
+        name: `contract-stream-${kind}`,
+        events: [StreamEvent]
+      })
+      const startCursor = (
+        await rpc(harness.server, 'events/poll', {
+          name: 'contract.stream',
+          arguments: { room: 'alpha' },
+          cursor: null
+        })
+      ).result.cursor as string
+
+      await harness.server.events.publish(StreamEvent, {
+        eventId: 'r1',
+        data: { room: 'alpha', text: 'replay-a' }
+      })
+      await harness.server.events.publish(StreamEvent, {
+        eventId: 'r2',
+        data: { room: 'beta', text: 'replay-b' }
+      })
+
+      const ac = new AbortController()
+      const sse = openSseReader(
+        await harness.server.fetch(
+          modernRequest(
+            'events/stream',
+            { name: 'contract.stream', arguments: { room: 'alpha' }, cursor: startCursor },
+            { id: 'c-stream', signal: ac.signal }
+          ),
+          userContext('alice')
+        )
+      )
+      try {
+        expect((await sse.next()).method).toBe('notifications/events/active')
+        expect((await sse.next()).params.eventId).toBe('r1')
+
+        await harness.server.events.publish(StreamEvent, {
+          eventId: 'l-skip',
+          data: { room: 'beta', text: 'other' }
+        })
+        await harness.server.events.publish(StreamEvent, {
+          eventId: 'l-hit',
+          data: { room: 'alpha', text: 'live-a' }
+        })
+
+        const live = await sse.next()
+        expect(live.params.eventId).toBe('l-hit')
+        expect(live.params.data).toEqual({ room: 'alpha', text: 'live-a' })
+      } finally {
+        await sse.cancel()
+        ac.abort()
+      }
+    })
+
+    it('delivers signed webhooks, supports refresh & unsubscribe, and invokes onUnsubscribe across unsubscribe, revoke, and expiry', async () => {
+      const unsubEvents: Array<{
+        readonly subscriptionId: string
+        readonly event: string
+        readonly args: { readonly topic: string }
+        readonly reason: string
+        readonly hasCtx: boolean
+      }> = []
+
+      const HookEvent = defineEvent({
+        name: 'contract.hook',
+        inputSchema: z.object({ topic: z.string() }),
+        payloadSchema: z.object({ topic: z.string(), msg: z.string() }),
+        matches: ({ args, event }) => args.topic === event.data.topic,
+        delivery: {
+          webhook: {
+            maxTtlMs: 60_000,
+            defaultTtlMs: 5000,
+            onUnsubscribe: (input, ctx) => {
+              unsubEvents.push({ ...input, hasCtx: ctx !== undefined })
+            }
+          }
+        }
+      })
+
+      const harness = createContractHarness(kind, {
+        name: `contract-hook-${kind}`,
+        events: [HookEvent]
+      })
+      const sec1 = makeSecret(11)
+      const sec2 = makeSecret(12)
+      const sec3 = makeSecret(13)
+
+      const sub1 = await subscribeWebhook(
+        harness.server,
+        'contract.hook',
+        'https://c.example.com/1',
+        sec1.header,
+        {
+          arguments: { topic: 'billing' },
+          user: 'alice'
+        }
+      )
+      const sub2 = await subscribeWebhook(
+        harness.server,
+        'contract.hook',
+        'https://c.example.com/2',
+        sec2.header,
+        {
+          arguments: { topic: 'alerts' },
+          user: 'bob'
+        }
+      )
+      const sub3 = await subscribeWebhook(
+        harness.server,
+        'contract.hook',
+        'https://c.example.com/3',
+        sec3.header,
+        {
+          arguments: { topic: 'ops' },
+          user: 'carol'
+        }
+      )
+
+      await harness.server.events.publish(HookEvent, {
+        eventId: 'h1',
+        data: { topic: 'billing', msg: 'invoice-paid' }
+      })
+      await harness.flushWebhooks()
+
+      expect(harness.deliveries).toHaveLength(1)
+      expect(harness.deliveries[0]!.json.eventId).toBe('h1')
+      expect(await verifySig(harness.deliveries[0]!, sec1.bytes)).toBe(true)
+
+      // 1. Interactive unsubscribe -> hasCtx: true
+      const unsubRes = await unsubscribeWebhook(
+        harness.server,
+        'contract.hook',
+        'https://c.example.com/1',
+        {
+          arguments: { topic: 'billing' },
+          user: 'alice'
+        }
+      )
+      expect(unsubRes.result).toMatchObject({ resultType: 'complete' })
+
+      // 2. Revoke -> reason: 'revoked', hasCtx: false
+      await harness.server.events.revoke({ principal: 'bob', event: HookEvent })
+
+      // 3. Expiry -> reason: 'expired', hasCtx: false
+      await harness.triggerExpiry(10_000)
+
+      expect(unsubEvents).toEqual([
+        {
+          subscriptionId: sub1.result.id,
+          event: 'contract.hook',
+          args: { topic: 'billing' },
+          reason: 'unsubscribe',
+          hasCtx: true
+        },
+        {
+          subscriptionId: sub2.result.id,
+          event: 'contract.hook',
+          args: { topic: 'alerts' },
+          reason: 'revoked',
+          hasCtx: false
+        },
+        {
+          subscriptionId: sub3.result.id,
+          event: 'contract.hook',
+          args: { topic: 'ops' },
+          reason: 'expired',
+          hasCtx: false
+        }
+      ])
+    })
+
+    it('preserves unsettled webhook deliveries across journal eviction until settled, and emits a gap envelope after the 1-hour orphan TTL', async () => {
+      const EvictEvent = defineEvent({
+        name: 'contract.evict',
+        payloadSchema: z.object({ n: z.number() }),
+        delivery: { poll: true, webhook: true }
+      })
+
+      const harness = createContractHarness(kind, {
+        name: `contract-evict-${kind}`,
+        events: [EvictEvent],
+        maxJournalSize: 2
+      })
+
+      const sec = makeSecret(21)
+      await subscribeWebhook(
+        harness.server,
+        'contract.evict',
+        'https://evict.example.com/hook',
+        sec.header,
+        {
+          ttlMs: 4 * 60 * 60 * 1000,
+          user: 'alice'
+        }
+      )
+
+      // 1. Publish 3 events with maxJournalSize=2 before delivering -> evicts #1 from active journal,
+      //    but unsettled delivery for #1 MUST still be preserved and delivered cleanly (no gap!)
+      await harness.server.events.publish(EvictEvent, { eventId: 'ev-1', data: { n: 1 } })
+      await harness.server.events.publish(EvictEvent, { eventId: 'ev-2', data: { n: 2 } })
+      await harness.server.events.publish(EvictEvent, { eventId: 'ev-3', data: { n: 3 } })
+
+      await harness.flushWebhooks()
+      expect(harness.deliveries.filter((d) => d.json.type === 'gap')).toHaveLength(0)
+      expect(
+        harness.deliveries
+          .map((d) => d.json.eventId)
+          .sort((a: string, b: string) => a.localeCompare(b))
+      ).toEqual(['ev-1', 'ev-2', 'ev-3'])
+
+      // 2. Now publish an event, advance past the 1-hour orphan safety TTL without delivering it,
+      //    and evict it with 2 newer publishes -> runtime drops the orphaned row and delivers a gap envelope.
+      harness.deliveries.length = 0
+      await harness.server.events.publish(EvictEvent, { eventId: 'ev-orphan', data: { n: 10 } })
+      harness.advance(60 * 60 * 1000 + 1000)
+      await harness.server.events.publish(EvictEvent, { eventId: 'ev-11', data: { n: 11 } })
+      await harness.server.events.publish(EvictEvent, { eventId: 'ev-12', data: { n: 12 } })
+
+      await harness.flushWebhooks()
+      expect(harness.deliveries.some((d) => d.json.type === 'gap')).toBe(true)
+    })
+
+    it('replays { subscriptionId }-scoped occurrences published during onSubscribe on cursor: null while skipping unscoped ones', async () => {
+      const ScopedEvent = defineEvent({
+        name: 'contract.scoped',
+        payloadSchema: z.object({ kind: z.string() }),
+        delivery: {
+          webhook: {
+            onSubscribe: async ({ subscriptionId }) => {
+              await harnessRef.server.events.publish(ScopedEvent, {
+                eventId: 'unscoped-during-activate',
+                data: { kind: 'unscoped' }
+              })
+              await harnessRef.server.events.publish(
+                ScopedEvent,
+                { eventId: 'scoped-during-activate', data: { kind: 'scoped' } },
+                { subscriptionId }
+              )
+            }
+          }
+        }
+      })
+
+      const harnessRef = createContractHarness(kind, {
+        name: `contract-scoped-${kind}`,
+        events: [ScopedEvent]
+      })
+
+      const sec = makeSecret(31)
+      const sub = await subscribeWebhook(
+        harnessRef.server,
+        'contract.scoped',
+        'https://scoped.example.com/hook',
+        sec.header,
+        {
+          cursor: null,
+          user: 'alice'
+        }
+      )
+      expect(sub.result.id).toMatch(/^sub_/)
+
+      await harnessRef.flushWebhooks()
+      expect(
+        harnessRef.deliveries.map((d) => ({ eventId: d.json.eventId, data: d.json.data }))
+      ).toEqual([{ eventId: 'scoped-during-activate', data: { kind: 'scoped' } }])
+    })
+  }
+)

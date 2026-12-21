@@ -1,4 +1,10 @@
-export { createServer, type ServerOptions, type ServeOptions, type Server } from './server.js'
+export {
+  createServer,
+  type ServerOptions,
+  type ServeOptions,
+  type Server,
+  type EventServer
+} from './server.js'
 export { ToolError, tool, type Tool, type ToolErrorOptions } from './tool.js'
 export { resource, resourceTemplate, type Resource, type ResourceTemplate } from './resource.js'
 export { prompt, type Prompt } from './prompt.js'
