@@ -1722,7 +1722,7 @@ describe('MCP Events Beta — onCall / onEventCall telemetry observer', () => {
     const hook = createEchoWebhookHandler()
     const runtime = memoryEventRuntime({
       now: () => clock,
-      onWebhook: async (req) => {
+      fetch: async (req) => {
         if (verifyStatus !== 200) {
           return new Response('bad challenge', { status: verifyStatus })
         }

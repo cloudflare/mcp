@@ -69,7 +69,7 @@ describe('MCP Events Beta — @modelcontextprotocol/client StreamableHTTPClientT
     })
 
     const echo = createEchoWebhookHandler()
-    const runtime = memoryEventRuntime({ onWebhook: echo.handler })
+    const runtime = memoryEventRuntime({ fetch: echo.handler })
     const server = createServer({
       name: 'sdk-smoke-server',
       version: '1.0.0',

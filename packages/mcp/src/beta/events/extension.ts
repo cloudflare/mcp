@@ -459,12 +459,14 @@ async function handleUnsubscribe(
   }
 
   if (entry.webhookConfig?.onUnsubscribe) {
-    await Promise.resolve(
-      entry.webhookConfig.onUnsubscribe(
+    try {
+      await entry.webhookConfig.onUnsubscribe(
         { subscriptionId, event: params.name, args, reason: 'unsubscribe' },
         callCtx
       )
-    ).catch(() => {})
+    } catch {
+      // Cleanup cannot undo a successful unsubscribe.
+    }
   }
 
   return { resultType: 'complete' as const }
@@ -610,7 +612,11 @@ export interface EventsExtensionRequestOptions {
 export interface CreateEventsExtensionOptions extends EventsExtensionRequestOptions {
   /** Event types served via the MCP Events Beta extension (`io.modelcontextprotocol/events`). */
   readonly events: ReadonlyArray<EventSpec>
-  /** State and delivery runtime for MCP Events. Defaults to `memoryEventRuntime()` when omitted. */
+  /**
+   * Defaults to `memoryEventRuntime()`. Webhook verification uses `globalThis.fetch`
+   * with client-supplied URLs. For trusted tests, keep an explicit runtime and call
+   * `flush()` for due deliveries and retries; inject `fetch` to mock or restrict requests.
+   */
   readonly eventRuntime?: EventRuntime
   /**
    * Resolves the canonical principal identifier for an MCP request (used for event identity and revocation).

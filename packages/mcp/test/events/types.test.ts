@@ -975,10 +975,10 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
       })
     expectTypeOf(rejectUndefinedMaxTtl).toBeFunction()
 
-    const rejectUndefinedOnWebhook = () =>
-      // @ts-expect-error exactOptionalPropertyTypes rejects undefined for optional onWebhook
-      memoryEventRuntime({ onWebhook: undefined })
-    expectTypeOf(rejectUndefinedOnWebhook).toBeFunction()
+    const rejectUndefinedFetch = () =>
+      // @ts-expect-error exactOptionalPropertyTypes rejects undefined for optional fetch
+      memoryEventRuntime({ fetch: undefined })
+    expectTypeOf(rejectUndefinedFetch).toBeFunction()
   })
 
   it('supports hybrid events ({ poll: fn, webhook } and { poll: fn, push: true, webhook }) with full inference, matches enforcement, and publish()', () => {

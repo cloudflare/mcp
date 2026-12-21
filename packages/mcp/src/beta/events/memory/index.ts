@@ -74,8 +74,14 @@ export interface MemoryEventRuntimeOptions {
   readonly serverName?: string
   /** Controllable clock returning epoch milliseconds. Defaults to `Date.now`. */
   readonly now?: () => number
-  /** Convenience webhook delivery handler for deterministic tests and local development. */
-  readonly onWebhook?: (request: Request) => Response | Promise<Response>
+  /**
+   * Sends webhook verification and delivery requests. Defaults to `globalThis.fetch`.
+   * Inject a mock receiver, simulate failures, or enforce an outbound policy.
+   * Clients choose the destination. Use the default only for trusted tests;
+   * otherwise restrict destinations at connection time and refuse redirects.
+   * Verification runs on subscribe. Call `runtime.flush()` to send due deliveries and retries.
+   */
+  readonly fetch?: (request: Request) => Response | Promise<Response>
 }
 
 /**
@@ -99,9 +105,8 @@ export interface MemoryEventRuntime extends EventRuntime {
     readonly event: string
   }): Promise<boolean>
   /**
-   * Deterministically drains all due pending webhook deliveries (respecting
-   * `now()` for retry backoff, retention pruning, and TTL expiry without real
-   * timer waits).
+   * Drains webhook deliveries, retries and control notices due at `now()`.
+   * No background timer runs. Call again when a retry becomes due.
    */
   flush(): Promise<void>
 }
@@ -226,7 +231,9 @@ const defaultFetchEgress: WebhookEgress = {
 
 /**
  * Creates an in-memory {@link EventRuntime}. Used automatically by
- * `createServer` when `eventRuntime` is omitted.
+ * `createServer` when `eventRuntime` is omitted. For webhook tests, pass an
+ * explicit runtime and keep it to call `flush()`. Client-supplied callback URLs
+ * use `globalThis.fetch` unless you inject a `fetch` handler.
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */
@@ -245,11 +252,9 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
     throw new RangeError('retentionMs must be a non-negative finite number')
   }
 
-  const { onWebhook } = options
+  const { fetch: send } = options
   const egress: WebhookEgress =
-    onWebhook !== undefined
-      ? { fetch: (request) => Promise.resolve(onWebhook(request)) }
-      : defaultFetchEgress
+    send !== undefined ? { fetch: (request) => Promise.resolve(send(request)) } : defaultFetchEgress
 
   const secretCipher: SecretCipher = createAesGcmSecretCipher()
 
@@ -265,6 +270,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
   const pendingControlDeliveries: Array<PendingControlDelivery> = []
   const verificationCache = new Map<string, number>()
   const verificationAttemptsByHost = new Map<string, Array<number>>()
+  let nextVerificationSweep = 0
   let flushPromise: Promise<void> | undefined
   let flushPending = false
 
@@ -430,12 +436,25 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
       return
     }
     sub.unsubscribed = true
-    if (sub.onUnsubscribe) {
-      await Promise.resolve(sub.onUnsubscribe({ subscriptionId: sub.id, reason })).catch(() => {})
-    }
+    // Both expiry and revocation already isolate failures via Promise.allSettled.
+    await sub.onUnsubscribe?.({ subscriptionId: sub.id, reason })
   }
 
   async function expireSubscriptions(currentMs: number, eventFilter?: string): Promise<void> {
+    if (currentMs >= nextVerificationSweep) {
+      const { windowMs } = DEFAULT_VERIFICATION_THROTTLE
+      nextVerificationSweep = currentMs + windowMs
+      for (const [key, expiry] of verificationCache) {
+        if (expiry <= currentMs) {
+          verificationCache.delete(key)
+        }
+      }
+      for (const [host, attempts] of verificationAttemptsByHost) {
+        if (attempts.every((at) => at <= currentMs - windowMs)) {
+          verificationAttemptsByHost.delete(host)
+        }
+      }
+    }
     const expired: Array<ActiveWebhookSubscription> = []
     const candidates: Iterable<ActiveWebhookSubscription> =
       eventFilter !== undefined
@@ -1377,9 +1396,14 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
           !existingBeforeEncrypt?.unsubscribed &&
           input.onUnsubscribe
         ) {
-          await Promise.resolve(
-            input.onUnsubscribe({ subscriptionId: input.subscriptionId, reason: 'unsubscribe' })
-          ).catch(() => {})
+          try {
+            await input.onUnsubscribe({
+              subscriptionId: input.subscriptionId,
+              reason: 'unsubscribe'
+            })
+          } catch {
+            // Preserve the original activation failure.
+          }
         }
         throw error
       }

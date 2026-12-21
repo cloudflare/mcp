@@ -337,7 +337,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
 
     const runtime = memoryEventRuntime({
       now: () => clock,
-      onWebhook: hook.handler
+      fetch: hook.handler
     })
     const server = createServer({
       name: 'verify-test',
@@ -495,7 +495,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
 
     const runtime = memoryEventRuntime({
       now: () => clock,
-      onWebhook: hook.handler,
+      fetch: hook.handler,
       maxPayloadBytes: 512
     })
     const server = createServer({
@@ -582,7 +582,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       ).toBe(true)
     }
 
-    // Verify both verifications and deliveries were sent through onWebhook
+    // Verify both verifications and deliveries were sent through fetch
     expect(hook.verifications).toHaveLength(2)
     expect(hook.deliveries).toHaveLength(2)
 
@@ -704,7 +704,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
 
   it('rejects invalid secrets, non-HTTPS/credentialed URLs (-32602), unauthenticated calls (-32024), and cross-principal unsubscribe (-32023)', async () => {
     const hook = createEchoWebhookHandler()
-    const runtime = memoryEventRuntime({ onWebhook: hook.handler })
+    const runtime = memoryEventRuntime({ fetch: hook.handler })
     const server = createServer({
       name: 'validation-test',
       version: '1.0.0',
@@ -865,7 +865,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       }
     })
 
-    const runtime = memoryEventRuntime({ onWebhook: hook.handler })
+    const runtime = memoryEventRuntime({ fetch: hook.handler })
     const server = createServer({
       name: 'order-test',
       version: '1.0.0',
@@ -993,7 +993,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     })
 
     const hook = createEchoWebhookHandler()
-    const runtime = memoryEventRuntime({ now: () => clock, onWebhook: hook.handler })
+    const runtime = memoryEventRuntime({ now: () => clock, fetch: hook.handler })
     const server = createServer({
       name: 'ttl-test',
       version: '1.0.0',
@@ -1125,7 +1125,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     })
 
     const hook = createEchoWebhookHandler()
-    const runtime = memoryEventRuntime({ now: () => clock, onWebhook: hook.handler })
+    const runtime = memoryEventRuntime({ now: () => clock, fetch: hook.handler })
     const server = createServer({
       name: 'webhook-expiry-test',
       version: '1.0.0',
@@ -1252,7 +1252,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     })
 
     const hook = createEchoWebhookHandler()
-    const runtime = memoryEventRuntime({ now: () => clock, onWebhook: hook.handler })
+    const runtime = memoryEventRuntime({ now: () => clock, fetch: hook.handler })
     const server = createServer({
       name: 'refresh-test',
       version: '1.0.0',
@@ -1358,7 +1358,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
 
     const runtime = memoryEventRuntime({
       now: () => clock,
-      onWebhook: hook.handler,
+      fetch: hook.handler,
       maxRetryAttempts: 4
     })
     const server = createServer({
@@ -1467,7 +1467,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
 
   it('isolates scoped publish({ subscriptionId }) strictly to that webhook subscription (never leaking to poll, stream, or other webhooks)', async () => {
     const hook = createEchoWebhookHandler()
-    const runtime = memoryEventRuntime({ onWebhook: hook.handler })
+    const runtime = memoryEventRuntime({ fetch: hook.handler })
     const server = createServer({
       name: 'scoped-test',
       version: '1.0.0',
@@ -1565,7 +1565,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     const runtime = memoryEventRuntime({
       now: () => clock,
       maxJournalSize: 2,
-      onWebhook: hook.handler
+      fetch: hook.handler
     })
     const server = createServer({
       name: 'gap-revoke-test',
@@ -1678,7 +1678,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     })
 
     const hook = createEchoWebhookHandler()
-    const runtime = memoryEventRuntime({ onWebhook: hook.handler })
+    const runtime = memoryEventRuntime({ fetch: hook.handler })
     const server = createServer({
       name: 'webhook-headers',
       version: '1.0.0',
@@ -1777,7 +1777,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
   it('replays missed matching occurrences from cursor (respecting maxAgeMs and reporting truncated: true on stale cursors)', async () => {
     let clock = 1_700_000_000_000
     const hook = createEchoWebhookHandler()
-    const runtime = memoryEventRuntime({ now: () => clock, onWebhook: hook.handler })
+    const runtime = memoryEventRuntime({ now: () => clock, fetch: hook.handler })
     const server = createServer({
       name: 'replay-webhook',
       version: '1.0.0',
@@ -1831,7 +1831,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
 
   it('blocks localhost and non-globally-routable IPv4/IPv6 literals by default with -32602 and zero verification POSTs', async () => {
     const hook = createEchoWebhookHandler()
-    const runtime = memoryEventRuntime({ onWebhook: hook.handler })
+    const runtime = memoryEventRuntime({ fetch: hook.handler })
     const server = createServer({
       name: 'ssrf-url-test',
       version: '1.0.0',
@@ -1925,7 +1925,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     let simulateRedirectedVerification = true
     let deliveryAttempts = 0
 
-    const onWebhook = async (request: Request): Promise<Response> => {
+    const mockFetch = async (request: Request): Promise<Response> => {
       const json = JSON.parse(await request.text())
       if (json.type === 'verification') {
         const res = Response.json({ challenge: json.challenge }, { status: 200 })
@@ -1943,7 +1943,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       return res
     }
 
-    const runtime = memoryEventRuntime({ now: () => clock, onWebhook, maxRetryAttempts: 3 })
+    const runtime = memoryEventRuntime({ now: () => clock, fetch: mockFetch, maxRetryAttempts: 3 })
     const server = createServer({
       name: 'redirected-test',
       version: '1.0.0',
@@ -1995,7 +1995,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       startedPull = resolve
     })
     const runtime = memoryEventRuntime({
-      onWebhook: async () => {
+      fetch: async () => {
         const stalledBody = new ReadableStream<Uint8Array>({
           pull() {
             startedPull()
@@ -2035,7 +2035,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     )
     const runtime = memoryEventRuntime({
       now: () => clock,
-      onWebhook: hook.handler
+      fetch: hook.handler
     })
     const server = createServer({
       name: 'port-throttle',
@@ -2084,7 +2084,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     })
 
     const hook = createEchoWebhookHandler()
-    const runtime = memoryEventRuntime({ onWebhook: hook.handler })
+    const runtime = memoryEventRuntime({ fetch: hook.handler })
     const server = createServer({
       name: 'date-sub-test',
       version: '1.0.0',
@@ -2108,7 +2108,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
 
   it('isolates secret decryption failures per subscription in flush() without starving other subscriptions', async () => {
     const hook = createEchoWebhookHandler()
-    const runtime = memoryEventRuntime({ onWebhook: hook.handler })
+    const runtime = memoryEventRuntime({ fetch: hook.handler })
     const server = createServer({
       name: 'decrypt-isolation',
       version: '1.0.0',
@@ -2200,7 +2200,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
 
   it('attaches createEventsExtension to a raw SDK McpServer via handleRequest and createMcpHandler', async () => {
     const hook = createEchoWebhookHandler()
-    const runtime = memoryEventRuntime({ onWebhook: hook.handler })
+    const runtime = memoryEventRuntime({ fetch: hook.handler })
     const eventsExt = createEventsExtension({
       events: [OrderAlert],
       eventRuntime: runtime,
@@ -2346,7 +2346,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     })
 
     const hook = createEchoWebhookHandler()
-    const runtime = memoryEventRuntime({ onWebhook: hook.handler })
+    const runtime = memoryEventRuntime({ fetch: hook.handler })
     const server = createServer({
       name: 'authz-dx-test',
       version: '1.0.0',
@@ -2504,7 +2504,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     })
 
     const hook = createEchoWebhookHandler()
-    const runtime = memoryEventRuntime({ now: () => clock, onWebhook: hook.handler })
+    const runtime = memoryEventRuntime({ now: () => clock, fetch: hook.handler })
     const server = createServer({
       name: 'lifecycle-test',
       version: '1.0.0',
@@ -2615,7 +2615,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'precedence-test',
       version: '1.0.0',
       events: [PollOnly, RegionWebhook],
-      eventRuntime: memoryEventRuntime({ onWebhook: hook.handler }),
+      eventRuntime: memoryEventRuntime({ fetch: hook.handler }),
       resolvePrincipal: (ctx) => ctx.get(kPrincipal)
     })
 
@@ -2699,7 +2699,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'huge-ttl-test',
       version: '1.0.0',
       events: [HugeTtlEvent],
-      eventRuntime: memoryEventRuntime({ now: () => clock, onWebhook: hook.handler }),
+      eventRuntime: memoryEventRuntime({ now: () => clock, fetch: hook.handler }),
       resolvePrincipal: (ctx) => ctx.get(kPrincipal)
     })
 
@@ -2727,7 +2727,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       delivery: { webhook: { maxTtlMs: null } }
     })
     const hook1 = createEchoWebhookHandler()
-    const rt1 = memoryEventRuntime({ now: () => clock, onWebhook: hook1.handler })
+    const rt1 = memoryEventRuntime({ now: () => clock, fetch: hook1.handler })
     const s1 = createServer({
       name: 'noexp-verify',
       version: '1.0.0',
@@ -2804,7 +2804,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       }
     })
     const hook2 = createEchoWebhookHandler()
-    const rt2 = memoryEventRuntime({ now: () => clock2, onWebhook: hook2.handler })
+    const rt2 = memoryEventRuntime({ now: () => clock2, fetch: hook2.handler })
     const s2 = createServer({
       name: 'midflight-test',
       version: '1.0.0',
@@ -2857,7 +2857,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     const rt3 = memoryEventRuntime({
       now: () => clock3,
       maxJournalSize: 1,
-      onWebhook: hook3.handler
+      fetch: hook3.handler
     })
     const s3 = createServer({
       name: 'snap-test',
@@ -2900,7 +2900,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       delivery: { poll: true, push: true, webhook: true }
     })
     const hook4 = createEchoWebhookHandler()
-    const rt4 = memoryEventRuntime({ now: () => clock4, onWebhook: hook4.handler })
+    const rt4 = memoryEventRuntime({ now: () => clock4, fetch: hook4.handler })
     const s4 = createServer({
       name: 'backdate-test',
       version: '1.0.0',
@@ -3133,7 +3133,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     const subscribeServerNames: Array<string | undefined> = []
     const hook = createEchoWebhookHandler()
     const baseRuntime = memoryEventRuntime({
-      onWebhook: hook.handler,
+      fetch: hook.handler,
       serverName: 'inherited-runtime-name'
     })
     const runtime: EventRuntime = {
@@ -3385,7 +3385,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     })
 
     const hook = createEchoWebhookHandler()
-    const baseRuntime = memoryEventRuntime({ onWebhook: hook.handler })
+    const baseRuntime = memoryEventRuntime({ fetch: hook.handler })
     const spyRuntime: EventRuntime = {
       now: () => baseRuntime.now(),
       publish: (input) => baseRuntime.publish(input),
@@ -3917,7 +3917,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     const runtime = memoryEventRuntime({
       now: () => clock,
       maxRetryAttempts: 3,
-      onWebhook: hook.handler
+      fetch: hook.handler
     })
     const server = createServer({
       name: 'drop-flag-test',
@@ -4011,7 +4011,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     })
 
     const hook = createEchoWebhookHandler()
-    const runtime = memoryEventRuntime({ onWebhook: hook.handler })
+    const runtime = memoryEventRuntime({ fetch: hook.handler })
     const server = createServer({
       name: 'validate-before-auth',
       version: '1.0.0',
@@ -4188,7 +4188,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     const runtime = memoryEventRuntime({
       now: () => clock,
       maxRetryAttempts: 2,
-      onWebhook: hook.handler
+      fetch: hook.handler
     })
     const server = createServer({
       name: 'concurrent-flush-test',
@@ -4244,7 +4244,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     const hook = createEchoWebhookHandler(() => new Response('gone', { status: 410 }))
     const runtime = memoryEventRuntime({
       now: () => clock,
-      onWebhook: hook.handler
+      fetch: hook.handler
     })
     const server = createServer({
       name: 'fail-drop-flag-test',
@@ -4352,7 +4352,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       now: () => clock,
       maxJournalSize: 2,
       maxRetryAttempts: 5,
-      onWebhook: hook.handler
+      fetch: hook.handler
     })
     const server = createServer({
       name: 'gap-replacement-test',
@@ -4489,7 +4489,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     })
 
     const hook = createEchoWebhookHandler()
-    const runtime = memoryEventRuntime({ onWebhook: hook.handler })
+    const runtime = memoryEventRuntime({ fetch: hook.handler })
     const server = createServer({
       name: 'webhook-auth-target',
       version: '1.0.0',
@@ -4555,7 +4555,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     })
 
     const hook = createEchoWebhookHandler()
-    const runtime = memoryEventRuntime({ now: () => clock, onWebhook: hook.handler })
+    const runtime = memoryEventRuntime({ now: () => clock, fetch: hook.handler })
     const server = createServer({
       name: 'token-autoclamp-webhook',
       version: '1.0.0',
@@ -4642,7 +4642,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
 
   it('uses unified nonEmpty Mcp-Name routing so empty params.name returns -32602 InvalidParams on subscribe and unsubscribe', async () => {
     const hook = createEchoWebhookHandler()
-    const runtime = memoryEventRuntime({ onWebhook: hook.handler })
+    const runtime = memoryEventRuntime({ fetch: hook.handler })
     const server = createServer({
       name: 'nonempty-name-webhook',
       version: '1.0.0',

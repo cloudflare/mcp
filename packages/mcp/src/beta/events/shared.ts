@@ -105,9 +105,3 @@ export function assertPositiveInt(name: string, value: number): void {
     throw new RangeError(`${name} must be a positive integer`)
   }
 }
-
-export function assertNonNegativeInt(name: string, value: number): void {
-  if (!Number.isSafeInteger(value) || value < 0) {
-    throw new RangeError(`${name} must be a non-negative integer`)
-  }
-}

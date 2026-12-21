@@ -73,7 +73,9 @@ export interface ServerOptions extends Source {
    */
   readonly events?: ReadonlyArray<EventSpec>
   /**
-   * State and delivery runtime for MCP Events. Defaults to `memoryEventRuntime()` when omitted.
+   * Defaults to `memoryEventRuntime()`. Webhook verification uses `globalThis.fetch`
+   * with client-supplied URLs. For trusted tests, keep an explicit runtime and call
+   * `flush()` for due deliveries and retries; inject `fetch` to mock or restrict requests.
    *
    * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
    */

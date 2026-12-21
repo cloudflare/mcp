@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { createServer } from '../../src/index.js'
-import { defineEvent } from '../../src/beta/events/index.js'
+import { defineEvent, EventErrorCode } from '../../src/beta/events/index.js'
 import type { EventSpec } from '../../src/beta/events/index.js'
 import { memoryEventRuntime } from '../../src/beta/events/memory/index.js'
 import {
@@ -12,6 +12,7 @@ import {
   createWorkersFixture,
   kUser,
   makeSecret,
+  mockVerifiedWebhook,
   modernRequest,
   openSseReader,
   rpc,
@@ -52,7 +53,7 @@ function createContractHarness(
       ...(opts.maxRetryAttempts !== undefined && { maxRetryAttempts: opts.maxRetryAttempts }),
       ...(opts.maxJournalSize !== undefined && { maxJournalSize: opts.maxJournalSize }),
       ...(opts.retentionMs !== undefined && { retentionMs: opts.retentionMs }),
-      onWebhook: echo.handler
+      fetch: echo.handler
     })
     const server = createServer({
       name: opts.name,
@@ -111,6 +112,80 @@ function pausePoint() {
   return { entered, resume, started, gate }
 }
 
+it.each(['default', 'injected'])(
+  'uses %s fetch for verification and manually flushed delivery',
+  async (transport) => {
+    const event = defineEvent({
+      name: 'memory.delivery',
+      payloadSchema: z.object({}),
+      delivery: { webhook: true }
+    })
+    const receiver = mockVerifiedWebhook()
+    const mock = createEchoWebhookHandler()
+    const runtime =
+      transport === 'injected' ? memoryEventRuntime({ fetch: mock.handler }) : memoryEventRuntime()
+    const server = createServer({
+      name: 'memory',
+      version: '1',
+      events: [event],
+      eventRuntime: runtime,
+      resolvePrincipal: () => 'alice'
+    })
+    const listed = await rpc(server, 'events/list', {})
+    expect(listed.result.events).toMatchObject([{ name: event.name, delivery: ['webhook'] }])
+    await subscribeWebhook(
+      server,
+      event.name,
+      'https://receiver.example.com/transport',
+      makeSecret(28).header
+    )
+    expect(receiver.verificationCalls).toBe(transport === 'default' ? 1 : 0)
+    expect(mock.verificationCalls()).toBe(transport === 'injected' ? 1 : 0)
+    await server.events.publish(event, { eventId: 'queued', data: {} })
+    expect([...receiver.deliveries, ...mock.deliveries]).toHaveLength(0)
+    await runtime.flush()
+    expect(receiver.deliveries).toHaveLength(transport === 'default' ? 1 : 0)
+    expect(mock.deliveries).toHaveLength(transport === 'injected' ? 1 : 0)
+  }
+)
+
+it('sweeps expired verification and throttle entries on memory flush', async () => {
+  const event = defineEvent({
+    name: 'cleanup.cache',
+    payloadSchema: z.object({}),
+    delivery: { webhook: true }
+  })
+  const start = 1_700_000_000_000
+  let clock = start
+  const echo = createEchoWebhookHandler()
+  const runtime = memoryEventRuntime({ now: () => clock, fetch: echo.handler })
+  const server = createServer({
+    name: 'cache',
+    version: '1',
+    events: [event],
+    eventRuntime: runtime,
+    resolvePrincipal: () => 'alice'
+  })
+  const subscribe = (i: number) =>
+    subscribeWebhook(
+      server,
+      event.name,
+      `https://receiver.example.com/${i}`,
+      makeSecret(51).header,
+      { ttlMs: 1000 }
+    )
+  for (let i = 0; i < 10; i++) {
+    await subscribe(i)
+  }
+  expect(echo.verificationCalls()).toBe(10)
+  clock += 24 * 60 * 60 * 1000
+  await runtime.flush()
+  // Rewind the test clock to distinguish actual eviction from a read-time TTL check.
+  clock = start
+  expect((await subscribe(0)).result.resultType).toBe('complete')
+  expect(echo.verificationCalls()).toBe(11)
+})
+
 it('stops a memory flush when the same identity subscribes again without replay', async () => {
   const { entered, resume, started, gate } = pausePoint()
   const event = defineEvent({
@@ -123,7 +198,7 @@ it('stops a memory flush when the same identity subscribes again without replay'
     await gate
     return new Response(null)
   })
-  const runtime = memoryEventRuntime({ onWebhook: hook.handler })
+  const runtime = memoryEventRuntime({ fetch: hook.handler })
   const server = createServer({
     name: 'detached',
     version: '1',
@@ -510,6 +585,39 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
         ac.abort()
       }
     })
+
+    it.each(['throw', 'reject'])(
+      'completes unsubscribe even when cleanup fails (%s)',
+      async (mode) => {
+        let calls = 0
+        const event = defineEvent({
+          name: 'contract.cleanup',
+          payloadSchema: z.object({}),
+          delivery: {
+            webhook: {
+              onUnsubscribe: () => {
+                calls++
+                const failure = new Error('cleanup failed')
+                if (mode === 'throw') {
+                  throw failure
+                }
+                return Promise.reject(failure)
+              }
+            }
+          }
+        })
+        const { server } = createContractHarness(kind, { name: 'cleanup', events: [event] })
+        const url = 'https://receiver.example.com/cleanup'
+        await subscribeWebhook(server, event.name, url, makeSecret(17).header)
+        expect((await unsubscribeWebhook(server, event.name, url)).result).toMatchObject({
+          resultType: 'complete'
+        })
+        expect((await unsubscribeWebhook(server, event.name, url)).error.code).toBe(
+          EventErrorCode.NotFound
+        )
+        expect(calls).toBe(1)
+      }
+    )
 
     it('delivers signed webhooks, supports refresh & unsubscribe, and invokes onUnsubscribe across unsubscribe, revoke, and expiry', async () => {
       const unsubEvents: Array<{

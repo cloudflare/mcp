@@ -192,7 +192,7 @@ describe('example-events reference Worker', () => {
     }> = []
     const runtime = memoryEventRuntime({
       now,
-      onWebhook: async (request) => {
+      fetch: async (request) => {
         const rawBody = await request.text()
         const json = JSON.parse(rawBody) as Record<string, unknown>
         if (json.type === 'verification') {
@@ -437,7 +437,7 @@ describe('example-events reference Worker', () => {
     const deliveriesByUrl = new Map<string, Array<Record<string, unknown>>>()
 
     const runtime = memoryEventRuntime({
-      onWebhook: async (request) => {
+      fetch: async (request) => {
         const json = (await request.json()) as Record<string, unknown>
         if (json.type === 'verification') {
           return Response.json({ challenge: json.challenge })
@@ -529,7 +529,7 @@ describe('example-events reference Worker', () => {
 
     const runtime = memoryEventRuntime({
       now,
-      onWebhook: async (request) => {
+      fetch: async (request) => {
         const json = (await request.json()) as Record<string, unknown>
         if (json.type === 'verification') {
           return Response.json({ challenge: json.challenge })
@@ -579,7 +579,7 @@ describe('example-events reference Worker', () => {
     const webhookSecret = makeWebhookSecret()
     const provisioner = createMemoryProvisioner()
     const runtime = memoryEventRuntime({
-      onWebhook: async (request) => {
+      fetch: async (request) => {
         const body = (await request.json()) as Record<string, unknown>
         if (body.type === 'verification') {
           return Response.json({ challenge: body.challenge })

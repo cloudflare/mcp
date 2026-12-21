@@ -17,8 +17,10 @@ npm test
 ```
 
 This example uses the repository's dependencies, not a separate install. The
-[Node tests](./test/events.test.ts) use the in-memory runtime with a controlled
-clock. The [workerd suite](./test/workerd.test.ts) uses the Workers Vitest
+[Node tests](./test/events.test.ts) inject a mock `fetch` into the in-memory
+runtime for webhook verification and delivery. They call `runtime.flush()` to
+drain due deliveries and retries on a controlled clock. The production-like
+[workerd suite](./test/workerd.test.ts) uses the Workers Vitest
 plugin with local Durable Object and Queue bindings. No deployed Worker or
 real credentials are required.
 

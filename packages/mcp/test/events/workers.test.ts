@@ -575,6 +575,38 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
   })
 
   describe('Webhook lifecycle, SQLite persistence, DO alarms & Queue delivery', () => {
+    it('prunes expired verification cache rows when verifying another endpoint', async () => {
+      const event = defineEvent({
+        name: 'cache.expiry',
+        payloadSchema: z.object({}),
+        delivery: { webhook: true }
+      })
+      const { server, baseHub, clock } = createWorkersFixture({
+        name: 'cache-expiry',
+        events: [event]
+      })
+      const subscribe = (path: string) =>
+        subscribeWebhook(
+          server,
+          event.name,
+          `https://receiver.example.com/${path}`,
+          makeSecret(13).header
+        )
+      await subscribe('expired')
+      clock.advance(1000)
+      await subscribe('valid')
+      clock.advance(24 * 60 * 60 * 1000 - 1000)
+      await subscribe('latest')
+      const rows = baseHub.partitions
+        .get(event.name)
+        ?.db.prepare('SELECT canonical_url FROM verification_cache ORDER BY canonical_url')
+        .all()
+      expect(rows).toEqual([
+        { canonical_url: 'https://receiver.example.com/latest' },
+        { canonical_url: 'https://receiver.example.com/valid' }
+      ])
+    })
+
     it('executes full webhook lifecycle: verify + cache + throttle, onSubscribe, restart rehydration, rotation, unsubscribe, alarm expiry, and revoke', async () => {
       let failOnSubscribe = false
       const authTriggers: Array<string> = []

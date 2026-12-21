@@ -1387,6 +1387,7 @@ export class McpEventHub<Env = unknown> {
         return operationId
       }
 
+      this.sql.exec('DELETE FROM verification_cache WHERE expires_at_ms <= ?', req.currentMs)
       const cached = this.queryOne<{ expires_at_ms: number }>(
         'SELECT expires_at_ms FROM verification_cache WHERE principal = ? AND canonical_url = ? LIMIT 1',
         req.principal,

@@ -31,6 +31,8 @@ export const OrderUpdated = defineEvent({
 
 ## Step 2: Attach events to your server and publish
 
+> **Webhook testing:** The default in-memory runtime verifies client-supplied callback URLs using `globalThis.fetch`. Use it only with trusted clients and destinations unless you enforce an outbound policy. To send queued webhooks, keep an explicit runtime and call `flush()` as shown in [Step 6](#step-6-test-your-server).
+
 Create a server factory in `src/server.ts` that accepts an optional `EventRuntime` (defaulting to `memoryEventRuntime()` for local tests), then publish occurrences with `server.events.publish`:
 
 ```ts
@@ -260,23 +262,40 @@ Follow these practices so agents and MCP clients handle your events safely and e
 
 ## Step 6: Test your server
 
-Use `memoryEventRuntime` for fast unit tests. Call `runtime.flush()` to drain pending webhooks on your test clock:
+Use `memoryEventRuntime` for fast unit tests. Both `createServer` and `createEventsExtension` use it by default. Verification runs during subscription. Publishing or revoking queues work, but there is no background delivery timer. Pass your own runtime and keep it so you can call `runtime.flush()` for due deliveries, retries, gap notices, and termination notices.
+
+The optional `fetch` callback receives a `Request` for both verification and delivery and returns a `Response` or `Promise<Response>`. Inject it to mock a receiver, simulate failures, or enforce custom outbound restrictions. Here the receiver echoes verification challenges and returns a transient error on the first delivery:
 
 ```ts
 import { memoryEventRuntime } from '@cloudflare/mcp/beta/events/memory'
+import { OrderUpdated } from './events.ts'
+import { createOrdersServer } from './server.ts'
 
-let nowMs = Date.parse('2026-12-10T12:00:00.000Z')
+let nowMs = Date.now()
+let attempts = 0
 const runtime = memoryEventRuntime({
   now: () => nowMs,
-  onWebhook: async (req) => {
-    const body = (await req.json()) as Record<string, unknown>
-    return body.type === 'verification' ? Response.json({ challenge: body.challenge }) : new Response('ok')
+  fetch: async (request) => {
+    const body = (await request.json()) as Record<string, unknown>
+    if (body.type === 'verification') return Response.json({ challenge: body.challenge })
+    attempts++
+    return new Response(null, { status: attempts === 1 ? 503 : 204 })
   }
 })
+const server = createOrdersServer(runtime)
+// Have a test client subscribe to order.updated for orderId '42' first.
+await server.events.publish(OrderUpdated, {
+  eventId: 'order_42:shipped',
+  data: { orderId: '42', status: 'shipped' }
+})
 await runtime.flush()
+nowMs += 2_000
+await runtime.flush() // Run retries that are now due.
 ```
 
-See the [Events example](../../../examples/events/README.md) for Node tests and a complete workerd suite with local Durable Objects and Queues.
+**Use trusted destinations for local tests.** Without a callback, both verification and delivery use `globalThis.fetch`. The client chooses the URL. URL checks alone cannot establish where a hostname resolves. If you accept untrusted destinations, enforce an outbound policy at connection time, including restrictions on private addresses, and refuse redirects. Do not forward client-supplied destinations to an unrestricted transport.
+
+For production-like tests, run the [Events example](../../../examples/events/README.md) in workerd with local Durable Objects and Queues. Its Workers runtime uses Queue consumers rather than manual flushing.
 
 To test a live Worker against an independent MCP client, use Postman CLI (`v1.98.0` or later):
 

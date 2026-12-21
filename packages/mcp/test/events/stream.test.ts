@@ -1644,7 +1644,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
           await new Promise((r) => {
             realSetTimeout(r, 10)
           })
-          expect(observedDelays.filter((d) => d === badHeartbeatMs)).toEqual([])
+          expect(observedDelays.filter((d) => Object.is(d, badHeartbeatMs))).toEqual([])
         } finally {
           await sse.cancel()
         }

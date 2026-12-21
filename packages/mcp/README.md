@@ -75,8 +75,13 @@ request by throwing a `Response` before streaming begins; see [HTTP responses](#
 Register event definitions in `createServer({ name, version, events })` and publish
 occurrences with `server.events.publish`. Modern clients can poll, open an SSE
 stream, or subscribe to signed webhooks. Legacy requests still return JSON and
-do not advertise Events. The default runtime keeps state in memory; use the
-Workers runtime for durable delivery. The extension and API may change.
+do not advertise Events. The extension and API may change.
+
+The default in-memory runtime verifies client-supplied webhook URLs using
+`globalThis.fetch`. Use it for trusted tests only unless you enforce an outbound
+policy. For webhook tests, keep an explicit `memoryEventRuntime({ fetch: mockReceiver })` and
+call `flush()` for due deliveries and retries. Use the Workers runtime for durable
+delivery.
 
 See the [Events guide](docs/events.md) for authorization, delivery modes, and
 runtime configuration.
