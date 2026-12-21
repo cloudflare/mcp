@@ -20,6 +20,8 @@ Each type in the account's Notifications catalog
 - `cloudflare.alert.tunnel_health_event` — Tunnel connection status changes.
 - `cloudflare.alert.health_check_status_notification` — a health check changed status.
 
+A type is also left out when its `filters_schema` is missing or uses JSON Schema that
+`compilePolicyFilters` (`src/events/filters.ts`) can't turn into subscribe arguments.
 `WITHHELD_ALERT_TYPES` in `src/events/ans-bridge.ts` holds back ANS's test types,
 types ANS says aren't production ready, and monitors (threshold and anomaly alerts
 such as `http_alert_origin_error`), whose filters configure the monitor rather than
@@ -37,7 +39,9 @@ they match the catalog's only as long as ANS does.
 Discovery reads the catalogs of a page of 20 accounts, five at a time, and lists
 each type the page offers once. It moves on to the next page (`nextCursor`) only
 while a page offers nothing, so a type is never listed twice; a connection with
-more than 20 accounts sees the first page's types. Only Workers issues require
+more than 20 accounts sees the first page's types. An account whose catalog read fails
+(a 5xx, a 429 or a timeout) is skipped, with an `mcp_events_list_partial` warning, as long
+as another account on the page offers a type; otherwise the listing fails. Only Workers issues require
 access to Vega issue automations. Subscribe checks the specified account again.
 
 ## Subscription mapping

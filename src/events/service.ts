@@ -244,18 +244,39 @@ export class EventService {
     }
     const events: ReturnType<typeof alertEventDefinitions> = []
     const seen = new Set<string>()
+    const failures: Array<unknown> = []
     for (let start = 0; start < accounts.length; start += ACCOUNTS_LISTED_AT_ONCE) {
       const batch = accounts.slice(start, start + ACCOUNTS_LISTED_AT_ONCE)
-      const found = await Promise.all(
+      const settled = await Promise.allSettled(
         batch.map((account) => this.accessibleEvents(account.id, seen))
       )
-      for (const event of found.flat()) {
-        const type = event.name.slice('cloudflare.alert.'.length)
-        if (!seen.has(type)) {
-          events.push(event)
-          seen.add(type)
+      for (const outcome of settled) {
+        if (outcome.status === 'rejected') {
+          failures.push(outcome.reason)
+          continue
+        }
+        for (const event of outcome.value) {
+          const type = event.name.slice('cloudflare.alert.'.length)
+          if (!seen.has(type)) {
+            events.push(event)
+            seen.add(type)
+          }
         }
       }
+    }
+    // One account's 5xx or timeout leaves out only the types no other account offers.
+    if (failures.length && !events.length) {
+      throw failures[0]
+    }
+    if (failures.length) {
+      console.warn(
+        JSON.stringify({
+          event: 'mcp_events_list_partial',
+          accounts: accounts.length,
+          failed: failures.length,
+          error: errorWithoutMessage(failures[0])
+        })
+      )
     }
     // The first page of accounts that offers anything ends the listing, so no type is listed twice.
     return events.length || !nextCursor ? { events } : { events, nextCursor }
@@ -440,9 +461,8 @@ export class EventService {
 
   async unsubscribe(input: unknown) {
     const params = UnsubscribeParams.parse(input)
-    if (!isSupportedEventName(params.name)) {
-      throw new EventNotFound(params.name)
-    }
+    // No isSupportedEventName check: teardown works from the stored policy, so a type
+    // withheld after it was subscribed can still be removed.
     const id = await subscriptionId(`${this.env.MCP_RESOURCE}:${this.principal}`, params)
     const result = await serialized(id, async () => {
       const api = this.api(params.arguments.account_id)

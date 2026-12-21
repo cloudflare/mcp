@@ -16,6 +16,7 @@ import { findOperation } from '../src/api-permissions'
 import { EVENTS_METHOD_NEEDS } from '../src/events/step-up'
 import type { EventsMethod } from '../src/metrics'
 import { decryptState, encryptState } from '../src/events/state'
+import { subscriptionId } from '../src/events/ans-bridge'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, modernMcpRequest } from './helpers/mcp'
@@ -1523,6 +1524,40 @@ describe('Tunnel event subscriptions', () => {
     expect(mostInFlight).toBe(5)
   })
 
+  it("lists other accounts' types when one account's catalog fails, and fails when none is left", async () => {
+    const bearer = await connectWithOAuth(['user:read', 'account:read', 'notifications.write'], {
+      id: accountId,
+      name: 'First'
+    })
+    const second = 'b'.repeat(32)
+    const warn = vi.spyOn(console, 'warn')
+    let secondOffers = true
+    forbidVega()
+    server.use(
+      http.get(`${API_BASE}/accounts`, () =>
+        HttpResponse.json({
+          ...cfSuccess([{ id: accountId }, { id: second }]),
+          result_info: { total_pages: 1 }
+        })
+      ),
+      http.get(catalogPath, () => HttpResponse.json(cfError([]), { status: 500 })),
+      http.get(`${API_BASE}/accounts/${second}/alerting/v3/available_alerts`, () =>
+        HttpResponse.json(cfSuccess(secondOffers ? { Tunnel: tunnelEntries } : {}))
+      )
+    )
+    const partial = await rpc('events/list', {}, bearer)
+    expect(partial.error).toBeUndefined()
+    expect(partial.result?.events).toEqual([
+      expect.objectContaining({ name: updateName }),
+      expect.objectContaining({ name: healthName })
+    ])
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"event":"mcp_events_list_partial"'))
+    secondOffers = false
+    const failed = await rpc('events/list', {}, bearer)
+    expect(failed.error).toBeDefined()
+    expect(failed.result).toBeUndefined()
+  })
+
   it('lists newly offered catalog types, without monitors', async () => {
     useCatalog([
       ...tunnelEntries,
@@ -1803,6 +1838,42 @@ describe('Tunnel event subscriptions', () => {
     expect(removed.error).toBeUndefined()
     expect(nothingProvisioned()).toBe(true)
     expect(vegaRequests().filter(({ method }) => method !== 'GET')).toEqual([])
+  })
+
+  it('unsubscribes a type withheld after it was subscribed', async () => {
+    const withheld = {
+      name: 'cloudflare.alert.http_alert_origin_error',
+      arguments: { account_id: accountId },
+      delivery: { url: callbackUrl }
+    }
+    const id = await subscriptionId(`${env.MCP_RESOURCE}:account:${accountId}`, withheld)
+    const state = {
+      version: 2,
+      id,
+      principal: `account:${accountId}`,
+      params: withheld,
+      signingSecretHash: '0'.repeat(64),
+      webhookId: 'webhook-withheld',
+      expiresAt: Date.now() + 600_000,
+      verifiedUntil: 0
+    }
+    records(POLICIES).set('policy-withheld', {
+      id: 'policy-withheld',
+      name: managedName(id),
+      description: await encryptState(env, `policy:${id}`, state),
+      enabled: true,
+      alert_type: 'http_alert_origin_error',
+      mechanisms: { webhooks: [{ id: 'webhook-withheld' }] }
+    })
+    records(WEBHOOKS).set('webhook-withheld', {
+      id: 'webhook-withheld',
+      name: managedName(id),
+      url: 'x',
+      secret: 'x'
+    })
+    const removed = await rpc('events/unsubscribe', withheld)
+    expect(removed.error).toBeUndefined()
+    expect(nothingProvisioned()).toBe(true)
   })
 
   it('sweeps an expired subscription whose type left the catalog', async () => {
