@@ -9,7 +9,7 @@ import ts from 'typescript'
 import { build, createServer as createViteServer } from 'vite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createServer } from '../../src/index.js'
-import type { SkillFiles } from '../../src/beta/skills/index.js'
+import type { SkillFiles } from '../../src/skills/index.js'
 import { mcp } from '../../src/vite.js'
 import type { McpViteOptions } from '../../src/vite.js'
 import { connect } from '../helpers.js'
@@ -339,7 +339,7 @@ describe('mcp Vite plugin (?source=skills and ?source=skill)', () => {
       baseUrl: pkgRoot,
       paths: {
         '@cloudflare/mcp': ['./src/index.ts'],
-        '@cloudflare/mcp/beta/skills': ['./src/beta/skills/index.ts'],
+        '@cloudflare/mcp/skills': ['./src/skills/index.ts'],
         '@cloudflare/mcp/openapi': ['./src/openapi/index.ts']
       }
     })

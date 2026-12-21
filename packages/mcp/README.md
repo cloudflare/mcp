@@ -63,7 +63,7 @@ then those of each source. It throws when two of them share a name or URI.
 | `resourceTemplates` | `ResourceTemplate`s, from `resourceTemplate`            |
 | `prompts`           | `Prompt`s, from `prompt`                                |
 | `sources`           | `Source`s: further tools, resources and prompts         |
-| `skills`            | Agent Skills (`io.modelcontextprotocol/skills`, Beta)   |
+| `skills`            | Agent Skills (`io.modelcontextprotocol/skills`)         |
 
 The server declares only the capabilities it has: a server without prompts
 doesn't advertise `prompts`.
@@ -177,15 +177,13 @@ a `.d.ts` file (or include `"@cloudflare/mcp/vite/client"` in
 `compilerOptions.types`). That types `?source=openapi` imports without pulling Vite or
 Node types into the Worker project.
 
-## Skills (Beta)
-
-> **Beta:** Both the MCP Skills wire specification (`io.modelcontextprotocol/skills`, SEP-2640) and this API are beta and may change with breaking updates.
+## Skills
 
 Pass `skills` to `createServer` to advertise and serve Agent Skills alongside your tools, resources, and prompts. `skills` accepts:
 
 - A `SkillFiles` adapter (from a Vite `?source=skills` / `?source=skill` import, `r2SkillFiles(bucket)`, or `memorySkillFiles(...)`),
 - A `{ files, pageSize?, prefix?, cacheHint?, limits?, strict?, onWarning? }` catalog configuration (defaults to `strict: true`),
-- A preloaded `SkillsExtension` or `SkillCatalog` instance from `@cloudflare/mcp/beta/skills`, or
+- A preloaded `SkillsExtension` or `SkillCatalog` instance from `@cloudflare/mcp/skills`, or
 - A per-request factory `(context: HandleContext) => SkillsInput | Promise<SkillsInput>`.
 
 ### Vite imports (`?source=skills` / `?source=skill`)
@@ -211,11 +209,11 @@ Include `/// <reference types="@cloudflare/mcp/vite/client" />` (or `"@cloudflar
 
 ### R2-backed catalogs
 
-Use `r2SkillFiles` from `@cloudflare/mcp/beta/skills` to serve a skill catalog stored in a Cloudflare R2 bucket (passing the bucket via `Context`):
+Use `r2SkillFiles` from `@cloudflare/mcp/skills` to serve a skill catalog stored in a Cloudflare R2 bucket (passing the bucket via `Context`):
 
 ```ts
 import { createContext, createContextKey, createServer } from '@cloudflare/mcp'
-import { SkillsExtension, r2SkillFiles, type R2BucketLike, type SkillCatalog } from '@cloudflare/mcp/beta/skills'
+import { SkillsExtension, r2SkillFiles, type R2BucketLike, type SkillCatalog } from '@cloudflare/mcp/skills'
 
 const kSkillsBucket = createContextKey<R2BucketLike | undefined>(undefined)
 

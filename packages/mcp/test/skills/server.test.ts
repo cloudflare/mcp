@@ -13,9 +13,9 @@ import {
   SkillsExtension,
   memorySkillFiles,
   r2SkillFiles
-} from '../../src/beta/skills/index.js'
-import type { R2BucketLike, SkillFiles, SkillWarning } from '../../src/beta/skills/index.js'
-import { gateLegacySkillsCapability } from '../../src/beta/skills/loader.js'
+} from '../../src/skills/index.js'
+import type { R2BucketLike, SkillFiles, SkillWarning } from '../../src/skills/index.js'
+import { gateLegacySkillsCapability } from '../../src/skills/loader.js'
 import { connect } from '../helpers.js'
 
 const BINARY_SAMPLE = new Uint8Array([0, 1, 2, 127, 255])
@@ -106,7 +106,7 @@ async function postJson(
   }
 }
 
-describe('createServer with beta skills', () => {
+describe('createServer with skills', () => {
   it('serves skills end-to-end via SkillsClient on 2026-07-28 with pagination, binary verification, and directoryRead', async () => {
     const server = createServer({
       name: 'skills-server',

@@ -66,7 +66,6 @@ function normalizePrefix(prefix: string): string {
  * @param bucket An R2 bucket binding (or compatible structural object).
  * @param prefix Key prefix holding skill directories. Defaults to `'skills/'`.
  *   Pass `''` to read from the bucket root.
- * @beta Both the MCP Skills wire spec and this API are Beta and may change with breaking updates.
  */
 export function r2SkillFiles(bucket: R2BucketLike, prefix = 'skills/'): SkillFiles {
   const root = normalizePrefix(prefix)

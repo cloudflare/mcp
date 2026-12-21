@@ -28,9 +28,9 @@
     "./vite/client": {
       "types": "./client.d.ts"
     },
-    "./beta/skills": {
-      "types": "./dist/beta/skills/index.d.ts",
-      "default": "./dist/beta/skills/index.js"
+    "./skills": {
+      "types": "./dist/skills/index.d.ts",
+      "default": "./dist/skills/index.js"
     }
   },
   "files": [

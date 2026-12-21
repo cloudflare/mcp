@@ -38,8 +38,6 @@ export type { OpenApiCompileSerializationOptions, OpenApiPluginOptions }
 /**
  * Build-time Agent Skills compilation options for imports using the
  * `?source=skills` or `?source=skill` query suffix.
- *
- * @beta Both the MCP Skills wire spec and this API are Beta and may change with breaking updates.
  */
 export interface SkillsPluginOptions {
   /** Publication limits per skill checked at build time. */
@@ -57,8 +55,6 @@ export interface McpViteOptions {
    * Build-time Agent Skills compilation options for imports using the
    * `?source=skills` or `?source=skill` query suffix (for example,
    * `import skills from './skills?source=skills'`).
-   *
-   * @beta Both the MCP Skills wire spec and this API are Beta and may change with breaking updates.
    */
   readonly skills?: SkillsPluginOptions
 }
@@ -67,7 +63,7 @@ const VIRTUAL_OPENAPI_PREFIX = '\0cloudflare-mcp:openapi:'
 const VIRTUAL_SKILLS_PREFIX = '\0cloudflare-mcp:skills:'
 const VIRTUAL_SUFFIX = '.js'
 const RUNTIME_PACKAGE_SPECIFIER = '@cloudflare/mcp/internal/openapi-runtime'
-const SKILLS_PACKAGE_SPECIFIER = '@cloudflare/mcp/beta/skills'
+const SKILLS_PACKAGE_SPECIFIER = '@cloudflare/mcp/skills'
 const OPENAPI_QUERY_PARAM = 'source=openapi'
 const SKILLS_QUERY_PARAM = 'source=skills'
 const SKILL_QUERY_PARAM = 'source=skill'
@@ -157,11 +153,11 @@ function runtimeModulePath(): string {
 }
 
 function skillsModulePath(): string {
-  const jsPath = fileURLToPath(new URL('./beta/skills/index.js', import.meta.url))
+  const jsPath = fileURLToPath(new URL('./skills/index.js', import.meta.url))
   if (existsSync(jsPath)) {
     return jsPath
   }
-  return fileURLToPath(new URL('./beta/skills/index.ts', import.meta.url))
+  return fileURLToPath(new URL('./skills/index.ts', import.meta.url))
 }
 
 function isWithinRoot(folder: string, root: string): boolean {

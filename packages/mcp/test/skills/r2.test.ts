@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { SkillsExtension, r2SkillFiles } from '../../src/beta/skills/index.js'
+import { SkillsExtension, r2SkillFiles } from '../../src/skills/index.js'
 import type {
   R2BucketLike,
   R2ListOptionsLike,
   R2ObjectLike,
   R2ObjectsLike
-} from '../../src/beta/skills/index.js'
+} from '../../src/skills/index.js'
 
 const encoder = new TextEncoder()
 

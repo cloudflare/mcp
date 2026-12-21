@@ -26,8 +26,8 @@ import type {
 } from '@modelcontextprotocol/server'
 import { SKILLS_EXTENSION_ID } from '@modelcontextprotocol/server/ext/skills'
 import type { SkillsExtension } from '@modelcontextprotocol/server/ext/skills'
-import { createSkillsResolver, gateLegacySkillsCapability } from './beta/skills/loader.js'
-import type { SkillsOption } from './beta/skills/loader.js'
+import { createSkillsResolver, gateLegacySkillsCapability } from './skills/loader.js'
+import type { SkillsOption } from './skills/loader.js'
 import { handleContext, createContext } from './context.js'
 import type { HandleContext, Context } from './context.js'
 import type { Prompt } from './prompt.js'
@@ -60,8 +60,6 @@ export interface ServerOptions extends Source {
    * `r2SkillFiles(env.SKILLS)`), a `{ files, ...options }` catalog configuration,
    * a preloaded `SkillsExtension` / `SkillCatalog`, or a per-request factory
    * receiving {@link HandleContext}.
-   *
-   * @beta Both the MCP Skills wire spec and this API are Beta and may change with breaking updates.
    */
   readonly skills?: SkillsOption
 }

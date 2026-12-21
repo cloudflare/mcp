@@ -1,13 +1,11 @@
 import { SKILLS_EXTENSION_ID, SkillsExtension } from '@modelcontextprotocol/server/ext/skills'
 import type { SkillCatalogOptions, SkillFiles } from '@modelcontextprotocol/server/ext/skills'
-import type { HandleContext } from '../../context.js'
+import type { HandleContext } from '../context.js'
 
 const MIN_EXTENSIONS_PROTOCOL_VERSION = '2025-11-25'
 
 /**
  * Options for loading a {@link SkillCatalog} from a {@link SkillFiles} adapter.
- *
- * @beta Both the MCP Skills wire spec and this API are Beta and may change with breaking updates.
  */
 export interface SkillsCatalogConfig extends SkillCatalogOptions {
   /** Storage adapter supplying skill directories and files. */
@@ -16,22 +14,16 @@ export interface SkillsCatalogConfig extends SkillCatalogOptions {
 
 /**
  * A static skills catalog, storage adapter, or storage adapter with catalog options.
- *
- * @beta Both the MCP Skills wire spec and this API are Beta and may change with breaking updates.
  */
 export type SkillsInput = SkillsExtension | SkillFiles | SkillsCatalogConfig
 
 /**
  * Resolves skills per request from the request's {@link HandleContext}.
- *
- * @beta Both the MCP Skills wire spec and this API are Beta and may change with breaking updates.
  */
 export type SkillsFactory = (context: HandleContext) => SkillsInput | Promise<SkillsInput>
 
 /**
  * Skills configuration accepted by {@link ServerOptions.skills}.
- *
- * @beta Both the MCP Skills wire spec and this API are Beta and may change with breaking updates.
  */
 export type SkillsOption = SkillsInput | SkillsFactory
 
