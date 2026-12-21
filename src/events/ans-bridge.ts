@@ -191,7 +191,7 @@ export const CatalogPayloadSchema = z
 export const AlertPayload = z.object({
   name: z.string(),
   text: z.string(),
-  // Only Workers issue alerts may omit this. See mismatchedField.
+  // ANS's payload schemas don't require it; Workers issue alerts omit it. See mismatchedField.
   account_id: z.string().optional(),
   account_name: z.string().optional(),
   policy_id: z.string(),
