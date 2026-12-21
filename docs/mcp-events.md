@@ -42,13 +42,13 @@ access to Vega issue automations. Subscribe checks the specified account again.
 
 ## Subscription mapping
 
-| MCP concept | Existing Cloudflare resource |
-| --- | --- |
-| Subscription | ANS notification policy |
-| Callback destination | ANS generic webhook destination |
-| Worker and trigger settings (Workers issues only) | Vega issue automation |
-| Filters (every other type) | ANS policy filters |
-| Delivery attempts and retries | ANS webhook delivery |
+| MCP concept                                       | Existing Cloudflare resource    |
+| ------------------------------------------------- | ------------------------------- |
+| Subscription                                      | ANS notification policy         |
+| Callback destination                              | ANS generic webhook destination |
+| Worker and trigger settings (Workers issues only) | Vega issue automation           |
+| Filters (every other type)                        | ANS policy filters              |
+| Delivery attempts and retries                     | ANS webhook delivery            |
 
 The MCP Worker is stateless. Resources have a deterministic `MCP Events sub_…` name
 derived from the server, principal, event, arguments and callback URL. Refresh reuses
@@ -71,11 +71,11 @@ Vega or another producer → ANS policy/destination → MCP callback adapter →
 This server stores no token and no signing secret. KV holds hashes only, as
 `workers-oauth-provider` does for OAuth tokens.
 
-| Where | What it holds |
-| --- | --- |
-| ANS destination secret | The callback URL and the client's `whsec_` signing secret, sealed with AES-GCM. ANS holds it (write-only through its API) and presents it in `cf-webhook-auth` on every call |
-| `OAUTH_KV` `mcp-events:subscription:<id>` | Plain JSON: account, policy ID, alert type, current destination ID, SHA-256 of the signing secret, expiry. No secret; expires with the subscription |
-| ANS policy description | Encrypted metadata: owner, event, arguments, callback URL, SHA-256 of the signing secret, destination ID, expiry |
+| Where                                     | What it holds                                                                                                                                                                |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ANS destination secret                    | The callback URL and the client's `whsec_` signing secret, sealed with AES-GCM. ANS holds it (write-only through its API) and presents it in `cf-webhook-auth` on every call |
+| `OAUTH_KV` `mcp-events:subscription:<id>` | Plain JSON: account, policy ID, alert type, current destination ID, SHA-256 of the signing secret, expiry. No secret; expires with the subscription                          |
+| ANS policy description                    | Encrypted metadata: owner, event, arguments, callback URL, SHA-256 of the signing secret, destination ID, expiry                                                             |
 
 The callback opens the presented secret (which is also the ingress check: it is
 authenticated and bound to the subscription), reads the KV record, checks the
@@ -215,13 +215,13 @@ the schema, it omits the event rather than drop a filter.
 
 ## Errors
 
-| Code | ChatGPT | When |
-| --- | --- | --- |
-| `-32602` InvalidParams | `-32602` | Arguments, callback URL or `whsec_` secret are invalid |
-| `-32023` NotFound (`data.kind: "event"`) | `-32011` | Unknown event, or not available on the account |
-| `-32024` Forbidden | `-32012` | Missing Cloudflare permissions, another account, or another principal's subscription |
-| `-32027` CallbackEndpointError | `-32015` | Verification failed; `data.reason` is `challenge_failed`, `timeout`, `connection_refused`, `tls_error`, `http_4xx` or `http_5xx` |
-| `-32603` | `-32603` | Cloudflare API failure; retry, partial resources are reused |
+| Code                                     | ChatGPT  | When                                                                                                                             |
+| ---------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `-32602` InvalidParams                   | `-32602` | Arguments, callback URL or `whsec_` secret are invalid                                                                           |
+| `-32023` NotFound (`data.kind: "event"`) | `-32011` | Unknown event, or not available on the account                                                                                   |
+| `-32024` Forbidden                       | `-32012` | Missing Cloudflare permissions, another account, or another principal's subscription                                             |
+| `-32027` CallbackEndpointError           | `-32015` | Verification failed; `data.reason` is `challenge_failed`, `timeout`, `connection_refused`, `tls_error`, `http_4xx` or `http_5xx` |
+| `-32603`                                 | `-32603` | Cloudflare API failure; retry, partial resources are reused                                                                      |
 
 A Forbidden for a missing scope is a step-up challenge. A client that steps up on
 HTTP gets the `403` with `WWW-Authenticate: Bearer error="insufficient_scope"`
@@ -311,23 +311,23 @@ new destination's secret, and refuses the create unless it gets a 2xx. A check m
 for a live subscription, such as a refresh that recreates a destination deleted outside
 MCP Events, is `destination_check`.
 
-| Outcome | Status to ANS | When |
-| --- | --- | --- |
-| `method_not_allowed` | 405 | The request is not a POST. |
-| `unknown_path` | 404 | The path is not `/events/ans/sub_<64 hex>`. |
-| `unauthorized` | 401 | The `cf-webhook-auth` header does not open the destination secret. |
-| `no_subscription` | 204 | No record: ANS probing a new destination, or the subscription ended. |
-| `expired` | 204 | The record has expired. |
-| `stale_destination` | 204 | The destination's signing secret is not the record's. |
-| `destination_check` | 204 | ANS's check message: a JSON object without `policy_id` or `alert_type`. ANS delivers alerts only through a policy and names it and the alert type in every one, so no alert matches, whatever other keys ANS adds to the check message. |
-| `invalid_payload` | 400 | The body is not JSON, fails the payload schema, or has a bad `ts`. |
-| `too_large` | 413 | The inbound body or the outgoing event is over 256 KiB. |
-| `mismatch` | 403 | The alert's account, policy or alert type differs from the subscription's. `blob5` names the field: `account_id`, `policy_id` or `alert_type`. |
-| `missing_event_id` | 204 | The alert has no `event_id` (missing, empty or `null`) and is dropped. Rows with status 503 are older and mean it had no `alert_correlation_id`. |
-| `delivered` | 204 | The subscriber answered 2xx. |
-| `dropped` | 204 | The subscriber answered 410 or 413. |
-| `subscriber_error` | 503 | The subscriber answered any other status, redirects included. |
-| `unreachable` | 503 | The fetch threw. `blob5` is `timeout`, `connection_refused` or `tls_error`, or `other` when the throw isn't a network failure, such as a callback URL that no longer parses. |
+| Outcome              | Status to ANS | When                                                                                                                                                                                                                                    |
+| -------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `method_not_allowed` | 405           | The request is not a POST.                                                                                                                                                                                                              |
+| `unknown_path`       | 404           | The path is not `/events/ans/sub_<64 hex>`.                                                                                                                                                                                             |
+| `unauthorized`       | 401           | The `cf-webhook-auth` header does not open the destination secret.                                                                                                                                                                      |
+| `no_subscription`    | 204           | No record: ANS probing a new destination, or the subscription ended.                                                                                                                                                                    |
+| `expired`            | 204           | The record has expired.                                                                                                                                                                                                                 |
+| `stale_destination`  | 204           | The destination's signing secret is not the record's.                                                                                                                                                                                   |
+| `destination_check`  | 204           | ANS's check message: a JSON object without `policy_id` or `alert_type`. ANS delivers alerts only through a policy and names it and the alert type in every one, so no alert matches, whatever other keys ANS adds to the check message. |
+| `invalid_payload`    | 400           | The body is not JSON, fails the payload schema, or has a bad `ts`.                                                                                                                                                                      |
+| `too_large`          | 413           | The inbound body or the outgoing event is over 256 KiB.                                                                                                                                                                                 |
+| `mismatch`           | 403           | The alert's account, policy or alert type differs from the subscription's. `blob5` names the field: `account_id`, `policy_id` or `alert_type`.                                                                                          |
+| `missing_event_id`   | 204           | The alert has no `event_id` (missing, empty or `null`) and is dropped. Rows with status 503 are older and mean it had no `alert_correlation_id`.                                                                                        |
+| `delivered`          | 204           | The subscriber answered 2xx.                                                                                                                                                                                                            |
+| `dropped`            | 204           | The subscriber answered 410 or 413.                                                                                                                                                                                                     |
+| `subscriber_error`   | 503           | The subscriber answered any other status, redirects included.                                                                                                                                                                           |
+| `unreachable`        | 503           | The fetch threw. `blob5` is `timeout`, `connection_refused` or `tls_error`, or `other` when the throw isn't a network failure, such as a callback URL that no longer parses.                                                            |
 
 Event IDs were built from `alert_correlation_id` before they were built from `event_id`,
 so an alert ANS was still retrying after a `503` when that change deployed may reach a
@@ -400,10 +400,62 @@ the producer, whether another product must configure it and what filter values
 the API accepts. The server never loads the registry. `offeredMonitors` lists
 monitors that are still offered; add them to `WITHHELD_ALERT_TYPES`.
 
-## Live test with a local Worker
+## Live tests
 
-This creates real resources in your selected account. Keep the original identity
-and arguments for cleanup.
+`npm run events:live` drives a deployed server, ANS and a subscriber end to end. It
+creates real ANS policies and webhooks in the account, so use a test account. Set:
+
+- `MCP_URL`: the server's `/mcp` URL. Use a PR's preview (add the `preview` label;
+  every push removes it) or a local Worker behind a tunnel (below). ANS calls the
+  server back at its `MCP_RESOURCE`, so the server must be public.
+- `CLOUDFLARE_API_TOKEN`: the bearer the client signs in with. Previews have no OAuth,
+  so use an API token. Notifications Edit is enough for a type without its own scope.
+- `CLOUDFLARE_ACCOUNT_ID`: the account to subscribe in.
+- `EVENTS_PRODUCER_TOKEN` (optional): reads ANS and fires policy tests. Defaults to
+  `CLOUDFLARE_API_TOKEN`; set it to keep the client's token minimal.
+
+Commands:
+
+| Command   | What it does                                                                                                                                                                                                                                                                                                                  |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list`    | Prints `server/discover`'s events capability and every event `events/list` offers                                                                                                                                                                                                                                             |
+| `run`     | For each `--types` entry: subscribe, a signed verification, a policy test delivered and checked against the event's `payloadSchema`, a refresh with the same key, a refresh with a new key (new webhook, verified again, an event after the KV wait), unsubscribe, and nothing left in ANS. Exits 1 on the first failed check |
+| `watch`   | Subscribes to one type, prints each delivery with its signature and schema checks, refreshes before `refreshBefore`, and unsubscribes on Ctrl-C                                                                                                                                                                               |
+| `cleanup` | Deletes every `MCP Events sub_…` policy and webhook in the account                                                                                                                                                                                                                                                            |
+
+`--types` takes ANS type names (`tunnel_health_event`, without `cloudflare.alert.`).
+`--arguments '{...}'` adds subscription arguments, such as `{"service":"my-worker"}`
+for Workers issues; `--filters '{...}'` is shorthand for its `filters`. `account_id` is
+always `CLOUDFLARE_ACCOUNT_ID`. Use the same type and arguments for every call to one
+subscription: they decide its ID.
+
+The subscriber is a receiver in the script that echoes the verification challenge and
+answers events only when they are signed with the subscription's key within the last
+five minutes. It listens on `127.0.0.1:8788` (`--port`) and is reached through a
+`cloudflared` quick tunnel it starts, or through `RECEIVER_URL` if you already forward
+a public HTTPS URL to that port. `--receiver remote` uses a receiver elsewhere instead,
+one that keeps deliveries, returns them for `GET ?subscription=<id>` and answers
+events with `?status=<code>`: `RECEIVER_URL`, else `/events/test-receiver` on
+`MCP_URL`'s origin.
+
+What the policy test can't show:
+
+- **Filters.** ANS policy tests bypass filters and send sample data, so the test alert
+  can name another tunnel. Check filtering with real events in `watch`: for a health
+  subscription filtered to one test tunnel, compare a matching status change with the
+  same change on another tunnel. Only the first should arrive. ANS drops a repeat of an
+  alert within a minute, so space changes at least a minute apart. Run an unfiltered
+  `watch` alongside as a witness that the second change happened.
+- **Retries.** `watch --status 503` answers every event with a `503`. ANS retries it
+  with the same event ID, which `watch` prints as a retry. Ctrl-C unsubscribes.
+
+ANS allows one policy test a minute per policy (`run` waits) and refuses a disabled
+policy. After a new signing key, `run` waits 65 seconds before the next test, since
+alerts in that minute are dropped as `stale_destination` (see Delivery behavior).
+If a run is interrupted, run `cleanup`: a preview redeploy rotates
+`MCP_COOKIE_ENCRYPTION_KEY`, which orphans its subscriptions.
+
+### A local Worker as the server
 
 1. Configure the usual `.dev.vars`, including a persistent random
    `MCP_COOKIE_ENCRYPTION_KEY` of at least 32 characters. The local Worker calls the
@@ -418,45 +470,10 @@ and arguments for cleanup.
    clients such as ChatGPT can't find the authorization server. The `/mcp` Host check
    allows `MCP_RESOURCE`'s hostname when it is HTTPS, so the tunnel needs no code change.
    Keep that URL stable while subscribed.
-3. Generate a key with
-   `export MCP_EVENT_SIGNING_SECRET="whsec_$(openssl rand -base64 32)"`.
-   Run `npm run events:receiver` in that environment. Expose port 8788 through another
-   HTTPS tunnel; set `MCP_EVENT_CALLBACK_URL=https://<receiver-tunnel>/events`.
-4. In the client terminal set `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
-   `MCP_EVENT_CALLBACK_URL`, the same `MCP_EVENT_SIGNING_SECRET`, and optionally the
-   variables below. Set `MCP_URL=https://<worker-tunnel>/mcp`, the URL ANS and
-   ChatGPT use.
-   - `MCP_EVENT_TYPE`: `workers_observability_real_time_issue`
-     (default), `tunnel_update_event` or `tunnel_health_event`. Any other value is
-     refused.
-   - Workers issues only: `MCP_EVENT_WORKER` selects one Worker. The client uses `afterOccurrences: 1`.
-   - `MCP_EVENT_FILTERS`: a JSON object sent as `arguments.filters`, for
-     `tunnel_health_event` only, e.g. `{"tunnel_id":["<uuid>"]}` (keys per the
-     catalog's `filters_schema`). Invalid JSON or a non-object is refused.
-   - A Tunnel type takes a token with `notifications.write` only. Use the same type
-     and filters for `unsubscribe`.
-5. Run `node scripts/mcp-events-client.mjs list`, then
-   `node scripts/mcp-events-client.mjs subscribe`. The receiver prints
-   `Callback verified`; the client returns the subscription ID and expiry.
-6. To check delivery, find the policy named `MCP Events <subscription id>`.
-   Send `POST /accounts/{account_id}/alerting/v3/policies/{policy_id}/test` with
-   the body `{}`. ANS refuses an empty body (error `15000`) and allows one test
-   per minute per policy. Confirm the receiver verifies the signature and prints
-   the expected event name. A successful API response alone doesn't prove delivery.
-7. To check filtering, use real events. **ANS policy tests bypass filters** and
-   use sample data, so the test alert can name a different tunnel. For a health
-   subscription restricted to one test tunnel, compare a matching status change
-   with the same change on a different test tunnel. Only the first should arrive.
-   For Workers issues, trigger a new issue in the selected test Worker.
-8. To exercise ANS retries, restart the receiver with `MCP_EVENT_RESPONSE_STATUS=503`,
-   trigger an alert, then restart with its default status. ANS redelivers with the
-   same event ID.
-9. Run `node scripts/mcp-events-client.mjs unsubscribe` with the same identity,
-   callback URL, event type and arguments. Confirm ANS removed the policy and
-   destination. Unsubscribe even if an earlier provisioning request failed.
+3. Set `MCP_URL=https://<worker-tunnel>/mcp` and run `npm run events:live` as above.
 
-To use ChatGPT instead of the receiver, connect the HTTPS `/mcp` endpoint through
-your plugin and ask it to monitor issues. ChatGPT supplies its own callback and key.
+To use ChatGPT as the client, connect the HTTPS `/mcp` endpoint through your plugin and
+ask it to monitor issues. ChatGPT supplies its own callback and key.
 
 Protocol: https://developers.openai.com/plugins/build/mcp-events
 
