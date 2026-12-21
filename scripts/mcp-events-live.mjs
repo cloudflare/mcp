@@ -31,6 +31,7 @@
 
 import { spawn } from 'node:child_process'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { Resolver } from 'node:dns/promises'
 import { createServer } from 'node:http'
 import { parseArgs } from 'node:util'
 import { Validator } from '@cfworker/json-schema'
@@ -301,7 +302,13 @@ async function localReceiver() {
     server.listen(port, '127.0.0.1', resolve)
   })
   log(`receiver listening on http://127.0.0.1:${port}`)
-  const tunnel = process.env.RECEIVER_URL ? undefined : await startTunnel(port)
+  let tunnel
+  try {
+    tunnel = process.env.RECEIVER_URL ? undefined : await startTunnel(port)
+  } catch (error) {
+    server.close()
+    throw error
+  }
   const url = process.env.RECEIVER_URL ?? `${tunnel.url}/events`
   log('receiver URL', url)
   return {
@@ -333,7 +340,10 @@ function remoteReceiver() {
   }
 }
 
-/** A cloudflared quick tunnel to the port, once its hostname resolves and answers. */
+/**
+ * A cloudflared quick tunnel to the port, once its hostname resolves in public DNS,
+ * where the server looks it up. The local resolver can cache an early NXDOMAIN for minutes.
+ */
 async function startTunnel(port) {
   const { child, url } = await new Promise((resolve, reject) => {
     const child = spawn(
@@ -363,22 +373,20 @@ async function startTunnel(port) {
       reject(new Error(`cloudflared: ${error.message}. Install it, or set RECEIVER_URL`))
     )
   })
+  const resolver = new Resolver()
+  resolver.setServers(['1.1.1.1', '8.8.8.8'])
   let lastError
-  await sleep(3000)
   for (let attempt = 0; attempt < 60; attempt++) {
     try {
-      const response = await fetch(url)
-      if (response.ok) {
-        return { child, url }
-      }
-      lastError = `HTTP ${response.status}`
+      await resolver.resolve4(new URL(url).hostname)
+      return { child, url }
     } catch (error) {
-      lastError = error.cause?.code ?? error.message
+      lastError = error.code ?? messageOf(error)
     }
     await sleep(1000)
   }
   child.kill()
-  throw new Error(`Tunnel ${url} never became reachable: ${lastError}`)
+  throw new Error(`Tunnel ${url} never resolved in public DNS: ${lastError}`)
 }
 
 /** Waits for a delivery to the subscription whose webhook-id isn't in `seen`. */
