@@ -147,8 +147,10 @@ async function parsedBodyOf(request: Request): Promise<ParsedBody> {
   if (request.method !== 'POST') {
     return { tooLarge: false, body: undefined }
   }
-  const clone = request.clone()
   try {
+    // Inside the try: cloning a body that is already used throws, and that
+    // falls through to the SDK like any other unreadable body.
+    const clone = request.clone()
     const read = await readRequestBody(clone, MAX_REQUEST_BODY_SIZE)
     if (read.tooLarge) {
       // Stop the tee buffering for the clone; the request's own body is drained.
