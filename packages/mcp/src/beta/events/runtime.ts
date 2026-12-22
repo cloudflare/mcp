@@ -373,18 +373,9 @@ export interface RuntimeUnsubscribeResult {
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */
-export type RevokeOptions = (
-  | {
-      /** Exact principal identifier whose access is being revoked. */
-      readonly principal: string
-      readonly principalPrefix?: never
-    }
-  | {
-      /** Non-empty principal prefix whose matching principals are revoked (e.g. org-wide disconnect `org-user/<orgId>/`). */
-      readonly principalPrefix: string
-      readonly principal?: never
-    }
-) & {
+export interface RevokeOptions {
+  /** Exact principal identifier whose access is being revoked. */
+  readonly principal: string
   /** Optional event name or specification; omit to revoke across all events. */
   readonly event?: string | EventSpec
   /** Optional human-readable revocation reason surfaced in termination payloads. */
@@ -396,10 +387,8 @@ export type RevokeOptions = (
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */
-export type RuntimeRevokeInput = (
-  | { readonly principal: string; readonly principalPrefix?: never }
-  | { readonly principalPrefix: string; readonly principal?: never }
-) & {
+export interface RuntimeRevokeInput {
+  readonly principal: string
   readonly event?: string
   readonly reason?: string
 }

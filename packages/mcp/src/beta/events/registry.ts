@@ -23,6 +23,7 @@ import type {
 } from './event.js'
 import { assertEventParamHeaders, scanXMcpHeaders } from './headers.js'
 import type { XMcpHeaderDeclaration } from './headers.js'
+import { canonicalMatcher, isJsonFilter } from './matcher.js'
 import { isObject, isSafeInt } from './params.js'
 import type { EventTargetParams } from './params.js'
 import { EventErrorCode } from './runtime.js'
@@ -402,19 +403,7 @@ export function bindRuntimeEvents(
     if (entry.directPullOnly) {
       continue
     }
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The registry erases each event’s schema-specific arguments after registration.
-    const matcher = entry.definition.matches as EventMatcher<unknown, unknown> | undefined
-    const matchCanonicalArgs = matcher
-      ? (canonicalArgs: string, occurrence: EventOccurrence): boolean => {
-          let parsed: unknown
-          try {
-            parsed = JSON.parse(canonicalArgs)
-          } catch {
-            return false
-          }
-          return matcher({ args: parsed, event: occurrence })
-        }
-      : undefined
+    const matchCanonicalArgs = canonicalMatcher(entry.definition)
     const onUnsubscribe = entry.webhookConfig?.onUnsubscribe
     bound.push({
       name: entry.definition.name,
@@ -453,16 +442,6 @@ export function createServerEvents(registry: EventRegistry, runtime: EventRuntim
 
     async revoke(options: RevokeOptions): Promise<RevokeResult> {
       const eventName = typeof options.event === 'string' ? options.event : options.event?.name
-      if (options.principalPrefix !== undefined) {
-        if (options.principalPrefix.trim().length === 0) {
-          throw new Error('revoke({ principalPrefix }) requires a non-empty principalPrefix')
-        }
-        return runtime.revoke({
-          principalPrefix: options.principalPrefix,
-          ...(eventName !== undefined && { event: eventName }),
-          ...(options.reason !== undefined && { reason: options.reason })
-        })
-      }
       return runtime.revoke({
         principal: options.principal,
         ...(eventName !== undefined && { event: eventName }),
@@ -501,6 +480,18 @@ export async function resolveEventCall(
     throw new ProtocolError(
       ProtocolErrorCode.InvalidParams,
       `Invalid arguments for event ${params.name}: ${validation.issues.join(', ')}`
+    )
+  }
+  // Direct-pull handlers consume their own arguments in-process, even on
+  // hybrid events whose push or webhook delivery requires a portable filter.
+  if (
+    (entry.definition.matches || mode === 'webhook') &&
+    !(mode === 'poll' && entry.pollHandler) &&
+    !isJsonFilter(validation.value)
+  ) {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      'Event filter transforms must return JSON-compatible values. Use strings or timestamps instead of Date objects.'
     )
   }
   return { entry, args: validation.value }

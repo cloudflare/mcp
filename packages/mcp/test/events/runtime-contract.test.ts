@@ -4,8 +4,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { createServer } from '../../src/index.js'
-import { event as defineEvent, EventErrorCode } from '../../src/beta/events/index.js'
+import { defineEvent, EventErrorCode } from '../../src/beta/events/index.js'
 import type { EventSpec } from '../../src/beta/events/index.js'
+import { decodeCursor, encodeCursor } from '../../src/beta/events/shared.js'
 import { memoryEventRuntime } from '../../src/beta/events/memory/index.js'
 import {
   createEchoWebhookHandler,
@@ -21,13 +22,14 @@ import {
   userContext,
   verifySig
 } from './helpers.js'
-import type { RecordedWebhook } from './helpers.js'
+import type { QueuedEntry, RecordedWebhook } from './helpers.js'
 
 type RuntimeKind = 'memoryEventRuntime' | 'workersEventRuntime'
 
 interface ContractHarness {
   readonly server: ReturnType<typeof createServer>
   readonly deliveries: Array<RecordedWebhook>
+  readonly pendingJobs?: ReadonlyArray<QueuedEntry>
   advance(deltaMs: number): void
   flushWebhooks(): Promise<void>
   triggerExpiry(deltaMs: number): Promise<void>
@@ -87,6 +89,7 @@ function createContractHarness(
   return {
     server: fixture.server,
     deliveries: fixture.webhook!.deliveries,
+    pendingJobs: fixture.queue.pending,
     advance: (deltaMs) => fixture.clock.advance(deltaMs),
     flushWebhooks: async () => {
       await fixture.queue.drainDue(fixture.runtime)
@@ -782,49 +785,169 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
       expect(harness.deliveries.some((d) => d.json.type === 'gap')).toBe(true)
     })
 
-    it('replays { subscriptionId }-scoped occurrences published during onSubscribe on cursor: null while skipping unscoped ones', async () => {
-      const ScopedEvent = defineEvent({
-        name: 'contract.scoped',
-        payloadSchema: z.object({ kind: z.string() }),
-        delivery: {
-          webhook: {
-            onSubscribe: async ({ subscriptionId }) => {
-              await harnessRef.server.events.publish(ScopedEvent, {
-                eventId: 'unscoped-during-activate',
-                data: { kind: 'unscoped' }
-              })
-              await harnessRef.server.events.publish(
-                ScopedEvent,
-                { eventId: 'scoped-during-activate', data: { kind: 'scoped' } },
-                { subscriptionId }
-              )
+    it.each([1, 2])(
+      'checks cursor %i against the reservation head before onSubscribe publishes',
+      async (seq) => {
+        const event = defineEvent({
+          name: 'contract.reservation',
+          payloadSchema: z.object({}),
+          delivery: {
+            poll: true,
+            webhook: {
+              onSubscribe: async ({ subscriptionId }) => {
+                for (const [eventId, target] of [
+                  ['2', subscriptionId],
+                  ['3', subscriptionId],
+                  ['4', undefined],
+                  ['5', 'sub_other'],
+                  ['6', subscriptionId]
+                ] as const) {
+                  await harness.server.events.publish(
+                    event,
+                    { eventId, data: {} },
+                    target === undefined ? undefined : { subscriptionId: target }
+                  )
+                }
+              }
             }
           }
-        }
-      })
+        })
+        const harness = createContractHarness(kind, { name: 'reservation', events: [event] })
+        const { server, deliveries, flushWebhooks } = harness
+        await server.events.publish(event, { eventId: '1', data: {} })
+        const initial = await rpc(server, 'events/poll', { name: event.name })
+        const { epoch } = decodeCursor(initial.result.cursor, event.name)
+        const subscribe = () =>
+          subscribeWebhook(
+            server,
+            event.name,
+            'https://scoped.example.com/reservation',
+            makeSecret(33).header,
+            { cursor: encodeCursor(epoch, event.name, seq) }
+          )
+        const sub = await subscribe()
+        expect(sub.result.truncated).toBe(seq === 2)
+        expect(decodeCursor(sub.result.cursor, event.name)).toMatchObject({ epoch, seq: 1 })
+        const expected = seq === 2 ? ['2', '3', '6'] : ['2', '3', '4', '6']
+        expect(harness.pendingJobs ?? []).toMatchObject(
+          kind === 'workersEventRuntime'
+            ? expected.map((id) => ({
+                body: { kind: 'event', subscriptionId: sub.result.id, eventSeq: Number(id) }
+              }))
+            : []
+        )
+        await flushWebhooks()
+        // Workers dispatches the ordered jobs concurrently; HTTP completion order can vary.
+        const delivered = deliveries.map((d) => d.json.eventId)
+        expect(
+          kind === 'workersEventRuntime'
+            ? delivered.toSorted((a, b) => Number(a) - Number(b))
+            : delivered
+        ).toEqual(expected)
+        const refresh = await subscribe()
+        expect(decodeCursor(refresh.result.cursor, event.name)).toMatchObject({ epoch, seq: 6 })
+      }
+    )
 
-      const harnessRef = createContractHarness(kind, {
-        name: `contract-scoped-${kind}`,
-        events: [ScopedEvent]
-      })
+    it.each(['epoch', 'past head'])(
+      'recovers only retained activation snapshots on cursor reset (%s)',
+      async (reset) => {
+        const event = defineEvent({
+          name: 'contract.reset',
+          payloadSchema: z.object({}),
+          delivery: {
+            poll: true,
+            webhook: {
+              onSubscribe: async ({ subscriptionId }) => {
+                const { server } = harness
+                await server.events.publish(event, { eventId: 'old', data: {} }, { subscriptionId })
+                harness.advance(2000)
+                await server.events.publish(event, { eventId: 'broadcast', data: {} })
+                await server.events.publish(
+                  event,
+                  { eventId: 'snapshot', data: {} },
+                  { subscriptionId }
+                )
+              }
+            }
+          }
+        })
+        const harness = createContractHarness(kind, { name: 'reset', events: [event] })
+        const { server, deliveries, flushWebhooks } = harness
+        await server.events.publish(event, { eventId: 'history', data: {} })
+        const initial = await rpc(server, 'events/poll', { name: event.name })
+        const { epoch } = decodeCursor(initial.result.cursor, event.name)
+        const cursor =
+          reset === 'epoch'
+            ? encodeCursor('old-epoch', event.name, 0)
+            : encodeCursor(epoch, event.name, 999)
+        const subscribe = () =>
+          subscribeWebhook(
+            server,
+            event.name,
+            'https://scoped.example.com/reset',
+            makeSecret(32).header,
+            { cursor, maxAgeMs: 1000 }
+          )
+        const sub = await subscribe()
+        expect(sub.result.truncated).toBe(true)
+        expect(decodeCursor(sub.result.cursor, event.name)).toMatchObject({ epoch, seq: 2 })
+        await flushWebhooks()
+        expect(deliveries.map((d) => d.json.eventId)).toEqual(['snapshot'])
+        const refresh = await subscribe()
+        expect(decodeCursor(refresh.result.cursor, event.name)).toMatchObject({ epoch, seq: 4 })
+        await flushWebhooks()
+        expect(deliveries).toHaveLength(1)
+      }
+    )
 
-      const sec = makeSecret(31)
-      const sub = await subscribeWebhook(
-        harnessRef.server,
-        'contract.scoped',
-        'https://scoped.example.com/hook',
-        sec.header,
-        {
-          cursor: null,
-          user: 'alice'
-        }
-      )
-      expect(sub.result.id).toMatch(/^sub_/)
+    it.each([null, encodeCursor('prior-epoch', 'contract.scoped', 0)])(
+      'replays only targeted snapshots for missing or reset cursor %s',
+      async (cursor) => {
+        const ScopedEvent = defineEvent({
+          name: 'contract.scoped',
+          payloadSchema: z.object({ kind: z.string() }),
+          delivery: {
+            webhook: {
+              onSubscribe: async ({ subscriptionId }) => {
+                await harnessRef.server.events.publish(ScopedEvent, {
+                  eventId: 'unscoped-during-activate',
+                  data: { kind: 'unscoped' }
+                })
+                await harnessRef.server.events.publish(
+                  ScopedEvent,
+                  { eventId: 'scoped-during-activate', data: { kind: 'scoped' } },
+                  { subscriptionId }
+                )
+              }
+            }
+          }
+        })
 
-      await harnessRef.flushWebhooks()
-      expect(
-        harnessRef.deliveries.map((d) => ({ eventId: d.json.eventId, data: d.json.data }))
-      ).toEqual([{ eventId: 'scoped-during-activate', data: { kind: 'scoped' } }])
-    })
+        const harnessRef = createContractHarness(kind, {
+          name: `contract-scoped-${kind}`,
+          events: [ScopedEvent]
+        })
+
+        const sec = makeSecret(31)
+        const sub = await subscribeWebhook(
+          harnessRef.server,
+          'contract.scoped',
+          'https://scoped.example.com/hook',
+          sec.header,
+          {
+            cursor,
+            user: 'alice'
+          }
+        )
+        expect(sub.result.id).toMatch(/^sub_/)
+        expect(sub.result.truncated).toBe(cursor !== null)
+
+        await harnessRef.flushWebhooks()
+        expect(
+          harnessRef.deliveries.map((d) => ({ eventId: d.json.eventId, data: d.json.data }))
+        ).toEqual([{ eventId: 'scoped-during-activate', data: { kind: 'scoped' } }])
+      }
+    )
   }
 )

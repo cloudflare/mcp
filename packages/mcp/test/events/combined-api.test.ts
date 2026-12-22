@@ -1,21 +1,20 @@
 /* oxlint-disable typescript/no-unsafe-call */
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { EventError, EventErrorCode, event, eventsOf } from '../../src/beta/events/index.js'
+import { EventError, EventErrorCode, defineEvent, eventsOf } from '../../src/beta/events/index.js'
 import { memoryEventRuntime } from '../../src/beta/events/memory/index.js'
 import { ToolError, createServer, tool } from '../../src/index.js'
 import type { Source } from '../../src/index.js'
 import {
   SECRET_A,
-  SECRET_B,
   createWorkersFixture,
   mockVerifiedWebhook,
   rpc,
   subscribeWebhook
 } from './helpers.js'
 
-describe('Combined Events API (E1 Option A + E2 + E4 + E5 + E6)', () => {
-  const orderUpdated = event({
+describe('Combined Events API (E1 Option A + E2 + E5)', () => {
+  const orderUpdated = defineEvent({
     name: 'order.updated',
     inputSchema: z.object({ orderId: z.string() }),
     payloadSchema: z.object({ orderId: z.string(), status: z.string() }),
@@ -27,7 +26,7 @@ describe('Combined Events API (E1 Option A + E2 + E4 + E5 + E6)', () => {
     }
   })
 
-  const feedItems = event({
+  const feedItems = defineEvent({
     name: 'feed.items',
     inputSchema: z.object({ mode: z.enum(['ok', 'forbid', 'exhaust', 'toolerr', 'overlimit']) }),
     payloadSchema: z.object({ seq: z.number() }),
@@ -150,7 +149,7 @@ describe('Combined Events API (E1 Option A + E2 + E4 + E5 + E6)', () => {
   })
 
   it('preserves EventError message and data thrown inside authorize()', async () => {
-    const guarded = event({
+    const guarded = defineEvent({
       name: 'guarded.ev',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: {
@@ -173,7 +172,7 @@ describe('Combined Events API (E1 Option A + E2 + E4 + E5 + E6)', () => {
     })
   })
 
-  it('supports server eventModes allowlist and public principalPrefix revocation across memory + Workers DO', async () => {
+  it('supports server eventModes allowlist and exact principal revocation across memory + Workers DO', async () => {
     const pollOnly = createServer({
       name: 'poll-only',
       version: '1.0.0',
@@ -183,14 +182,14 @@ describe('Combined Events API (E1 Option A + E2 + E4 + E5 + E6)', () => {
     const list = await rpc(pollOnly, 'events/list', {}, 'user:a')
     expect(list.result?.events[0]?.delivery).toEqual(['poll'])
 
-    // Memory + Workers DO prefix revocation
+    // Exact opaque principal revocation across memory + Workers DO
     const memServer = createServer({
-      name: 'prefix-mem',
+      name: 'revoke-mem',
       version: '1.0.0',
       events: [orderUpdated],
       eventRuntime: memoryEventRuntime()
     })
-    const fixture = createWorkersFixture({ name: 'prefix-do', events: [orderUpdated] })
+    const fixture = createWorkersFixture({ name: 'revoke-do', events: [orderUpdated] })
     mockVerifiedWebhook()
 
     for (const srv of [memServer, fixture.server]) {
@@ -198,23 +197,18 @@ describe('Combined Events API (E1 Option A + E2 + E4 + E5 + E6)', () => {
         user: 'org/acme_1/u1',
         arguments: { orderId: 'o1' }
       })
-      await subscribeWebhook(srv, 'order.updated', 'https://hooks.example.com/cb', SECRET_B, {
+      await subscribeWebhook(srv, 'order.updated', 'https://hooks.example.com/cb', SECRET_A, {
         user: 'org/acme_1/u2',
         arguments: { orderId: 'o1' }
       })
-      await subscribeWebhook(srv, 'order.updated', 'https://hooks.example.com/cb', SECRET_A, {
-        user: 'org/acmeX1/u3',
-        arguments: { orderId: 'o1' }
-      })
 
-      await expect(srv.events.revoke({ principalPrefix: '  ' })).rejects.toThrow(/non-empty/)
       const revoked = await srv.events.revoke({
-        principalPrefix: 'org/acme_1/',
-        reason: 'org_disconnected'
+        principal: 'org/acme_1/u1',
+        reason: 'access_removed'
       })
-      expect(revoked.revokedCount).toBe(2)
-      const untouched = await srv.events.revoke({ principal: 'org/acmeX1/u3' })
-      expect(untouched.revokedCount).toBe(1)
+      expect(revoked.revokedCount).toBe(1)
+      const remaining = await srv.events.revoke({ principal: 'org/acme_1/u2' })
+      expect(remaining.revokedCount).toBe(1)
     }
   })
 })

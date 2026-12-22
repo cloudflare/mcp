@@ -1,6 +1,6 @@
 import { createContextKey, principalOf } from '@cloudflare/mcp'
 import type { HandleContext } from '@cloudflare/mcp'
-import { EventError, event } from '@cloudflare/mcp/beta/events'
+import { EventError, defineEvent } from '@cloudflare/mcp/beta/events'
 import type {
   DirectPullEventSpec,
   EventAuthorizeResult,
@@ -294,7 +294,7 @@ export function createEvents(options: CreateEventsOptions = {}): ExampleEvents {
    * exercised end-to-end. On high-scale Cloudflare Workers deployments, prefer
    * `poll` + `webhook` because Durable Objects do not hibernate HTTP SSE streams today.
    */
-  const orderUpdated = event({
+  const orderUpdated = defineEvent({
     name: 'order.updated',
     title: 'Order status updated',
     description:
@@ -326,7 +326,7 @@ export function createEvents(options: CreateEventsOptions = {}): ExampleEvents {
    * Stateless live-request polling against an upstream API/log using the live
    * `HandleContext` (no Durable Object journal, no Queue, no persisted user tokens).
    */
-  const upstreamActivity = event({
+  const upstreamActivity = defineEvent({
     name: 'upstream.activity',
     title: 'Upstream project activity',
     description:
@@ -383,7 +383,7 @@ export function createEvents(options: CreateEventsOptions = {}): ExampleEvents {
    *   `defaultTtlMs`, `onSubscribe` (`isRefresh`), and `onUnsubscribe` (`reason`, optional `context`)
    * - Subscription-scoped publication via `POST /webhooks/upstream/:subscriptionId`
    */
-  const alertIssue = event({
+  const alertIssue = defineEvent({
     name: 'alert.issue',
     title: 'Real-time service issue alert',
     description:

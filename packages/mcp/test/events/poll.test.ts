@@ -23,7 +23,7 @@ import {
   EVENTS_EXTENSION_ID,
   EventErrorCode,
   createEventsExtension,
-  event as defineEvent
+  defineEvent
 } from '../../src/beta/events/index.js'
 import type { EventCallInfo, EventRuntime } from '../../src/beta/events/index.js'
 import type { RuntimePollInput, RuntimeRevokeInput } from '../../src/beta/events/runtime.js'

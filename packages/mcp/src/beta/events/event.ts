@@ -573,7 +573,7 @@ export interface PublishEventWithoutInputSpec<Payload extends Schema> extends Ev
 }
 
 /**
- * A compiled publish-fed event specification returned by {@link event}.
+ * A compiled publish-fed event specification returned by {@link defineEvent}.
  * Can be registered on `createServer({ events })` and passed to
  * `server.events.publish(event, occurrence, options?)`.
  *
@@ -587,7 +587,7 @@ export interface PublishEventSpec<Payload extends Schema = Schema> extends Event
 }
 
 /**
- * A compiled direct-pull event specification returned by {@link event}.
+ * A compiled direct-pull event specification returned by {@link defineEvent}.
  * Can be registered on `createServer({ events })`, and cannot be passed to
  * `server.events.publish(...)`.
  *
@@ -646,19 +646,19 @@ export function isDirectPullEvent(spec: EventSpec): spec is DirectPullEventSpec 
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */
-export function event<Input extends Schema, Payload extends Schema>(
+export function defineEvent<Input extends Schema, Payload extends Schema>(
   spec: DirectPullEventWithInputSpec<Input, Payload>
 ): DirectPullEventSpec<Payload>
-export function event<Payload extends Schema>(
+export function defineEvent<Payload extends Schema>(
   spec: DirectPullEventWithoutInputSpec<Payload>
 ): DirectPullEventSpec<Payload>
-export function event<Input extends Schema, Payload extends Schema>(
+export function defineEvent<Input extends Schema, Payload extends Schema>(
   spec: PublishEventWithInputSpec<Input, Payload>
 ): PublishEventSpec<Payload>
-export function event<Payload extends Schema>(
+export function defineEvent<Payload extends Schema>(
   spec: PublishEventWithoutInputSpec<Payload>
 ): PublishEventSpec<Payload>
-export function event(
+export function defineEvent(
   spec:
     | DirectPullEventWithInputSpec<Schema, Schema>
     | DirectPullEventWithoutInputSpec<Schema>

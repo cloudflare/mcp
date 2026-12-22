@@ -1,8 +1,8 @@
 import type { EventFields } from '../event.js'
 import { ProtocolError } from '@modelcontextprotocol/server'
-import { isStandardSchema } from '../../../schema.js'
 import { isDirectPullEvent } from '../event.js'
-import type { EventMatcher, EventOccurrence, EventSpec, WebhookDeliveryOptions } from '../event.js'
+import type { EventOccurrence, EventSpec, WebhookDeliveryOptions } from '../event.js'
+import { canonicalMatcher } from '../matcher.js'
 import { EventErrorCode } from '../runtime.js'
 import type {
   CallbackErrorReason,
@@ -69,41 +69,7 @@ function compileHubEvents(
     if (compiled.has(definition.name)) {
       throw new Error(`Duplicate event name in McpEventHub options.events: ${definition.name}`)
     }
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The private hub protocol and SQLite rows are written by this runtime.
-    const rawMatcher = definition.matches as EventMatcher<unknown, unknown> | undefined
-    const rawInputSchema = definition.inputSchema
-    const syncStandardValidate =
-      rawInputSchema && isStandardSchema(rawInputSchema)
-        ? rawInputSchema['~standard'].validate
-        : undefined
-    const matchCanonicalArgs =
-      typeof rawMatcher === 'function'
-        ? (canonicalArgs: string, occurrence: EventOccurrence): boolean => {
-            let parsed: unknown
-            try {
-              parsed = JSON.parse(canonicalArgs)
-            } catch {
-              return false
-            }
-            if (typeof syncStandardValidate === 'function') {
-              try {
-                const validated = syncStandardValidate(parsed)
-                if (
-                  validated !== null &&
-                  typeof validated === 'object' &&
-                  !('then' in validated) &&
-                  !('issues' in validated) &&
-                  'value' in validated
-                ) {
-                  parsed = validated.value
-                }
-              } catch {
-                // Fall back to parsed JSON if transform throws
-              }
-            }
-            return rawMatcher({ args: parsed, event: occurrence })
-          }
-        : undefined
+    const matchCanonicalArgs = canonicalMatcher(definition)
     const rawWebhook = (definition.delivery as { readonly webhook?: unknown }).webhook
     const onUnsubscribe =
       typeof rawWebhook === 'object' &&
@@ -1041,19 +1007,25 @@ export class McpEventHub<Env = unknown> {
     if (!txResult.deduplicated && subscriptionId === undefined) {
       const listeners = this.activeStreams.get(occurrence.name)
       if (listeners && listeners.size > 0) {
-        const frame: HubStreamFrame = {
+        const eventFrame: HubStreamFrame = {
           type: 'event',
           seq: txResult.seq,
           occurrence,
           cursor: txResult.cursor
         }
+        const advanceFrame: HubStreamFrame = {
+          type: 'advance',
+          seq: txResult.seq
+        }
         // oxlint-disable-next-line unicorn/no-useless-spread -- Callbacks can mutate this collection during delivery; iterate a snapshot.
         for (const stream of [...listeners]) {
-          if (
-            !stream.closed &&
-            this.evaluateStreamMatch(occurrence.name, stream.canonicalArgs, occurrence)
-          ) {
-            stream.send(frame)
+          if (stream.closed) {
+            continue
+          }
+          if (this.evaluateStreamMatch(occurrence.name, stream.canonicalArgs, occurrence)) {
+            stream.send(eventFrame)
+          } else {
+            stream.send(advanceFrame)
           }
         }
       }
@@ -1276,6 +1248,11 @@ export class McpEventHub<Env = unknown> {
           }
           try {
             const bytes = encodeSseFrame(frame)
+            if (frame.type === 'advance' && bytes.byteLength > (controller.desiredSize ?? 0)) {
+              // Drop non-matching watermark advance frames when the reader buffer is full;
+              // a subsequent event or advance frame will supersede it.
+              return
+            }
             if (frame.type === 'event' && bytes.byteLength > (controller.desiredSize ?? 0)) {
               // Drain already accepted frames, then let the reader resume from
               // its last cursor. Never block publishing to other listeners.
@@ -1596,44 +1573,45 @@ export class McpEventHub<Env = unknown> {
         let watermarkSeq = meta.headSeq
         let replayRecords: Array<HubJournalRecord> = []
 
-        if (req.cursor !== null) {
-          const win = resolveCursorWindow(req.cursor, req.event, meta)
-          if (win.reset) {
-            truncated = true
-            const scopedRows = this.queryAll<JournalRow>(
-              `${JOURNAL_SELECT} WHERE event_name = ? AND subscription_id = ? ORDER BY event_seq ASC`,
-              req.event,
-              req.subscriptionId
-            )
-            replayRecords = scopedRows.map((row) => parseOccurrence(req.event, row))
-          } else {
-            const rows = this.queryAll<JournalRow>(
-              `${JOURNAL_SELECT} WHERE event_name = ? AND event_seq > ? AND (subscription_id = '' OR subscription_id = ?) ORDER BY event_seq ASC`,
-              req.event,
-              win.startSeq,
-              req.subscriptionId
-            )
-            const filtered = filterReplayRecords({
-              records: rows.map((row) => parseOccurrence(req.event, row)),
-              startSeq: win.startSeq,
-              headSeq: meta.headSeq,
-              initialTruncated: win.truncated,
-              currentMs: req.currentMs,
-              ...(req.maxAgeMs !== undefined && { maxAgeMs: req.maxAgeMs }),
-              matches: (record) =>
-                record.subscriptionId !== undefined ||
-                this.evaluateSubscriptionMatch(req.event, req.canonicalArgs, record.occurrence)
-            })
-            truncated = filtered.truncated
-            watermarkSeq = filtered.watermarkSeq
-            replayRecords = filtered.records
-          }
+        // Validate against the reservation head, not rows published during activation.
+        // Replay and watermark calculation below still use the current head.
+        const reservationHead = Number(pending.start_seq)
+        const win =
+          req.cursor === null
+            ? undefined
+            : resolveCursorWindow(req.cursor, req.event, {
+                epoch: meta.epoch,
+                baseSeq: meta.baseSeq,
+                headSeq: reservationHead
+              })
+        if (win && !win.reset) {
+          const rows = this.queryAll<JournalRow>(
+            `${JOURNAL_SELECT} WHERE event_name = ? AND event_seq > ? AND (subscription_id = '' OR subscription_id = ?) ORDER BY event_seq ASC`,
+            req.event,
+            win.startSeq,
+            req.subscriptionId
+          )
+          const filtered = filterReplayRecords({
+            records: rows.map((row) => parseOccurrence(req.event, row)),
+            startSeq: win.startSeq,
+            headSeq: meta.headSeq,
+            initialTruncated: win.truncated,
+            currentMs: req.currentMs,
+            ...(req.maxAgeMs !== undefined && { maxAgeMs: req.maxAgeMs }),
+            matches: (record) =>
+              record.subscriptionId !== undefined ||
+              this.evaluateSubscriptionMatch(req.event, req.canonicalArgs, record.occurrence)
+          })
+          truncated = filtered.truncated
+          watermarkSeq = filtered.watermarkSeq
+          replayRecords = filtered.records
         } else {
-          // Replay { subscriptionId }-scoped occurrences published between /verification-check
+          // A missing or reset cursor cannot replay history. Recover only scoped
+          // occurrences published between /verification-check
           // (e.g. from onSubscribe enabling an upstream trigger) and /subscribe-activate.
           // Evicted rows may have targeted this subscription, even if none remain.
-          truncated = Number(pending.start_seq) < meta.baseSeq
-          const pendingStartSeq = Math.max(Number(pending.start_seq), meta.baseSeq)
+          truncated = win?.reset === true || reservationHead < meta.baseSeq
+          const pendingStartSeq = Math.max(reservationHead, meta.baseSeq)
           const scopedRows = this.queryAll<JournalRow>(
             `${JOURNAL_SELECT} WHERE event_name = ? AND subscription_id = ? AND event_seq > ? ORDER BY event_seq ASC`,
             req.event,
@@ -1779,24 +1757,17 @@ export class McpEventHub<Env = unknown> {
       data: { reason: req.reason ?? 'Access revoked' }
     }
 
-    const prefix = req.principalPrefix
-    if (prefix !== undefined && prefix.trim().length === 0) {
-      throw new Error('revoke({ principalPrefix }) requires a non-empty principalPrefix')
-    }
     const txResult = this.runTransaction(() => {
       const expired = this.expireSubscriptionsSync(req.currentMs, req.event)
       const eventClause = req.event !== undefined ? ' AND event_name = ?' : ''
-      const principalClause = prefix !== undefined ? 'substr(principal, 1, ?) = ?' : 'principal = ?'
-      const principalBindings: Array<unknown> =
-        prefix !== undefined ? [prefix.length, prefix] : [req.principal]
       const scopeBindings: Array<unknown> =
-        req.event !== undefined ? [...principalBindings, req.event] : principalBindings
+        req.event !== undefined ? [req.principal, req.event] : [req.principal]
       this.sql.exec(
-        `DELETE FROM pending_subscribes WHERE ${principalClause}${eventClause}`,
+        `DELETE FROM pending_subscribes WHERE principal = ?${eventClause}`,
         ...scopeBindings
       )
       const subs = this.queryAll<SubscriptionRow>(
-        `SELECT * FROM webhook_subscriptions WHERE ${principalClause}${eventClause}`,
+        `SELECT * FROM webhook_subscriptions WHERE principal = ?${eventClause}`,
         ...scopeBindings
       )
 
@@ -1834,13 +1805,7 @@ export class McpEventHub<Env = unknown> {
     for (const bucket of buckets) {
       // oxlint-disable-next-line unicorn/no-useless-spread -- Callbacks can mutate this collection during delivery; iterate a snapshot.
       for (const stream of [...bucket]) {
-        if (
-          !stream.closed &&
-          stream.principal !== undefined &&
-          (prefix !== undefined
-            ? stream.principal.startsWith(prefix)
-            : stream.principal === req.principal)
-        ) {
+        if (!stream.closed && stream.principal === req.principal) {
           streamTargets.push(stream)
         }
       }

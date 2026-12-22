@@ -662,26 +662,21 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
       readonly matches?: (occurrence: EventOccurrence) => boolean
       readonly onMatchError?: (error: unknown) => void
       readonly subscriptionId?: string
+      readonly reservationHead?: number
     }
   ) {
     const { event, cursor, currentMs, maxAgeMs, maxEvents, matches, onMatchError, subscriptionId } =
       opts
-    if (cursor === null) {
+    const decoded = cursor === null ? undefined : decodeCursor(cursor, event)
+    // Publications during activation must not make a future cursor valid.
+    const cursorHead = opts.reservationHead ?? journal.headSeq
+    if (!decoded || decoded.epoch !== getEpoch() || decoded.seq > cursorHead) {
       return {
+        reset: decoded !== undefined,
         entries: [] as Array<JournalEntry>,
         nextSeq: journal.headSeq,
         activeSeq: journal.headSeq,
-        truncated: false,
-        hasMore: false
-      }
-    }
-    const decoded = decodeCursor(cursor, event)
-    if (decoded.epoch !== getEpoch() || decoded.seq > journal.headSeq) {
-      return {
-        entries: [] as Array<JournalEntry>,
-        nextSeq: journal.headSeq,
-        activeSeq: journal.headSeq,
-        truncated: true,
+        truncated: decoded !== undefined,
         hasMore: false
       }
     }
@@ -734,6 +729,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
     }
 
     return {
+      reset: false,
       entries,
       nextSeq: hasMore ? lastSeq : journal.headSeq,
       activeSeq: entries.length > 0 ? skippedMaxSeq : journal.headSeq,
@@ -1254,7 +1250,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
       }
 
       // Capture journal head before verification / onSubscribe so brand-new
-      // cursor: null subscriptions replay any { subscriptionId }-scoped
+      // subscriptions with null or reset cursors replay { subscriptionId }-scoped
       // occurrences published during activation (parity with workersEventRuntime).
       const startSeq = getJournal(input.event).headSeq
 
@@ -1343,27 +1339,28 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
           }
         }
 
-        // Fresh subscription: compute initial watermark and replay backlog if cursor supplied,
-        // or replay { subscriptionId }-scoped entries published after startSeq when cursor is null.
+        // A missing or reset cursor cannot replay history. Recover only scoped
+        // occurrences published since this subscription's reservation.
         let replayEntries: Array<JournalEntry> = []
         let activeSeq = journal.headSeq
         let truncated: boolean
 
-        if (input.cursor !== null) {
-          const replay = scanJournalReplay(journal, {
-            event: input.event,
-            cursor: input.cursor,
-            currentMs: postMs,
-            subscriptionId: input.subscriptionId,
-            ...(input.maxAgeMs !== undefined && { maxAgeMs: input.maxAgeMs }),
-            ...(input.matches !== undefined && { matches: input.matches, onMatchError: () => {} })
-          })
+        const replay = scanJournalReplay(journal, {
+          event: input.event,
+          cursor: input.cursor,
+          reservationHead: startSeq,
+          currentMs: postMs,
+          subscriptionId: input.subscriptionId,
+          ...(input.maxAgeMs !== undefined && { maxAgeMs: input.maxAgeMs }),
+          ...(input.matches !== undefined && { matches: input.matches, onMatchError: () => {} })
+        })
+        if (input.cursor !== null && !replay.reset) {
           replayEntries = replay.entries
           activeSeq = replay.activeSeq
           truncated = replay.truncated
         } else {
           // Evicted rows may have targeted this subscription, even if none remain.
-          truncated = startSeq < journal.baseSeq
+          truncated = replay.reset || startSeq < journal.baseSeq
           const pendingStartSeq = Math.max(startSeq, journal.baseSeq)
           const floorMs = input.maxAgeMs !== undefined ? postMs - input.maxAgeMs : undefined
           let skippedMaxSeq = pendingStartSeq
@@ -1464,21 +1461,12 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
     },
 
     async revoke(input: RuntimeRevokeInput): Promise<RevokeResult> {
-      if (input.principalPrefix !== undefined && input.principalPrefix.trim().length === 0) {
-        throw new Error('revoke({ principalPrefix }) requires a non-empty principalPrefix')
-      }
-      const matchesPrincipal = (candidate: string | undefined): boolean =>
-        candidate !== undefined &&
-        (input.principalPrefix !== undefined
-          ? candidate.startsWith(input.principalPrefix)
-          : candidate === input.principal)
-
       const currentMs = now()
       await expireSubscriptions(currentMs, input.event)
 
       for (const [id, reservation] of pending) {
         if (
-          matchesPrincipal(reservation.principal) &&
+          reservation.principal === input.principal &&
           (input.event === undefined || reservation.event === input.event)
         ) {
           pending.delete(id)
@@ -1492,7 +1480,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
       for (const bucket of streamBuckets) {
         // oxlint-disable-next-line unicorn/no-useless-spread -- Callbacks can mutate this collection during delivery; iterate a snapshot.
         for (const stream of [...bucket]) {
-          if (!stream.closed && matchesPrincipal(stream.principal)) {
+          if (!stream.closed && stream.principal === input.principal) {
             streamTargets.push(stream)
           }
         }
@@ -1506,7 +1494,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
 
       // oxlint-disable-next-line unicorn/no-useless-spread -- Callbacks can mutate this collection during delivery; iterate a snapshot.
       for (const sub of [...webhookCandidates]) {
-        if (matchesPrincipal(sub.principal)) {
+        if (sub.principal === input.principal) {
           webhookTargets.push(sub)
         }
       }

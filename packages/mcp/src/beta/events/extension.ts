@@ -234,12 +234,12 @@ async function handlePoll(
   }
 
   if (entry.pollHandler) {
-    const result = await entry.pollHandler({ args, cursor, ...paging }, callCtx)
+    const maxEvents = params.maxEvents ?? DEFAULT_MAX_EVENTS
+    const result = await entry.pollHandler({ args, cursor, ...paging, maxEvents }, callCtx)
     const rawResult: unknown = result
     if (!isObject(rawResult) || !Array.isArray(rawResult.events)) {
       throw new ProtocolError(ProtocolErrorCode.InternalError, 'Invalid poll handler result')
     }
-    const maxEvents = params.maxEvents ?? DEFAULT_MAX_EVENTS
     if (result.events.length > maxEvents) {
       throw new ProtocolError(
         ProtocolErrorCode.InternalError,
@@ -296,7 +296,7 @@ async function resolveWebhookTarget(
     readonly arguments?: EventFields
     readonly delivery: EventFields
   },
-  _args: unknown,
+  args: unknown,
   callCtx: HandleContext,
   options: { readonly requireMode: boolean; readonly validateSecret?: boolean }
 ): Promise<{
@@ -332,18 +332,20 @@ async function resolveWebhookTarget(
       'Webhook subscriptions require an authenticated principal'
     )
   }
-  const canonicalArgs = canonicalJson(params.arguments ?? {})
+  // Subscription ID identity uses raw wire arguments per the Events spec;
+  // persisted canonicalArgs stores validated JSON args for matches and onUnsubscribe.
+  const rawCanonicalArgs = canonicalJson(params.arguments ?? {})
   const subscriptionId = await deriveSubscriptionId({
     principal,
     url: urlValidation.url,
     event: params.name,
-    canonicalArgs
+    canonicalArgs: rawCanonicalArgs
   })
   return {
     principal,
     url: urlValidation.url,
     ...(secret !== undefined && { secret }),
-    canonicalArgs,
+    canonicalArgs: canonicalJson(args),
     subscriptionId
   }
 }
@@ -639,6 +641,33 @@ export function buildEventsExtension(
   }
 }
 
+function isolateContext(base: Context): Context {
+  const overrides = new Map<symbol, unknown>()
+  const deleted = new Set<symbol>()
+  return {
+    get<T>(key: ContextKey<T>): T {
+      if (overrides.has(key.id)) {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Only set() writes under key.id with a value of key's type.
+        return overrides.get(key.id) as T
+      }
+      if (deleted.has(key.id)) {
+        return key.defaultValue
+      }
+      return base.get(key)
+    },
+    set(key, value) {
+      deleted.delete(key.id)
+      overrides.set(key.id, value)
+      return this
+    },
+    delete(key) {
+      overrides.delete(key.id)
+      deleted.add(key.id)
+      return this
+    }
+  }
+}
+
 interface RequestState {
   answer?: Response
 }
@@ -734,10 +763,11 @@ export function createEventsExtension(options: CreateEventsExtensionOptions): Ev
     requestOptions: EventsExtensionRequestOptions | undefined,
     state: RequestState
   ): RunWithContext => {
-    const baseValues = requestOptions?.context ?? options.context
+    const backing =
+      requestOptions?.context ??
+      (options.context ? isolateContext(options.context) : createContext())
 
     return async (signal, call, serverCtx) => {
-      const backing = baseValues ?? createContext()
       const authInfo = serverCtx?.http?.authInfo
       let sdkAuth: AuthContext | undefined
       if (authInfo) {

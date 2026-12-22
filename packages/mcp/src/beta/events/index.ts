@@ -7,7 +7,7 @@
  */
 
 export { eventsOf } from './context.js'
-export { event } from './event.js'
+export { defineEvent } from './event.js'
 export type {
   DirectPollDelivery,
   DirectPollDeliveryOptions,

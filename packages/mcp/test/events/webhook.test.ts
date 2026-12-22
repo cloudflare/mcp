@@ -28,7 +28,7 @@ import {
   DEFAULT_MAX_WEBHOOK_PAYLOAD_BYTES,
   EventErrorCode,
   createEventsExtension,
-  event as defineEvent,
+  defineEvent,
   eventsOf
 } from '../../src/beta/events/index.js'
 import type {
@@ -202,7 +202,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       'EventError',
       'EventErrorCode',
       'createEventsExtension',
-      'event',
+      'defineEvent',
       'eventsOf'
     ])
   })
@@ -2063,7 +2063,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     expect(hook.verifications).toHaveLength(10)
   })
 
-  it('preserves toJSON() values (such as Date) in canonicalJson and derives distinct subscription IDs', async () => {
+  it('preserves toJSON() values (such as Date) in canonicalJson and derives distinct subscription IDs for JSON transforms while rejecting Date filter outputs', async () => {
     const d1 = new Date('2026-01-01T00:00:00.000Z')
     const d2 = new Date('2026-01-02T00:00:00.000Z')
     expect(canonicalJson({ b: d1, a: 1 })).toBe('{"a":1,"b":"2026-01-01T00:00:00.000Z"}')
@@ -2077,22 +2077,37 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       delivery: { webhook: true }
     })
 
+    const TimestampEvent = defineEvent({
+      name: 'timestamp.event',
+      inputSchema: z.object({ since: z.string().transform((s) => Date.parse(s)) }),
+      payloadSchema: z.object({ at: z.string() }),
+      matches: ({ args, event }) => Date.parse(event.data.at) >= args.since,
+      delivery: { webhook: true }
+    })
+
     const hook = createEchoWebhookHandler()
     const runtime = memoryEventRuntime({ fetch: hook.handler })
     const server = createServer({
       name: 'date-sub-test',
       version: '1.0.0',
-      events: [DateEvent],
+      events: [DateEvent, TimestampEvent],
       eventRuntime: runtime
     })
 
-    const sub1 = await sendAs(server, 'alice', 'events/subscribe', {
+    const rejected = await sendAs(server, 'alice', 'events/subscribe', {
       name: 'date.event',
       arguments: { since: '2026-01-01T00:00:00.000Z' },
       delivery: { mode: 'webhook', url: 'https://dates.example.com/hook', secret: SECRET_A }
     })
+    expect(rejected.body.error?.code).toBe(ProtocolErrorCode.InvalidParams)
+
+    const sub1 = await sendAs(server, 'alice', 'events/subscribe', {
+      name: 'timestamp.event',
+      arguments: { since: '2026-01-01T00:00:00.000Z' },
+      delivery: { mode: 'webhook', url: 'https://dates.example.com/hook', secret: SECRET_A }
+    })
     const sub2 = await sendAs(server, 'alice', 'events/subscribe', {
-      name: 'date.event',
+      name: 'timestamp.event',
       arguments: { since: '2026-01-02T00:00:00.000Z' },
       delivery: { mode: 'webhook', url: 'https://dates.example.com/hook', secret: SECRET_A }
     })

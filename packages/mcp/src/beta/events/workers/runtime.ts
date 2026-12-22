@@ -876,6 +876,10 @@ export function workersEventRuntime(
                   onEvent({ occurrence: frame.occurrence, cursor: frame.cursor })
                 )
               }
+            } else if (frame.type === 'advance') {
+              if (frame.seq > latestSeq) {
+                latestSeq = frame.seq
+              }
             } else if (frame.type === 'terminated') {
               terminated = true
               await safeCall(() => onTerminated(frame.termination))
@@ -1162,9 +1166,7 @@ export function workersEventRuntime(
     const results = await Promise.allSettled(
       targets.map((target) =>
         callHub(target.stub, '/revoke', {
-          ...(input.principalPrefix !== undefined
-            ? { principalPrefix: input.principalPrefix }
-            : { principal: input.principal }),
+          principal: input.principal,
           ...(target.event !== undefined && { event: target.event }),
           ...(input.reason !== undefined && { reason: input.reason }),
           currentMs

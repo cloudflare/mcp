@@ -11,11 +11,7 @@ import {
   createMcpHandler
 } from '@modelcontextprotocol/server'
 import { createContextKey, createContext, createServer, withPrincipal } from '../../src/index.js'
-import {
-  EventErrorCode,
-  createEventsExtension,
-  event as defineEvent
-} from '../../src/beta/events/index.js'
+import { EventErrorCode, createEventsExtension, defineEvent } from '../../src/beta/events/index.js'
 import type { EventRuntime, PushAuthorizeResult } from '../../src/beta/events/index.js'
 import type { RuntimeStreamInput } from '../../src/beta/events/runtime.js'
 import { ensureSseFlushHeader } from '../../src/beta/events/stream.js'

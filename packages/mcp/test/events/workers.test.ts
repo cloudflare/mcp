@@ -14,11 +14,7 @@ import * as rootExports from '../../src/index.js'
 import { createServer, withPrincipal, principalOf } from '../../src/index.js'
 // oxlint-disable-next-line import/no-namespace -- The test inspects the module’s complete public export surface.
 import * as eventsBarrelExports from '../../src/beta/events/index.js'
-import {
-  EventErrorCode,
-  createEventsExtension,
-  event as defineEvent
-} from '../../src/beta/events/index.js'
+import { EventErrorCode, createEventsExtension, defineEvent } from '../../src/beta/events/index.js'
 import type { EventSpec } from '../../src/beta/events/index.js'
 import {
   MCP_SUBSCRIPTION_ID_HEADER,

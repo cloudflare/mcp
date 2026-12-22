@@ -148,6 +148,10 @@ export type HubStreamFrame =
       readonly cursor: string
     }
   | {
+      readonly type: 'advance'
+      readonly seq: number
+    }
+  | {
       readonly type: 'terminated'
       readonly termination: RuntimeStreamTermination
     }
@@ -294,8 +298,7 @@ export interface HubRpcMap {
   }
   readonly '/revoke': {
     readonly req: {
-      readonly principal?: string
-      readonly principalPrefix?: string
+      readonly principal: string
       readonly event?: string
       readonly reason?: string
       readonly currentMs: number
