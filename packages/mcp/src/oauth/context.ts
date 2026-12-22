@@ -4,10 +4,10 @@ import { isPrincipal, kPrincipal, withPrincipal } from '../principal.js'
 import { ToolError } from '../tool.js'
 import { authOf, kAuth } from './auth.js'
 import type { AuthContext } from './auth.js'
+import { toolChallengeResponse, WWW_AUTHENTICATE_META_KEY } from './challenge.js'
 import type { OAuth2Token } from './client.js'
 
-/** Metadata key read by clients that handle scope step-up in tool results (Codex, ChatGPT). */
-export const WWW_AUTHENTICATE_META_KEY = 'mcp/www_authenticate'
+export { WWW_AUTHENTICATE_META_KEY }
 
 /** Challenge returned by {@link stepUpChallenge}. */
 export interface StepUpChallengeResult {
@@ -265,16 +265,9 @@ export function stepUpChallenge(
   }
   const custom = resolveChallenge(context, scopes, description ?? message, message)
   if (custom instanceof ToolError) {
-    const challenges = custom.result._meta?.[WWW_AUTHENTICATE_META_KEY]
-    const header: unknown = Array.isArray(challenges) ? challenges[0] : challenges
-    if (typeof header !== 'string' || !header) {
-      return undefined
-    }
-    return {
-      header,
-      response: new Response(null, { status: 403, headers: { 'www-authenticate': header } }),
-      toToolError: () => custom
-    }
+    const response = toolChallengeResponse(custom)
+    const header = response?.headers.get('www-authenticate')
+    return response && header ? { header, response, toToolError: () => custom } : undefined
   }
   // oxlint-disable-next-line @nkzw/no-instanceof -- Narrowing a Response returned by a custom onStepUp callback.
   if (custom instanceof Response) {
