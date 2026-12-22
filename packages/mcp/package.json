@@ -46,7 +46,8 @@
     "format:check": "oxfmt --check src/ test/ client.d.ts vitest.config.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test"
+    "smoke:node": "node --input-type=module -e \"import './dist/index.js'; import './dist/oauth/index.js'\"",
+    "check": "npm run build && npm run smoke:node && npm run format:check && npm run lint && npm run typecheck && npm run test"
   },
   "peerDependencies": {
     "vite": ">=6.0.0"

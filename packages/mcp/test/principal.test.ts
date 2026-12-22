@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
+  ToolError,
   createContext,
   createContextKey,
   createServer,
@@ -7,8 +8,17 @@ import {
   tool,
   withPrincipal
 } from '../src/index.js'
-import { accessToken, authOf, stepUpChallenge, tokenOf, withAuth } from '../src/oauth/index.js'
-import { oauthContext } from '../src/oauth/workers.js'
+import {
+  accessToken,
+  authOf,
+  stepUp,
+  stepUpChallenge,
+  tokenOf,
+  tokenProps,
+  withAuth
+} from '../src/oauth/index.js'
+import { packGrantProps, setChallengeBuilder } from '../src/oauth/context.js'
+import { createResourceAuth, oauthContext } from '../src/oauth/workers.js'
 import { connect } from './helpers.js'
 
 describe('core principal primitive', () => {
@@ -16,9 +26,9 @@ describe('core principal primitive', () => {
     expect(principalOf(createContext())).toBeUndefined()
   })
 
-  it('attaches a principal to a fresh Context with 1-arg withPrincipal and trims whitespace', () => {
+  it('preserves non-blank principals verbatim', () => {
     const context = withPrincipal('  acct:42  ')
-    expect(principalOf(context)).toBe('acct:42')
+    expect(principalOf(context)).toBe('  acct:42  ')
   })
 
   it('attaches a principal to an existing Context with 2-arg withPrincipal while preserving other keys', () => {
@@ -32,6 +42,8 @@ describe('core principal primitive', () => {
   })
 
   it('fails closed to undefined for empty or whitespace-only principals', () => {
+    // @ts-expect-error JavaScript callers may supply a non-string.
+    expect(principalOf(withPrincipal(42))).toBeUndefined()
     expect(principalOf(withPrincipal(''))).toBeUndefined()
     expect(principalOf(withPrincipal('   \t\n  '))).toBeUndefined()
 
@@ -108,53 +120,106 @@ describe('OAuth withAuth and oauthContext principal handling', () => {
     expect(accessToken(tokenOnly)).toBe('tok-1')
   })
 
-  it('passes through explicit principal in oauthContext without ever deriving it from userId or clientId', () => {
-    const withoutPrincipal = oauthContext({
-      auth: {
-        token: 't',
-        audience: 'https://mcp.example.com/mcp',
-        scope: ['read:user'],
-        clientId: 'client-1',
-        userId: 'user-1',
-        expiresAt: 1_900_000_000
-      }
-    })
-    expect(principalOf(withoutPrincipal)).toBeUndefined()
-    expect(authOf(withoutPrincipal)).toEqual({
-      scopes: ['read:user'],
-      clientId: 'client-1',
-      userId: 'user-1',
-      expiresAt: 1_900_000_000
-    })
+  const direct = { token: 'b', audience: 'https://mcp.example.com/mcp', scope: ['read'] }
+  const auth = {
+    ...direct,
+    token: 'a',
+    clientId: 'client',
+    userId: 'user',
+    expiresAt: 1_900_000_000
+  }
+  const token = { accessToken: 'upstream', tokenType: 'Bearer' }
+  const props = packGrantProps(token, undefined, false, ' acct:42 ')
 
-    const withExplicit = oauthContext(
-      {
-        auth: {
-          token: 't',
-          audience: 'https://mcp.example.com/mcp',
-          scope: ['read:user'],
-          clientId: 'client-1',
-          userId: 'user-1'
-        }
-      },
-      { principal: 'account:explicit-1' }
-    )
-    expect(principalOf(withExplicit)).toBe('account:explicit-1')
-    expect(authOf(withExplicit)?.userId).toBe('user-1')
-    expect(authOf(withExplicit)?.clientId).toBe('client-1')
+  it('keeps app state on first authentication but replaces all prior grant state on reuse', () => {
+    const tenant = createContextKey('')
+    const context = withPrincipal('app').set(tenant, 'acme')
+    expect(oauthContext({ auth: direct }, { context })).toBe(context)
+    expect(principalOf(context)).toBe('app')
+    oauthContext({ auth, props }, { context })
+    expect(principalOf(context)).toBe(' acct:42 ')
+    expect(accessToken(context)).toBe('upstream')
+    expect(stepUpChallenge(context, ['write'])?.response.status).toBe(403)
 
-    const withBlank = oauthContext(
-      {
-        auth: {
-          token: 't',
-          audience: 'https://mcp.example.com/mcp',
-          scope: ['read:user'],
-          clientId: 'client-1',
-          userId: 'user-1'
-        }
-      },
-      { principal: '   ' }
+    oauthContext({ auth: direct }, { context })
+    expect(context.get(tenant)).toBe('acme')
+    expect(authOf(context)).toEqual({ scopes: ['read'] })
+    expect(principalOf(context)).toBeUndefined()
+    expect(tokenOf(context)).toBeUndefined()
+    expect(() => accessToken(context)).toThrow('no upstream access token')
+    expect(stepUpChallenge(context, ['write'])).toBeUndefined()
+    expect(() => stepUp(context, ['write'])).toThrow('This call needs the scopes write')
+  })
+
+  it('replaces auth and custom callbacks even when only a token is supplied next', () => {
+    const onStepUp = vi.fn<() => undefined>()
+    const context = withAuth({ auth: { scopes: [] }, principal: 'first', onStepUp })
+    withAuth(context, { token })
+    expect(authOf(context)).toBeUndefined()
+    expect(principalOf(context)).toBeUndefined()
+    expect(stepUpChallenge(context, ['write'])).toBeUndefined()
+    expect(onStepUp).not.toHaveBeenCalled()
+  })
+
+  it('allows explicit overrides, including clearing a packed principal', () => {
+    expect(principalOf(oauthContext({ auth, props }, { principal: 'override' }))).toBe('override')
+    expect(principalOf(oauthContext({ auth, props }, { principal: '  ' }))).toBeUndefined()
+    expect(packGrantProps(token, undefined, false, '  ')).not.toHaveProperty('principal')
+  })
+
+  it('does not promote client, user or application fields to caller identity', () => {
+    const context = oauthContext({ auth, props: tokenProps(token, { principal: 'x' }) })
+    expect(authOf(context)?.props).toEqual({ principal: 'x' })
+    expect(principalOf(context)).toBeUndefined()
+  })
+
+  it('returns the same verified auth, expiry and token as the context', async () => {
+    const resource = createResourceAuth({
+      resource: direct.audience,
+      authorizationServers: ['https://auth.example.com'],
+      validateToken: () => () => Promise.resolve({ ...auth, props })
+    })
+    const result = await resource.authenticate(
+      new Request(direct.audience, { headers: { authorization: 'Bearer a' } }),
+      {}
     )
-    expect(principalOf(withBlank)).toBeUndefined()
+    if (!result.ok) {
+      throw new Error('expected authentication to succeed')
+    }
+    expect(result.auth).toBe(authOf(result.context))
+    expect(result.auth).toEqual({
+      scopes: ['read'],
+      userId: 'user',
+      clientId: 'client',
+      expiresAt: auth.expiresAt
+    })
+    expect(result.token).toBe(tokenOf(result.context))
+    expect(principalOf(result.context)).toBe(' acct:42 ')
+  })
+
+  it.each(['', '   '])('rejects a blank upstream token %j', (value) => {
+    const context = withAuth({ token: { ...token, accessToken: value } })
+    expect(() => accessToken(context)).toThrow('no upstream access token')
+  })
+
+  it('calls a declining custom challenge only once', () => {
+    const onStepUp = vi.fn<() => undefined>()
+    expect(() => stepUp(withAuth({ onStepUp }), ['write'])).toThrow(
+      'This call needs the scopes write'
+    )
+    expect(onStepUp).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives a custom tool challenge precedence over the provider in both APIs', () => {
+    const header = 'Bearer error="insufficient_scope"'
+    const error = new ToolError('custom', { _meta: { 'mcp/www_authenticate': [header] } })
+    const context = withAuth({ onStepUp: () => error })
+    const provider = vi.fn<() => undefined>()
+    setChallengeBuilder(context, provider, false)
+    const challenge = stepUpChallenge(context, ['write'])
+    expect(challenge?.header).toBe(header)
+    expect(challenge?.toToolError()).toBe(error)
+    expect(() => stepUp(context, ['write'])).toThrow(error)
+    expect(provider).not.toHaveBeenCalled()
   })
 })

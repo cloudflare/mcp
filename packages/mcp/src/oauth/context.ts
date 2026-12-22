@@ -1,6 +1,6 @@
 import { createContext, createContextKey } from '../context.js'
 import type { Context, HandleContext } from '../context.js'
-import { withPrincipal } from '../principal.js'
+import { isPrincipal, kPrincipal, withPrincipal } from '../principal.js'
 import { ToolError } from '../tool.js'
 import { authOf, kAuth } from './auth.js'
 import type { AuthContext } from './auth.js'
@@ -108,7 +108,7 @@ export function packGrantProps<Props = undefined>(
     [PROPS_MARKER]: 1,
     token: stripRawToken(token),
     ...(props !== undefined && { user: props }),
-    ...(principal !== undefined && { principal }),
+    ...(isPrincipal(principal) && { principal }),
     ...(customScopes && { customScopes: true })
   }
 }
@@ -120,7 +120,7 @@ export function unpackGrantProps<Props = unknown>(value: unknown): UnpackedGrant
       token: value.token,
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Props type is supplied by the caller reading its own grant props.
       ...(value.user !== undefined && { props: value.user as Props }),
-      ...(typeof value.principal === 'string' && { principal: value.principal }),
+      ...(isPrincipal(value.principal) && { principal: value.principal }),
       ...(value.customScopes && { customScopes: true })
     }
   }
@@ -164,20 +164,20 @@ export function withAuth<Props = unknown>(value: AuthInit<Props>): Context
  */
 export function withAuth<Props = unknown>(context: Context, value: AuthInit<Props>): Context
 export function withAuth<Props = unknown>(
-  contextOrValue: Context | AuthInit<Props>,
-  maybeValue?: AuthInit<Props>
+  ...args: [AuthInit<Props>] | [Context, AuthInit<Props>]
 ): Context {
-  let context: Context
-  let value: AuthInit<Props>
-  if ('get' in contextOrValue) {
-    if (maybeValue === undefined) {
-      throw new TypeError('withAuth(context, value) requires an AuthInit object')
+  const [context, value] = args.length === 1 ? [createContext(), args[0]] : args
+  if (args.length === 2) {
+    // Keep an app's principal on first authentication, never a previous caller's.
+    if (authOf(context) !== undefined || tokenOf(context) !== undefined) {
+      context.delete(kPrincipal)
     }
-    context = contextOrValue
-    value = maybeValue
-  } else {
-    context = createContext()
-    value = contextOrValue
+    context
+      .delete(kAuth)
+      .delete(kUpstreamToken)
+      .delete(kChallengeBuilder)
+      .delete(kChallenge)
+      .delete(kToolChallenge)
   }
   if (value.auth !== undefined) {
     context.set(kAuth, value.auth)
@@ -211,7 +211,7 @@ export function setChallengeBuilder(
  */
 export function accessToken(context: Context): string {
   const token = context.get(kUpstreamToken)
-  if (!token) {
+  if (!token?.accessToken.trim()) {
     throw new Error(
       'This call has no upstream access token: attach one with withAuth or OAuth middleware'
     )
@@ -231,6 +231,19 @@ function stepUpMessage(scopes: readonly [string, ...Array<string>], description?
     : `This call needs the scopes ${needed}`
 }
 
+// A custom challenge takes precedence. Only fall back when it declines.
+function resolveChallenge(
+  context: Context,
+  scopes: ReadonlyArray<string>,
+  description: string,
+  message: string
+): Response | ToolError | StepUpChallengeResult | undefined {
+  return (
+    context.get(kChallenge)?.(scopes, description, message) ??
+    context.get(kChallengeBuilder)?.(scopes, description, message)
+  )
+}
+
 /**
  * Builds an `insufficient_scope` challenge without throwing. Use this when you need
  * custom error text, custom delivery rules, or a challenge header for non-tool methods.
@@ -248,11 +261,19 @@ export function stepUpChallenge(
   if (auth && scopes.every((scope) => auth.scopes.includes(scope))) {
     return undefined
   }
-  const builder = context.get(kChallengeBuilder)
-  if (builder) {
-    return builder(scopes, description ?? message, message)
+  const custom = resolveChallenge(context, scopes, description ?? message, message)
+  if (custom instanceof ToolError) {
+    const challenges = custom.result._meta?.[WWW_AUTHENTICATE_META_KEY]
+    const header: unknown = Array.isArray(challenges) ? challenges[0] : challenges
+    if (typeof header !== 'string' || !header) {
+      return undefined
+    }
+    return {
+      header,
+      response: new Response(null, { status: 403, headers: { 'www-authenticate': header } }),
+      toToolError: () => custom
+    }
   }
-  const custom = context.get(kChallenge)?.(scopes, description ?? message, message)
   // oxlint-disable-next-line @nkzw/no-instanceof -- Narrowing a Response returned by a custom onStepUp callback.
   if (custom instanceof Response) {
     const header = custom.headers.get('www-authenticate')
@@ -268,7 +289,7 @@ export function stepUpChallenge(
         })
     }
   }
-  return undefined
+  return custom
 }
 
 /**
@@ -293,14 +314,13 @@ export function stepUp(
       `${message}, which the access token already has, so authorizing again won't help`
     )
   }
-  const custom = context.get(kChallenge)?.(scopes, description ?? message, message)
-  if (custom) {
-    // oxlint-disable-next-line typescript/only-throw-error -- A thrown Response or ToolError answers the request with the challenge.
-    throw custom
-  }
-  const challenge = stepUpChallenge(context, scopes, description)
+  const challenge = resolveChallenge(context, scopes, description ?? message, message)
   if (!challenge) {
     throw new Error(message)
+  }
+  if (!('toToolError' in challenge)) {
+    // oxlint-disable-next-line typescript/only-throw-error -- Custom challenges are thrown unchanged.
+    throw challenge
   }
   // oxlint-disable-next-line typescript/only-throw-error -- A thrown Response or ToolError answers the request with the challenge.
   throw context.get(kToolChallenge) ? challenge.toToolError(message) : challenge.response
@@ -324,7 +344,7 @@ export function authorizedFetch(
   const send = options.fetch ?? fetch
   return (request, context) => {
     const token = tokenOf(context)
-    const raw = token ? token.accessToken : accessToken(context)
+    const raw = accessToken(context)
     const scheme = options.scheme ?? token?.tokenType ?? 'Bearer'
     const header = `${scheme} ${raw}`
     let outbound = request

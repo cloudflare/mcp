@@ -1,6 +1,5 @@
 import { insufficientScope } from '@cloudflare/workers-oauth-provider'
 import type { OAuthResourceAuth } from '@cloudflare/workers-oauth-provider'
-import { createContext } from '../context.js'
 import type { Context } from '../context.js'
 import { ToolError } from '../tool.js'
 import type { AuthContext } from './auth.js'
@@ -91,6 +90,14 @@ export function oauthContext<Props = unknown>(
   ctx: ProviderResourceContext,
   options: OAuthContextOptions = {}
 ): Context {
+  return createProviderContext<Props>(ctx, options).context
+}
+
+/** Build the context and resource result from the same verified grant. */
+export function createProviderContext<Props>(
+  ctx: ProviderResourceContext,
+  options: OAuthContextOptions
+) {
   const verified = ctx.auth
   if (!verified) {
     throw new Error('The OAuth provider served a request without a verified token')
@@ -134,13 +141,14 @@ export function oauthContext<Props = unknown>(
           }
         }
       : undefined
-  const context = withAuth(options.context ?? createContext(), {
+  const init = {
     auth,
     ...(token !== undefined && { token }),
     ...(principal !== undefined && { principal })
-  })
+  }
+  const context = options.context ? withAuth(options.context, init) : withAuth(init)
   if (buildChallenge) {
     setChallengeBuilder(context, buildChallenge, toolChallenge)
   }
-  return context
+  return { context, auth, ...(token !== undefined && { token }) }
 }
