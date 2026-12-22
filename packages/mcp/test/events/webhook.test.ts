@@ -64,7 +64,7 @@ import {
 import { memoryEventRuntime } from '../../src/beta/events/memory/index.js'
 import { encodeBase64 } from '../../src/openapi/bytes.js'
 import { kAuth } from '../../src/oauth/auth.js'
-import { authOf } from '../../src/oauth/index.js'
+import { authOf, withAuth as withOAuth } from '../../src/oauth/index.js'
 import { mcpRequest } from './helpers.js'
 import {
   MODERN_VERSION,
@@ -2184,6 +2184,53 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       ).rejects.toThrow(RangeError)
     }
   })
+
+  it.each([
+    { app: undefined, sdk: 12, expected: 12 },
+    { app: undefined, sdk: -1, expected: undefined },
+    { app: 25, sdk: 12, expected: 12 },
+    { app: 8, sdk: 12, expected: 8 },
+    { app: Number.NaN, sdk: 12, expected: 12 }
+  ])(
+    'uses the earliest finite webhook expiry with app=$app and SDK=$sdk',
+    async ({ app, sdk, expected }) => {
+      const now = 1_800_000_000
+      const runtime = memoryEventRuntime({
+        now: () => now * 1000,
+        fetch: createEchoWebhookHandler().handler
+      })
+      const event = defineEvent({
+        name: 'ttl.sdk',
+        payloadSchema: z.object({}),
+        delivery: {
+          webhook: { authorize: (_, ctx) => authOf(ctx)?.scopes.includes('app:read') ?? false }
+        }
+      })
+      const extension = createEventsExtension({ events: [event], eventRuntime: runtime })
+      const auth = { scopes: ['app:read'], ...(app !== undefined && { expiresAt: now + app }) }
+      const context = withOAuth({ principal: 'account:42', auth })
+      const request = modernRequest('events/subscribe', {
+        name: event.name,
+        ttlMs: 50_000,
+        delivery: { mode: 'webhook', url: 'https://raw-sdk.example.com/hook', secret: SECRET_A }
+      })
+      const response = await extension.handleRequest(request, { context }, (ext, req) =>
+        createMcpHandler(
+          () => new McpServer({ name: 'raw-sdk-app', version: '1.0.0' }, { extensions: [ext] }),
+          { responseMode: 'auto' }
+        ).fetch(req, {
+          authInfo: { token: 'tok', clientId: 'sdk-client', scopes: [], expiresAt: now + sdk }
+        })
+      )
+      const outcome =
+        expected === undefined
+          ? { error: { code: EventErrorCode.Forbidden } }
+          : { result: { refreshBefore: new Date((now + expected) * 1000).toISOString() } }
+      expect(await response.json()).toMatchObject(outcome)
+      expect(authOf(context)).toBe(auth)
+      expect(authOf(context)?.expiresAt).toBe(app === undefined ? undefined : now + app)
+    }
+  )
 
   it('attaches createEventsExtension to a raw SDK McpServer via handleRequest and createMcpHandler', async () => {
     const hook = createEchoWebhookHandler()

@@ -685,6 +685,20 @@ export function createEventsExtension(options: CreateEventsExtensionOptions): Ev
 
       const values: Context = {
         get<T>(key: ContextKey<T>): T {
+          if (key.id === kAuth.id && sdkAuth !== undefined) {
+            const auth = backing.get(kAuth) ?? sdkAuth
+            // Keep the application's grant intact, but never outlive either credential.
+            const { expiresAt } = sdkAuth
+            const effective =
+              expiresAt !== undefined &&
+              (auth.expiresAt === undefined ||
+                !Number.isFinite(auth.expiresAt) ||
+                auth.expiresAt > expiresAt)
+                ? { ...auth, expiresAt }
+                : auth
+            // oxlint-disable-next-line quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- The key identity above establishes the generic context value type.
+            return effective as unknown as T
+          }
           const existing = backing.get(key)
           if (existing !== undefined) {
             return existing
@@ -692,10 +706,6 @@ export function createEventsExtension(options: CreateEventsExtensionOptions): Ev
           if (key.id === kServerEvents.id) {
             // oxlint-disable-next-line quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- The key identity above establishes the generic context value type.
             return events as unknown as T
-          }
-          if (key.id === kAuth.id && sdkAuth !== undefined) {
-            // oxlint-disable-next-line quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- The key identity above establishes the generic context value type.
-            return sdkAuth as unknown as T
           }
           return existing
         },
