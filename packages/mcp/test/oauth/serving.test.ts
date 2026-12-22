@@ -1,7 +1,7 @@
 import { OAuthAuthorizationServer } from '@cloudflare/workers-oauth-provider'
 import { describe, expect, it } from 'vitest'
-import { createOAuth, refreshUpstream } from '../../src/oauth/index.js'
-import type { OAuthOptions } from '../../src/oauth/index.js'
+import { createOAuth, refreshUpstream } from '../../src/oauth/workers.js'
+import type { OAuthOptions } from '../../src/oauth/workers.js'
 import { RESOURCE, User, deploy, exampleOptions } from './harness.js'
 import type { TestEnv, Upstream } from './harness.js'
 

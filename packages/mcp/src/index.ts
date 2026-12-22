@@ -10,4 +10,5 @@ export {
   type ContextKey,
   type Context
 } from './context.js'
+export { authOf, withAuth, type AuthContext } from './auth.js'
 export type { Infer, JsonSchema, Schema } from './schema.js'

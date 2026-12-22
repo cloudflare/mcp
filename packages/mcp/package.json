@@ -9,6 +9,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./auth": {
+      "types": "./dist/auth.d.ts",
+      "default": "./dist/auth.js"
+    },
     "./openapi": {
       "types": "./dist/openapi/index.d.ts",
       "default": "./dist/openapi/index.js"
@@ -20,6 +24,10 @@
     "./oauth": {
       "types": "./dist/oauth/index.d.ts",
       "default": "./dist/oauth/index.js"
+    },
+    "./oauth/workers": {
+      "types": "./dist/oauth/workers.d.ts",
+      "default": "./dist/oauth/workers.js"
     },
     "./vite": {
       "types": "./dist/vite.d.ts",

@@ -28,6 +28,11 @@ export interface GrantResolution<Props = unknown> {
    * Stable ID for the signed-in user. Must be non-empty and must not contain `:`.
    */
   readonly userId: string
+  /**
+   * Explicit application principal surfaced on `AuthContext.principal`.
+   * Omitted unless set; never derived from `userId` or `clientId`.
+   */
+  readonly principal?: string
   /** Scopes to grant the MCP client. Defaults to the intersection of requested and upstream scopes. */
   readonly scopes?: ReadonlyArray<string>
   /** Custom data encrypted into the grant and kept across token refreshes. */
@@ -292,7 +297,12 @@ export async function handleUpstream<Props = unknown>(
       userId: resolved?.userId ?? crypto.randomUUID(),
       metadata: resolved?.metadata ?? {},
       scope,
-      props: packGrantProps(token, resolved?.props, resolved?.scopes !== undefined)
+      props: packGrantProps(
+        token,
+        resolved?.props,
+        resolved?.scopes !== undefined,
+        resolved?.principal
+      )
     })
     return redirect(redirectTo, headers)
   } catch (error) {
@@ -352,7 +362,7 @@ export async function refreshUpstream<Env>(
   options: TokenExchangeCallbackOptions<Env>,
   refreshOptions: RefreshUpstreamOptions = {}
 ): Promise<TokenExchangeCallbackResult | undefined> {
-  const { token, props: user, customScopes } = unpackGrantProps(options.props)
+  const { token, props: user, principal, customScopes } = unpackGrantProps(options.props)
   if (!token) {
     return undefined
   }
@@ -446,7 +456,7 @@ export async function refreshUpstream<Env>(
   }
   const accessTokenScope = effectiveScopes(options.requestedScope, next, customScopes)
   return {
-    newProps: packGrantProps(next, user, customScopes),
+    newProps: packGrantProps(next, user, customScopes, principal),
     ...(accessTokenScope !== undefined && { accessTokenScope }),
     ...lifetime(next, maxAccessTokenTTL, hasExplicitMaxTTL)
   }

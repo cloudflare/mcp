@@ -19,8 +19,10 @@ import type {
 } from '@modelcontextprotocol/client'
 import { createContextKey, createServer, tool } from '../../src/index.js'
 import type { Server } from '../../src/index.js'
-import { accessToken, authOf, authorizedFetch, createOAuth, stepUp } from '../../src/oauth/index.js'
-import type { JsonObject, JsonValue, OAuth, OAuthOptions } from '../../src/oauth/index.js'
+import { accessToken, authOf, authorizedFetch, stepUp } from '../../src/oauth/index.js'
+import type { JsonObject, JsonValue } from '../../src/oauth/index.js'
+import { createOAuth } from '../../src/oauth/workers.js'
+import type { OAuth, OAuthOptions } from '../../src/oauth/workers.js'
 import { fromOpenApi } from '../../src/openapi/index.js'
 import { MemoryKV } from './kv.js'
 
@@ -28,6 +30,7 @@ import { MemoryKV } from './kv.js'
 export interface WhoamiPayload {
   readonly token: string
   readonly auth: {
+    readonly principal?: string
     readonly scopes: ReadonlyArray<string>
     readonly clientId?: string
     readonly userId?: string
@@ -66,6 +69,7 @@ export function parseWhoami(text: string): WhoamiPayload {
   return {
     token: parsed.token,
     auth: {
+      ...(typeof authRaw.principal === 'string' && { principal: authRaw.principal }),
       scopes,
       ...(typeof authRaw.clientId === 'string' && { clientId: authRaw.clientId }),
       ...(typeof authRaw.userId === 'string' && { userId: authRaw.userId }),
@@ -150,7 +154,7 @@ export function exampleServer(upstream: Upstream): Server {
       tool({
         name: 'write',
         handle: (_args, context) =>
-          authOf(context)?.scopes.includes('repo')
+          authOf(context)?.scopes?.includes('repo')
             ? textResult('written')
             : stepUp(context, ['repo'], 'Writing needs repo')
       }),

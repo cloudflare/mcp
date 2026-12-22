@@ -1,24 +1,12 @@
-import { insufficientScope } from '@cloudflare/workers-oauth-provider'
-import type { OAuthResourceAuth } from '@cloudflare/workers-oauth-provider'
-import { ToolError, createContext, createContextKey } from '../index.js'
-import type { Context, HandleContext } from '../index.js'
-import { unionScopes } from './client.js'
+import { authOf, withAuth } from '../auth.js'
+import type { AuthContext } from '../auth.js'
+import { createContext, createContextKey } from '../context.js'
+import type { Context, HandleContext } from '../context.js'
+import { ToolError } from '../tool.js'
 import type { OAuth2Token } from './client.js'
 
 /** Metadata key read by clients that handle scope step-up in tool results (Codex, ChatGPT). */
 export const WWW_AUTHENTICATE_META_KEY = 'mcp/www_authenticate'
-
-/** Verified OAuth grant details attached to a request context. */
-export interface AuthContext<Props = unknown> {
-  /** Scopes granted to the access token. */
-  readonly scopes: ReadonlyArray<string>
-  /** OAuth client ID the token was issued to, when known. */
-  readonly clientId?: string
-  /** User ID who approved the grant, when known. */
-  readonly userId?: string
-  /** Custom grant data returned by `resolveGrant` or a token validator. */
-  readonly props?: Props
-}
 
 /** Challenge returned by {@link stepUpChallenge}. */
 export interface StepUpChallengeResult {
@@ -37,13 +25,13 @@ export type StepUpChallenge = (
   message?: string
 ) => Response | ToolError | undefined
 
-type ChallengeBuilder = (
+/** Internal builder attached by provider adapters such as `oauthContext`. */
+export type ChallengeBuilder = (
   needed: ReadonlyArray<string>,
   description: string,
   message: string
 ) => StepUpChallengeResult | undefined
 
-const kAuth = createContextKey<AuthContext | undefined>(undefined, { description: 'oauth auth' })
 const kUpstreamToken = createContextKey<OAuth2Token | undefined>(undefined, {
   description: 'oauth upstream token'
 })
@@ -62,6 +50,7 @@ export interface TokenProps<Props = unknown> {
   readonly [PROPS_MARKER]: 1
   readonly token: OAuth2Token
   readonly user?: Props
+  readonly principal?: string
   readonly customScopes?: true
 }
 
@@ -69,6 +58,7 @@ export interface TokenProps<Props = unknown> {
 export interface UnpackedGrantProps<Props = unknown> {
   readonly token?: OAuth2Token
   readonly props?: Props
+  readonly principal?: string
   readonly customScopes?: boolean
 }
 
@@ -106,27 +96,30 @@ export function tokenProps<Props = undefined>(
   return packGrantProps(token, props)
 }
 
-/** Internal variant of {@link tokenProps} that records whether grant scopes were mapped by `resolveGrant`. */
+/** Internal variant of {@link tokenProps} that records custom scope mapping and an optional explicit principal. */
 export function packGrantProps<Props = undefined>(
   token: OAuth2Token,
   props?: Props,
-  customScopes?: boolean
+  customScopes?: boolean,
+  principal?: string
 ): TokenProps<Props> {
   return {
     [PROPS_MARKER]: 1,
     token: stripRawToken(token),
     ...(props !== undefined && { user: props }),
+    ...(principal !== undefined && { principal }),
     ...(customScopes && { customScopes: true })
   }
 }
 
-/** Reads an upstream token and application props out of stored grant props. */
+/** Reads an upstream token, application props, and optional principal out of stored grant props. */
 export function unpackGrantProps<Props = unknown>(value: unknown): UnpackedGrantProps<Props> {
   if (isPackedGrantProps(value)) {
     return {
       token: value.token,
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Props type is supplied by the caller reading its own grant props.
       ...(value.user !== undefined && { props: value.user as Props }),
+      ...(typeof value.principal === 'string' && { principal: value.principal }),
       ...(value.customScopes && { customScopes: true })
     }
   }
@@ -151,20 +144,41 @@ export function sanitizeErrorDescription(text: string): string {
   return text.replaceAll(/[^\u0020\u0021\u0023-\u005B\u005D-\u007E]/g, '')
 }
 
-/** Values accepted by {@link withAuth}. */
-export interface AuthInit<Props = unknown> {
+/** Values accepted by {@link withOAuth}. */
+export interface OAuthInit<Props = unknown> {
   readonly auth?: AuthContext<Props>
   readonly token?: OAuth2Token
   readonly onStepUp?: StepUpChallenge
 }
 
 /**
- * Attaches OAuth state to a {@link Context}. Use this to unit-test tools without
- * an OAuth server or to pass credentials from custom auth middleware.
+ * Attaches OAuth state (`auth`, upstream `token`, and/or `onStepUp`) to a
+ * fresh {@link Context}.
  */
-export function withAuth<Props = unknown>(context: Context, value: AuthInit<Props>): Context {
+export function withOAuth<Props = unknown>(value: OAuthInit<Props>): Context
+/**
+ * Attaches OAuth state (`auth`, upstream `token`, and/or `onStepUp`) to an
+ * existing {@link Context} and returns it.
+ */
+export function withOAuth<Props = unknown>(context: Context, value: OAuthInit<Props>): Context
+export function withOAuth<Props = unknown>(
+  contextOrValue: Context | OAuthInit<Props>,
+  maybeValue?: OAuthInit<Props>
+): Context {
+  let context: Context
+  let value: OAuthInit<Props>
+  if ('get' in contextOrValue) {
+    if (maybeValue === undefined) {
+      throw new TypeError('withOAuth(context, value) requires an OAuthInit object')
+    }
+    context = contextOrValue
+    value = maybeValue
+  } else {
+    context = createContext()
+    value = contextOrValue
+  }
   if (value.auth !== undefined) {
-    context.set(kAuth, value.auth)
+    withAuth(context, value.auth)
   }
   if (value.token !== undefined) {
     context.set(kUpstreamToken, value.token)
@@ -175,128 +189,14 @@ export function withAuth<Props = unknown>(context: Context, value: AuthInit<Prop
   return context
 }
 
-/** Context fields passed by `@cloudflare/workers-oauth-provider` handlers. */
-export interface ProviderResourceContext {
-  readonly props?: unknown
-  readonly auth?: OAuthResourceAuth
-}
-
-const TOOL_CHALLENGE_USER_AGENT = /^(?:codex|codex-mcp-client|openai-mcp)(?:\/|$)/i
-
-function isToolChallengeClientId(clientId: string): boolean {
-  if (
-    clientId === 'https://chatgpt.com/oauth/codex/client.json' ||
-    clientId === 'https://chatgpt.com/oauth/client.json'
-  ) {
-    return true
-  }
-  let url: URL
-  try {
-    url = new URL(clientId)
-  } catch {
-    return false
-  }
-  if (
-    url.protocol !== 'https:' ||
-    url.hostname !== 'chatgpt.com' ||
-    url.port !== '' ||
-    url.username !== '' ||
-    url.password !== '' ||
-    url.search !== '' ||
-    url.hash !== ''
-  ) {
-    return false
-  }
-  const segments = url.pathname.split('/')
-  return (
-    segments.length === 4 &&
-    segments[0] === '' &&
-    segments[1] === 'oauth' &&
-    segments[2] !== '' &&
-    segments[3] === 'client.json'
-  )
-}
-
-/**
- * Whether the request comes from a client that steps up on tool-result
- * `_meta["mcp/www_authenticate"]` instead of HTTP `403` (Codex, ChatGPT).
- */
-function usesToolChallenge(clientId?: string, userAgent?: string | null): boolean {
-  if (clientId && isToolChallengeClientId(clientId)) {
-    return true
-  }
-  const firstProduct = userAgent?.trim().split(/\s+/, 1)[0]
-  return firstProduct !== undefined && TOOL_CHALLENGE_USER_AGENT.test(firstProduct)
-}
-
-/**
- * Builds a {@link Context} from verified token details (`ctx.auth` and `ctx.props`),
- * setting up {@link authOf}, {@link accessToken}, {@link tokenOf}, {@link stepUp},
- * and {@link stepUpChallenge}.
- */
-export function oauthContext<Props = unknown>(
-  ctx: ProviderResourceContext,
-  options: {
-    /** Scopes allowed in {@link stepUp} challenges. Omit to allow any scope. */
-    readonly scopes?: ReadonlyArray<string>
-    /** Baseline scopes always included in {@link stepUp} challenges. */
-    readonly requiredScopes?: ReadonlyArray<string>
-    /** Incoming HTTP request, used to detect clients that read tool-result challenges. */
-    readonly request?: Request
-    /** Existing context to populate instead of creating a new one. */
-    readonly context?: Context
-  } = {}
-): Context {
-  const verified = ctx.auth
-  if (!verified) {
-    throw new Error('The OAuth provider served a request without a verified token')
-  }
-  const { token, props } = unpackGrantProps<Props>(ctx.props)
-  const auth: AuthContext<Props> = {
-    scopes: verified.scope,
-    ...(verified.clientId !== undefined && { clientId: verified.clientId }),
-    ...(verified.userId !== undefined && { userId: verified.userId }),
-    ...(props !== undefined && { props })
-  }
-  const supported = options.scopes ? new Set(options.scopes) : undefined
-  const baseline = (options.requiredScopes ?? []).filter((scope) => scope !== 'offline_access')
-  const held = auth.scopes.filter((scope) => scope !== 'offline_access')
-  const toolChallenge = usesToolChallenge(auth.clientId, options.request?.headers.get('user-agent'))
-  // Only OAuth-issued tokens (carrying a clientId) can step up; direct API tokens cannot re-authorize.
-  const buildChallenge: ChallengeBuilder | undefined =
-    verified.clientId !== undefined
-      ? (needed, description, message) => {
-          if (supported && !needed.every((scope) => supported.has(scope))) {
-            return undefined
-          }
-          const response = insufficientScope(
-            verified,
-            unionScopes(unionScopes(baseline, held), needed),
-            sanitizeErrorDescription(description)
-          )
-          const header = response.headers.get('www-authenticate')
-          if (!header) {
-            return undefined
-          }
-          return {
-            header,
-            response,
-            toToolError: (text) =>
-              new ToolError(text ?? message, {
-                _meta: { [WWW_AUTHENTICATE_META_KEY]: [header] }
-              })
-          }
-        }
-      : undefined
-  const context = withAuth(options.context ?? createContext(), {
-    auth,
-    ...(token !== undefined && { token })
-  })
-  if (buildChallenge) {
-    context.set(kChallengeBuilder, buildChallenge)
-    context.set(kToolChallenge, toolChallenge)
-  }
-  return context
+/** Internal helper used by Workers OAuth adapters to attach a step-up challenge builder. */
+export function setChallengeBuilder(
+  context: Context,
+  builder: ChallengeBuilder,
+  toolChallenge: boolean
+): void {
+  context.set(kChallengeBuilder, builder)
+  context.set(kToolChallenge, toolChallenge)
 }
 
 /**
@@ -304,7 +204,7 @@ export function oauthContext<Props = unknown>(
  *
  * @throws If the request has no upstream access token.
  */
-export function accessToken(context: HandleContext): string {
+export function accessToken(context: Context): string {
   const token = context.get(kUpstreamToken)
   if (!token) {
     throw new Error(
@@ -315,14 +215,8 @@ export function accessToken(context: HandleContext): string {
 }
 
 /** Returns the full upstream {@link OAuth2Token} for the current call, or `undefined`. */
-export function tokenOf(context: HandleContext): OAuth2Token | undefined {
+export function tokenOf(context: Context): OAuth2Token | undefined {
   return context.get(kUpstreamToken)
-}
-
-/** Returns the verified OAuth grant for the current call, or `undefined` if unauthenticated. */
-export function authOf<Props = unknown>(context: HandleContext): AuthContext<Props> | undefined {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Callers specify the Props type stored by their grant resolver or validator.
-  return context.get(kAuth) as AuthContext<Props> | undefined
 }
 
 function stepUpMessage(scopes: readonly [string, ...Array<string>], description?: string): string {
@@ -345,8 +239,9 @@ export function stepUpChallenge(
   description?: string
 ): StepUpChallengeResult | undefined {
   const message = stepUpMessage(scopes, description)
-  const auth = context.get(kAuth)
-  if (auth && scopes.every((scope) => auth.scopes.includes(scope))) {
+  const auth = authOf(context)
+  const heldScopes = auth?.scopes ?? []
+  if (auth && scopes.every((scope) => heldScopes.includes(scope))) {
     return undefined
   }
   const builder = context.get(kChallengeBuilder)
@@ -383,13 +278,14 @@ export function stepUpChallenge(
  * the request has no OAuth grant.
  */
 export function stepUp(
-  context: HandleContext,
+  context: Context,
   scopes: readonly [string, ...Array<string>],
   description?: string
 ): never {
   const message = stepUpMessage(scopes, description)
-  const auth = context.get(kAuth)
-  if (auth && scopes.every((scope) => auth.scopes.includes(scope))) {
+  const auth = authOf(context)
+  const heldScopes = auth?.scopes ?? []
+  if (auth && scopes.every((scope) => heldScopes.includes(scope))) {
     throw new Error(
       `${message}, which the access token already has, so authorizing again won't help`
     )

@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createContext } from '../../src/index.js'
-import {
-  WWW_AUTHENTICATE_META_KEY,
-  oauthContext,
-  stepUpChallenge,
-  withAuth
-} from '../../src/oauth/index.js'
+import { WWW_AUTHENTICATE_META_KEY, stepUpChallenge, withOAuth } from '../../src/oauth/index.js'
+import { oauthContext } from '../../src/oauth/workers.js'
 import { connect } from '../helpers.js'
 import {
   ERAS,
@@ -129,10 +125,10 @@ describe('stepping up', () => {
     })
   })
 
-  it('allows unit-testing OAuth tools directly with withAuth and server.fetch', async () => {
+  it('allows unit-testing OAuth tools directly with withOAuth and server.fetch', async () => {
     const deployment = await deploy(exampleOptions)
     const server = exampleServer(deployment.upstream)
-    const context = withAuth(createContext(), {
+    const context = withOAuth(createContext(), {
       auth: { scopes: ['read:user', 'repo'], userId: 'u-1', props: { org: 'acme' } },
       token: { accessToken: 'unit-test-token', tokenType: 'Bearer' }
     })
