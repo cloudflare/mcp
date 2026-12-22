@@ -29,7 +29,7 @@ export interface GrantResolution<Props = unknown> {
    */
   readonly userId: string
   /**
-   * Explicit application principal surfaced on `AuthContext.principal`.
+   * Explicit application principal surfaced via `principalOf(context)`.
    * Omitted unless set; never derived from `userId` or `clientId`.
    */
   readonly principal?: string

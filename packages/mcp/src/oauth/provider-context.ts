@@ -1,16 +1,16 @@
 import { insufficientScope } from '@cloudflare/workers-oauth-provider'
 import type { OAuthResourceAuth } from '@cloudflare/workers-oauth-provider'
-import type { AuthContext } from '../auth.js'
 import { createContext } from '../context.js'
 import type { Context } from '../context.js'
 import { ToolError } from '../tool.js'
+import type { AuthContext } from './auth.js'
 import { unionScopes } from './client.js'
 import {
   WWW_AUTHENTICATE_META_KEY,
   sanitizeErrorDescription,
   setChallengeBuilder,
   unpackGrantProps,
-  withOAuth
+  withAuth
 } from './context.js'
 import type { ChallengeBuilder } from './context.js'
 
@@ -22,7 +22,7 @@ export interface ProviderResourceContext {
 
 /** Options for {@link oauthContext}. */
 export interface OAuthContextOptions {
-  /** Explicit application principal to surface on `AuthContext.principal`. */
+  /** Explicit application principal attached via `withPrincipal`. */
   readonly principal?: string
   /** Scopes allowed in `stepUp` challenges. Omit to allow any scope. */
   readonly scopes?: ReadonlyArray<string>
@@ -84,7 +84,8 @@ function usesToolChallenge(clientId?: string, userAgent?: string | null): boolea
 
 /**
  * Builds a {@link Context} from verified token details (`ctx.auth` and `ctx.props`),
- * setting up `authOf`, `accessToken`, `tokenOf`, `stepUp`, and `stepUpChallenge`.
+ * setting up `authOf`, `accessToken`, `tokenOf`, `stepUp`, `stepUpChallenge`,
+ * and (when explicitly supplied) `principalOf`.
  */
 export function oauthContext<Props = unknown>(
   ctx: ProviderResourceContext,
@@ -97,7 +98,6 @@ export function oauthContext<Props = unknown>(
   const { token, props, principal: grantPrincipal } = unpackGrantProps<Props>(ctx.props)
   const principal = options.principal ?? grantPrincipal
   const auth: AuthContext<Props> = {
-    ...(principal !== undefined && { principal }),
     scopes: verified.scope,
     ...(verified.clientId !== undefined && { clientId: verified.clientId }),
     ...(verified.userId !== undefined && { userId: verified.userId }),
@@ -134,9 +134,10 @@ export function oauthContext<Props = unknown>(
           }
         }
       : undefined
-  const context = withOAuth(options.context ?? createContext(), {
+  const context = withAuth(options.context ?? createContext(), {
     auth,
-    ...(token !== undefined && { token })
+    ...(token !== undefined && { token }),
+    ...(principal !== undefined && { principal })
   })
   if (buildChallenge) {
     setChallengeBuilder(context, buildChallenge, toolChallenge)

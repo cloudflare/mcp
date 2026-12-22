@@ -87,13 +87,13 @@ describe('refreshing', () => {
     )
     const user = new User(deployment)
     const first = await user.whoami()
-    expect(first.auth.principal).toBe('org:acme:user:99')
+    expect(first.principal).toBe('org:acme:user:99')
     expect(first.auth.userId).toBe('user-99')
 
     later(11 * 60)
     const second = await user.whoami()
     expect(second.token).not.toBe(first.token)
-    expect(second.auth.principal).toBe('org:acme:user:99')
+    expect(second.principal).toBe('org:acme:user:99')
     expect(second.auth.userId).toBe('user-99')
     expect(second.auth.props).toEqual({ cloudId: 'cloud-123' })
   })
@@ -104,7 +104,7 @@ describe('refreshing', () => {
     const ephemeralUser = new User(ephemeralDeployment)
     const ephemeral = await ephemeralUser.whoami()
     expect(ephemeral.auth.userId).toBeTruthy()
-    expect(ephemeral.auth.principal).toBeUndefined()
+    expect(ephemeral.principal).toBeUndefined()
 
     // With resolveGrant returning only userId (no principal), principal also stays undefined.
     const resolvedDeployment = await deploy(
@@ -117,7 +117,7 @@ describe('refreshing', () => {
     const resolvedUser = new User(resolvedDeployment)
     const resolved = await resolvedUser.whoami()
     expect(resolved.auth.userId).toBe('stable-user-1')
-    expect(resolved.auth.principal).toBeUndefined()
+    expect(resolved.principal).toBeUndefined()
   })
 
   it('keeps the upstream token while it has more than five minutes left', async () => {

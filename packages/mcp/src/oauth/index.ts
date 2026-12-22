@@ -1,4 +1,4 @@
-export { authOf, withAuth, type AuthContext } from '../auth.js'
+export { authOf, type AuthContext } from './auth.js'
 
 export { OAuth2Error, oauth2, pkce } from './client.js'
 export type {
@@ -21,11 +21,11 @@ export {
   stepUpChallenge,
   tokenOf,
   tokenProps,
-  withOAuth
+  withAuth
 } from './context.js'
 export type {
+  AuthInit,
   AuthorizedFetchOptions,
-  OAuthInit,
   StepUpChallenge,
   StepUpChallengeResult,
   TokenProps

@@ -6,7 +6,7 @@ import type {
 import type { Context } from '../index.js'
 import { unionScopes } from './client.js'
 import type { OAuth2Token } from './client.js'
-import type { AuthContext } from '../auth.js'
+import type { AuthContext } from './auth.js'
 import { unpackGrantProps } from './context.js'
 import { oauthContext } from './provider-context.js'
 
@@ -318,9 +318,8 @@ export function createResourceAuth<Env = unknown, Props = unknown>(
           })
         }
       )
-      const { token, props, principal } = unpackGrantProps<Props>(validation.props)
+      const { token, props } = unpackGrantProps<Props>(validation.props)
       const auth: AuthContext<Props> = {
-        ...(principal !== undefined && { principal }),
         scopes: verified.scope,
         ...(verified.clientId !== undefined && { clientId: verified.clientId }),
         ...(verified.userId !== undefined && { userId: verified.userId }),

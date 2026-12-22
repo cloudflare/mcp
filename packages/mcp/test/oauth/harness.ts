@@ -17,7 +17,7 @@ import type {
   StoredOAuthClientInformation,
   StoredOAuthTokens
 } from '@modelcontextprotocol/client'
-import { createContextKey, createServer, tool } from '../../src/index.js'
+import { createContextKey, createServer, principalOf, tool } from '../../src/index.js'
 import type { Server } from '../../src/index.js'
 import { accessToken, authOf, authorizedFetch, stepUp } from '../../src/oauth/index.js'
 import type { JsonObject, JsonValue } from '../../src/oauth/index.js'
@@ -29,8 +29,8 @@ import { MemoryKV } from './kv.js'
 /** Parsed JSON payload returned by the example `whoami` tool. */
 export interface WhoamiPayload {
   readonly token: string
+  readonly principal?: string
   readonly auth: {
-    readonly principal?: string
     readonly scopes: ReadonlyArray<string>
     readonly clientId?: string
     readonly userId?: string
@@ -68,8 +68,8 @@ export function parseWhoami(text: string): WhoamiPayload {
     : []
   return {
     token: parsed.token,
+    ...(typeof parsed.principal === 'string' && { principal: parsed.principal }),
     auth: {
-      ...(typeof authRaw.principal === 'string' && { principal: authRaw.principal }),
       scopes,
       ...(typeof authRaw.clientId === 'string' && { clientId: authRaw.clientId }),
       ...(typeof authRaw.userId === 'string' && { userId: authRaw.userId }),
@@ -138,6 +138,7 @@ export function exampleServer(upstream: Upstream): Server {
         handle: (_args, context) =>
           textResult({
             token: accessToken(context),
+            ...(principalOf(context) !== undefined && { principal: principalOf(context) }),
             auth: authOf(context),
             ...(context.get(kTenant) !== undefined && { tenant: context.get(kTenant) })
           })
@@ -154,7 +155,7 @@ export function exampleServer(upstream: Upstream): Server {
       tool({
         name: 'write',
         handle: (_args, context) =>
-          authOf(context)?.scopes?.includes('repo')
+          authOf(context)?.scopes.includes('repo')
             ? textResult('written')
             : stepUp(context, ['repo'], 'Writing needs repo')
       }),

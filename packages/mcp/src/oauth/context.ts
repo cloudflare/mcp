@@ -1,8 +1,9 @@
-import { authOf, withAuth } from '../auth.js'
-import type { AuthContext } from '../auth.js'
 import { createContext, createContextKey } from '../context.js'
 import type { Context, HandleContext } from '../context.js'
+import { withPrincipal } from '../principal.js'
 import { ToolError } from '../tool.js'
+import { authOf, kAuth } from './auth.js'
+import type { AuthContext } from './auth.js'
 import type { OAuth2Token } from './client.js'
 
 /** Metadata key read by clients that handle scope step-up in tool results (Codex, ChatGPT). */
@@ -144,32 +145,33 @@ export function sanitizeErrorDescription(text: string): string {
   return text.replaceAll(/[^\u0020\u0021\u0023-\u005B\u005D-\u007E]/g, '')
 }
 
-/** Values accepted by {@link withOAuth}. */
-export interface OAuthInit<Props = unknown> {
+/** Values accepted by {@link withAuth}. */
+export interface AuthInit<Props = unknown> {
   readonly auth?: AuthContext<Props>
   readonly token?: OAuth2Token
   readonly onStepUp?: StepUpChallenge
+  readonly principal?: string
 }
 
 /**
- * Attaches OAuth state (`auth`, upstream `token`, and/or `onStepUp`) to a
- * fresh {@link Context}.
+ * Attaches OAuth state (`auth`, upstream `token`, `onStepUp`, and/or `principal`)
+ * to a fresh {@link Context}.
  */
-export function withOAuth<Props = unknown>(value: OAuthInit<Props>): Context
+export function withAuth<Props = unknown>(value: AuthInit<Props>): Context
 /**
- * Attaches OAuth state (`auth`, upstream `token`, and/or `onStepUp`) to an
- * existing {@link Context} and returns it.
+ * Attaches OAuth state (`auth`, upstream `token`, `onStepUp`, and/or `principal`)
+ * to an existing {@link Context} and returns it.
  */
-export function withOAuth<Props = unknown>(context: Context, value: OAuthInit<Props>): Context
-export function withOAuth<Props = unknown>(
-  contextOrValue: Context | OAuthInit<Props>,
-  maybeValue?: OAuthInit<Props>
+export function withAuth<Props = unknown>(context: Context, value: AuthInit<Props>): Context
+export function withAuth<Props = unknown>(
+  contextOrValue: Context | AuthInit<Props>,
+  maybeValue?: AuthInit<Props>
 ): Context {
   let context: Context
-  let value: OAuthInit<Props>
+  let value: AuthInit<Props>
   if ('get' in contextOrValue) {
     if (maybeValue === undefined) {
-      throw new TypeError('withOAuth(context, value) requires an OAuthInit object')
+      throw new TypeError('withAuth(context, value) requires an AuthInit object')
     }
     context = contextOrValue
     value = maybeValue
@@ -178,13 +180,16 @@ export function withOAuth<Props = unknown>(
     value = contextOrValue
   }
   if (value.auth !== undefined) {
-    withAuth(context, value.auth)
+    context.set(kAuth, value.auth)
   }
   if (value.token !== undefined) {
     context.set(kUpstreamToken, value.token)
   }
   if (value.onStepUp !== undefined) {
     context.set(kChallenge, value.onStepUp)
+  }
+  if (value.principal !== undefined) {
+    withPrincipal(context, value.principal)
   }
   return context
 }
@@ -208,7 +213,7 @@ export function accessToken(context: Context): string {
   const token = context.get(kUpstreamToken)
   if (!token) {
     throw new Error(
-      'This call has no upstream access token: authenticate the request with createOAuth or createResourceAuth'
+      'This call has no upstream access token: attach one with withAuth or OAuth middleware'
     )
   }
   return token.accessToken
@@ -240,8 +245,7 @@ export function stepUpChallenge(
 ): StepUpChallengeResult | undefined {
   const message = stepUpMessage(scopes, description)
   const auth = authOf(context)
-  const heldScopes = auth?.scopes ?? []
-  if (auth && scopes.every((scope) => heldScopes.includes(scope))) {
+  if (auth && scopes.every((scope) => auth.scopes.includes(scope))) {
     return undefined
   }
   const builder = context.get(kChallengeBuilder)
@@ -284,8 +288,7 @@ export function stepUp(
 ): never {
   const message = stepUpMessage(scopes, description)
   const auth = authOf(context)
-  const heldScopes = auth?.scopes ?? []
-  if (auth && scopes.every((scope) => heldScopes.includes(scope))) {
+  if (auth && scopes.every((scope) => auth.scopes.includes(scope))) {
     throw new Error(
       `${message}, which the access token already has, so authorizing again won't help`
     )
