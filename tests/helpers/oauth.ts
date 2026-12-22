@@ -37,7 +37,8 @@ export async function connectWithOAuth(
   scopes: readonly string[],
   account = { id: 'acc-1', name: 'Account One' },
   resource = RESOURCE,
-  redirectUri = REDIRECT_URI
+  redirectUri = REDIRECT_URI,
+  existingClientId?: string
 ): Promise<string> {
   const scope = scopes.join(' ')
   server.use(
@@ -58,14 +59,17 @@ export async function connectWithOAuth(
     )
   )
 
-  const registered = await exports.default.fetch(
-    new Request(`${ORIGIN}/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' })
-    })
-  )
-  const { client_id: clientId } = (await registered.json()) as { client_id: string }
+  let clientId = existingClientId
+  if (!clientId) {
+    const registered = await exports.default.fetch(
+      new Request(`${ORIGIN}/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' })
+      })
+    )
+    clientId = ((await registered.json()) as { client_id: string }).client_id
+  }
 
   const authorize = new URL(`${ORIGIN}/authorize`)
   for (const [key, value] of Object.entries({

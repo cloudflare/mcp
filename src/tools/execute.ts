@@ -46,7 +46,7 @@ import { apiPathOf, apiRequestRow, outcomeOf, recordApiRequest, startApiRun } fr
 import type { ApiRun } from '../api-requests'
 import type { RequestClient } from '../metrics'
 import { toolCallClient } from '../metrics'
-import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
+import { ungrantedScopeMessage, WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
 import type { ScopeChallenge } from '../scope-challenge'
 import {
   apiFailureKind,
@@ -937,6 +937,10 @@ export function registerExecuteTool(
         }
         if (!execution.replaySafe) {
           failure.content[0].text += `\n\n${UNSAFE_TO_REPLAY}`
+          return failure
+        }
+        if (!(await scopeChallenge.claim(scope))) {
+          failure.content[0].text += `\n\n${ungrantedScopeMessage(scope)}`
           return failure
         }
         const challenge = scopeChallenge.require(scope)

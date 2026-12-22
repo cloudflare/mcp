@@ -252,6 +252,109 @@ describe('execute', () => {
   })
 })
 
+describe('step-up loop protection', () => {
+  async function registerClient(redirectUri = 'https://app.example.com/cb'): Promise<string> {
+    const response = await exports.default.fetch(
+      new Request('https://mcp.cloudflare.com/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' })
+      })
+    )
+    return ((await response.json()) as { client_id: string }).client_id
+  }
+
+  it('stops re-challenging after a step-up token still lacks the scope', async () => {
+    const clientId = await registerClient()
+    const firstToken = await connectWithOAuth(BASELINE, undefined, undefined, undefined, clientId)
+    expectChallenge(await executeModern(firstToken, GET_DNS), 'dns.read')
+
+    // Simulate a completed step-up authorization that still did not grant dns.read.
+    const secondToken = await connectWithOAuth(BASELINE, undefined, undefined, undefined, clientId)
+    const retry = await executeModern(secondToken, GET_DNS)
+    const body = await parseMcpResult(retry)
+
+    expect(retry.status).toBe(200)
+    expect(retry.headers.has('WWW-Authenticate')).toBe(false)
+    expect(body.result?._meta).not.toHaveProperty('mcp/www_authenticate')
+    expect(body.result?.isError).toBe(true)
+    expect(toolText(body)).toContain('already requested the `dns.read` scope')
+    expect(toolText(body)).toContain('Re-authorizing again will not help')
+  })
+
+  it('stops re-challenging in tool-result delivery mode too', async () => {
+    const clientId = await registerClient(CHATGPT_REDIRECT)
+    const firstToken = await connectWithOAuth(
+      BASELINE,
+      undefined,
+      undefined,
+      CHATGPT_REDIRECT,
+      clientId
+    )
+    const first = await executeModern(firstToken, GET_DNS)
+    const firstBody = await parseMcpResult(first)
+    expect(firstBody.result?._meta).toHaveProperty('mcp/www_authenticate')
+
+    const secondToken = await connectWithOAuth(
+      BASELINE,
+      undefined,
+      undefined,
+      CHATGPT_REDIRECT,
+      clientId
+    )
+    const retry = await executeModern(secondToken, GET_DNS)
+    const retryBody = await parseMcpResult(retry)
+
+    expect(retry.status).toBe(200)
+    expect(retry.headers.has('WWW-Authenticate')).toBe(false)
+    expect(retryBody.result?._meta).not.toHaveProperty('mcp/www_authenticate')
+    expect(retryBody.result?.isError).toBe(true)
+    expect(toolText(retryBody)).toContain('Re-authorizing again will not help')
+  })
+
+  it('still challenges for a different newly required scope', async () => {
+    const clientId = await registerClient()
+    const firstToken = await connectWithOAuth(BASELINE, undefined, undefined, undefined, clientId)
+    expectChallenge(await executeModern(firstToken, GET_DNS), 'dns.read')
+
+    const secondToken = await connectWithOAuth(BASELINE, undefined, undefined, undefined, clientId)
+    expectChallenge(await executeModern(secondToken, CREATE_KV), 'workers-kv-storage.write')
+  })
+
+  it('succeeds once the scope is granted and allows a fresh challenge if later removed', async () => {
+    const clientId = await registerClient()
+    const initialToken = await connectWithOAuth(BASELINE, undefined, undefined, undefined, clientId)
+    expectChallenge(await executeModern(initialToken, GET_DNS), 'dns.read')
+
+    server.use(
+      http.get(`${API_BASE}${DNS_PATH}`, () => HttpResponse.json(cfSuccess([{ id: 'r1' }])))
+    )
+    const grantedToken = await connectWithOAuth(
+      [...BASELINE, 'dns.read'],
+      undefined,
+      undefined,
+      undefined,
+      clientId
+    )
+    const success = await executeModern(grantedToken, GET_DNS)
+    const successBody = await parseMcpResult(success)
+    expect(success.status).toBe(200)
+    expect(successBody.result?.isError).toBeFalsy()
+    expect(toolText(successBody)).toContain('r1')
+
+    // Reconnecting later without dns.read can trigger a fresh step-up challenge.
+    server.use(
+      http.get(`${API_BASE}${DNS_PATH}`, () =>
+        HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+          status: 403
+        })
+      )
+    )
+    const reducedToken = await connectWithOAuth(BASELINE, undefined, undefined, undefined, clientId)
+    expectChallenge(await executeModern(reducedToken, GET_DNS), 'dns.read')
+  })
+})
+
 describe('direct tools', () => {
   it('challenge for the missing scope', async () => {
     const token = await connectWithOAuth(BASELINE)
