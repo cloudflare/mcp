@@ -10,7 +10,7 @@ export function toolChallengeResponse(error: unknown): Response | undefined {
   }
   const challenges = error.result._meta?.[WWW_AUTHENTICATE_META_KEY]
   const header: unknown = Array.isArray(challenges) ? challenges[0] : challenges
-  if (typeof header !== 'string' || !header.trim()) {
+  if (typeof header !== 'string' || !header.trim() || /[\r\n]/.test(header)) {
     return undefined
   }
   try {

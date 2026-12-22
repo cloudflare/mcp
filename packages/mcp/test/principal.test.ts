@@ -217,6 +217,16 @@ describe('OAuth withAuth and oauthContext principal handling', () => {
     expect(onStepUp).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['Bearer invalid\r\nX-Test: injected', 'Bearer invalid\n', 'Bearer \u0000'])(
+    'ignores malformed tool challenge headers (%j)',
+    (header) => {
+      const context = withAuth({
+        onStepUp: () => new ToolError('private', { _meta: { 'mcp/www_authenticate': [header] } })
+      })
+      expect(stepUpChallenge(context, ['write'])).toBeUndefined()
+    }
+  )
+
   it('gives a custom tool challenge precedence over the provider in both APIs', () => {
     const header = 'Bearer error="insufficient_scope"'
     const error = new ToolError('custom', { _meta: { 'mcp/www_authenticate': [header] } })
