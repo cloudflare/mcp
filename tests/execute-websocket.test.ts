@@ -16,16 +16,20 @@ function run(code: string) {
   return callTool(API_TOKEN, 'execute', { code })
 }
 
-/** Run code that constructs a WebSocket with `args` (source text) and returns "constructed". */
-function openWebSocket(args: string) {
-  return run(`async () => { new WebSocket(${args}); return "constructed"; }`)
+/**
+ * Run code that constructs a WebSocket to `url`, a fixed test URL with no quotes, and
+ * returns "constructed".
+ */
+function openWebSocket(url: string, protocol?: string) {
+  const protocolArg = protocol ? `, "${protocol}"` : ''
+  return run(`async () => { new WebSocket("${url}"${protocolArg}); return "constructed"; }`)
 }
 
 // GlobalOutbound refuses an upgrade outside the API base with a 403 whose body
 // says why, but a WebSocket drops that body: the code saw the 403 without the reason.
 describe('execute: new WebSocket()', () => {
   it('throws for a Workers live tail URL, naming its host, the API base and what to use instead', async () => {
-    const result = await openWebSocket(`${JSON.stringify(TAIL_URL)}, "trace-v1"`)
+    const result = await openWebSocket(TAIL_URL, 'trace-v1')
 
     const text = toolText(result)
     expect(result.result?.isError).toBe(true)
@@ -40,7 +44,7 @@ describe('execute: new WebSocket()', () => {
   it('throws for a URL object with no protocols, marked as a policy refusal that was not sent', async () => {
     const result = await run(`async () => {
       try {
-        new WebSocket(new URL(${JSON.stringify(TAIL_URL)}));
+        new WebSocket(new URL("${TAIL_URL}"));
         return "constructed";
       } catch (e) {
         return { message: e.message, errorKind: e.errorKind, notSent: e.notSent };
@@ -53,7 +57,7 @@ describe('execute: new WebSocket()', () => {
   })
 
   it('names another host without the live tail hint', async () => {
-    const result = await openWebSocket('"wss://example.com/socket"')
+    const result = await openWebSocket('wss://example.com/socket')
 
     const text = toolText(result)
     expect(result.result?.isError).toBe(true)
@@ -63,7 +67,7 @@ describe('execute: new WebSocket()', () => {
 
   it('throws for the API host outside the API base, without the path', async () => {
     const apiOrigin = new URL(API_BASE).origin.replace(/^http/, 'ws')
-    const result = await openWebSocket(JSON.stringify(`${apiOrigin}/client/v3/secret-path`))
+    const result = await openWebSocket(`${apiOrigin}/client/v3/secret-path`)
 
     const text = toolText(result)
     expect(result.result?.isError).toBe(true)
@@ -72,7 +76,7 @@ describe('execute: new WebSocket()', () => {
   })
 
   it('leaves a URL that is not ws: or wss: to the native constructor', async () => {
-    const result = await openWebSocket('"ftp://example.com/x"')
+    const result = await openWebSocket('ftp://example.com/x')
 
     expect(result.result?.isError).toBe(true)
     expect(toolText(result)).not.toContain('WebSocket not opened')
@@ -80,9 +84,7 @@ describe('execute: new WebSocket()', () => {
 
   it('constructs a WebSocket under the API base', async () => {
     const apiBase = API_BASE.replace(/^http/, 'ws')
-    const result = await openWebSocket(
-      `${JSON.stringify(`${apiBase}/accounts/${ACCOUNT_ID}/some/socket`)}, "trace-v1"`
-    )
+    const result = await openWebSocket(`${apiBase}/accounts/${ACCOUNT_ID}/some/socket`, 'trace-v1')
 
     expect(result.result?.isError).toBeFalsy()
     expect(toolText(result)).toContain('constructed')
