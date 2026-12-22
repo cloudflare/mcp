@@ -546,7 +546,8 @@ describe('MCP Events through the real Worker', () => {
     expect((await rpc('events/unsubscribe', { ...params, delivery })).error).toBeUndefined()
     expect((await rpc('events/unsubscribe', { ...params, delivery })).error).toBeUndefined()
     expect([...resources.values()].every((collection) => collection.size === 0)).toBe(true)
-    expect((await exports.default.fetch(request.clone())).status).toBe(204)
+    // The destination is under five minutes old, so ANS retries until a missing record is believed.
+    expect((await exports.default.fetch(request.clone())).status).toBe(503)
     expect(deliveries).toHaveLength(1)
   })
 
@@ -710,6 +711,70 @@ describe('MCP Events through the real Worker', () => {
     expect(deliveries).toHaveLength(0)
   })
 
+  it("answers a new destination's check message without reading the record", async () => {
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    await rpc('events/subscribe', params)
+    expect(
+      dataPoints(write, 'mcp_events_callback').map(({ blobs, doubles }) => [
+        blobs?.[3],
+        doubles?.[0]
+      ])
+    ).toEqual([['destination_check', 204]])
+  })
+
+  it("asks ANS to retry while a new subscription's record catches up", async () => {
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    const { result } = await rpc('events/subscribe', params)
+    const key = `mcp-events:subscription:${result!.id}`
+    const saved = (await env.OAUTH_KV.get(key))!
+    // KV can answer "no record" for a minute or more where the key was read before it was written.
+    await env.OAUTH_KV.delete(key)
+    write.mockClear()
+    expect((await exports.default.fetch(ansRequest())).status).toBe(503)
+    expect(deliveries).toHaveLength(0)
+    await env.OAUTH_KV.put(key, saved)
+    expect((await exports.default.fetch(ansRequest())).status).toBe(204)
+    expect(deliveries).toHaveLength(1)
+    // Long after the destination was made, a missing record means the subscription ended.
+    await env.OAUTH_KV.delete(key)
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5 * 60_000)
+    expect((await exports.default.fetch(ansRequest())).status).toBe(204)
+    expect(deliveries).toHaveLength(1)
+    expect(
+      dataPoints(write, 'mcp_events_callback').map(({ blobs, doubles }) => [
+        blobs?.[3],
+        doubles?.[0]
+      ])
+    ).toEqual([
+      ['record_pending', 503],
+      ['delivered', 204],
+      ['no_subscription', 204]
+    ])
+  })
+
+  it('asks ANS to retry a new signing secret while the record catches up', async () => {
+    const { result } = await rpc('events/subscribe', params)
+    const key = `mcp-events:subscription:${result!.id}`
+    const before = (await env.OAUTH_KV.get(key))!
+    const old = { ...[...records(WEBHOOKS).values()][0] }
+    const replacement = `whsec_${btoa('b'.repeat(32))}`
+    validKeys = [replacement]
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000)
+    await rpc('events/subscribe', {
+      ...params,
+      delivery: { ...params.delivery, secret: replacement }
+    })
+    const after = (await env.OAUTH_KV.get(key))!
+    // A location that read the record before the refresh still has the old one.
+    await env.OAUTH_KV.put(key, before)
+    expect((await exports.default.fetch(ansRequest())).status).toBe(503)
+    expect(deliveries).toHaveLength(0)
+    await env.OAUTH_KV.put(key, after)
+    expect((await exports.default.fetch(ansRequest())).status).toBe(204)
+    expect((await exports.default.fetch(ansRequest(old))).status).toBe(204)
+    expect(deliveries).toHaveLength(1)
+  })
+
   it('reuses the destination when a refresh keeps the same signing secret', async () => {
     await rpc('events/subscribe', params)
     const [before] = [...records(WEBHOOKS).values()]
@@ -813,7 +878,7 @@ describe('MCP Events through the real Worker', () => {
     const { secret: _secret, ...delivery } = params.delivery
     expect((await rpc('events/unsubscribe', { ...params, delivery })).error).toBeDefined()
     expect([...records(POLICIES).values()][0].enabled).toBe(false)
-    expect((await exports.default.fetch(ansRequest(destination))).status).toBe(204)
+    expect((await exports.default.fetch(ansRequest(destination))).status).toBe(503)
     expect(deliveries).toHaveLength(0)
   })
 

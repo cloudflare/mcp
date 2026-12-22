@@ -20,7 +20,8 @@ Each type in the account's Notifications catalog
 - `cloudflare.alert.tunnel_health_event` — Tunnel connection status changes.
 - `cloudflare.alert.health_check_status_notification` — a health check changed status.
 
-A type is also left out when its `filters_schema` is missing or uses JSON Schema that
+A type other than Workers issues, which take `AlertArguments`, is also left out when
+its `filters_schema` is missing or uses JSON Schema that
 `compilePolicyFilters` (`src/events/filters.ts`) can't turn into subscribe arguments.
 `WITHHELD_ALERT_TYPES` in `src/events/ans-bridge.ts` holds back ANS's test types,
 types ANS says aren't production ready, and monitors (threshold and anomaly alerts
@@ -77,20 +78,21 @@ This server stores no token and no signing secret. KV holds hashes only, as
 
 | Where                                     | What it holds                                                                                                                                                                |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ANS destination secret                    | The callback URL and the client's `whsec_` signing secret, sealed with AES-GCM. ANS holds it (write-only through its API) and presents it in `cf-webhook-auth` on every call |
-| `OAUTH_KV` `mcp-events:subscription:<id>` | Plain JSON: account, policy ID, alert type, current destination ID, SHA-256 of the signing secret, expiry. No secret; expires with the subscription                          |
+| ANS destination secret                    | The callback URL, the client's `whsec_` signing secret and when it was sealed, sealed with AES-GCM. ANS holds it (write-only through its API) and presents it in `cf-webhook-auth` on every call |
+| `OAUTH_KV` `mcp-events:subscription:<id>` | Plain JSON: account, policy ID, alert type, current destination ID and when it was sealed, SHA-256 of the signing secret, expiry. No secret; expires with the subscription |
 | ANS policy description                    | Encrypted metadata: owner, event, arguments, callback URL, SHA-256 of the signing secret, destination ID, expiry                                                             |
 
 The callback opens the presented secret (which is also the ingress check: it is
-authenticated and bound to the subscription), reads the KV record, checks the
-expiry and that the secret's hash matches the record, then signs and forwards.
+authenticated and bound to the subscription) and reads the body. ANS's check message
+is answered there, without reading KV. For an alert it reads the KV record, checks
+the expiry and that the secret's hash matches the record, then signs and forwards.
 Recovering a signing secret needs both `MCP_COOKIE_ENCRYPTION_KEY` and ANS's store.
 
 ANS can't change a destination's URL, type or secret after it is created. A refresh
 with the same signing secret only rewrites the KV record. A new signing secret gets a
 new destination; the policy is pointed at it and the old destination is deleted. A destination
-whose secret no longer matches the record is acknowledged without forwarding,
-which also covers ANS's probe of a new destination. Because the previous secret is
+older than the record's is acknowledged without forwarding; one newer than the
+record's means the record hasn't caught up, and ANS is asked to retry. Because the previous secret is
 not kept, deliveries are signed with the current secret only (no dual-signing).
 
 No user credential is stored and delivery makes no Cloudflare API call. Access is
@@ -211,8 +213,8 @@ the schema, it omits the event rather than drop a filter.
   automation, enabled once the callback record is saved after the authorized create.
   Refresh keeps the policy-write gate. Unsubscribe and the sweep use the stored
   identity, never current catalog eligibility, and a denied Workers automation list
-  doesn't block their cleanup. Filters survive disabling the policy. KV reads are
-  not strongly consistent, so a first delivery can still beat the record.
+  doesn't block their cleanup. Filters survive disabling the policy. A first
+  delivery that beats the record to KV is retried by ANS (`record_pending`).
 - **Delivery:** ANS's payload schemas don't require `account_id`, so a delivery
   without one is accepted; one that names another account is refused. The policy
   and alert type must always match the subscription.
@@ -278,18 +280,25 @@ manually and never followed. Preserve those restrictions in other runtimes.
 Payloads are limited to 256 KiB. Events have no replay support (`cursor: null`).
 Callback acceptance acknowledges receipt, not completion of an investigation.
 
+Workers KV caches a read, a missing record included, for a minute or more where it was
+read, so the record the callback reads can lag behind a subscribe or a refresh. The
+callback asks ANS to retry (`record_pending`, `503`) when the record may only be behind:
+
+- No record while the destination is under five minutes old (`RECORD_CATCH_UP_MS` in
+  `src/events/callback.ts`): a new subscription whose record isn't visible there yet.
+  Neither `events/subscribe` nor the check message reads a new subscription's record
+  before it is written, so this is rare. An alert ANS accepted before an unsubscribe
+  that came within five minutes of the destination is retried too, until then.
+- A destination sealed after the record's: a new signing secret the record hasn't caught
+  up with. The policy points at the new destination before the record holds the new
+  secret's hash, so an alert in that gap is retried as well.
+
 Some alerts are acknowledged with a `204` and never reach the subscriber, and ANS doesn't
 retry them:
 
-- Workers KV caches a read, a missing record included, for up to a minute where it was
-  read. `events/subscribe` and ANS's check message both read the record before
-  `events/subscribe` writes it, so for up to a minute after a subscription starts, or
-  after it changes its signing secret, an alert handled in the same location can be
-  `no_subscription` or `stale_destination`. Likewise, for up to a minute after a refresh
-  close to expiry, an alert can still be `expired`.
-- When a refresh changes the signing secret, the policy points at the new destination
-  before the record holds the new secret's hash. An alert in that gap is
-  `stale_destination`, and so is a retry of an alert ANS accepted before the change,
+- For up to a minute after a refresh close to expiry, an alert can still be `expired`
+  where the old record is cached. Refresh at least a minute before `refreshBefore`.
+- A retry of an alert ANS accepted before a new signing secret is `stale_destination`,
   since a retry keeps the old destination's secret.
 - A subscription lasts at most an hour, and ANS retries for up to two. A retry that
   arrives after expiry is `expired`, or `no_subscription` once the record is gone a
@@ -320,9 +329,10 @@ MCP Events, is `destination_check`.
 | `method_not_allowed` | 405           | The request is not a POST.                                                                                                                                                                                                              |
 | `unknown_path`       | 404           | The path is not `/events/ans/sub_<64 hex>`.                                                                                                                                                                                             |
 | `unauthorized`       | 401           | The `cf-webhook-auth` header does not open the destination secret.                                                                                                                                                                      |
-| `no_subscription`    | 204           | No record: ANS probing a new destination, or the subscription ended.                                                                                                                                                                    |
+| `no_subscription`    | 204           | No record, and the destination is five minutes old or more: the subscription ended.                                                                                                                                                     |
+| `record_pending`     | 503           | The record may be behind: none while the destination is under five minutes old, or one naming a destination sealed before this one.                                                                                                     |
 | `expired`            | 204           | The record has expired.                                                                                                                                                                                                                 |
-| `stale_destination`  | 204           | The destination's signing secret is not the record's.                                                                                                                                                                                   |
+| `stale_destination`  | 204           | The destination's signing secret is not the record's, and the destination is older than the record's.                                                                                                                                   |
 | `destination_check`  | 204           | ANS's check message: a JSON object without `policy_id` or `alert_type`. ANS delivers alerts only through a policy and names it and the alert type in every one, so no alert matches, whatever other keys ANS adds to the check message. |
 | `invalid_payload`    | 400           | The body is not JSON, fails the payload schema, or has a bad `ts`.                                                                                                                                                                      |
 | `too_large`          | 413           | The inbound body or the outgoing event is over 256 KiB.                                                                                                                                                                                 |
@@ -348,8 +358,9 @@ WHERE blob1 = 'cloudflare-api'
 GROUP BY outcome, status
 ```
 
-A healthy deployment is mostly `delivered`. `destination_check`, `stale_destination` and
-`no_subscription` also come from ANS's creation probes. `no_subscription` also comes from subscriptions that
+A healthy deployment is mostly `delivered`, with a `destination_check` for each new
+destination. A few `record_pending` follow subscribes and new signing secrets; many mean
+KV takes longer than five minutes to catch up. `no_subscription` comes from subscriptions that
 expired without an unsubscribe: their ANS policy stays enabled and keeps calling. Any
 `mismatch`, `unauthorized`, `unreachable` or `missing_event_id` needs a look: ANS sends an
 `event_id` with every alert.
@@ -458,8 +469,8 @@ What the policy test can't show:
   with the same event ID, which `watch` prints as a retry. Ctrl-C unsubscribes.
 
 ANS allows one policy test a minute per policy (`run` waits) and refuses a disabled
-policy. After a new signing key, `run` waits 65 seconds before the next test, since
-alerts in that minute are dropped as `stale_destination` (see Delivery behavior).
+policy. After a new signing key, `run` waits 65 seconds before the next test, so the
+test alert isn't held for ANS's retry while KV catches up (see Delivery behavior).
 If a run is interrupted, run `cleanup`: a preview redeploy rotates
 `MCP_COOKIE_ENCRYPTION_KEY`, which orphans its subscriptions.
 

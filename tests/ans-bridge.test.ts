@@ -26,9 +26,7 @@ const subscription: Subscription = {
   policyId: 'policy-1',
   alertType: 'workers_observability_real_time_issue',
   callbackUrl: 'https://receiver.example/callback',
-  signingSecret: secret,
-  ingressSecret: 'ans-only-secret',
-  expiresAt: 200_000
+  signingSecret: secret
 }
 const params = {
   name: 'cloudflare.alert.workers_observability_real_time_issue',
@@ -57,10 +55,9 @@ const destinationCheck = {
   severity: 'INFO'
 }
 
-function request(value: unknown = alert, token = subscription.ingressSecret) {
+function request(value: unknown = alert) {
   return new Request('https://mcp.example/events/ans/sub_test', {
     method: 'POST',
-    headers: { 'cf-webhook-auth': token },
     body: JSON.stringify(value)
   })
 }
@@ -604,11 +601,8 @@ describe('ANS synchronous delivery bridge', () => {
     expect(deps.webhookFetch).toHaveBeenCalledOnce()
   })
 
-  it('requires the ANS ingress secret and account/policy/alert-type scope', async () => {
+  it("requires the subscription's account, policy and alert type", async () => {
     const deps = dependencies()
-    expect(await forwardAnsWebhook(request(alert, 'wrong'), subscription.id, deps)).toEqual({
-      outcome: 'unauthorized'
-    })
     for (const [invalid, detail] of [
       [{ ...alert, account_id: 'b'.repeat(32) }, 'account_id'],
       [{ ...alert, policy_id: 'other-policy' }, 'policy_id'],
@@ -707,13 +701,12 @@ describe('ANS synchronous delivery bridge', () => {
 
   it("acknowledges ANS's destination check message without forwarding it", async () => {
     const deps = dependencies()
-    expect(
-      await forwardAnsWebhook(request(destinationCheck, 'wrong'), subscription.id, deps)
-    ).toEqual({ outcome: 'unauthorized' })
     const result = await forwardAnsWebhook(request(destinationCheck), subscription.id, deps)
     expect(result).toEqual({ outcome: 'destination_check' })
     expect(callbackStatus(result)).toBe(204)
     expect(deps.webhookFetch).not.toHaveBeenCalled()
+    // KV caches a missing record where it was read, and the check comes before the record exists.
+    expect(deps.loadSubscription).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -756,7 +749,6 @@ describe('ANS synchronous delivery bridge', () => {
     const deps = dependencies()
     const notJson = new Request('https://mcp.example/events/ans/sub_test', {
       method: 'POST',
-      headers: { 'cf-webhook-auth': subscription.ingressSecret },
       body: 'not json'
     })
     expect(await forwardAnsWebhook(notJson, subscription.id, deps)).toEqual({
@@ -768,20 +760,17 @@ describe('ANS synchronous delivery bridge', () => {
     expect(deps.webhookFetch).not.toHaveBeenCalled()
   })
 
-  it('refuses anything but POST', async () => {
+  it.each([
+    ['no_subscription', 204],
+    ['expired', 204],
+    ['stale_destination', 204],
+    ['record_pending', 503]
+  ] as const)('does not send an alert the record refuses as %s', async (outcome, ansStatus) => {
     const deps = dependencies()
-    const get = new Request('https://mcp.example/events/ans/sub_test')
-    expect(await forwardAnsWebhook(get, subscription.id, deps)).toEqual({
-      outcome: 'method_not_allowed'
-    })
-  })
-
-  it('does not send expired subscriptions', async () => {
-    const deps = dependencies()
-    deps.loadSubscription = vi.fn(async () => ({ ...subscription, expiresAt: 99_000 }))
+    deps.loadSubscription = vi.fn(async () => ({ outcome }))
     const result = await forwardAnsWebhook(request(), subscription.id, deps)
-    expect(result).toEqual({ outcome: 'expired' })
-    expect(callbackStatus(result)).toBe(204)
+    expect(result).toEqual({ outcome })
+    expect(callbackStatus(result)).toBe(ansStatus)
     expect(deps.webhookFetch).not.toHaveBeenCalled()
   })
 

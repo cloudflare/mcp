@@ -330,13 +330,21 @@ export interface Subscription {
   signingSecret: string
   previousSigningSecret?: string
   previousSecretExpiresAt?: number
-  ingressSecret: string
-  expiresAt: number
+}
+
+/** Why an authenticated alert isn't delivered, decided from the subscription's KV record. */
+export interface NotDelivered {
+  readonly outcome: 'no_subscription' | 'expired' | 'stale_destination' | 'record_pending'
 }
 
 /** What `forwardAnsWebhook` needs from its caller. */
 export interface BridgeDependencies {
-  loadSubscription(id: string): Promise<Subscription | null>
+  /**
+   * The subscription an alert goes to, or why it doesn't. Called only for an
+   * alert, never for ANS's destination check, so the check never reads a
+   * missing record, which KV would cache.
+   */
+  loadSubscription(id: string): Promise<Subscription | NotDelivered>
   webhookFetch: typeof fetch
   now(): number
 }
@@ -654,27 +662,6 @@ export async function forwardAnsWebhook(
   id: string,
   dependencies: BridgeDependencies
 ): Promise<CallbackResult> {
-  if (request.method !== 'POST') {
-    return { outcome: 'method_not_allowed' }
-  }
-  const subscription = await dependencies.loadSubscription(id)
-  if (
-    !subscription ||
-    !(await constantTimeEqual(
-      request.headers.get('cf-webhook-auth') ?? '',
-      subscription.ingressSecret
-    )) ||
-    !subscription.ingressSecret
-  ) {
-    return { outcome: 'unauthorized' }
-  }
-  const now = dependencies.now()
-  // Access is checked on subscribe and every refresh, with the caller's live
-  // credentials. No credential is stored for delivery, so a subscription whose
-  // owner lost access lapses at expiry instead.
-  if (subscription.expiresAt <= now) {
-    return { outcome: 'expired' }
-  }
   const reader = (request.body as ReadableStream<Uint8Array> | null)?.getReader()
   if (!reader) {
     return { outcome: 'invalid_payload' }
@@ -707,6 +694,10 @@ export async function forwardAnsWebhook(
   if (isDestinationCheck(raw)) {
     return { outcome: 'destination_check' }
   }
+  const subscription = await dependencies.loadSubscription(id)
+  if ('outcome' in subscription) {
+    return subscription
+  }
   const parsed = (EventPayloadSchemas[subscription.alertType] ?? AlertPayload).safeParse(raw)
   if (!parsed.success) {
     // Shape and failing paths only: alert values can hold customer data.
@@ -725,6 +716,7 @@ export async function forwardAnsWebhook(
   if (mismatch) {
     return { outcome: 'mismatch', detail: mismatch }
   }
+  const now = dependencies.now()
   const occurrenceTime = new Date(alert.ts * 1000)
   if (!Number.isFinite(occurrenceTime.getTime())) {
     return { outcome: 'invalid_payload' }

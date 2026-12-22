@@ -360,9 +360,7 @@ export class EventService {
             policyId: '',
             alertType: params.name.slice('cloudflare.alert.'.length),
             callbackUrl: params.delivery.url,
-            signingSecret,
-            ingressSecret: '',
-            expiresAt
+            signingSecret
           },
           publicWebhookFetch,
           now
@@ -378,17 +376,18 @@ export class EventService {
       // with the callback URL. ANS can't change a destination's secret, so a
       // new signing secret (or a half-finished subscribe) gets a new
       // destination; the old ones are
-      // deleted once the policy points at the new one. ANS probes a new
-      // destination on creation; the callback acknowledges the probe as
-      // `no_subscription` or `stale_destination` while the KV record doesn't
-      // match it yet, else as `destination_check`.
-      const record = await readSubscriptionRecord(this.env, id)
+      // deleted once the policy points at the new one. ANS checks a new
+      // destination on creation, and the callback answers the check without
+      // reading KV. A new subscription doesn't read its record either: KV
+      // would cache the miss where it was read, for a minute or more.
+      const record = previous ? await readSubscriptionRecord(this.env, id) : null
       const destinations = await api.findAll(WEBHOOKS, name)
       const reusable =
         !secretChanged &&
         record?.signingSecretHash === signingSecretHash &&
         record.webhookId === state.webhookId &&
         destinations.includes(state.webhookId)
+      const sealedAt = reusable ? record.sealedAt : now
       if (!reusable) {
         state.webhookId = await api.create(WEBHOOKS, {
           name,
@@ -396,7 +395,8 @@ export class EventService {
           secret: await sealDeliverySecret(this.env, {
             id,
             callbackUrl: params.delivery.url,
-            signingSecret
+            signingSecret,
+            sealedAt
           })
         })
       }
@@ -420,6 +420,7 @@ export class EventService {
             alertType: policyBody.alert_type,
             webhookId: state.webhookId,
             signingSecretHash,
+            sealedAt,
             expiresAt
           },
           now
