@@ -8,7 +8,11 @@ import { MCP_URL, modernMcpRequest, parseMcpResult } from './helpers/mcp'
 import { connectWithOAuth } from './helpers/oauth'
 import { clearSpec, seedSpec } from './helpers/spec'
 import { server } from './setup/msw'
-import { TRACE_DASHBOARD_META, traceDashboardUrl } from '../src/workers-trace/contract'
+import {
+  TRACE_DASHBOARD_META,
+  traceDashboardUrl,
+  WORKERS_TRACE_DESCRIPTION_WITHOUT_VIEW
+} from '../src/workers-trace/contract'
 
 const TOKEN = 'acct-token-trace'
 const ACCOUNT_ID = '00000000000000000000000000000001'
@@ -605,6 +609,91 @@ describe.each([`${MCP_URL}?codemode=false`, MCP_URL])('workers_trace at %s', (ur
     expect(out.spans.map((span) => span.id)).toEqual(['root', 'orphan'])
     expect(out.spans.every((span) => span.depth === 0)).toBe(true)
     expect(out.limitations.length).toBeGreaterThan(0)
+  })
+
+  it('asks for account_id, sending nothing, when the session has several accounts', async () => {
+    const other = 'abcdefabcdefabcdefabcdefabcdef12'
+    mockIdentityProbe({
+      user: { id: 'user-1', email: 'user@example.com' },
+      accounts: [
+        { id: ACCOUNT_ID, name: 'Trace tests' },
+        { id: other, name: 'Trace staging' }
+      ]
+    })
+    const accounts: string[] = []
+    serveEvents([otelEvent('root', T0, 10)], [], accounts)
+
+    const result = await call({ trace_id: TRACE_ID })
+
+    expect(result.isError).toBe(true)
+    expect(result).not.toHaveProperty('structuredContent')
+    expect(result.content?.[0]?.text).toContain('No account selected. Pass account_id')
+    expect(result.content?.[0]?.text).toContain(other)
+    expect(accounts).toEqual([])
+  })
+
+  it.each([
+    ['not the expected shape', () => HttpResponse.json({ success: true, result: {} })],
+    [
+      'over 1 MB',
+      () =>
+        HttpResponse.json({
+          success: true,
+          result: {
+            events: { events: [otelEvent('root', T0, 10, {}, { pad: 'x'.repeat(1_100_000) })] }
+          }
+        })
+    ]
+  ])('says it cannot read an answer %s, without a trace', async (_, answer) => {
+    server.use(http.post(QUERY_PATH, answer))
+    const result = await call({ trace_id: TRACE_ID })
+    expect(result.isError).toBe(true)
+    expect(result).not.toHaveProperty('structuredContent')
+    expect(result.content?.[0]?.text).toContain('Try a narrower from/to window.')
+  })
+
+  it.each([
+    [
+      503,
+      () =>
+        HttpResponse.json(cfError([{ code: 10001, message: 'Internal error' }]), { status: 503 }),
+      'returned HTTP 503.'
+    ],
+    [
+      429,
+      () =>
+        HttpResponse.json(cfError([{ code: 971, message: 'Please wait' }]), {
+          status: 429,
+          headers: { 'Retry-After': '60' }
+        }),
+      'asks to wait 60 seconds'
+    ]
+  ])(
+    'makes a %i answer a tool error, not a refusal, without a trace',
+    async (status, answer, says) => {
+      server.use(http.post(QUERY_PATH, answer))
+      const result = await call({ trace_id: TRACE_ID })
+      expect(result.isError).toBe(true)
+      expect(result).not.toHaveProperty('structuredContent')
+      const text = result.content?.[0]?.text ?? ''
+      expect(text).toContain(String(status))
+      expect(text).toContain(says)
+      expect(text).not.toContain('Workers Observability Read')
+    }
+  )
+
+  it('lists a plain tool and answers in JSON to a client without MCP Apps', async () => {
+    serveEvents([otelEvent('root', T0, 10)])
+    const listed = await parseMcpResult(
+      await exports.default.fetch(modernMcpRequest(TOKEN, 'tools/list', {}, { url }))
+    )
+    const tool = listed.result?.tools?.find((t) => t.name === 'workers_trace')
+    expect(tool).toMatchObject({ description: WORKERS_TRACE_DESCRIPTION_WITHOUT_VIEW })
+    expect(tool).not.toHaveProperty('_meta.ui')
+
+    const result = await call({ trace_id: TRACE_ID })
+    expect(result._meta?.[TRACE_DASHBOARD_META]).toBeUndefined()
+    expect(JSON.parse(result.content?.[0]?.text ?? '')).toEqual(trace(result))
   })
 
   function denyQuery() {
