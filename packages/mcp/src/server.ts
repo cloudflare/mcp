@@ -27,9 +27,11 @@ import { withServerEvents } from './beta/events/context.js'
 import { buildEventsExtension, safeCancel } from './beta/events/extension.js'
 import type {
   EventCallObserver,
+  EventDeliveryMode,
   EventRuntime,
   EventSpec,
-  ServerEvents
+  ServerEvents,
+  WebhookUrlPolicy
 } from './beta/events/index.js'
 import { memoryEventRuntime } from './beta/events/memory/index.js'
 import {
@@ -62,14 +64,8 @@ export interface ServerOptions extends Source {
   readonly title?: string
   /** How to use the server. Clients may add it to the model's context. */
   readonly instructions?: string
-  /** Further tools, resources and prompts, grouped in sources. */
+  /** Further tools, resources, prompts and events, grouped in sources. */
   readonly sources?: ReadonlyArray<Source>
-  /**
-   * Event types served via the MCP Events Beta extension (`io.modelcontextprotocol/events`).
-   *
-   * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
-   */
-  readonly events?: ReadonlyArray<EventSpec>
   /**
    * Defaults to `memoryEventRuntime()`. Webhook verification uses `globalThis.fetch`
    * with client-supplied URLs. For trusted tests, keep an explicit runtime and call
@@ -84,6 +80,10 @@ export interface ServerOptions extends Source {
    * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
    */
   readonly onEventCall?: EventCallObserver
+  /** Optional allowlist of event delivery modes enabled for this server. @beta */
+  readonly eventModes?: ReadonlyArray<EventDeliveryMode>
+  /** Optional server-level webhook callback URL policy. @beta */
+  readonly webhookUrlPolicy?: WebhookUrlPolicy
 }
 
 /** Options for one call to `server.fetch`. */
@@ -400,6 +400,7 @@ export function createServer(options: ServerOptions): EventServer {
   const promptList: Array<SdkPrompt> = []
   const resourceList: Array<SdkResource> = []
   const templateList: Array<ResourceTemplateType> = []
+  const eventList: Array<EventSpec> = []
 
   // The options' own primitives first, then each source's.
   const sources: ReadonlyArray<Source> = [options, ...(options.sources ?? [])]
@@ -425,13 +426,22 @@ export function createServer(options: ServerOptions): EventServer {
       })
       templateList.push(templateListing(definition))
     }
+    for (const definition of source.events ?? []) {
+      eventList.push(definition)
+    }
   }
 
   const eventRuntime = options.eventRuntime ?? memoryEventRuntime()
-  const eventRegistry = buildEventRegistry(options.events ?? [], {
-    supportsPush: typeof eventRuntime.openStream === 'function',
+  const allowedEventModes = options.eventModes ? new Set(options.eventModes) : undefined
+  const eventRegistry = buildEventRegistry(eventList, {
+    supportsPoll: allowedEventModes ? allowedEventModes.has('poll') : true,
+    supportsPush:
+      typeof eventRuntime.openStream === 'function' &&
+      (allowedEventModes ? allowedEventModes.has('push') : true),
     supportsWebhook:
-      typeof eventRuntime.subscribe === 'function' && typeof eventRuntime.unsubscribe === 'function'
+      typeof eventRuntime.subscribe === 'function' &&
+      typeof eventRuntime.unsubscribe === 'function' &&
+      (allowedEventModes ? allowedEventModes.has('webhook') : true)
   })
   bindRuntimeEvents(eventRuntime, eventRegistry, options.name)
   const serverEvents = createServerEvents(eventRegistry, eventRuntime)
@@ -577,7 +587,14 @@ export function createServer(options: ServerOptions): EventServer {
     }
     if (era === 'modern' && eventRegistry.entries.size > 0) {
       mcpServerOptions.extensions = [
-        buildEventsExtension(eventRegistry, eventRuntime, run, options.name, options.onEventCall)
+        buildEventsExtension(
+          eventRegistry,
+          eventRuntime,
+          run,
+          options.name,
+          options.onEventCall,
+          options.webhookUrlPolicy
+        )
       ]
     }
     const server = new McpServer(identity, mcpServerOptions)

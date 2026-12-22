@@ -32,8 +32,8 @@ real credentials are required.
 This Worker defines three events in [`src/events.ts`](./src/events.ts) and connects Cloudflare bindings in [`src/index.ts`](./src/index.ts):
 
 - `order.updated`: Publishes thin order status updates from `update_order` across `poll`, `push`, and `webhook` delivery. Filters occurrences by `orderId` and pairs with the `get_order` read tool for full order details.
-- `upstream.activity`: Queries an external activity feed on demand during `events/poll` without Durable Object (DO) or Queue storage.
-- `alert.issue`: Checks caller scopes, checks account access, and caps webhook lifetime. Provisions external rules in `onSubscribe` and `onUnsubscribe`, and accepts inbound alerts at `POST /webhooks/upstream/:subscriptionId`.
+- `upstream.activity`: Queries an external activity feed on demand during `events/poll` without Durable Object (DO) or Queue storage. (defaults to the in-memory DEMO_ACTIVITY dataset unless a custom fetcher is supplied)
+- `alert.issue`: Checks caller scopes, checks account access, and caps webhook lifetime. Provisions external rules in `onSubscribe` and `onUnsubscribe`, and accepts inbound alerts at `POST /webhooks/upstream/:subscriptionId`. (enforces account allowlisting when `allowedAccounts` is configured)
 
 > **Note:** Open SSE streams (`push`) keep the DO active and prevent hibernation. Prefer `poll` and `webhook` for high-scale production Workers.
 

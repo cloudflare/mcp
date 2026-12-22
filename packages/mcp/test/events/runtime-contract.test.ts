@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { createServer } from '../../src/index.js'
-import { defineEvent, EventErrorCode } from '../../src/beta/events/index.js'
+import { event as defineEvent, EventErrorCode } from '../../src/beta/events/index.js'
 import type { EventSpec } from '../../src/beta/events/index.js'
 import { memoryEventRuntime } from '../../src/beta/events/memory/index.js'
 import {

@@ -11,7 +11,11 @@ import {
   createMcpHandler
 } from '@modelcontextprotocol/server'
 import { createContextKey, createContext, createServer, withPrincipal } from '../../src/index.js'
-import { EventErrorCode, createEventsExtension, defineEvent } from '../../src/beta/events/index.js'
+import {
+  EventErrorCode,
+  createEventsExtension,
+  event as defineEvent
+} from '../../src/beta/events/index.js'
 import type { EventRuntime, PushAuthorizeResult } from '../../src/beta/events/index.js'
 import type { RuntimeStreamInput } from '../../src/beta/events/runtime.js'
 import { ensureSseFlushHeader } from '../../src/beta/events/stream.js'
@@ -1895,7 +1899,8 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
       await sse2.cancel()
     }
 
-    // 4. Canceling before expiry clears the expiry timer cleanly (no leaked timers / unhandled errors)
+    // 4. Canceling before expiry clears the exact expiry timer handle cleanly
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout')
     const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout')
     try {
       authResponse = { allow: true, maxDurationMs: 60_000 }
@@ -1904,13 +1909,17 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
       )
       const sse3 = openSseReader(res3)
       expect((await sse3.next()).method).toBe('notifications/events/active')
-      const beforeClears = clearTimeoutSpy.mock.calls.length
+      const expiryCallIndex = setTimeoutSpy.mock.calls.findIndex((call) => call[1] === 60_000)
+      expect(expiryCallIndex).toBeGreaterThanOrEqual(0)
+      const expiryHandle = setTimeoutSpy.mock.results[expiryCallIndex]?.value
+      expect(expiryHandle).toBeDefined()
       await sse3.cancel()
       await new Promise((r) => {
         setTimeout(r, 30)
       })
-      expect(clearTimeoutSpy.mock.calls.length).toBeGreaterThan(beforeClears)
+      expect(clearTimeoutSpy).toHaveBeenCalledWith(expiryHandle)
     } finally {
+      setTimeoutSpy.mockRestore()
       clearTimeoutSpy.mockRestore()
     }
 

@@ -227,6 +227,9 @@ export function validateAndCanonicalizeWebhookUrl(
   if (parsed.username !== '' || parsed.password !== '') {
     return { ok: false, message: 'delivery.url must not contain embedded credentials' }
   }
+  if (parsed.hostname.endsWith('.')) {
+    parsed.hostname = parsed.hostname.replace(/\.+$/, '')
+  }
   if (parsed.hostname.length === 0) {
     return { ok: false, message: 'delivery.url must contain a valid hostname' }
   }
@@ -234,9 +237,13 @@ export function validateAndCanonicalizeWebhookUrl(
     return { ok: false, message: 'delivery.url must target a globally routable host' }
   }
   parsed.hash = ''
+  let canonicalUrl = parsed.toString()
+  if (parsed.search === '' && canonicalUrl.endsWith('?')) {
+    canonicalUrl = canonicalUrl.slice(0, -1)
+  }
   return {
     ok: true,
-    url: parsed.toString(),
+    url: canonicalUrl,
     host: parsed.host,
     origin: parsed.origin
   }

@@ -1,5 +1,5 @@
 import { createContext, createServer, tool, withPrincipal } from '@cloudflare/mcp'
-import type { EventServer } from '@cloudflare/mcp'
+import type { EventServer, Source } from '@cloudflare/mcp'
 import { eventsOf } from '@cloudflare/mcp/beta/events'
 import type { EventRuntime } from '@cloudflare/mcp/beta/events'
 import { z } from 'zod'
@@ -125,11 +125,15 @@ export function createEventsServer(options: CreateEventsServerOptions = {}) {
     }
   })
 
+  const ordersSource: Source = {
+    tools: [getOrderTool, updateOrderTool],
+    events: [events.orderUpdated]
+  }
   const server = createServer({
     name: SERVER_NAME,
     version: '1.0.0',
-    tools: [getOrderTool, updateOrderTool],
-    events: [events.orderUpdated, events.upstreamActivity, events.alertIssue],
+    sources: [ordersSource],
+    events: [events.upstreamActivity, events.alertIssue],
     ...(options.eventRuntime !== undefined && { eventRuntime: options.eventRuntime })
   })
 

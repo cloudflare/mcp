@@ -129,8 +129,21 @@ function resolvePollConfig(name: string, rawPoll: unknown) {
   if (!isObject(rawPoll)) {
     throw new Error(`Invalid delivery.poll configuration for event ${name}`)
   }
+  if (rawPoll.handle !== undefined && typeof rawPoll.handle !== 'function') {
+    throw new Error(`Invalid delivery.poll.handle for event ${name}: expected a function`)
+  }
   if (rawPoll.handler !== undefined && typeof rawPoll.handler !== 'function') {
     throw new Error(`Invalid delivery.poll.handler for event ${name}: expected a function`)
+  }
+  if (rawPoll.handle !== undefined && rawPoll.handler !== undefined) {
+    throw new Error(
+      `Event ${name} cannot specify both delivery.poll.handle and delivery.poll.handler`
+    )
+  }
+  if (rawPoll.handle !== undefined && rawPoll.authorize !== undefined) {
+    throw new Error(
+      `Event ${name} cannot specify delivery.poll.authorize alongside delivery.poll.handle`
+    )
   }
   if (rawPoll.authorize !== undefined && typeof rawPoll.authorize !== 'function') {
     throw new Error(`Invalid delivery.poll.authorize for event ${name}: expected a function`)
@@ -138,7 +151,7 @@ function resolvePollConfig(name: string, rawPoll: unknown) {
   return {
     enabled: true,
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The registry erases each event’s schema-specific arguments after registration.
-    handler: rawPoll.handler as DirectPollHandler<unknown, unknown> | undefined,
+    handler: (rawPoll.handle ?? rawPoll.handler) as DirectPollHandler<unknown, unknown> | undefined,
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The registry erases each event’s schema-specific arguments after registration.
     authorize: rawPoll.authorize as PollAuthorizer<unknown> | undefined
   }
@@ -229,11 +242,17 @@ export function reconcileWebhookTtlMs(
  */
 export function buildEventRegistry(
   events: ReadonlyArray<EventSpec>,
-  capabilities: { readonly supportsPush: boolean; readonly supportsWebhook?: boolean } = {
+  capabilities: {
+    readonly supportsPoll?: boolean
+    readonly supportsPush: boolean
+    readonly supportsWebhook?: boolean
+  } = {
+    supportsPoll: true,
     supportsPush: true,
     supportsWebhook: true
   }
 ): EventRegistry {
+  const supportsPoll = capabilities.supportsPoll ?? true
   const supportsPush = capabilities.supportsPush
   const supportsWebhook = capabilities.supportsWebhook ?? true
   const entries = new Map<string, EventEntry>()
@@ -287,7 +306,7 @@ export function buildEventRegistry(
 
     // Only advertise delivery modes enabled on the event AND supported by the runtime.
     const delivery: Array<EventDeliveryMode> = []
-    if (poll.enabled) {
+    if (poll.enabled && supportsPoll) {
       delivery.push('poll')
     }
     if (push.enabled && supportsPush) {
@@ -434,6 +453,16 @@ export function createServerEvents(registry: EventRegistry, runtime: EventRuntim
 
     async revoke(options: RevokeOptions): Promise<RevokeResult> {
       const eventName = typeof options.event === 'string' ? options.event : options.event?.name
+      if (options.principalPrefix !== undefined) {
+        if (options.principalPrefix.trim().length === 0) {
+          throw new Error('revoke({ principalPrefix }) requires a non-empty principalPrefix')
+        }
+        return runtime.revoke({
+          principalPrefix: options.principalPrefix,
+          ...(eventName !== undefined && { event: eventName }),
+          ...(options.reason !== undefined && { reason: options.reason })
+        })
+      }
       return runtime.revoke({
         principal: options.principal,
         ...(eventName !== undefined && { event: eventName }),

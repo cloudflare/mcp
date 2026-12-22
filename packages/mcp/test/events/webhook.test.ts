@@ -28,7 +28,7 @@ import {
   DEFAULT_MAX_WEBHOOK_PAYLOAD_BYTES,
   EventErrorCode,
   createEventsExtension,
-  defineEvent,
+  event as defineEvent,
   eventsOf
 } from '../../src/beta/events/index.js'
 import type {
@@ -199,9 +199,10 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     expect(Object.keys(eventsExports).sort()).toEqual([
       'DEFAULT_MAX_WEBHOOK_PAYLOAD_BYTES',
       'EVENTS_EXTENSION_ID',
+      'EventError',
       'EventErrorCode',
       'createEventsExtension',
-      'defineEvent',
+      'event',
       'eventsOf'
     ])
   })
@@ -453,12 +454,16 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     expect(cachedHit.body.result.id).not.toBe(secondAttempt.body.result.id)
     expect(hook.verifications.length).toBe(verificationsBeforeCacheHit)
 
-    // Exhaust the remaining 8 uncached verification attempts in the 60s window for verify1.example.com (2 already used above)
-    for (let i = 3; i <= 10; i += 1) {
-      const res = await sendAs(server, `user_${i}`, 'events/subscribe', {
+    // Exhaust bob's 10 uncached verification attempts in the 60s window for verify1.example.com
+    for (let i = 1; i <= 10; i += 1) {
+      const res = await sendAs(server, 'bob', 'events/subscribe', {
         name: 'order.alert',
         arguments: { orderId: 'o1' },
-        delivery: { mode: 'webhook', url: 'https://verify1.example.com/hook', secret: SECRET_A }
+        delivery: {
+          mode: 'webhook',
+          url: `https://verify1.example.com/hook-${i}`,
+          secret: SECRET_A
+        }
       })
       expect(res.body.result.resultType).toBe('complete')
     }

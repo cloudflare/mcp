@@ -25,6 +25,42 @@ export const EVENTS_EXTENSION_ID = 'io.modelcontextprotocol/events' as const
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */
+/**
+ * Machine-readable error kinds for {@link EventError}.
+ *
+ * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
+ */
+export type EventErrorKind = 'forbidden' | 'resource_exhausted'
+
+/**
+ * Typed domain error thrown by event handlers to signal protocol-level
+ * Forbidden (-32024) or ResourceExhausted (-32025) outcomes.
+ *
+ * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
+ */
+export class EventError extends Error {
+  readonly kind: EventErrorKind
+  readonly code: number
+  readonly data?: Readonly<EventFields>
+
+  constructor(
+    kind: EventErrorKind,
+    options?: {
+      readonly message?: string
+      readonly data?: Readonly<EventFields>
+    }
+  ) {
+    const defaultMessage = kind === 'forbidden' ? 'Forbidden' : 'Resource exhausted'
+    super(options?.message ?? defaultMessage)
+    this.name = 'EventError'
+    this.kind = kind
+    this.code = kind === 'forbidden' ? EventErrorCode.Forbidden : EventErrorCode.ResourceExhausted
+    if (options?.data !== undefined) {
+      this.data = options.data
+    }
+  }
+}
+
 export const EventErrorCode = {
   /** HTTP routing header (`Mcp-Method`, `Mcp-Name`, or `Mcp-Param-*`) disagrees with request body. */
   HeaderMismatch: -32_020,
@@ -337,9 +373,18 @@ export interface RuntimeUnsubscribeResult {
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */
-export interface RevokeOptions {
-  /** Principal identifier whose access is being revoked. */
-  readonly principal: string
+export type RevokeOptions = (
+  | {
+      /** Exact principal identifier whose access is being revoked. */
+      readonly principal: string
+      readonly principalPrefix?: never
+    }
+  | {
+      /** Non-empty principal prefix whose matching principals are revoked (e.g. org-wide disconnect `org-user/<orgId>/`). */
+      readonly principalPrefix: string
+      readonly principal?: never
+    }
+) & {
   /** Optional event name or specification; omit to revoke across all events. */
   readonly event?: string | EventSpec
   /** Optional human-readable revocation reason surfaced in termination payloads. */
@@ -351,8 +396,10 @@ export interface RevokeOptions {
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */
-export interface RuntimeRevokeInput {
-  readonly principal: string
+export type RuntimeRevokeInput = (
+  | { readonly principal: string; readonly principalPrefix?: never }
+  | { readonly principalPrefix: string; readonly principal?: never }
+) & {
   readonly event?: string
   readonly reason?: string
 }

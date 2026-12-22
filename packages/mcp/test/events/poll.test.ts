@@ -23,7 +23,7 @@ import {
   EVENTS_EXTENSION_ID,
   EventErrorCode,
   createEventsExtension,
-  defineEvent
+  event as defineEvent
 } from '../../src/beta/events/index.js'
 import type { EventCallInfo, EventRuntime } from '../../src/beta/events/index.js'
 import type { RuntimePollInput, RuntimeRevokeInput } from '../../src/beta/events/runtime.js'
@@ -1091,7 +1091,7 @@ describe('MCP Events Beta — authorize, stepUp, principalOf & revoke', () => {
       expect(await custom.text()).toBe('')
       const unrelated = await send(withAuth({ onStepUp: () => new ToolError('private') }))
       expect(await unrelated.json()).toMatchObject({
-        error: { code: EventErrorCode.Forbidden, message: 'Forbidden' }
+        error: { code: -32_603, message: 'Internal error' }
       })
     }
   )

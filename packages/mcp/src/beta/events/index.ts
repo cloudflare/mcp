@@ -7,7 +7,7 @@
  */
 
 export { eventsOf } from './context.js'
-export { defineEvent } from './event.js'
+export { event } from './event.js'
 export type {
   DirectPollDelivery,
   DirectPollDeliveryOptions,
@@ -53,8 +53,10 @@ export type {
   EventCallInfo,
   EventCallObserver,
   EventsExtension,
-  EventsExtensionRequestOptions
+  EventsExtensionRequestOptions,
+  WebhookUrlPolicy
 } from './extension.js'
-export { EVENTS_EXTENSION_ID, EventErrorCode } from './runtime.js'
+export { EVENTS_EXTENSION_ID, EventError, EventErrorCode } from './runtime.js'
+export type { EventErrorKind } from './runtime.js'
 export type { EventRuntime, RevokeOptions, RevokeResult, ServerEvents } from './runtime.js'
 export { DEFAULT_MAX_WEBHOOK_PAYLOAD_BYTES } from './shared.js'

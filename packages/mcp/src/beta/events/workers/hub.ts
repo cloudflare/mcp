@@ -1,5 +1,6 @@
 import type { EventFields } from '../event.js'
 import { ProtocolError } from '@modelcontextprotocol/server'
+import { isStandardSchema } from '../../../schema.js'
 import { isDirectPullEvent } from '../event.js'
 import type { EventMatcher, EventOccurrence, EventSpec, WebhookDeliveryOptions } from '../event.js'
 import { EventErrorCode } from '../runtime.js'
@@ -70,6 +71,11 @@ function compileHubEvents(
     }
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The private hub protocol and SQLite rows are written by this runtime.
     const rawMatcher = definition.matches as EventMatcher<unknown, unknown> | undefined
+    const rawInputSchema = definition.inputSchema
+    const syncStandardValidate =
+      rawInputSchema && isStandardSchema(rawInputSchema)
+        ? rawInputSchema['~standard'].validate
+        : undefined
     const matchCanonicalArgs =
       typeof rawMatcher === 'function'
         ? (canonicalArgs: string, occurrence: EventOccurrence): boolean => {
@@ -78,6 +84,22 @@ function compileHubEvents(
               parsed = JSON.parse(canonicalArgs)
             } catch {
               return false
+            }
+            if (typeof syncStandardValidate === 'function') {
+              try {
+                const validated = syncStandardValidate(parsed)
+                if (
+                  validated !== null &&
+                  typeof validated === 'object' &&
+                  !('then' in validated) &&
+                  !('issues' in validated) &&
+                  'value' in validated
+                ) {
+                  parsed = validated.value
+                }
+              } catch {
+                // Fall back to parsed JSON if transform throws
+              }
             }
             return rawMatcher({ args: parsed, event: occurrence })
           }
@@ -239,10 +261,12 @@ const SCHEMA_STATEMENTS: ReadonlyArray<string> = [
   )`,
   `CREATE TABLE IF NOT EXISTS verification_attempts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    principal TEXT NOT NULL DEFAULT '',
     hostname TEXT NOT NULL,
     attempted_at_ms INTEGER NOT NULL
   )`,
-  'CREATE INDEX IF NOT EXISTS idx_verification_attempts_host ON verification_attempts (hostname, attempted_at_ms)'
+  'CREATE INDEX IF NOT EXISTS idx_verification_attempts_host ON verification_attempts (hostname, attempted_at_ms)',
+  'CREATE INDEX IF NOT EXISTS idx_verification_attempts_principal ON verification_attempts (principal, hostname, attempted_at_ms)'
 ]
 
 function parseOccurrence(eventName: string, row: JournalRow): HubJournalRecord {
@@ -666,21 +690,22 @@ export class McpEventHub<Env = unknown> {
       watermark_seq: number
       operation_id: string
     }>(
-      'SELECT subscription_id, watermark_seq, operation_id FROM webhook_subscriptions WHERE event_name = ?',
-      eventName
+      `SELECT ws.subscription_id, ws.watermark_seq, ws.operation_id
+       FROM webhook_subscriptions ws
+       WHERE ws.event_name = ?
+         AND EXISTS (
+           SELECT 1 FROM webhook_deliveries wd
+           WHERE wd.subscription_id = ws.subscription_id
+             AND wd.event_seq <= ?
+             AND wd.settled = 0
+             AND wd.created_at_ms <= ?
+         )`,
+      eventName,
+      baseSeq,
+      orphanCutoffMs
     )
 
     for (const sub of subs) {
-      const expiredCount = this.queryCount(
-        `SELECT COUNT(*) AS cnt FROM webhook_deliveries
-         WHERE subscription_id = ? AND event_seq <= ? AND settled = 0 AND created_at_ms <= ?`,
-        sub.subscription_id,
-        baseSeq,
-        orphanCutoffMs
-      )
-      if (expiredCount === 0) {
-        continue
-      }
       this.sql.exec(
         `DELETE FROM webhook_deliveries
          WHERE subscription_id = ? AND event_seq <= ? AND settled = 0 AND created_at_ms <= ?`,
@@ -1430,15 +1455,29 @@ export class McpEventHub<Env = unknown> {
         'DELETE FROM verification_attempts WHERE attempted_at_ms <= ?',
         req.currentMs - DEFAULT_VERIFICATION_THROTTLE.windowMs
       )
-      const recentCount = this.queryCount(
+      const principalHostCount = this.queryCount(
+        'SELECT COUNT(*) AS cnt FROM verification_attempts WHERE principal = ? AND hostname = ?',
+        req.principal,
+        hostname
+      )
+      const principalTotalCount = this.queryCount(
+        'SELECT COUNT(*) AS cnt FROM verification_attempts WHERE principal = ?',
+        req.principal
+      )
+      const hostGlobalCount = this.queryCount(
         'SELECT COUNT(*) AS cnt FROM verification_attempts WHERE hostname = ?',
         hostname
       )
-      if (recentCount >= DEFAULT_VERIFICATION_THROTTLE.maxAttempts) {
+      if (
+        principalHostCount >= DEFAULT_VERIFICATION_THROTTLE.maxAttempts ||
+        principalTotalCount >= DEFAULT_VERIFICATION_THROTTLE.maxAttempts * 3 ||
+        hostGlobalCount >= DEFAULT_VERIFICATION_THROTTLE.maxAttempts * 10
+      ) {
         return { status: 'throttled' as const, wasActiveBefore, expired }
       }
       this.sql.exec(
-        'INSERT INTO verification_attempts (hostname, attempted_at_ms) VALUES (?, ?)',
+        'INSERT INTO verification_attempts (principal, hostname, attempted_at_ms) VALUES (?, ?, ?)',
+        req.principal,
         hostname,
         req.currentMs
       )
@@ -1561,6 +1600,12 @@ export class McpEventHub<Env = unknown> {
           const win = resolveCursorWindow(req.cursor, req.event, meta)
           if (win.reset) {
             truncated = true
+            const scopedRows = this.queryAll<JournalRow>(
+              `${JOURNAL_SELECT} WHERE event_name = ? AND subscription_id = ? ORDER BY event_seq ASC`,
+              req.event,
+              req.subscriptionId
+            )
+            replayRecords = scopedRows.map((row) => parseOccurrence(req.event, row))
           } else {
             const rows = this.queryAll<JournalRow>(
               `${JOURNAL_SELECT} WHERE event_name = ? AND event_seq > ? AND (subscription_id = '' OR subscription_id = ?) ORDER BY event_seq ASC`,
@@ -1734,17 +1779,24 @@ export class McpEventHub<Env = unknown> {
       data: { reason: req.reason ?? 'Access revoked' }
     }
 
+    const prefix = req.principalPrefix
+    if (prefix !== undefined && prefix.trim().length === 0) {
+      throw new Error('revoke({ principalPrefix }) requires a non-empty principalPrefix')
+    }
     const txResult = this.runTransaction(() => {
       const expired = this.expireSubscriptionsSync(req.currentMs, req.event)
       const eventClause = req.event !== undefined ? ' AND event_name = ?' : ''
+      const principalClause = prefix !== undefined ? 'substr(principal, 1, ?) = ?' : 'principal = ?'
+      const principalBindings: Array<unknown> =
+        prefix !== undefined ? [prefix.length, prefix] : [req.principal]
       const scopeBindings: Array<unknown> =
-        req.event !== undefined ? [req.principal, req.event] : [req.principal]
+        req.event !== undefined ? [...principalBindings, req.event] : principalBindings
       this.sql.exec(
-        `DELETE FROM pending_subscribes WHERE principal = ?${eventClause}`,
+        `DELETE FROM pending_subscribes WHERE ${principalClause}${eventClause}`,
         ...scopeBindings
       )
       const subs = this.queryAll<SubscriptionRow>(
-        `SELECT * FROM webhook_subscriptions WHERE principal = ?${eventClause}`,
+        `SELECT * FROM webhook_subscriptions WHERE ${principalClause}${eventClause}`,
         ...scopeBindings
       )
 
@@ -1782,7 +1834,13 @@ export class McpEventHub<Env = unknown> {
     for (const bucket of buckets) {
       // oxlint-disable-next-line unicorn/no-useless-spread -- Callbacks can mutate this collection during delivery; iterate a snapshot.
       for (const stream of [...bucket]) {
-        if (!stream.closed && stream.principal === req.principal) {
+        if (
+          !stream.closed &&
+          stream.principal !== undefined &&
+          (prefix !== undefined
+            ? stream.principal.startsWith(prefix)
+            : stream.principal === req.principal)
+        ) {
           streamTargets.push(stream)
         }
       }

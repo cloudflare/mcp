@@ -10,7 +10,7 @@ import {
   ProtocolErrorCode
 } from '@modelcontextprotocol/server'
 import { createServer, tool, withPrincipal } from '../../src/index.js'
-import { EVENTS_EXTENSION_ID, defineEvent } from '../../src/beta/events/index.js'
+import { EVENTS_EXTENSION_ID, event as defineEvent } from '../../src/beta/events/index.js'
 import { memoryEventRuntime } from '../../src/beta/events/memory/index.js'
 import { SECRET_A, createEchoWebhookHandler, makeSecret, verifySig } from './helpers.js'
 

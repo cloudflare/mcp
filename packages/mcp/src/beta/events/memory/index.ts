@@ -270,6 +270,8 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
   const pendingControlDeliveries: Array<PendingControlDelivery> = []
   const verificationCache = new Map<string, number>()
   const verificationAttemptsByHost = new Map<string, Array<number>>()
+  const verificationAttemptsByPrincipalHost = new Map<string, Array<number>>()
+  const verificationAttemptsByPrincipal = new Map<string, Array<number>>()
   let nextVerificationSweep = 0
   let flushPromise: Promise<void> | undefined
   let flushPending = false
@@ -449,9 +451,15 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
           verificationCache.delete(key)
         }
       }
-      for (const [host, attempts] of verificationAttemptsByHost) {
-        if (attempts.every((at) => at <= currentMs - windowMs)) {
-          verificationAttemptsByHost.delete(host)
+      for (const map of [
+        verificationAttemptsByHost,
+        verificationAttemptsByPrincipalHost,
+        verificationAttemptsByPrincipal
+      ]) {
+        for (const [key, attempts] of map) {
+          if (attempts.every((at) => at <= currentMs - windowMs)) {
+            map.delete(key)
+          }
         }
       }
     }
@@ -589,24 +597,49 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
     })
   }
 
-  function recordVerificationAttemptOrThrow(canonicalUrl: string, currentMs: number): void {
+  function recordVerificationAttemptOrThrow(
+    principal: string,
+    canonicalUrl: string,
+    currentMs: number
+  ): void {
     const hostname = new URL(canonicalUrl).hostname
     const windowStart = currentMs - DEFAULT_VERIFICATION_THROTTLE.windowMs
-    const existing = verificationAttemptsByHost.get(hostname) ?? []
-    const recent = existing.filter((ts) => ts > windowStart)
-    if (recent.length >= DEFAULT_VERIFICATION_THROTTLE.maxAttempts) {
-      verificationAttemptsByHost.set(hostname, recent)
+    const phKey = `${principal}\0${hostname}`
+    const recentPh = (verificationAttemptsByPrincipalHost.get(phKey) ?? []).filter(
+      (ts) => ts > windowStart
+    )
+    const recentP = (verificationAttemptsByPrincipal.get(principal) ?? []).filter(
+      (ts) => ts > windowStart
+    )
+    const recentH = (verificationAttemptsByHost.get(hostname) ?? []).filter(
+      (ts) => ts > windowStart
+    )
+    const maxPerPrincipalHost = DEFAULT_VERIFICATION_THROTTLE.maxAttempts
+    const maxPerPrincipal = maxPerPrincipalHost * 3
+    const maxPerHost = maxPerPrincipalHost * 10
+    if (
+      recentPh.length >= maxPerPrincipalHost ||
+      recentP.length >= maxPerPrincipal ||
+      recentH.length >= maxPerHost
+    ) {
+      verificationAttemptsByPrincipalHost.set(phKey, recentPh)
+      verificationAttemptsByPrincipal.set(principal, recentP)
+      verificationAttemptsByHost.set(hostname, recentH)
       throw new ProtocolError(
         EventErrorCode.ResourceExhausted,
         'Verification challenge rate limit exceeded',
         {
           limit: 'verification_challenges',
-          max: DEFAULT_VERIFICATION_THROTTLE.maxAttempts
+          max: maxPerPrincipalHost
         }
       )
     }
-    recent.push(currentMs)
-    verificationAttemptsByHost.set(hostname, recent)
+    recentPh.push(currentMs)
+    recentP.push(currentMs)
+    recentH.push(currentMs)
+    verificationAttemptsByPrincipalHost.set(phKey, recentPh)
+    verificationAttemptsByPrincipal.set(principal, recentP)
+    verificationAttemptsByHost.set(hostname, recentH)
   }
 
   function buildDeliveryStatus(sub: ActiveWebhookSubscription): WebhookDeliveryStatus {
@@ -998,13 +1031,12 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
             if (stream.matches) {
               try {
                 matched = stream.matches(occurrence)
-              } catch (error) {
+              } catch {
                 if (stream.onError) {
-                  const message = error instanceof Error ? error.message : String(error)
                   void Promise.resolve(
                     stream.onError({
                       code: ProtocolErrorCode.InternalError,
-                      message
+                      message: 'Event filter failed'
                     })
                   ).catch(() => {})
                 }
@@ -1232,7 +1264,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
       const cachedUntil = verificationCache.get(cacheKey)
       const verifiedByCache = cachedUntil !== undefined && cachedUntil > currentMs
       if (!verifiedByCache && !hasActiveNoExpirySubscriptionForUrl(input.principal, input.url)) {
-        recordVerificationAttemptOrThrow(input.url, currentMs)
+        recordVerificationAttemptOrThrow(input.principal, input.url, currentMs)
         const verification = await verifyWebhookEndpoint({
           egress,
           url: input.url,
@@ -1432,12 +1464,21 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
     },
 
     async revoke(input: RuntimeRevokeInput): Promise<RevokeResult> {
+      if (input.principalPrefix !== undefined && input.principalPrefix.trim().length === 0) {
+        throw new Error('revoke({ principalPrefix }) requires a non-empty principalPrefix')
+      }
+      const matchesPrincipal = (candidate: string | undefined): boolean =>
+        candidate !== undefined &&
+        (input.principalPrefix !== undefined
+          ? candidate.startsWith(input.principalPrefix)
+          : candidate === input.principal)
+
       const currentMs = now()
       await expireSubscriptions(currentMs, input.event)
 
       for (const [id, reservation] of pending) {
         if (
-          reservation.principal === input.principal &&
+          matchesPrincipal(reservation.principal) &&
           (input.event === undefined || reservation.event === input.event)
         ) {
           pending.delete(id)
@@ -1451,7 +1492,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
       for (const bucket of streamBuckets) {
         // oxlint-disable-next-line unicorn/no-useless-spread -- Callbacks can mutate this collection during delivery; iterate a snapshot.
         for (const stream of [...bucket]) {
-          if (!stream.closed && stream.principal === input.principal) {
+          if (!stream.closed && matchesPrincipal(stream.principal)) {
             streamTargets.push(stream)
           }
         }
@@ -1465,7 +1506,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
 
       // oxlint-disable-next-line unicorn/no-useless-spread -- Callbacks can mutate this collection during delivery; iterate a snapshot.
       for (const sub of [...webhookCandidates]) {
-        if (sub.principal === input.principal) {
+        if (matchesPrincipal(sub.principal)) {
           webhookTargets.push(sub)
         }
       }

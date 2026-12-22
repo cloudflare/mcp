@@ -14,7 +14,11 @@ import * as rootExports from '../../src/index.js'
 import { createServer, withPrincipal, principalOf } from '../../src/index.js'
 // oxlint-disable-next-line import/no-namespace -- The test inspects the module’s complete public export surface.
 import * as eventsBarrelExports from '../../src/beta/events/index.js'
-import { EventErrorCode, createEventsExtension, defineEvent } from '../../src/beta/events/index.js'
+import {
+  EventErrorCode,
+  createEventsExtension,
+  event as defineEvent
+} from '../../src/beta/events/index.js'
 import type { EventSpec } from '../../src/beta/events/index.js'
 import {
   MCP_SUBSCRIPTION_ID_HEADER,
@@ -836,9 +840,9 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       for (let i = 1; i <= 10; i += 1) {
         expect(
           (
-            await subscribeWebhook(server, 'order.updated', tUrl, secret3.header, {
+            await subscribeWebhook(server, 'order.updated', `${tUrl}/${i}`, secret3.header, {
               arguments: { orderId: 'o-t' },
-              user: `u${i}`
+              user: 'u11'
             })
           ).result.id
         ).toMatch(/^sub_/)

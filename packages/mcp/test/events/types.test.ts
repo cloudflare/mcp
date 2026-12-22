@@ -13,7 +13,7 @@ import type { HandleContext } from '../../src/index.js'
 import {
   DEFAULT_MAX_WEBHOOK_PAYLOAD_BYTES,
   createEventsExtension,
-  defineEvent,
+  event as defineEvent,
   eventsOf
 } from '../../src/beta/events/index.js'
 import type {

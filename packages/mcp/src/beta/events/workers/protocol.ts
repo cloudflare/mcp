@@ -294,7 +294,8 @@ export interface HubRpcMap {
   }
   readonly '/revoke': {
     readonly req: {
-      readonly principal: string
+      readonly principal?: string
+      readonly principalPrefix?: string
       readonly event?: string
       readonly reason?: string
       readonly currentMs: number

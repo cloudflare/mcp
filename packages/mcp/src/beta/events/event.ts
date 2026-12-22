@@ -333,6 +333,7 @@ export interface PublishPollDeliveryOptions<Args = EventFields> {
   /** Optional authorization hook evaluated on live `events/poll` requests after argument validation. */
   readonly authorize?: PollAuthorizer<Args>
   readonly handler?: never
+  readonly handle?: never
 }
 
 /**
@@ -466,12 +467,19 @@ export type PublishDeliveryOptions<Args = EventFields, Data = object> =
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */
-export interface DirectPollDeliveryOptions<Args = EventFields, Data = object> {
-  /** Stateless upstream poll handler invoked on live `events/poll` requests. */
-  readonly handler: DirectPollHandler<Args, Data>
-  /** Optional authorization hook evaluated on live `events/poll` requests after argument validation. */
-  readonly authorize?: PollAuthorizer<Args>
-}
+export type DirectPollDeliveryOptions<Args = EventFields, Data = object> =
+  | {
+      /** Tool-like stateless upstream poll handler. Performs its own access checks via principalOf/authOf/stepUp/EventError. */
+      readonly handle: DirectPollHandler<Args, Data>
+      readonly handler?: never
+      readonly authorize?: never
+    }
+  | {
+      /** Legacy form: stateless upstream poll handler with optional separate authorize hook. */
+      readonly handler: DirectPollHandler<Args, Data>
+      readonly authorize?: PollAuthorizer<Args>
+      readonly handle?: never
+    }
 
 /**
  * Poll delivery configuration for direct-pull events: either a handler function
@@ -565,7 +573,7 @@ export interface PublishEventWithoutInputSpec<Payload extends Schema> extends Ev
 }
 
 /**
- * A compiled publish-fed event specification returned by {@link defineEvent}.
+ * A compiled publish-fed event specification returned by {@link event}.
  * Can be registered on `createServer({ events })` and passed to
  * `server.events.publish(event, occurrence, options?)`.
  *
@@ -579,7 +587,7 @@ export interface PublishEventSpec<Payload extends Schema = Schema> extends Event
 }
 
 /**
- * A compiled direct-pull event specification returned by {@link defineEvent}.
+ * A compiled direct-pull event specification returned by {@link event}.
  * Can be registered on `createServer({ events })`, and cannot be passed to
  * `server.events.publish(...)`.
  *
@@ -610,7 +618,8 @@ export function isDirectPullEvent(spec: EventSpec): spec is DirectPullEventSpec 
     typeof delivery.poll === 'function' ||
     (typeof delivery.poll === 'object' &&
       delivery.poll !== null &&
-      typeof (delivery.poll as { readonly handler?: unknown }).handler === 'function')
+      (typeof (delivery.poll as { readonly handle?: unknown }).handle === 'function' ||
+        typeof (delivery.poll as { readonly handler?: unknown }).handler === 'function'))
   return (
     hasPollHandler &&
     (delivery.push === undefined || delivery.push === false) &&
@@ -637,19 +646,19 @@ export function isDirectPullEvent(spec: EventSpec): spec is DirectPullEventSpec 
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */
-export function defineEvent<Input extends Schema, Payload extends Schema>(
+export function event<Input extends Schema, Payload extends Schema>(
   spec: DirectPullEventWithInputSpec<Input, Payload>
 ): DirectPullEventSpec<Payload>
-export function defineEvent<Payload extends Schema>(
+export function event<Payload extends Schema>(
   spec: DirectPullEventWithoutInputSpec<Payload>
 ): DirectPullEventSpec<Payload>
-export function defineEvent<Input extends Schema, Payload extends Schema>(
+export function event<Input extends Schema, Payload extends Schema>(
   spec: PublishEventWithInputSpec<Input, Payload>
 ): PublishEventSpec<Payload>
-export function defineEvent<Payload extends Schema>(
+export function event<Payload extends Schema>(
   spec: PublishEventWithoutInputSpec<Payload>
 ): PublishEventSpec<Payload>
-export function defineEvent(
+export function event(
   spec:
     | DirectPullEventWithInputSpec<Schema, Schema>
     | DirectPullEventWithoutInputSpec<Schema>

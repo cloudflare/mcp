@@ -1162,7 +1162,9 @@ export function workersEventRuntime(
     const results = await Promise.allSettled(
       targets.map((target) =>
         callHub(target.stub, '/revoke', {
-          principal: input.principal,
+          ...(input.principalPrefix !== undefined
+            ? { principalPrefix: input.principalPrefix }
+            : { principal: input.principal }),
           ...(target.event !== undefined && { event: target.event }),
           ...(input.reason !== undefined && { reason: input.reason }),
           currentMs
