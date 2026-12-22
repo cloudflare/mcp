@@ -1,5 +1,5 @@
 import { d1QueryPermissions } from './d1-query-permissions'
-import { d1WritePermissions } from './d1-write-permissions'
+import { d1TransferPermissions } from './d1-transfer-permissions'
 import { permissionsToAskFor, requestPermissions } from './ruleset-permissions'
 import { spendPolicyPermissions } from './spend-policy-permissions'
 
@@ -20,7 +20,7 @@ export interface EndpointPermissions {
  * 2. where it lists none, the Spend Policies permissions
  *    (`src/spend-policy-permissions.ts`);
  * 3. where it lists none, D1's export and import permissions
- *    (`src/d1-write-permissions.ts`);
+ *    (`src/d1-transfer-permissions.ts`);
  * 4. D1's SQL endpoints without D1 Metadata Read (`src/d1-query-permissions.ts`);
  * 5. then the zone Rulesets correction (`src/ruleset-permissions.ts`), which
  *    leaves a request with no permissions unlisted, so it must come last.
@@ -42,7 +42,7 @@ export function endpointPermissions(
       d1QueryPermissions(
         method,
         path,
-        d1WritePermissions(method, path, listed ?? spendPolicyPermissions(method, path))
+        listed ?? spendPolicyPermissions(method, path) ?? d1TransferPermissions(method, path)
       )
     ),
     askFor: permissionsToAskFor(method, path)

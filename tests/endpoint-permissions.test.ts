@@ -74,6 +74,17 @@ describe('endpointPermissions', () => {
       ).toMatchObject({ kind: 'missing', scope: 'd1.write' })
     }
 
+    // A GET, a longer path and a lookalike name stay unlisted.
+    for (const [method, endpoint] of [
+      ['GET', 'export'],
+      ['POST', 'export/more'],
+      ['POST', 'exports']
+    ]) {
+      expect(
+        endpointPermissions(method, `${database}/${endpoint}`, undefined).permissions
+      ).toBeUndefined()
+    }
+
     // The spec's permissions win once it lists them.
     expect(endpointPermissions('POST', `${database}/export`, ['D1 Read']).permissions).toEqual([
       'D1 Read'
