@@ -60,13 +60,15 @@ function makeProject(files: Readonly<Record<string, string | Uint8Array>>): stri
 async function buildEntry(
   root: string,
   entry: string,
-  options?: McpViteOptions
+  options?: McpViteOptions,
+  alias: Record<string, string> = {}
 ): Promise<{ readonly code: string; readonly exports: BuiltSkillsModule }> {
   const outDir = join(root, 'dist')
   await build({
     root,
     logLevel: 'silent',
     plugins: [mcp(options)],
+    resolve: { alias },
     build: {
       outDir,
       minify: false,
@@ -381,5 +383,36 @@ describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
     }
     const read = await skillsClient.read(triage, 'references/bom.md')
     expect(read.text?.startsWith('\uFEFF# BOM Reference')).toBe(true)
+  })
+  it('resolves root and alias imports without emitting non-skill siblings', async () => {
+    const root = makeProject({
+      'skills/triage/SKILL.md': TRIAGE_SKILL,
+      'skills/README.md': 'unrelated-root',
+      'skills/triage-old/internal.txt': 'unrelated-sibling',
+      'entry.ts':
+        "export {default as all} from '/skills?mcp-skills'; export {default as one} from '@skills?mcp-skills';export {default as entryFile} from '@skills/triage/SKILL.md?mcp-skill'"
+    })
+    const { code, exports: mod } = await buildEntry(root, 'entry.ts', undefined, {
+      '@skills': join(root, 'skills')
+    })
+    expect(code).not.toMatch(
+      /README[.]md|triage-old|internal[.]txt|unrelated-root|unrelated-sibling/
+    )
+    for (const files of [mod.all, mod.one, mod.entryFile]) {
+      expect(await files?.list('')).toEqual([{ name: 'triage', kind: 'directory' }])
+    }
+  })
+  it('rejects outside and symlink aliases', async () => {
+    const root = makeProject({
+      'skills/triage/SKILL.md': TRIAGE_SKILL,
+      'entry.ts': "export {default} from '@skills?mcp-skills'"
+    })
+    symlinkSync(join(root, 'skills'), join(root, 'linked'), 'dir')
+    await expect(
+      buildEntry(root, 'entry.ts', undefined, { '@skills': dirname(root) })
+    ).rejects.toThrow(/project subdirectories/)
+    await expect(
+      buildEntry(root, 'entry.ts', undefined, { '@skills': join(root, 'linked') })
+    ).rejects.toThrow(/Symlinks/)
   })
 })

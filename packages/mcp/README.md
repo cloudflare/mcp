@@ -209,7 +209,7 @@ Include `/// <reference types="@cloudflare/mcp/vite/client" />` (or `"@cloudflar
 
 ### R2-backed catalogs
 
-Use `r2SkillFiles` from `@cloudflare/mcp/skills` to serve a skill catalog stored in a Cloudflare R2 bucket. With `cloudflare:workers`, pass the binding directly so `createServer` loads and caches the catalog once per isolate:
+Use `r2SkillFiles` from `@cloudflare/mcp/skills` to serve a skill catalog stored in a Cloudflare R2 bucket. With `cloudflare:workers`, pass the binding directly so `createServer` caches the catalog after the first successful load:
 
 ```ts
 import { env } from 'cloudflare:workers'
@@ -225,6 +225,8 @@ export default createServer({
   }
 })
 ```
+
+Keep custom resource and template URIs disjoint from the skills namespace. Static adapters reserve `skill://` (or the configured prefix); factories and preloaded extensions must keep their own base URI disjoint. Concurrent cold requests can load independently. A catalog outage omits skills from discovery and listings, while direct skills calls return a JSON-RPC internal error.
 
 Use a dedicated, immutable key prefix per published catalog release so R2 listings and file reads stay consistent. If you instead pass a per-request factory `skills: (context) => ...`, returning a raw `SkillFiles` adapter reloads and hashes the bucket on every request; return a cached `SkillCatalog` when the prefix is static.
 

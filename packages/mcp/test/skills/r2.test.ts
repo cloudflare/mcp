@@ -145,4 +145,17 @@ describe('r2SkillFiles', () => {
     }
     await expect(r2SkillFiles(collisionBucket).list('')).rejects.toThrow(/Unexpected R2 skill key/)
   })
+  it('stops a multi-page cursor cycle', async () => {
+    const pages = ['A', 'B', 'A']
+    const files = r2SkillFiles({
+      async list() {
+        return { objects: [], delimitedPrefixes: [], truncated: true, cursor: pages.shift() }
+      },
+      async get() {
+        return null
+      }
+    })
+    await expect(files.list('')).rejects.toThrow(/R2 listing stalled/)
+    expect(pages).toHaveLength(0)
+  })
 })

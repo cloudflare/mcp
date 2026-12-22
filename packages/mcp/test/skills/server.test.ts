@@ -18,7 +18,14 @@ import {
 import type { R2BucketLike, SkillFiles, SkillWarning } from '../../src/skills/index.js'
 import { gateLegacySkillsCapability } from '../../src/skills/loader.js'
 import { connect } from '../helpers.js'
-import { BINARY_SAMPLE, createMockR2Bucket, post2026, postJson, sampleFiles } from './helpers.js'
+import {
+  ENVELOPE_2026,
+  BINARY_SAMPLE,
+  createMockR2Bucket,
+  post2026,
+  postJson,
+  sampleFiles
+} from './helpers.js'
 
 const InitializeResponseSchema = z.object({
   result: z.object({
@@ -133,16 +140,20 @@ describe('createServer with skills', () => {
       }
     })
 
-    const init202503 = await postJson(server, {
-      jsonrpc: '2.0',
-      id: 3,
-      method: 'initialize',
-      params: {
-        protocolVersion: '2025-03-26',
-        capabilities: {},
-        clientInfo: { name: 'legacy', version: '1.0.0' }
-      }
-    })
+    const init202503 = await postJson(
+      server,
+      {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          clientInfo: { name: 'legacy', version: '1.0.0' }
+        }
+      },
+      { 'mcp-method': 'ping' }
+    )
     expect(init202503.status).toBe(200)
     const legacyResult = InitializeResponseSchema.parse(init202503.body).result
     expect(legacyResult.protocolVersion).toBe('2025-03-26')
@@ -473,7 +484,9 @@ describe('createServer with skills', () => {
       version: '1.0.0',
       skills: flakyFiles
     })
-    await expect(post2026(cachedServer, 'skills/list')).rejects.toThrow(/transient R2 error/)
+    expect((await post2026(cachedServer, 'skills/list')).body).toMatchObject({
+      error: { code: -32_603, message: 'Skills catalog unavailable' }
+    })
     expect((await post2026(cachedServer, 'skills/list')).status).toBe(200)
     expect((await post2026(cachedServer, 'skills/list')).status).toBe(200)
     expect(listCalls).toBe(2)
@@ -512,7 +525,9 @@ describe('createServer with skills', () => {
       version: '1.0.0',
       skills: () => ({ files: sampleFiles(), pageSize: -1 })
     })
-    await expect(post2026(badDynamicServer, 'skills/list')).rejects.toThrow(RangeError)
+    expect((await post2026(badDynamicServer, 'skills/list')).body).toMatchObject({
+      error: { code: -32_603, message: 'Skills catalog unavailable' }
+    })
   })
 
   it('does not invoke resolveSkills on tools/call, tools/list, ping, or notifications even when skills fail to load', async () => {
@@ -550,7 +565,301 @@ describe('createServer with skills', () => {
     expect(factoryCalls).toBe(0)
 
     // skills/list still invokes resolveSkills and surfaces the error.
-    await expect(post2026(server, 'skills/list')).rejects.toThrow(/R2 outage/)
+    expect((await post2026(server, 'skills/list')).body).toMatchObject({
+      error: { code: -32_603, message: 'Skills catalog unavailable' }
+    })
     expect(factoryCalls).toBe(1)
+  })
+  it('never shares an in-flight load between requests', async () => {
+    let start!: () => void
+    let release!: () => void
+    const started = new Promise<void>((resolve) => {
+      start = resolve
+    })
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let loads = 0
+    const backing = sampleFiles()
+    const server = createServer({
+      name: 'parallel',
+      version: '1',
+      skills: {
+        ...backing,
+        async list(dir) {
+          if (dir === '') {
+            loads += 1
+            if (loads === 1) {
+              start()
+              await blocked
+            }
+          }
+          return backing.list(dir)
+        }
+      }
+    })
+    const first = post2026(server, 'skills/list')
+    await started
+    try {
+      for (let i = 0; i < 2; i++) {
+        expect((await post2026(server, 'skills/list')).body).toHaveProperty('result.skills')
+      }
+      expect(loads).toBe(2)
+    } finally {
+      release()
+    }
+    expect((await first).body).toHaveProperty('result.skills')
+  })
+  it('validates transport headers and bounded bodies before a challenge', async () => {
+    let calls = 0
+    const server = createServer({
+      name: 'challenge',
+      version: '1',
+      skills: () => {
+        calls += 1
+        throw new Response(null, { status: 401 })
+      }
+    })
+    const request = { jsonrpc: '2.0', id: 1, method: 'skills/list' }
+    for (const reply of [
+      await post2026(server, 'skills/list', {}, { headers: { 'mcp-method': 'skills/get' } }),
+      await post2026(
+        server,
+        'resources/read',
+        { uri: 'skill://triage/SKILL.md' },
+        { headers: { 'mcp-name': 'skill://other' } }
+      ),
+      await postJson(
+        server,
+        { ...request, params: ENVELOPE_2026 },
+        { 'mcp-protocol-version': '2026-07-28' }
+      )
+    ]) {
+      expect(reply).toMatchObject({ status: 400, body: { error: { code: -32_020 } } })
+    }
+    expect((await postJson(server, request, { accept: 'text/plain' })).status).toBe(406)
+    expect((await postJson(server, request, { 'content-type': 'text/plain' })).status).toBe(415)
+    expect(
+      (await postJson(server, { ...request, params: { cursor: 'x'.repeat(4 * 1024 * 1024) } }))
+        .status
+    ).toBe(413)
+    expect((await postJson(server, { jsonrpc: '2.0', method: 'skills/list' })).status).toBe(202)
+    const malformed = await server.fetch(
+      new Request('http://localhost/mcp', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream'
+        },
+        body: '{'
+      })
+    )
+    expect(malformed.status).toBe(400)
+    expect(calls).toBe(0)
+    expect((await post2026(server, 'server/discover')).status).toBe(401)
+    expect((await postJson(server, request)).status).toBe(401)
+  })
+  it('keeps discovery, listings and unrelated batch requests available on storage failure', async () => {
+    let unavailable = true
+    const server = createServer({
+      name: 'outage',
+      version: '1',
+      skills: () => {
+        if (unavailable) {
+          throw new Error('private bucket path')
+        }
+        return sampleFiles()
+      }
+    })
+    const init = await postJson(server, {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-11-25',
+        capabilities: {},
+        clientInfo: { name: 'client', version: '1' }
+      }
+    })
+    for (const res of [init, await post2026(server, 'server/discover')]) {
+      expect(res.body).toHaveProperty('result.capabilities')
+      expect(res.body).not.toHaveProperty('result.capabilities.resources')
+      expect(res.body).not.toHaveProperty('result.capabilities.extensions')
+    }
+    expect((await post2026(server, 'resources/list')).body).toMatchObject({
+      result: { resources: [] }
+    })
+    expect((await post2026(server, 'resources/templates/list')).body).toMatchObject({
+      result: { resourceTemplates: [] }
+    })
+    for (const method of ['skills/get', 'resources/read', 'resources/directory/read']) {
+      expect(
+        (await post2026(server, method, { uri: 'skill://triage/SKILL.md' })).body
+      ).toMatchObject({ error: { code: -32_603, message: 'Skills catalog unavailable' } })
+    }
+    const batch = await postJson(server, [
+      { jsonrpc: '2.0', id: 'a', method: 'skills/list' },
+      { jsonrpc: '2.0', id: 'b', method: 'ping' }
+    ])
+    expect(batch.body).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'a', error: expect.objectContaining({ code: -32_603 }) }),
+        expect.objectContaining({ id: 'b', result: {} })
+      ])
+    )
+    unavailable = false
+    expect((await post2026(server, 'server/discover')).body).toHaveProperty(
+      'result.capabilities.resources'
+    )
+  })
+  it('dispatches raw fixed and template URIs without consulting skills', async () => {
+    const uri = 'https://example.test'
+    const options = {
+      name: 'raw',
+      version: '1',
+      resources: [
+        resource({ name: 'fixed', uri, handle: () => ({ contents: [{ uri, text: 'fixed' }] }) })
+      ],
+      resourceTemplates: [
+        resourceTemplate({
+          name: 'template',
+          uriTemplate: 'https://notes.test/{+path}',
+          handle: (raw) => ({ contents: [{ uri: raw, text: raw }] })
+        })
+      ]
+    }
+    let calls = 0
+    const broken = createServer({
+      ...options,
+      skills: () => {
+        calls += 1
+        throw new Error('offline')
+      }
+    })
+    for (const server of [
+      createServer(options),
+      createServer({ ...options, skills: sampleFiles() }),
+      broken
+    ]) {
+      for (const raw of [uri, 'https://notes.test/a/../b']) {
+        expect((await post2026(server, 'resources/read', { uri: raw })).body).toMatchObject({
+          result: { contents: [{ uri: raw }] }
+        })
+      }
+    }
+    expect(calls).toBe(0)
+    expect((await post2026(broken, 'resources/list')).body).toMatchObject({
+      result: { resources: [{ uri }] }
+    })
+    const mixed = await postJson(
+      createServer({ ...options, skills: sampleFiles() }),
+      [uri, 'https://notes.test/a/../b', 'skill://triage/SKILL.md'].map((raw, id) => ({
+        jsonrpc: '2.0',
+        method: 'resources/read',
+        id,
+        params: { uri: raw }
+      }))
+    )
+    expect(mixed.body).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 0, result: { contents: [{ uri, text: 'fixed' }] } }),
+        expect.objectContaining({
+          id: 1,
+          result: {
+            contents: [{ uri: 'https://notes.test/a/../b', text: 'https://notes.test/a/../b' }]
+          }
+        }),
+        expect.objectContaining({
+          id: 2,
+          result: expect.objectContaining({ contents: expect.any(Array) })
+        })
+      ])
+    )
+    const docs = new SkillsExtension({
+      baseUri: 'docs://catalog/',
+      source: {
+        async list() {
+          return { skills: [] }
+        },
+        async get() {
+          return undefined
+        },
+        async read(raw) {
+          return { text: raw }
+        }
+      }
+    })
+    const raw = 'docs://catalog/triage/SKILL.md'
+    expect(
+      (await post2026(createServer({ ...options, skills: docs }), 'resources/read', { uri: raw }))
+        .body
+    ).toMatchObject({ result: { contents: [{ uri: raw, text: raw }] } })
+  })
+  it('reserves the built-in catalog namespace for fixed resources and templates', () => {
+    const base = { name: 'collision', version: '1' }
+    const resources = [
+      resource({ name: 'shadow', uri: 'skill://triage/SKILL.md', handle: () => ({ contents: [] }) })
+    ]
+    expect(() => createServer({ ...base, skills: sampleFiles(), resources })).toThrow(/overlaps/)
+    const skills = { files: sampleFiles(), prefix: 'docs' }
+    expect(() => createServer({ ...base, skills, resources })).not.toThrow()
+    expect(() =>
+      createServer({
+        ...base,
+        skills,
+        resourceTemplates: [
+          resourceTemplate({
+            name: 'shadow',
+            uriTemplate: 'skill://docs/{+path}',
+            handle: () => ({ contents: [] })
+          })
+        ]
+      })
+    ).toThrow(/overlaps/)
+  })
+  it('keeps modern cache fields out of legacy skills and ordinary resource results', async () => {
+    const cacheHint = { ttlMs: 1234, cacheScope: 'public' as const }
+    const server = createServer({
+      name: 'versions',
+      version: '1',
+      skills: { files: sampleFiles(), cacheHint }
+    })
+    const uri = 'skill://triage/SKILL.md'
+    for (const { method, params, shape, fields } of [
+      {
+        method: 'skills/list',
+        params: {},
+        shape: { skills: expect.arrayContaining([expect.objectContaining({ uri })]) },
+        fields: cacheHint
+      },
+      {
+        method: 'skills/get',
+        params: { uri },
+        shape: { skill: { uri, frontmatter: { name: 'triage' } } },
+        fields: cacheHint
+      },
+      {
+        method: 'resources/read',
+        params: { uri },
+        shape: { contents: [{ uri, text: expect.stringContaining('# Triage') }] },
+        fields: { ...cacheHint, resultType: 'complete' }
+      }
+    ]) {
+      const modern = await post2026(server, method, params)
+      expect(modern.body).toMatchObject({ result: { ...shape, ...fields } })
+      for (const version of method === 'resources/read'
+        ? ['2025-11-25', '2025-03-26']
+        : ['2025-11-25']) {
+        const { body } = await postJson(
+          server,
+          { jsonrpc: '2.0', id: 1, method, params },
+          { 'mcp-protocol-version': version }
+        )
+        expect(body).toMatchObject({ result: shape })
+        for (const field of ['ttlMs', 'cacheScope', 'resultType']) {
+          expect(body).not.toHaveProperty('result.' + field)
+        }
+      }
+    }
   })
 })

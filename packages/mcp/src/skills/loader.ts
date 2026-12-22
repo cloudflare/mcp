@@ -1,3 +1,4 @@
+import { isJSONRPCRequest, readRequestBody } from '@modelcontextprotocol/server'
 import {
   RESOURCES_DIRECTORY_READ_METHOD,
   SKILLS_EXTENSION_ID,
@@ -73,9 +74,8 @@ export async function loadSkillsExtension(input: SkillsInput): Promise<SkillsExt
 
 /**
  * Builds a resolver that returns a {@link SkillsExtension} for each request.
- * Static inputs are validated eagerly for invalid `pageSize`, then loaded once
- * and cached across requests (clearing the cache on failure so transient
- * storage errors can recover).
+ * Only settled catalogs can cross Workers request boundaries: in-flight
+ * storage operations belong to the request that started them.
  */
 export function createSkillsResolver(
   skills: SkillsOption
@@ -87,16 +87,26 @@ export function createSkillsResolver(
   if (!(skills instanceof SkillsExtension) && isCatalogConfig(skills)) {
     assertValidPageSize(skills.pageSize)
   }
-  let cached: Promise<SkillsExtension> | undefined
+  let cached: SkillsExtension | undefined
   return async () => {
-    if (cached === undefined) {
-      cached = loadSkillsExtension(skills).catch((error: unknown) => {
-        cached = undefined
-        throw error
-      })
+    if (cached !== undefined) {
+      return cached
     }
-    return cached
+    const loaded = await loadSkillsExtension(skills)
+    return (cached ??= loaded)
   }
+}
+
+/** Factories and preloaded extensions own their URI namespaces. */
+export function skillsRoot(skills: SkillsOption): string | undefined {
+  // oxlint-disable-next-line @nkzw/no-instanceof -- The SDK keeps the base URI private.
+  if (typeof skills === 'function' || skills instanceof SkillsExtension) {
+    return undefined
+  }
+  const prefix = isCatalogConfig(skills) ? skills.prefix : undefined
+  return prefix
+    ? 'skill://' + prefix.split('/').map(encodeURIComponent).join('/') + '/'
+    : 'skill://'
 }
 
 function isJsonContentType(header: string | null): boolean {
@@ -185,58 +195,58 @@ export async function gateLegacySkillsCapability(response: Response): Promise<Re
   return rebuildResponse(response, updated === undefined ? rawText : JSON.stringify(updated))
 }
 
-const SKILLS_METHODS: ReadonlySet<string> = new Set([
+const optionalMethods = new Set([
   'initialize',
   'server/discover',
+  'resources/list',
+  'resources/templates/list'
+])
+const requiredMethods = new Set<string>([
   SKILLS_LIST_METHOD,
   SKILLS_GET_METHOD,
-  RESOURCES_DIRECTORY_READ_METHOD,
-  'resources/list',
-  'resources/templates/list',
-  'resources/read'
+  RESOURCES_DIRECTORY_READ_METHOD
 ])
 
-/** Result of inspecting an incoming HTTP request for skills-related JSON-RPC methods. */
-export interface SkillsRequestInfo {
-  readonly needsSkills: boolean
-  readonly isInitialize: boolean
+/** Leave malformed or oversized requests untouched for the SDK's error response. */
+export async function parseSkillsBody(request: Request): Promise<{ parsedBody: unknown }> {
+  try {
+    const body = await readRequestBody(request.clone())
+    if (!body.tooLarge) {
+      return { parsedBody: JSON.parse(body.text) as unknown }
+    }
+  } catch {
+    // The SDK owns HTTP errors.
+  }
+  return { parsedBody: undefined }
 }
 
-/**
- * Checks whether an incoming HTTP request targets a JSON-RPC method that needs
- * the skills extension or legacy `initialize` capability gating. Uses the
- * `Mcp-Method` header directly when present (avoiding a body clone on 2026-07-28)
- * and falls back to cloning and parsing the JSON body for legacy requests.
- */
-export async function inspectSkillsRequest(request: Request): Promise<SkillsRequestInfo> {
-  if (request.method !== 'POST') {
-    return { needsSkills: false, isInitialize: false }
-  }
-  const headerMethod = request.headers.get('mcp-method')?.trim()
-  if (headerMethod) {
-    return {
-      needsSkills: SKILLS_METHODS.has(headerMethod),
-      isInitialize: headerMethod === 'initialize'
-    }
-  }
-  let parsed: unknown
-  try {
-    parsed = await request.clone().json()
-  } catch {
-    return { needsSkills: false, isInitialize: false }
-  }
-  const items: ReadonlyArray<unknown> = Array.isArray(parsed) ? parsed : [parsed]
-  let needsSkills = false
+/** Inspect actual requests, not notifications or legacy Mcp-Method headers. */
+export function inspectSkillsRequest(body: unknown, custom: (uri: string) => boolean) {
+  const items: ReadonlyArray<unknown> = Array.isArray(body) ? body : [body]
+  const required = new Set<string | number>()
+  const customReads = new Set<number>()
+  let optional = false
   let isInitialize = false
-  for (const item of items) {
-    if (isRecord(item) && typeof item.method === 'string') {
-      if (SKILLS_METHODS.has(item.method)) {
-        needsSkills = true
+  for (const [index, item] of items.entries()) {
+    if (!isJSONRPCRequest(item)) {
+      continue
+    }
+    const { method, id, params } = item
+    if (method === 'initialize') {
+      isInitialize = true
+    }
+    if (optionalMethods.has(method)) {
+      optional = true
+    }
+    if (method === 'resources/read' && typeof params?.uri === 'string') {
+      if (custom(params.uri)) {
+        customReads.add(index)
+      } else {
+        required.add(id)
       }
-      if (item.method === 'initialize') {
-        isInitialize = true
-      }
+    } else if (requiredMethods.has(method)) {
+      required.add(id)
     }
   }
-  return { needsSkills, isInitialize }
+  return { needsSkills: optional || required.size > 0, required, customReads, isInitialize }
 }

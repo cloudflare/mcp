@@ -90,6 +90,7 @@ export function r2SkillFiles(bucket: R2BucketLike, prefix = 'skills/'): SkillFil
         children.set(name, { name, kind })
       }
 
+      const seen = new Set<string>()
       let cursor: string | undefined
       for (;;) {
         const listOptions: R2ListOptionsLike =
@@ -111,9 +112,10 @@ export function r2SkillFiles(bucket: R2BucketLike, prefix = 'skills/'): SkillFil
         if (!page.truncated) {
           return [...children.values()].toSorted((a, b) => compareCodeUnits(a.name, b.name))
         }
-        if (!page.cursor || page.cursor === cursor) {
+        if (!page.cursor || seen.has(page.cursor)) {
           throw new Error('R2 listing stalled')
         }
+        seen.add(page.cursor)
         cursor = page.cursor
       }
     },

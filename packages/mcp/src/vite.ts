@@ -9,7 +9,7 @@ import {
   memorySkillFiles
 } from '@modelcontextprotocol/server/ext/skills'
 import type { SkillCatalogOptions } from '@modelcontextprotocol/server/ext/skills'
-import type { Plugin } from 'vite'
+import type { Alias, Plugin } from 'vite'
 import { precompileOpenApi } from './openapi/precompile.js'
 import type {
   OpenApiCompileSerializationOptions,
@@ -154,7 +154,7 @@ function localModulePath(relativeBase: string): string {
 
 function isWithinRoot(folder: string, root: string): boolean {
   const rel = relative(resolve(root), resolve(folder))
-  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
+  return rel !== '' && rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel)
 }
 
 function encodeSkillValue(data: Buffer): string {
@@ -195,11 +195,13 @@ export function mcp(options: McpViteOptions = {}): Plugin {
   const skillsWatches = new Map<string, string>()
   const importersBySkillId = new Map<string, string>()
   let projectRoot: string | undefined
+  let aliases: ReadonlyArray<Alias> = []
 
   return {
     name: 'cloudflare-mcp',
     configResolved(config) {
       projectRoot = resolve(config.root)
+      aliases = config.resolve.alias
     },
     resolveId: {
       order: 'pre',
@@ -275,11 +277,28 @@ export function mcp(options: McpViteOptions = {}): Plugin {
           }
           const single = strippedSingleSkill !== undefined
           const rawTarget = stripQueryAndHash(strippedSkills ?? strippedSingleSkill ?? '')
-          let folder = resolve(dirname(stripQueryAndHash(importer)), rawTarget)
+          if (!projectRoot) {
+            this.error('Missing Vite project root')
+          }
+          // Resolve lexically. A filesystem resolver could dereference a symlink
+          // before load() can check every ancestor.
+          const alias = aliases.find(({ find }) =>
+            typeof find === 'string'
+              ? rawTarget === find || rawTarget.startsWith(find + '/')
+              : rawTarget.match(find) !== null
+          )
+          const target = alias ? rawTarget.replace(alias.find, alias.replacement) : rawTarget
+          let folder =
+            !alias &&
+            target.startsWith('/') &&
+            !isWithinRoot(target, projectRoot) &&
+            target !== projectRoot
+              ? resolve(projectRoot, '.' + target)
+              : resolve(dirname(stripQueryAndHash(importer)), target)
           if (single && basename(folder) === 'SKILL.md') {
             folder = dirname(folder)
           }
-          if (projectRoot === undefined || !isWithinRoot(folder, projectRoot)) {
+          if (!isWithinRoot(folder, projectRoot)) {
             this.error(
               `Only project subdirectories are supported for ?mcp-${single ? 'skill' : 'skills'} imports`
             )
@@ -314,7 +333,10 @@ export function mcp(options: McpViteOptions = {}): Plugin {
         const skillTarget = fromSkillsVirtualId(id)
         if (skillTarget !== undefined) {
           const { folder, single } = skillTarget
-          const root = projectRoot ?? dirname(folder)
+          const root = projectRoot
+          if (!root || !isWithinRoot(folder, root)) {
+            this.error('Only project subdirectories are supported for skills imports')
+          }
           let parent = root
           for (const part of relative(root, folder).split(sep)) {
             parent = join(parent, part)
@@ -332,7 +354,8 @@ export function mcp(options: McpViteOptions = {}): Plugin {
             }
           }
 
-          const files = new Map<string, Buffer>()
+          const paths = new Map<string, string>()
+          const skillDirs = new Set<string>()
           const walk = async (dir: string): Promise<void> => {
             this.addWatchFile(dir)
             const entries = (await readdir(dir, { withFileTypes: true })).toSorted((a, b) =>
@@ -358,10 +381,23 @@ export function mcp(options: McpViteOptions = {}): Plugin {
               const key = relative(single ? dirname(folder) : folder, fullPath)
                 .split(sep)
                 .join('/')
-              files.set(key, await readFile(fullPath))
+              paths.set(key, fullPath)
+              if (entry.name === 'SKILL.md') {
+                skillDirs.add(dir)
+              }
             }
           }
           await walk(folder)
+          const files = new Map<string, Buffer>()
+          for (const [key, path] of paths) {
+            let dir = dirname(path)
+            while (dir !== folder && !skillDirs.has(dir)) {
+              dir = dirname(dir)
+            }
+            if (skillDirs.has(dir)) {
+              files.set(key, await readFile(path))
+            }
+          }
 
           if (single && !files.has(`${basename(folder)}/SKILL.md`)) {
             this.error(

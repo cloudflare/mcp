@@ -7,7 +7,9 @@ import {
   UriTemplate,
   WebStandardStreamableHTTPServerTransport,
   createMcpHandler,
-  isLegacyRequest
+  isJsonContentType,
+  isLegacyRequest,
+  specTypeSchemas
 } from '@modelcontextprotocol/server'
 import type {
   CallToolResult,
@@ -29,7 +31,9 @@ import type { SkillsExtension } from '@modelcontextprotocol/server/ext/skills'
 import {
   createSkillsResolver,
   gateLegacySkillsCapability,
-  inspectSkillsRequest
+  inspectSkillsRequest,
+  parseSkillsBody,
+  skillsRoot
 } from './skills/loader.js'
 import type { SkillsOption } from './skills/loader.js'
 import { handleContext, createContext } from './context.js'
@@ -232,6 +236,10 @@ function copyResourceMetadata(
   }
 }
 
+function normalizedMiss(uri: URL): never {
+  throw new ResourceNotFoundError(uri.href)
+}
+
 function resourceMetadata(definition: Resource | ResourceTemplate): SdkResourceMetadata {
   const metadata: SdkResourceMetadata = {}
   copyResourceMetadata(metadata, definition)
@@ -265,7 +273,11 @@ function templateListing(definition: ResourceTemplate): ResourceTemplateType {
  * fallback, an aborted request closes the server, which aborts its calls;
  * as on the modern path, it is then answered with `499`, which no one reads.
  */
-async function serveLegacyAsJson(request: Request, server: McpServer): Promise<Response> {
+async function serveLegacyAsJson(
+  request: Request,
+  server: McpServer,
+  parsedBody: unknown
+): Promise<Response> {
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true
@@ -282,7 +294,7 @@ async function serveLegacyAsJson(request: Request, server: McpServer): Promise<R
   request.signal.addEventListener('abort', teardown, { once: true })
   try {
     await server.connect(transport)
-    return await Promise.race([transport.handleRequest(request), closed])
+    return await Promise.race([transport.handleRequest(request, { parsedBody }), closed])
   } finally {
     request.signal.removeEventListener('abort', teardown)
     await transport.close()
@@ -410,7 +422,16 @@ export function createServer(options: ServerOptions): Server {
 
   const resolveSkills =
     options.skills === undefined ? undefined : createSkillsResolver(options.skills)
-  if (resolveSkills !== undefined) {
+  if (options.skills !== undefined) {
+    const root = skillsRoot(options.skills)
+    if (root !== undefined) {
+      for (const uri of [...resources.keys(), ...templates.keys()]) {
+        const literal = uri.split('{')[0] ?? ''
+        if (uri.startsWith(root) || (uri.includes('{') && root.startsWith(literal))) {
+          throw new Error('Resource URI overlaps the skills namespace: ' + uri)
+        }
+      }
+    }
     const templateNames = new Map<string, string>()
     for (const { definition } of templates.values()) {
       if (definition.name === SKILLS_EXTENSION_ID) {
@@ -426,7 +447,7 @@ export function createServer(options: ServerOptions): Server {
   if (tools.size > 0) {
     capabilities.tools = { listChanged: false }
   }
-  if (resolveSkills !== undefined || resources.size > 0 || templates.size > 0) {
+  if (resources.size > 0 || templates.size > 0) {
     capabilities.resources = { listChanged: false }
   }
   if (prompts.size > 0) {
@@ -474,18 +495,26 @@ export function createServer(options: ServerOptions): Server {
     }
   }
 
-  async function readResource(uri: string, context: HandleContext): Promise<ReadResourceResult> {
+  function matchResource(uri: string) {
     const resource = resources.get(uri)
     if (resource) {
-      return resource.handle(context)
+      return (context: HandleContext) => resource.handle(context)
     }
     for (const { definition, matcher } of templates.values()) {
       const variables = matcher.match(uri)
       if (variables) {
-        return definition.handle(uri, variables, context)
+        return (context: HandleContext) => definition.handle(uri, variables, context)
       }
     }
-    throw new ResourceNotFoundError(uri)
+    return undefined
+  }
+
+  async function readResource(uri: string, context: HandleContext): Promise<ReadResourceResult> {
+    const handle = matchResource(uri)
+    if (!handle) {
+      throw new ResourceNotFoundError(uri)
+    }
+    return handle(context)
   }
 
   async function getPrompt(
@@ -530,7 +559,9 @@ export function createServer(options: ServerOptions): Server {
   function createSdkServer(
     values: Context,
     state: RequestState,
-    skillsExtension?: SkillsExtension
+    unavailable: ReadonlySet<string | number> | undefined,
+    skillsExtension?: SkillsExtension,
+    mixedReadMethod?: string
   ): McpServer {
     /** Runs a call with its context. */
     const run = async <T>(
@@ -556,8 +587,29 @@ export function createServer(options: ServerOptions): Server {
         )
       }
     }
-    const server = new McpServer(identity, serverOptions)
+    const server = new McpServer(identity, {
+      ...serverOptions,
+      capabilities: skillsExtension
+        ? { ...capabilities, resources: { listChanged: false } }
+        : { ...capabilities }
+    })
     const sdk = server.server
+    if (unavailable !== undefined) {
+      // No resources capability on a bare server. Its fallback can still answer
+      // listings and individual failed requests in a legacy batch.
+      sdk.fallbackRequestHandler = async ({ id, method }) => {
+        if (method === 'resources/list') {
+          return { resources: [] }
+        }
+        if (method === 'resources/templates/list') {
+          return { resourceTemplates: [] }
+        }
+        if (unavailable.has(id)) {
+          throw new ProtocolError(ProtocolErrorCode.InternalError, 'Skills catalog unavailable')
+        }
+        throw new ProtocolError(ProtocolErrorCode.MethodNotFound, 'Method not found')
+      }
+    }
     if (tools.size > 0) {
       sdk.setRequestHandler('tools/list', () => ({ tools: toolList }))
       sdk.setRequestHandler('tools/call', (message, ctx) =>
@@ -567,15 +619,15 @@ export function createServer(options: ServerOptions): Server {
       )
     }
     if (skillsExtension !== undefined) {
-      // Register custom resources and templates via McpServer so they coexist
-      // with the skill://{+path} resource template attached by SkillsExtension.
+      // Register custom entries here for listings only. Actual custom reads
+      // are routed by their raw URI. A match only after URL normalization is
+      // not a match and must never invoke a custom handler.
       for (const definition of resources.values()) {
         server.registerResource(
           definition.name,
           definition.uri,
           resourceMetadata(definition),
-          (_uri, ctx) =>
-            run(ctx.mcpReq.signal, (context) => Promise.resolve(definition.handle(context)))
+          normalizedMiss
         )
       }
       for (const { definition } of templates.values()) {
@@ -594,21 +646,28 @@ export function createServer(options: ServerOptions): Server {
           definition.name,
           template,
           resourceMetadata(definition),
-          (uri, variables, ctx) =>
-            run(ctx.mcpReq.signal, (context) =>
-              Promise.resolve(definition.handle(uri.href, variables, context))
-            )
+          normalizedMiss
         )
       }
       skillsExtension.attach(server)
+      if (mixedReadMethod) {
+        sdk.setRequestHandler(
+          mixedReadMethod,
+          { params: specTypeSchemas.ReadResourceRequestParams },
+          (params, ctx) => run(ctx.mcpReq.signal, (context) => readResource(params.uri, context))
+        )
+      }
     } else if (resources.size > 0 || templates.size > 0) {
       sdk.setRequestHandler('resources/list', async (_message, ctx) => ({
         resources: await run(ctx.mcpReq.signal, listResources)
       }))
       sdk.setRequestHandler('resources/templates/list', () => ({ resourceTemplates: templateList }))
-      sdk.setRequestHandler('resources/read', (message, ctx) =>
-        run(ctx.mcpReq.signal, (context) => readResource(message.params.uri, context))
-      )
+      sdk.setRequestHandler('resources/read', (message, ctx) => {
+        if (unavailable?.has(ctx.mcpReq.id)) {
+          throw new ProtocolError(ProtocolErrorCode.InternalError, 'Skills catalog unavailable')
+        }
+        return run(ctx.mcpReq.signal, (context) => readResource(message.params.uri, context))
+      })
     }
     if (prompts.size > 0) {
       sdk.setRequestHandler('prompts/list', () => ({ prompts: promptList }))
@@ -623,36 +682,77 @@ export function createServer(options: ServerOptions): Server {
 
   return {
     async fetch(request, { context = createContext() } = {}) {
-      let skillsExtension: SkillsExtension | undefined
-      let isInitialize = false
-      if (resolveSkills !== undefined && request.method === 'POST') {
-        const info = await inspectSkillsRequest(request)
-        isInitialize = info.isInitialize
-        if (info.needsSkills) {
-          try {
-            skillsExtension = await resolveSkills(handleContext(request.signal, context))
-          } catch (error) {
-            // oxlint-disable-next-line @nkzw/no-instanceof -- A thrown Response answers the HTTP request, and only its class identifies it.
-            if (error instanceof Response) {
-              return error
+      const state: RequestState = {}
+      const post = request.method === 'POST'
+      const { parsedBody } =
+        resolveSkills && post ? await parseSkillsBody(request) : { parsedBody: undefined }
+      const legacy =
+        post &&
+        (!resolveSkills || parsedBody !== undefined) &&
+        (await isLegacyRequest(request, parsedBody))
+      const accept = request.headers.get('accept')
+      // The modern factory runs after envelope and header validation. Mirror
+      // the legacy transport's media checks before loading storage there.
+      const validMedia =
+        !legacy ||
+        (accept?.includes('application/json') &&
+          accept.includes('text/event-stream') &&
+          isJsonContentType(request.headers.get('content-type')))
+      let gateInitialize = false
+      let legacyBody = parsedBody
+      const factory = async () => {
+        if (resolveSkills && validMedia && parsedBody !== undefined) {
+          const info = inspectSkillsRequest(parsedBody, (uri) => matchResource(uri) !== undefined)
+          if (info.needsSkills) {
+            let extension: SkillsExtension
+            try {
+              extension = await resolveSkills(handleContext(request.signal, context))
+            } catch (error) {
+              // oxlint-disable-next-line @nkzw/no-instanceof -- A deliberate HTTP response takes precedence over JSON-RPC.
+              if (error instanceof Response) {
+                state.answer = error
+                throw error
+              }
+              console.warn('Skills catalog unavailable; serving without skills')
+              return createSdkServer(context, state, info.required)
             }
-            throw error
+            gateInitialize = info.isInitialize
+            // A legacy batch can need both the extension's resources/read
+            // handler and raw custom reads. Route just the latter through a
+            // request-local SDK method with the same params schema and IDs.
+            if (legacy && Array.isArray(parsedBody) && info.customReads.size > 0) {
+              const method = 'cloudflare/rawRead/' + crypto.randomUUID()
+              legacyBody = parsedBody.map((item: unknown, index) =>
+                info.customReads.has(index) && typeof item === 'object' ? { ...item, method } : item
+              )
+              return createSdkServer(context, state, undefined, extension, method)
+            }
+            return createSdkServer(context, state, undefined, extension)
           }
         }
+        return createSdkServer(context, state, undefined)
       }
-      const state: RequestState = {}
-      const factory = () => createSdkServer(context, state, skillsExtension)
-      const legacy = request.method === 'POST' && (await isLegacyRequest(request))
-      // Always one JSON response, so a thrown `Response` can still replace it.
-      // A handler for each request, so its calls get the request's values.
-      let response = legacy
-        ? await serveLegacyAsJson(request, factory())
-        : await createMcpHandler(factory, { responseMode: 'json' }).fetch(request)
+      let response: Response
+      try {
+        if (legacy) {
+          const server = await factory()
+          response = await serveLegacyAsJson(request, server, legacyBody)
+        } else {
+          response = await createMcpHandler(factory, { responseMode: 'json' }).fetch(request, {
+            parsedBody
+          })
+        }
+      } catch (error) {
+        if (state.answer) {
+          return state.answer
+        }
+        throw error
+      }
       if (state.answer) {
         await response.body?.cancel()
         return state.answer
       }
-      if (legacy && isInitialize && skillsExtension !== undefined) {
+      if (legacy && gateInitialize) {
         response = await gateLegacySkillsCapability(response)
       }
       return response
