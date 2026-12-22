@@ -120,6 +120,13 @@ describe('OAuth withAuth and oauthContext principal handling', () => {
     expect(accessToken(tokenOnly)).toBe('tok-1')
   })
 
+  it('preserves an app principal when adding OAuth scopes for the first time', () => {
+    const context = withPrincipal('account:42')
+    withAuth(context, { auth: { scopes: [] } })
+    expect(principalOf(context)).toBe('account:42')
+    expect(authOf(context)?.scopes).toEqual([])
+  })
+
   const direct = { token: 'b', audience: 'https://mcp.example.com/mcp', scope: ['read'] }
   const auth = {
     ...direct,
