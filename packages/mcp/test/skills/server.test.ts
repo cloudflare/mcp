@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { SkillsClient } from '@modelcontextprotocol/client/ext/skills'
 import { z } from 'zod'
 import {
@@ -16,7 +16,7 @@ import {
   r2SkillFiles
 } from '../../src/skills/index.js'
 import type { R2BucketLike, SkillFiles, SkillWarning } from '../../src/skills/index.js'
-import { gateLegacySkillsCapability } from '../../src/skills/loader.js'
+import { gateLegacySkillsCapability } from '../../src/skills/protocol.js'
 import { connect } from '../helpers.js'
 import {
   ENVELOPE_2026,
@@ -27,35 +27,6 @@ import {
   sampleFiles
 } from './helpers.js'
 
-const InitializeResponseSchema = z.object({
-  result: z.object({
-    protocolVersion: z.string(),
-    capabilities: z.object({
-      resources: z.object({ listChanged: z.boolean().optional() }).optional(),
-      extensions: z.record(z.string(), z.unknown()).optional()
-    })
-  })
-})
-
-const ResourcesListResponseSchema = z.object({
-  result: z.object({
-    resources: z.array(
-      z.object({
-        uri: z.string(),
-        description: z.string().optional(),
-        mimeType: z.string().optional(),
-        size: z.number().optional()
-      })
-    )
-  })
-})
-
-const TemplatesListResponseSchema = z.object({
-  result: z.object({
-    resourceTemplates: z.array(z.object({ uriTemplate: z.string(), name: z.string() }))
-  })
-})
-
 const SkillsListResponseSchema = z.object({
   result: z.object({
     skills: z.array(z.object({ uri: z.string() })),
@@ -64,6 +35,56 @@ const SkillsListResponseSchema = z.object({
     cacheScope: z.string().optional()
   })
 })
+
+function customServer() {
+  const kTenant = createContextKey<string>('default')
+
+  const status = resource({
+    uri: 'demo://status',
+    name: 'status',
+    description: 'Server status',
+    mimeType: 'text/plain',
+    size: 7,
+    handle: (ctx) => ({
+      contents: [{ uri: 'demo://status', mimeType: 'text/plain', text: `ok:${ctx.get(kTenant)}` }]
+    })
+  })
+
+  const notes = resourceTemplate({
+    uriTemplate: 'notes://{id}',
+    name: 'notes',
+    mimeType: 'text/plain',
+    list: (ctx) => [{ uri: `notes://${ctx.get(kTenant)}`, name: `note-${ctx.get(kTenant)}` }],
+    handle: (uri, variables, ctx) => {
+      if (variables.id === 'secret') {
+        throw new Response(null, {
+          status: 403,
+          headers: { 'www-authenticate': 'Bearer error="insufficient_scope", scope="notes"' }
+        })
+      }
+      return {
+        contents: [
+          {
+            uri,
+            mimeType: 'text/plain',
+            text: `note:${String(variables.id)}:${ctx.get(kTenant)}`
+          }
+        ]
+      }
+    }
+  })
+
+  const server = createServer({
+    name: 'coexist',
+    version: '1.0.0',
+    resources: [status],
+    resourceTemplates: [notes],
+    skills: sampleFiles()
+  })
+
+  const ctx = createContext().set(kTenant, 'acme')
+  return { server, ctx }
+}
 
 describe('createServer with skills', () => {
   it('serves skills end-to-end via SkillsClient on 2026-07-28 with pagination, binary verification, and directoryRead', async () => {
@@ -155,118 +176,63 @@ describe('createServer with skills', () => {
       { 'mcp-method': 'ping' }
     )
     expect(init202503.status).toBe(200)
-    const legacyResult = InitializeResponseSchema.parse(init202503.body).result
-    expect(legacyResult.protocolVersion).toBe('2025-03-26')
-    expect(legacyResult.capabilities.resources?.listChanged).toBe(false)
-    expect(legacyResult.capabilities.extensions).toBeUndefined()
+    expect(init202503.body).toMatchObject({
+      result: { protocolVersion: '2025-03-26', capabilities: { resources: { listChanged: false } } }
+    })
+    expect(init202503.body).not.toHaveProperty('result.capabilities.extensions')
   })
 
-  it('preserves other extensions and handles JSON-RPC batches in gateLegacySkillsCapability', async () => {
-    const batchRes = await gateLegacySkillsCapability(
-      new Response(
-        JSON.stringify([
-          {
-            jsonrpc: '2.0',
-            id: 1,
-            result: {
-              protocolVersion: '2025-03-26',
-              capabilities: {
-                extensions: {
-                  [SKILLS_EXTENSION_ID]: { directoryRead: true },
-                  'example/other': { enabled: true }
-                }
-              }
-            }
-          },
-          { jsonrpc: '2.0', id: 2, result: { tools: [] } }
-        ]),
-        { status: 200, headers: { 'content-type': 'application/json' } }
-      )
-    )
-    expect(await batchRes.json()).toEqual([
-      {
+  it('preserves unrelated extensions when gating legacy initialize', async () => {
+    const other = { 'example/other': { enabled: true } }
+    const response = await gateLegacySkillsCapability(
+      Response.json({
         jsonrpc: '2.0',
         id: 1,
         result: {
           protocolVersion: '2025-03-26',
-          capabilities: { extensions: { 'example/other': { enabled: true } } }
+          capabilities: { extensions: { [SKILLS_EXTENSION_ID]: { directoryRead: true }, ...other } }
         }
-      },
-      { jsonrpc: '2.0', id: 2, result: { tools: [] } }
-    ])
+      })
+    )
+    expect(await response.json()).toEqual({
+      jsonrpc: '2.0',
+      id: 1,
+      result: { protocolVersion: '2025-03-26', capabilities: { extensions: other } }
+    })
   })
 
-  it('coexists with custom resources and resourceTemplates, preserving metadata, HandleContext, and thrown Response', async () => {
-    const kTenant = createContextKey<string>('default')
-
-    const status = resource({
-      uri: 'demo://status',
-      name: 'status',
-      description: 'Server status',
-      mimeType: 'text/plain',
-      size: 7,
-      handle: (ctx) => ({
-        contents: [{ uri: 'demo://status', mimeType: 'text/plain', text: `ok:${ctx.get(kTenant)}` }]
-      })
-    })
-
-    const notes = resourceTemplate({
-      uriTemplate: 'notes://{id}',
-      name: 'notes',
-      mimeType: 'text/plain',
-      list: (ctx) => [{ uri: `notes://${ctx.get(kTenant)}`, name: `note-${ctx.get(kTenant)}` }],
-      handle: (uri, variables, ctx) => {
-        if (variables.id === 'secret') {
-          throw new Response(null, {
-            status: 403,
-            headers: { 'www-authenticate': 'Bearer error="insufficient_scope", scope="notes"' }
-          })
-        }
-        return {
-          contents: [
-            {
-              uri,
-              mimeType: 'text/plain',
-              text: `note:${String(variables.id)}:${ctx.get(kTenant)}`
-            }
-          ]
-        }
-      }
-    })
-
-    const server = createServer({
-      name: 'coexist',
-      version: '1.0.0',
-      resources: [status],
-      resourceTemplates: [notes],
-      skills: sampleFiles()
-    })
-
-    const ctx = createContext().set(kTenant, 'acme')
+  it('lists custom resources and templates together with skills', async () => {
+    const { server, ctx } = customServer()
     const listed = await post2026(server, 'resources/list', {}, { context: ctx })
     expect(listed.status).toBe(200)
-    const resources = ResourcesListResponseSchema.parse(listed.body).result.resources
-    expect(resources.map((r) => r.uri)).toEqual(
-      expect.arrayContaining([
-        'demo://status',
-        'notes://acme',
-        'skill://release-notes/SKILL.md',
-        'skill://triage/SKILL.md'
-      ])
-    )
-    expect(resources.find((r) => r.uri === 'demo://status')).toMatchObject({
-      description: 'Server status',
-      mimeType: 'text/plain',
-      size: 7
+    expect(listed.body).toMatchObject({
+      result: {
+        resources: expect.arrayContaining([
+          expect.objectContaining({
+            uri: 'demo://status',
+            description: 'Server status',
+            mimeType: 'text/plain',
+            size: 7
+          }),
+          expect.objectContaining({ uri: 'notes://acme' }),
+          expect.objectContaining({ uri: 'skill://release-notes/SKILL.md' }),
+          expect.objectContaining({ uri: 'skill://triage/SKILL.md' })
+        ])
+      }
     })
+    const templates = await post2026(server, 'resources/templates/list', {}, { context: ctx })
+    expect(templates.body).toMatchObject({
+      result: {
+        resourceTemplates: expect.arrayContaining([
+          expect.objectContaining({ uriTemplate: 'notes://{id}' }),
+          expect.objectContaining({ uriTemplate: 'skill://{+path}' })
+        ])
+      }
+    })
+  })
 
-    const templatesRes = await post2026(server, 'resources/templates/list', {}, { context: ctx })
-    expect(
-      TemplatesListResponseSchema.parse(templatesRes.body).result.resourceTemplates.map(
-        (t) => t.uriTemplate
-      )
-    ).toEqual(expect.arrayContaining(['notes://{id}', 'skill://{+path}']))
-
+  it('preserves HandleContext for custom reads alongside skills', async () => {
+    const { server, ctx } = customServer()
     expect(
       (await post2026(server, 'resources/read', { uri: 'demo://status' }, { context: ctx })).body
     ).toMatchObject({
@@ -296,7 +262,10 @@ describe('createServer with skills', () => {
         ]
       }
     })
+  })
 
+  it('preserves HTTP responses thrown by template handlers', async () => {
+    const { server, ctx } = customServer()
     const stepUp = await post2026(
       server,
       'resources/read',
@@ -343,7 +312,7 @@ describe('createServer with skills', () => {
     ).toThrow(/reserved when skills are enabled/)
   })
 
-  it('paginates skills/list with cache hints and rejects unknown cursors, URIs, and files', async () => {
+  it('paginates skills/list with cache hints', async () => {
     const server = createServer({
       name: 'pagination',
       version: '1.0.0',
@@ -365,7 +334,10 @@ describe('createServer with skills', () => {
     const p2Result = SkillsListResponseSchema.parse(page2.body).result
     expect(p2Result.skills.map((s) => s.uri)).toEqual(['skill://triage/SKILL.md'])
     expect(p2Result.nextCursor).toBeUndefined()
+  })
 
+  it('rejects unknown cursors, URIs and files', async () => {
+    const server = createServer({ name: 'invalid', version: '1', skills: sampleFiles() })
     expect((await post2026(server, 'skills/list', { cursor: 'bogus' })).body).toMatchObject({
       error: { code: -32_602 }
     })
@@ -453,7 +425,7 @@ describe('createServer with skills', () => {
     })
   })
 
-  it('caches static skills across requests, recovers from transient failures, and supports preloaded SkillsExtension', async () => {
+  it('supports preloaded SkillsExtension', async () => {
     const preloaded = await SkillsExtension.load(sampleFiles(), { strict: true })
     const preloadedServer = createServer({
       name: 'preloaded',
@@ -462,7 +434,9 @@ describe('createServer with skills', () => {
     })
     const client = await connect(preloadedServer, { protocolVersion: '2026-07-28' })
     expect((await new SkillsClient(client).list()).skills).toHaveLength(2)
+  })
 
+  it('retries failed static loads and caches the first success', async () => {
     let listCalls = 0
     let shouldFail = true
     const backing = sampleFiles()
@@ -492,7 +466,7 @@ describe('createServer with skills', () => {
     expect(listCalls).toBe(2)
   })
 
-  it('supports strict: false with onWarning and rejects invalid pageSize eagerly or per request', async () => {
+  it('supports strict: false with onWarning', async () => {
     const warnings: Array<SkillWarning> = []
     const lenientServer = createServer({
       name: 'lenient',
@@ -507,11 +481,13 @@ describe('createServer with skills', () => {
       }
     })
     const lenientRes = await post2026(lenientServer, 'skills/list')
-    expect(SkillsListResponseSchema.parse(lenientRes.body).result.skills.map((s) => s.uri)).toEqual(
-      ['skill://good/SKILL.md']
-    )
+    expect(lenientRes.body).toMatchObject({
+      result: { skills: [{ uri: 'skill://good/SKILL.md' }] }
+    })
     expect(warnings.length).toBeGreaterThan(0)
+  })
 
+  it('validates static pageSize eagerly and factory pageSize on demand', async () => {
     expect(() =>
       createServer({
         name: 'bad-static-page-size',
@@ -570,6 +546,7 @@ describe('createServer with skills', () => {
     })
     expect(factoryCalls).toBe(1)
   })
+
   it('never shares an in-flight load between requests', async () => {
     let start!: () => void
     let release!: () => void
@@ -610,6 +587,7 @@ describe('createServer with skills', () => {
     }
     expect((await first).body).toHaveProperty('result.skills')
   })
+
   it('validates transport headers and bounded bodies before a challenge', async () => {
     let calls = 0
     const server = createServer({
@@ -659,7 +637,8 @@ describe('createServer with skills', () => {
     expect((await post2026(server, 'server/discover')).status).toBe(401)
     expect((await postJson(server, request)).status).toBe(401)
   })
-  it('keeps discovery, listings and unrelated batch requests available on storage failure', async () => {
+
+  it('omits unavailable capabilities until the catalog recovers', async () => {
     let unavailable = true
     const server = createServer({
       name: 'outage',
@@ -686,33 +665,60 @@ describe('createServer with skills', () => {
       expect(res.body).not.toHaveProperty('result.capabilities.resources')
       expect(res.body).not.toHaveProperty('result.capabilities.extensions')
     }
-    expect((await post2026(server, 'resources/list')).body).toMatchObject({
-      result: { resources: [] }
-    })
-    expect((await post2026(server, 'resources/templates/list')).body).toMatchObject({
-      result: { resourceTemplates: [] }
-    })
-    for (const method of ['skills/get', 'resources/read', 'resources/directory/read']) {
-      expect(
-        (await post2026(server, method, { uri: 'skill://triage/SKILL.md' })).body
-      ).toMatchObject({ error: { code: -32_603, message: 'Skills catalog unavailable' } })
-    }
-    const batch = await postJson(server, [
-      { jsonrpc: '2.0', id: 'a', method: 'skills/list' },
-      { jsonrpc: '2.0', id: 'b', method: 'ping' }
-    ])
-    expect(batch.body).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: 'a', error: expect.objectContaining({ code: -32_603 }) }),
-        expect.objectContaining({ id: 'b', result: {} })
-      ])
-    )
     unavailable = false
     expect((await post2026(server, 'server/discover')).body).toHaveProperty(
       'result.capabilities.resources'
     )
   })
-  it('dispatches raw fixed and template URIs without consulting skills', async () => {
+
+  describe('catalog outage', () => {
+    const cause = new Error('private bucket path')
+    const server = createServer({
+      name: 'outage',
+      version: '1',
+      skills: () => {
+        throw cause
+      }
+    })
+    it('returns empty resource and template listings', async () => {
+      expect((await post2026(server, 'resources/list')).body).toMatchObject({
+        result: { resources: [] }
+      })
+      expect((await post2026(server, 'resources/templates/list')).body).toMatchObject({
+        result: { resourceTemplates: [] }
+      })
+    })
+    it('logs the cause but sanitizes required operation errors', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        for (const method of ['skills/get', 'resources/read', 'resources/directory/read']) {
+          expect(
+            (await post2026(server, method, { uri: 'skill://triage/SKILL.md' })).body
+          ).toMatchObject({ error: { code: -32_603, message: 'Skills catalog unavailable' } })
+        }
+        expect(warn).toHaveBeenCalledWith(
+          'Skills catalog unavailable; serving without skills',
+          cause
+        )
+      } finally {
+        warn.mockRestore()
+      }
+    })
+    it('preserves unrelated batch results', async () => {
+      const batch = await postJson(server, [
+        { jsonrpc: '2.0', id: 'a', method: 'skills/list' },
+        { jsonrpc: '2.0', id: 'b', method: 'ping' }
+      ])
+      expect(batch.body).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: 'a', error: expect.objectContaining({ code: -32_603 }) }),
+          expect.objectContaining({ id: 'b', result: {} })
+        ])
+      )
+    })
+  })
+
+  describe('raw resource routing', () => {
     const uri = 'https://example.test'
     const options = {
       name: 'raw',
@@ -728,95 +734,108 @@ describe('createServer with skills', () => {
         })
       ]
     }
-    let calls = 0
-    const broken = createServer({
-      ...options,
-      skills: () => {
-        calls += 1
-        throw new Error('offline')
-      }
-    })
-    for (const server of [
-      createServer(options),
-      createServer({ ...options, skills: sampleFiles() }),
-      broken
-    ]) {
-      for (const raw of [uri, 'https://notes.test/a/../b']) {
-        expect((await post2026(server, 'resources/read', { uri: raw })).body).toMatchObject({
-          result: { contents: [{ uri: raw }] }
-        })
-      }
-    }
-    expect(calls).toBe(0)
-    expect((await post2026(broken, 'resources/list')).body).toMatchObject({
-      result: { resources: [{ uri }] }
-    })
-    const mixed = await postJson(
-      createServer({ ...options, skills: sampleFiles() }),
-      [uri, 'https://notes.test/a/../b', 'skill://triage/SKILL.md'].map((raw, id) => ({
-        jsonrpc: '2.0',
-        method: 'resources/read',
-        id,
-        params: { uri: raw }
-      }))
-    )
-    expect(mixed.body).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: 0, result: { contents: [{ uri, text: 'fixed' }] } }),
-        expect.objectContaining({
-          id: 1,
-          result: {
-            contents: [{ uri: 'https://notes.test/a/../b', text: 'https://notes.test/a/../b' }]
-          }
-        }),
-        expect.objectContaining({
-          id: 2,
-          result: expect.objectContaining({ contents: expect.any(Array) })
-        })
-      ])
-    )
-    const docs = new SkillsExtension({
-      baseUri: 'docs://catalog/',
-      source: {
-        async list() {
-          return { skills: [] }
-        },
-        async get() {
-          return undefined
-        },
-        async read(raw) {
-          return { text: raw }
+    it('dispatches fixed and template URIs without consulting skills', async () => {
+      let calls = 0
+      const broken = createServer({
+        ...options,
+        skills: () => {
+          calls += 1
+          throw new Error('offline')
+        }
+      })
+      for (const server of [
+        createServer(options),
+        createServer({ ...options, skills: sampleFiles() }),
+        broken
+      ]) {
+        for (const raw of [uri, 'https://notes.test/a/../b']) {
+          expect((await post2026(server, 'resources/read', { uri: raw })).body).toMatchObject({
+            result: { contents: [{ uri: raw }] }
+          })
         }
       }
-    })
-    const raw = 'docs://catalog/triage/SKILL.md'
-    expect(
-      (await post2026(createServer({ ...options, skills: docs }), 'resources/read', { uri: raw }))
-        .body
-    ).toMatchObject({ result: { contents: [{ uri: raw, text: raw }] } })
-  })
-  it('reserves the built-in catalog namespace for fixed resources and templates', () => {
-    const base = { name: 'collision', version: '1' }
-    const resources = [
-      resource({ name: 'shadow', uri: 'skill://triage/SKILL.md', handle: () => ({ contents: [] }) })
-    ]
-    expect(() => createServer({ ...base, skills: sampleFiles(), resources })).toThrow(/overlaps/)
-    const skills = { files: sampleFiles(), prefix: 'docs' }
-    expect(() => createServer({ ...base, skills, resources })).not.toThrow()
-    expect(() =>
-      createServer({
-        ...base,
-        skills,
-        resourceTemplates: [
-          resourceTemplate({
-            name: 'shadow',
-            uriTemplate: 'skill://docs/{+path}',
-            handle: () => ({ contents: [] })
-          })
-        ]
+      expect(calls).toBe(0)
+      expect((await post2026(broken, 'resources/list')).body).toMatchObject({
+        result: { resources: [{ uri }] }
       })
-    ).toThrow(/overlaps/)
+    })
+    it('preserves raw custom reads in a mixed legacy batch', async () => {
+      const mixed = await postJson(
+        createServer({ ...options, skills: sampleFiles() }),
+        [uri, 'https://notes.test/a/../b', 'skill://triage/SKILL.md'].map((raw, id) => ({
+          jsonrpc: '2.0',
+          method: 'resources/read',
+          id,
+          params: { uri: raw }
+        }))
+      )
+      expect(mixed.body).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: 0, result: { contents: [{ uri, text: 'fixed' }] } }),
+          expect.objectContaining({
+            id: 1,
+            result: {
+              contents: [{ uri: 'https://notes.test/a/../b', text: 'https://notes.test/a/../b' }]
+            }
+          }),
+          expect.objectContaining({
+            id: 2,
+            result: expect.objectContaining({ contents: expect.any(Array) })
+          })
+        ])
+      )
+    })
+    it('routes unmatched reads to preloaded custom base URIs', async () => {
+      const docs = new SkillsExtension({
+        baseUri: 'docs://catalog/',
+        source: {
+          async list() {
+            return { skills: [] }
+          },
+          async get() {
+            return undefined
+          },
+          async read(raw) {
+            return { text: raw }
+          }
+        }
+      })
+      const raw = 'docs://catalog/triage/SKILL.md'
+      expect(
+        (await post2026(createServer({ ...options, skills: docs }), 'resources/read', { uri: raw }))
+          .body
+      ).toMatchObject({ result: { contents: [{ uri: raw, text: raw }] } })
+    })
   })
+  it.each(['docs', 'docs/'])(
+    'reserves the built-in catalog namespace for fixed resources and templates with prefix %s',
+    (prefix) => {
+      const base = { name: 'collision', version: '1' }
+      const resources = [
+        resource({
+          name: 'shadow',
+          uri: 'skill://triage/SKILL.md',
+          handle: () => ({ contents: [] })
+        })
+      ]
+      expect(() => createServer({ ...base, skills: sampleFiles(), resources })).toThrow(/overlaps/)
+      const skills = { files: sampleFiles(), prefix }
+      expect(() => createServer({ ...base, skills, resources })).not.toThrow()
+      expect(() =>
+        createServer({
+          ...base,
+          skills,
+          resourceTemplates: [
+            resourceTemplate({
+              name: 'shadow',
+              uriTemplate: 'skill://docs/{+path}',
+              handle: () => ({ contents: [] })
+            })
+          ]
+        })
+      ).toThrow(/overlaps/)
+    }
+  )
   it('keeps modern cache fields out of legacy skills and ordinary resource results', async () => {
     const cacheHint = { ttlMs: 1234, cacheScope: 'public' as const }
     const server = createServer({

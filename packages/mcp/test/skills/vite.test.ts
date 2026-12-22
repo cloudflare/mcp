@@ -283,31 +283,22 @@ describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
         }
       }
 
-      // Sibling folder sharing the "skills" prefix must NOT invalidate the virtual module.
-      const siblingPath = join(root, 'skills-other/triage/SKILL.md')
-      const siblingResult = await hotUpdate?.call(hookCtx, {
-        type: 'update',
-        file: siblingPath,
-        timestamp: Date.now(),
-        modules: [],
-        read: () => Promise.resolve(''),
-        server
-      })
+      const update = (file: string) =>
+        hotUpdate?.call(hookCtx, {
+          type: 'update',
+          file,
+          timestamp: Date.now(),
+          modules: [],
+          read: () => Promise.resolve(''),
+          server
+        })
+      const siblingResult = await update(join(root, 'skills-other/triage/SKILL.md'))
       expect(siblingResult).toBeUndefined()
 
       // Updating a file inside skills/ invalidates and reloads the virtual module.
       const skillPath = join(root, 'skills/triage/SKILL.md')
       writeFileSync(skillPath, TRIAGE_SKILL.replace('Triage issues', 'Updated triage'), 'utf8')
-      const updated = await hotUpdate?.call(hookCtx, {
-        type: 'update',
-        file: skillPath,
-        timestamp: Date.now(),
-        modules: [],
-        read: () => Promise.resolve(''),
-        server
-      })
-      expect(updated).toEqual(virtualMod ? [virtualMod] : [])
-
+      expect(await update(skillPath)).toEqual([virtualMod])
       const secondMod = asBuiltSkillsModule(await server.ssrLoadModule('/entry.ts'))
       if (!isSkillFiles(secondMod.default)) {
         throw new Error('Expected SkillFiles default export')
@@ -414,5 +405,13 @@ describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
     await expect(
       buildEntry(root, 'entry.ts', undefined, { '@skills': join(root, 'linked') })
     ).rejects.toThrow(/Symlinks/)
+  })
+  it('resolves root-relative alias replacements against the Vite root', async () => {
+    const root = makeProject({
+      'src/skills/triage/SKILL.md': TRIAGE_SKILL,
+      'entry.ts': "export {default} from '@/skills?mcp-skills'"
+    })
+    const built = await buildEntry(root, 'entry.ts', undefined, { '@': '/src' })
+    expect(await built.exports.default?.list('')).toEqual([{ name: 'triage', kind: 'directory' }])
   })
 })

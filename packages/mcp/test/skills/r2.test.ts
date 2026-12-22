@@ -1,7 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import { SkillsExtension, r2SkillFiles } from '../../src/skills/index.js'
-import type { R2BucketLike } from '../../src/skills/index.js'
+import type { R2ObjectsLike } from '../../src/skills/index.js'
 import { createMockR2Bucket } from './helpers.js'
+
+function scriptedPages(...pages: Array<Partial<R2ObjectsLike>>) {
+  return r2SkillFiles({
+    async list() {
+      const page = pages.shift()
+      if (!page) {
+        throw new Error('Unexpected extra page')
+      }
+      return { objects: [], delimitedPrefixes: [], truncated: false, ...page }
+    },
+    async get() {
+      return null
+    }
+  })
+}
 
 describe('r2SkillFiles', () => {
   it('lists directories and reads text and binary files across paginated R2 responses', async () => {
@@ -66,96 +81,28 @@ describe('r2SkillFiles', () => {
     await expect(files.read('missing/SKILL.md')).rejects.toThrow(/Missing R2 skill file/)
   })
 
-  it('rejects stalled pagination and missing cursors', async () => {
-    const stalledBucket: R2BucketLike = {
-      async list() {
-        return {
-          objects: [{ key: 'skills/a.txt' }],
-          delimitedPrefixes: [],
-          truncated: true,
-          cursor: 'same'
-        }
-      },
-      async get() {
-        return null
-      }
-    }
-    await expect(r2SkillFiles(stalledBucket).list('')).rejects.toThrow(/stalled/i)
-
-    const missingCursorBucket: R2BucketLike = {
-      async list() {
-        return {
-          objects: [{ key: 'skills/a.txt' }],
-          delimitedPrefixes: [],
-          truncated: true,
-          cursor: undefined
-        }
-      },
-      async get() {
-        return null
-      }
-    }
-    await expect(r2SkillFiles(missingCursorBucket).list('')).rejects.toThrow(/stalled/i)
-  })
-
-  it('rejects out-of-prefix keys, malformed delimited prefixes, and file/directory collisions', async () => {
-    const outOfPrefixBucket: R2BucketLike = {
-      async list() {
-        return {
-          objects: [{ key: 'other/a.txt' }],
-          delimitedPrefixes: [],
-          truncated: false
-        }
-      },
-      async get() {
-        return null
-      }
-    }
-    await expect(r2SkillFiles(outOfPrefixBucket).list('')).rejects.toThrow(
-      /Unexpected R2 skill key/
-    )
-
-    const badSubdirBucket: R2BucketLike = {
-      async list() {
-        return {
-          objects: [],
-          delimitedPrefixes: ['skills/no-trailing-slash'],
-          truncated: false
-        }
-      },
-      async get() {
-        return null
-      }
-    }
-    await expect(r2SkillFiles(badSubdirBucket).list('')).rejects.toThrow(
-      /Unexpected R2 skill prefix/
-    )
-
-    const collisionBucket: R2BucketLike = {
-      async list() {
-        return {
-          objects: [{ key: 'skills/foo' }],
-          delimitedPrefixes: ['skills/foo/'],
-          truncated: false
-        }
-      },
-      async get() {
-        return null
-      }
-    }
-    await expect(r2SkillFiles(collisionBucket).list('')).rejects.toThrow(/Unexpected R2 skill key/)
-  })
-  it('stops a multi-page cursor cycle', async () => {
-    const pages = ['A', 'B', 'A']
-    const files = r2SkillFiles({
-      async list() {
-        return { objects: [], delimitedPrefixes: [], truncated: true, cursor: pages.shift() }
-      },
-      async get() {
-        return null
-      }
-    })
+  it.each([
+    { label: 'missing', cursors: [undefined] },
+    { label: 'repeated', cursors: ['same', 'same'] },
+    { label: 'cyclic', cursors: ['A', 'B', 'A'] }
+  ])('rejects $label cursors', async ({ cursors }) => {
+    const files = scriptedPages(...cursors.map((cursor) => ({ truncated: true, cursor })))
     await expect(files.list('')).rejects.toThrow(/R2 listing stalled/)
-    expect(pages).toHaveLength(0)
+  })
+
+  it('rejects out-of-prefix keys', async () => {
+    const files = scriptedPages({ objects: [{ key: 'other/a.txt' }] })
+    await expect(files.list('')).rejects.toThrow(/Unexpected R2 skill key/)
+  })
+  it('rejects malformed prefixes', async () => {
+    const files = scriptedPages({ delimitedPrefixes: ['skills/no-trailing-slash'] })
+    await expect(files.list('')).rejects.toThrow(/Unexpected R2 skill prefix/)
+  })
+  it('rejects file/directory collisions', async () => {
+    const files = scriptedPages({
+      objects: [{ key: 'skills/foo' }],
+      delimitedPrefixes: ['skills/foo/']
+    })
+    await expect(files.list('')).rejects.toThrow(/Unexpected R2 skill key/)
   })
 })
