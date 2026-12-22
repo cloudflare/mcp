@@ -493,24 +493,36 @@ globalThis.fetch = async (input, init) => {
 
 // new WebSocket() sends its upgrade through GlobalOutbound, which refuses a URL
 // outside the API base with a 403 and says why. A WebSocket drops the body of
-// a refused upgrade, so the code would see only an error event or close code
-// 1006. Refuse it here instead, before connecting, with the reason.
+// a refused upgrade, so the code would see the 403 without the reason. Refuse
+// it here instead, before connecting, with the reason. A URL the native
+// constructor would reject (unparsable, or not ws: or wss:) is left to it.
 const NativeWebSocket = globalThis.WebSocket;
 if (NativeWebSocket) {
   globalThis.WebSocket = class WebSocket extends NativeWebSocket {
     constructor(url, protocols) {
-      const target = new URL(String(url).replace(/^ws(s?):/i, "http$1:"));
-      const base = new URL(apiBase);
-      if (target.origin !== base.origin ||
-        (target.pathname !== apiBasePath && !target.pathname.startsWith(apiBasePath + "/"))) {
-        // The origin only: the path and query can hold the caller's values.
-        const outside = target.origin === base.origin ? "this path" : new URL(url).origin;
-        const error = new Error("WebSocket not opened: code in execute reaches only the Cloudflare API at " + apiBase +
-          ", and " + outside + " is outside it. A Workers live tail can't be read here: a Worker's logs" +
-          " and exceptions can be queried with POST /accounts/{account_id}/workers/observability/telemetry/query.");
-        error.notSent = true;
-        error.errorKind = "policy_refused";
-        throw error;
+      let target;
+      try {
+        target = new URL(url);
+      } catch {}
+      if (target && (target.protocol === "ws:" || target.protocol === "wss:")) {
+        const shown = target.origin;
+        target.protocol = target.protocol === "wss:" ? "https:" : "http:";
+        const base = new URL(apiBase);
+        if (target.origin !== base.origin ||
+          (target.pathname !== apiBasePath && !target.pathname.startsWith(apiBasePath + "/"))) {
+          // The origin only: the path and query can hold the caller's values.
+          const outside = target.origin === base.origin ? "this path" : shown;
+          const host = target.hostname;
+          const tail = host === "tail.developers.workers.dev" || host.endsWith(".tail.developers.workers.dev");
+          const error = new Error("WebSocket not opened: code in execute reaches only the Cloudflare API at " + apiBase +
+            ", and " + outside + " is outside it." + (tail
+              ? " A Workers live tail can't be read here. For a Worker with Workers Logs enabled, its logs and exceptions" +
+                " can be queried with POST /accounts/{account_id}/workers/observability/telemetry/query."
+              : ""));
+          error.notSent = true;
+          error.errorKind = "policy_refused";
+          throw error;
+        }
       }
       if (protocols === undefined) super(url);
       else super(url, protocols);
