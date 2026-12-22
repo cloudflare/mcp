@@ -6,7 +6,8 @@ import {
   createContextKey,
   createServer,
   resource,
-  resourceTemplate
+  resourceTemplate,
+  tool
 } from '../../src/index.js'
 import {
   SKILLS_EXTENSION_ID,
@@ -512,5 +513,44 @@ describe('createServer with skills', () => {
       skills: () => ({ files: sampleFiles(), pageSize: -1 })
     })
     await expect(post2026(badDynamicServer, 'skills/list')).rejects.toThrow(RangeError)
+  })
+
+  it('does not invoke resolveSkills on tools/call, tools/list, ping, or notifications even when skills fail to load', async () => {
+    let factoryCalls = 0
+    const echo = tool({
+      name: 'echo',
+      handle: () => ({ content: [{ type: 'text', text: 'pong' }] })
+    })
+    const server = createServer({
+      name: 'isolated',
+      version: '1.0.0',
+      tools: [echo],
+      skills: () => {
+        factoryCalls += 1
+        throw new Error('R2 outage')
+      }
+    })
+
+    // 2026-07-28 tools/call and ping succeed without invoking resolveSkills.
+    const toolRes = await post2026(
+      server,
+      'tools/call',
+      { name: 'echo' },
+      { headers: { 'mcp-name': 'echo' } }
+    )
+    expect(toolRes.status).toBe(200)
+    const pingRes = await postJson(server, { jsonrpc: '2.0', id: 2, method: 'ping' })
+    expect(pingRes.status).toBe(200)
+
+    // Legacy tools/list and notifications/initialized also skip resolveSkills.
+    const legacyList = await postJson(server, { jsonrpc: '2.0', id: 1, method: 'tools/list' })
+    expect(legacyList.status).toBe(200)
+    const notif = await postJson(server, { jsonrpc: '2.0', method: 'notifications/initialized' })
+    expect(notif.status).toBe(202)
+    expect(factoryCalls).toBe(0)
+
+    // skills/list still invokes resolveSkills and surfaces the error.
+    await expect(post2026(server, 'skills/list')).rejects.toThrow(/R2 outage/)
+    expect(factoryCalls).toBe(1)
   })
 })

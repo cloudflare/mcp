@@ -146,7 +146,11 @@ export async function postJson(
 export function post2026(
   server: Server,
   method: string,
-  params: { readonly uri?: string | undefined; readonly cursor?: string | undefined } = {},
+  params: {
+    readonly uri?: string | undefined
+    readonly cursor?: string | undefined
+    readonly name?: string | undefined
+  } = {},
   options: {
     readonly context?: Context
     readonly headers?: Readonly<Record<string, string>>

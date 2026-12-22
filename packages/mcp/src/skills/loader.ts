@@ -1,4 +1,10 @@
-import { SKILLS_EXTENSION_ID, SkillsExtension } from '@modelcontextprotocol/server/ext/skills'
+import {
+  RESOURCES_DIRECTORY_READ_METHOD,
+  SKILLS_EXTENSION_ID,
+  SKILLS_GET_METHOD,
+  SKILLS_LIST_METHOD,
+  SkillsExtension
+} from '@modelcontextprotocol/server/ext/skills'
 import type { SkillCatalogOptions, SkillFiles } from '@modelcontextprotocol/server/ext/skills'
 import type { HandleContext } from '../context.js'
 
@@ -177,4 +183,60 @@ export async function gateLegacySkillsCapability(response: Response): Promise<Re
   }
 
   return rebuildResponse(response, updated === undefined ? rawText : JSON.stringify(updated))
+}
+
+const SKILLS_METHODS: ReadonlySet<string> = new Set([
+  'initialize',
+  'server/discover',
+  SKILLS_LIST_METHOD,
+  SKILLS_GET_METHOD,
+  RESOURCES_DIRECTORY_READ_METHOD,
+  'resources/list',
+  'resources/templates/list',
+  'resources/read'
+])
+
+/** Result of inspecting an incoming HTTP request for skills-related JSON-RPC methods. */
+export interface SkillsRequestInfo {
+  readonly needsSkills: boolean
+  readonly isInitialize: boolean
+}
+
+/**
+ * Checks whether an incoming HTTP request targets a JSON-RPC method that needs
+ * the skills extension or legacy `initialize` capability gating. Uses the
+ * `Mcp-Method` header directly when present (avoiding a body clone on 2026-07-28)
+ * and falls back to cloning and parsing the JSON body for legacy requests.
+ */
+export async function inspectSkillsRequest(request: Request): Promise<SkillsRequestInfo> {
+  if (request.method !== 'POST') {
+    return { needsSkills: false, isInitialize: false }
+  }
+  const headerMethod = request.headers.get('mcp-method')?.trim()
+  if (headerMethod) {
+    return {
+      needsSkills: SKILLS_METHODS.has(headerMethod),
+      isInitialize: headerMethod === 'initialize'
+    }
+  }
+  let parsed: unknown
+  try {
+    parsed = await request.clone().json()
+  } catch {
+    return { needsSkills: false, isInitialize: false }
+  }
+  const items: ReadonlyArray<unknown> = Array.isArray(parsed) ? parsed : [parsed]
+  let needsSkills = false
+  let isInitialize = false
+  for (const item of items) {
+    if (isRecord(item) && typeof item.method === 'string') {
+      if (SKILLS_METHODS.has(item.method)) {
+        needsSkills = true
+      }
+      if (item.method === 'initialize') {
+        isInitialize = true
+      }
+    }
+  }
+  return { needsSkills, isInitialize }
 }

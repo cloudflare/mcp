@@ -354,4 +354,32 @@ describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
     const diagnostics = ts.getPreEmitDiagnostics(program)
     expect(diagnostics.map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n'))).toEqual([])
   })
+
+  it('preserves leading UTF-8 BOM bytes so bundled files match digest and size verification', async () => {
+    const bomRef = new Uint8Array([
+      0xef,
+      0xbb,
+      0xbf,
+      ...new TextEncoder().encode('# BOM Reference\n')
+    ])
+    const root = makeProject({
+      'skills/triage/SKILL.md': TRIAGE_SKILL,
+      'skills/triage/references/bom.md': bomRef,
+      'entry.ts': "export { default } from './skills?mcp-skills'\n"
+    })
+
+    const { exports: mod } = await buildEntry(root, 'entry.ts')
+    if (!isSkillFiles(mod.default)) {
+      throw new Error('Expected SkillFiles default export')
+    }
+    const server = createServer({ name: 'vite-bom', version: '1.0.0', skills: mod.default })
+    const skillsClient = new SkillsClient(await connect(server, { protocolVersion: '2026-07-28' }))
+    const { skills } = await skillsClient.list()
+    const triage = skills[0]
+    if (!triage) {
+      throw new Error('Expected triage skill')
+    }
+    const read = await skillsClient.read(triage, 'references/bom.md')
+    expect(read.text?.startsWith('\uFEFF# BOM Reference')).toBe(true)
+  })
 })

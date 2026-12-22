@@ -26,7 +26,11 @@ import type {
 } from '@modelcontextprotocol/server'
 import { SKILLS_EXTENSION_ID } from '@modelcontextprotocol/server/ext/skills'
 import type { SkillsExtension } from '@modelcontextprotocol/server/ext/skills'
-import { createSkillsResolver, gateLegacySkillsCapability } from './skills/loader.js'
+import {
+  createSkillsResolver,
+  gateLegacySkillsCapability,
+  inspectSkillsRequest
+} from './skills/loader.js'
 import type { SkillsOption } from './skills/loader.js'
 import { handleContext, createContext } from './context.js'
 import type { HandleContext, Context } from './context.js'
@@ -620,15 +624,20 @@ export function createServer(options: ServerOptions): Server {
   return {
     async fetch(request, { context = createContext() } = {}) {
       let skillsExtension: SkillsExtension | undefined
+      let isInitialize = false
       if (resolveSkills !== undefined && request.method === 'POST') {
-        try {
-          skillsExtension = await resolveSkills(handleContext(request.signal, context))
-        } catch (error) {
-          // oxlint-disable-next-line @nkzw/no-instanceof -- A thrown Response answers the HTTP request, and only its class identifies it.
-          if (error instanceof Response) {
-            return error
+        const info = await inspectSkillsRequest(request)
+        isInitialize = info.isInitialize
+        if (info.needsSkills) {
+          try {
+            skillsExtension = await resolveSkills(handleContext(request.signal, context))
+          } catch (error) {
+            // oxlint-disable-next-line @nkzw/no-instanceof -- A thrown Response answers the HTTP request, and only its class identifies it.
+            if (error instanceof Response) {
+              return error
+            }
+            throw error
           }
-          throw error
         }
       }
       const state: RequestState = {}
@@ -643,7 +652,7 @@ export function createServer(options: ServerOptions): Server {
         await response.body?.cancel()
         return state.answer
       }
-      if (legacy && skillsExtension !== undefined) {
+      if (legacy && isInitialize && skillsExtension !== undefined) {
         response = await gateLegacySkillsCapability(response)
       }
       return response
