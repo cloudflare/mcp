@@ -13,7 +13,7 @@ import type {
 } from './event.js'
 import { isObject, nonEmptyString } from './params.js'
 import { nowMs } from './registry.js'
-import { EventErrorCode } from './runtime.js'
+import { EventError, EventErrorCode } from './runtime.js'
 import type { EventRuntime } from './runtime.js'
 
 export interface AuthorizedWebhookGrant {
@@ -31,6 +31,7 @@ export async function runAuthorizer<
     if (
       // oxlint-disable-next-line @nkzw/no-instanceof -- Use the platform class to distinguish Web API objects at runtime.
       error instanceof Response ||
+      error instanceof EventError ||
       error instanceof ToolError ||
       ProtocolError.isInstance(error) ||
       signal.aborted

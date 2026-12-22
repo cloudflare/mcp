@@ -149,6 +149,30 @@ describe('Combined Events API (E1 Option A + E2 + E4 + E5 + E6)', () => {
     ).toThrow(/Duplicate event name: order\.updated/)
   })
 
+  it('preserves EventError message and data thrown inside authorize()', async () => {
+    const guarded = event({
+      name: 'guarded.ev',
+      payloadSchema: z.object({ ok: z.boolean() }),
+      delivery: {
+        poll: {
+          authorize: () => {
+            throw new EventError('forbidden', {
+              message: 'Account access denied',
+              data: { accountId: 'acc_1' }
+            })
+          }
+        }
+      }
+    })
+    const server = createServer({ name: 'auth-err', version: '1.0.0', events: [guarded] })
+    const res = await rpc(server, 'events/poll', { name: 'guarded.ev' }, 'user:a')
+    expect(res.error).toMatchObject({
+      code: EventErrorCode.Forbidden,
+      message: 'Account access denied',
+      data: { accountId: 'acc_1' }
+    })
+  })
+
   it('supports server eventModes allowlist and public principalPrefix revocation across memory + Workers DO', async () => {
     const pollOnly = createServer({
       name: 'poll-only',
