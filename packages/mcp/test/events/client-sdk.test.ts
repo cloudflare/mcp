@@ -9,10 +9,10 @@ import {
   PROTOCOL_VERSION_META_KEY,
   ProtocolErrorCode
 } from '@modelcontextprotocol/server'
-import { createContext, createServer, tool } from '../../src/index.js'
+import { createServer, tool, withPrincipal } from '../../src/index.js'
 import { EVENTS_EXTENSION_ID, defineEvent } from '../../src/beta/events/index.js'
 import { memoryEventRuntime } from '../../src/beta/events/memory/index.js'
-import { SECRET_A, createEchoWebhookHandler, kUser, makeSecret, verifySig } from './helpers.js'
+import { SECRET_A, createEchoWebhookHandler, makeSecret, verifySig } from './helpers.js'
 
 const EventsListResultSchema = z.object({
   events: z.array(
@@ -75,8 +75,7 @@ describe('MCP Events Beta — @modelcontextprotocol/client StreamableHTTPClientT
       version: '1.0.0',
       tools: [PingTool],
       events: [OrderUpdated],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kUser)
+      eventRuntime: runtime
     })
 
     const mirroredHeaders: Array<{
@@ -89,7 +88,7 @@ describe('MCP Events Beta — @modelcontextprotocol/client StreamableHTTPClientT
       fetch: async (input, init) => {
         const original = new Request(input, init)
         if (original.method !== 'POST') {
-          return server.fetch(original, { context: createContext().set(kUser, 'alice') })
+          return server.fetch(original, { context: withPrincipal('alice') })
         }
 
         const rawText = await original.text()
@@ -137,7 +136,7 @@ describe('MCP Events Beta — @modelcontextprotocol/client StreamableHTTPClientT
           headers,
           body: bodyToSend
         })
-        return server.fetch(forwarded, { context: createContext().set(kUser, 'alice') })
+        return server.fetch(forwarded, { context: withPrincipal('alice') })
       }
     })
 

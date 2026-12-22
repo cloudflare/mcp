@@ -10,7 +10,7 @@ import {
   CLIENT_CAPABILITIES_META_KEY,
   PROTOCOL_VERSION_META_KEY
 } from '@modelcontextprotocol/server'
-import { createContextKey, createContext, createServer } from '../../src/index.js'
+import { createServer, withPrincipal } from '../../src/index.js'
 import { EVENTS_EXTENSION_ID } from '../../src/beta/events/index.js'
 import type { EventSpec } from '../../src/beta/events/index.js'
 import {
@@ -39,11 +39,10 @@ import { encodeBase64 } from '../../src/openapi/bytes.js'
 
 const realDateNow = Date.now.bind(Date)
 export const MODERN_VERSION = '2026-07-28'
-export const kUser = createContextKey<string | undefined>(undefined)
 
 let modernRequestId = 1000
 
-export const userContext = (user: string) => ({ context: createContext().set(kUser, user) })
+export const userContext = (user: string) => ({ context: withPrincipal(user) })
 
 export function base64Sentinel(value: string): string {
   return `=?base64?${encodeBase64(new TextEncoder().encode(value))}?=`
@@ -727,8 +726,7 @@ export function createWorkersFixture(opts: {
     name: opts.name,
     version: '1.0.0',
     events: opts.events,
-    eventRuntime: runtime,
-    resolvePrincipal: (ctx) => ctx.get(kUser)
+    eventRuntime: runtime
   })
   return { clock, baseHub, hub, queue, aesKey, runtime, server, webhook }
 }

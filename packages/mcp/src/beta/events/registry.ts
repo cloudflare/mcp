@@ -2,7 +2,6 @@ import type { EventFields } from './event.js'
 import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server'
 import type { Icon, ServerContext } from '@modelcontextprotocol/server'
 import type { HandleContext } from '../../context.js'
-import { authOf } from '../../oauth/auth.js'
 import { lazyValidator, toJsonSchema } from '../../schema.js'
 import type { JsonSchema, Schema, Validation } from '../../schema.js'
 import { isDirectPullEvent } from './event.js'
@@ -24,7 +23,7 @@ import type {
 } from './event.js'
 import { assertEventParamHeaders, scanXMcpHeaders } from './headers.js'
 import type { XMcpHeaderDeclaration } from './headers.js'
-import { isObject, isSafeInt, nonEmptyString } from './params.js'
+import { isObject, isSafeInt } from './params.js'
 import type { EventTargetParams } from './params.js'
 import { EventErrorCode } from './runtime.js'
 import type {
@@ -338,17 +337,6 @@ export function buildEventRegistry(
   }
 
   return { entries, descriptors }
-}
-
-/**
- * Default principal resolver: `authOf(ctx)?.userId ?? authOf(ctx)?.clientId`
- * (normalizing empty strings to `undefined`).
- *
- * @internal
- */
-export function defaultResolvePrincipal(context: HandleContext): string | undefined {
-  const auth = authOf(context)
-  return nonEmptyString(auth?.userId) ?? nonEmptyString(auth?.clientId)
 }
 
 export async function buildValidatedOccurrence(

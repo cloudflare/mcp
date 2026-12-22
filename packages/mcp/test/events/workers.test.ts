@@ -11,7 +11,7 @@ import {
 } from '@modelcontextprotocol/server'
 // oxlint-disable-next-line import/no-namespace -- The test inspects the module’s complete public export surface.
 import * as rootExports from '../../src/index.js'
-import { createContext, createServer } from '../../src/index.js'
+import { createServer, withPrincipal, principalOf } from '../../src/index.js'
 // oxlint-disable-next-line import/no-namespace -- The test inspects the module’s complete public export surface.
 import * as eventsBarrelExports from '../../src/beta/events/index.js'
 import { EventErrorCode, createEventsExtension, defineEvent } from '../../src/beta/events/index.js'
@@ -34,7 +34,6 @@ import {
   SqliteHubNamespace,
   createWorkersFixture,
   createWorkersHubFactory,
-  kUser,
   makeAesKey,
   makeSecret,
   interceptWebhook,
@@ -1557,8 +1556,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
             queue,
             secretKey: aesKey.base64,
             strictlyPublicFetch: true
-          }),
-          resolvePrincipal: (ctx) => ctx.get(kUser)
+          })
         })
 
       const serverA = makeSrv('iso-server-a', hubA, WithHook)
@@ -1702,8 +1700,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
             strictlyPublicFetch: true,
             retentionMs: 2 * 60 * 60 * 1000,
             maxJournalSize
-          }),
-          resolvePrincipal: (ctx) => ctx.get(kUser)
+          })
         })
 
       const srvSeed = makeGapSrv(2)
@@ -1935,7 +1932,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
               return true
             },
             onUnsubscribe: (input, ctx) => {
-              unsubCalls.push({ ...input, liveUser: ctx ? ctx.get(kUser) : undefined })
+              unsubCalls.push({ ...input, liveUser: ctx ? principalOf(ctx) : undefined })
             }
           }
         }
@@ -2194,11 +2191,10 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
 
       const eventsExt = createEventsExtension({
         events: [ExtEvent],
-        eventRuntime: runtime,
-        resolvePrincipal: (ctx) => ctx.get(kUser)
+        eventRuntime: runtime
       })
       const serve = (req: Request, user: string): Promise<Response> =>
-        eventsExt.handleRequest(req, { context: createContext().set(kUser, user) }, (ext) =>
+        eventsExt.handleRequest(req, { context: withPrincipal(user) }, (ext) =>
           createMcpHandler(
             () =>
               new McpServer(
@@ -2645,8 +2641,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
         name: 'lazy-orders-srv',
         version: '1.0.0',
         events: [LazyOrderEvent],
-        eventRuntime: lazyRuntime,
-        resolvePrincipal: (ctx) => ctx.get(kUser)
+        eventRuntime: lazyRuntime
       })
 
       expect(factoryCalls).toBe(0)
@@ -2711,8 +2706,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       })
       const ext = createEventsExtension({
         events: [LazyOrderEvent],
-        eventRuntime: extLazyRuntime,
-        resolvePrincipal: (ctx) => ctx.get(kUser)
+        eventRuntime: extLazyRuntime
       })
       expect(extFactoryCalls).toBe(0)
       const extRes = await ext.handleRequest(
@@ -2721,7 +2715,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
           arguments: { orderId: 'o-ext' },
           delivery: { mode: 'webhook', url: 'https://lazy.example.com/ext', secret: secret.header }
         }),
-        { context: createContext().set(kUser, 'bob') },
+        { context: withPrincipal('bob') },
         (serverExt) =>
           createMcpHandler(
             () =>
@@ -2759,8 +2753,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
         name: 'server-name',
         version: '1.0.0',
         events: [LazyOrderEvent],
-        eventRuntime: mismatchRuntime,
-        resolvePrincipal: (ctx) => ctx.get(kUser)
+        eventRuntime: mismatchRuntime
       })
       await expect(
         mismatchServer.events.publish(LazyOrderEvent, {
@@ -2775,8 +2768,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
         name: 'poll-only-lazy',
         version: '1.0.0',
         events: [LazyOrderEvent],
-        eventRuntime: pollOnlyLazy,
-        resolvePrincipal: (ctx) => ctx.get(kUser)
+        eventRuntime: pollOnlyLazy
       })
       const unsupportedSub = await subscribeWebhook(
         pollOnlyServer,
@@ -2990,8 +2982,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
         name: 'fenced-srv',
         version: '1.0.0',
         events: [FencedEvent],
-        eventRuntime: runtime,
-        resolvePrincipal: (ctx) => ctx.get(kUser)
+        eventRuntime: runtime
       })
 
       // Case 1: unsubscribe arrives mid-verification (no active row yet, deletes pending_subscribes)
@@ -3605,8 +3596,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
         name: 'revoke-fence-srv',
         version: '1.0.0',
         events: [RevokeFenceEvent],
-        eventRuntime: runtime,
-        resolvePrincipal: (ctx) => ctx.get(kUser)
+        eventRuntime: runtime
       })
 
       const subPromise = subscribeWebhook(
@@ -3835,8 +3825,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       })
       const eventsExt = createEventsExtension({
         events: [DefaultNameEvent],
-        eventRuntime: runtime,
-        resolvePrincipal: (ctx) => ctx.get(kUser)
+        eventRuntime: runtime
       })
 
       const subRes = await eventsExt.handleRequest(
@@ -3848,7 +3837,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
             secret: secret.header
           }
         }),
-        { context: createContext().set(kUser, 'alice') },
+        { context: withPrincipal('alice') },
         (ext, req) =>
           createMcpHandler(
             () =>
@@ -3905,8 +3894,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
 
       const ext = createEventsExtension({
         events: [IsolatedEvent],
-        eventRuntime: runtime,
-        resolvePrincipal: (ctx) => ctx.get(kUser)
+        eventRuntime: runtime
       })
 
       const serveSub = (tag: string) =>
@@ -3920,7 +3908,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
               secret: secret.header
             }
           }),
-          { context: createContext().set(kUser, 'alice') },
+          { context: withPrincipal('alice') },
           (serverExt, req) =>
             createMcpHandler(
               () =>
@@ -4100,8 +4088,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
         name: 'rnb-srv',
         version: '1.0.0',
         events: [RefreshNoBeforeEvent],
-        eventRuntime: runtime,
-        resolvePrincipal: (ctx) => ctx.get(kUser)
+        eventRuntime: runtime
       })
 
       const url = 'https://rnb.example.com/hook'
@@ -4321,8 +4308,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
         name: 'dynamic-lazy-srv',
         version: '1.0.0',
         events: [DynamicEvent],
-        eventRuntime: lazyRuntime,
-        resolvePrincipal: (ctx) => ctx.get(kUser)
+        eventRuntime: lazyRuntime
       })
 
       // 1. Without queue/secretKey: events/list omits 'webhook' and events/subscribe returns -32026 Unsupported
@@ -4400,8 +4386,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
         name: 'omit-empty-delivery-srv',
         version: '1.0.0',
         events: [WebhookOnlyEvent, HybridPollWebhookEvent, PollOnlyEvent],
-        eventRuntime: lazyRuntime,
-        resolvePrincipal: (ctx) => ctx.get(kUser)
+        eventRuntime: lazyRuntime
       })
 
       // Without queue/secretKey: supportsWebhook() is false -> webhook-only event omitted (no empty delivery: [])
@@ -4576,8 +4561,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
         name: 'monitor-replay-srv',
         version: '1.0.0',
         events: [AlertEvent],
-        eventRuntime: runtime,
-        resolvePrincipal: (ctx) => ctx.get(kUser)
+        eventRuntime: runtime
       })
 
       const subRes = await subscribeWebhook(
@@ -4822,8 +4806,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
         name: 'lazy-gate-srv',
         version: '1.0.0',
         events: [GuardedEvent],
-        eventRuntime: lazyRuntime,
-        resolvePrincipal: (ctx) => ctx.get(kUser)
+        eventRuntime: lazyRuntime
       })
 
       // 1. strictlyPublicFetch: false -> supportsWebhook() is false, events/list omits 'webhook',

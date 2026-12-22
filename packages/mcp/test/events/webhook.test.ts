@@ -13,7 +13,14 @@ import {
 } from '@modelcontextprotocol/server'
 // oxlint-disable-next-line import/no-namespace -- The test inspects the module’s complete public export surface.
 import * as rootExports from '../../src/index.js'
-import { createContextKey, createContext, createServer, tool } from '../../src/index.js'
+import {
+  createContextKey,
+  createContext,
+  createServer,
+  tool,
+  withPrincipal,
+  principalOf
+} from '../../src/index.js'
 import type { HandleContext } from '../../src/index.js'
 // oxlint-disable-next-line import/no-namespace -- The test inspects the module’s complete public export surface.
 import * as eventsExports from '../../src/beta/events/index.js'
@@ -135,7 +142,6 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     vi.useRealTimers()
   })
 
-  const kPrincipal = createContextKey<string | undefined>(undefined, { description: 'principal' })
   const SECRET_A = makeWebhookSecret(32, 0x11)
   const SECRET_B = makeWebhookSecret(32, 0x22)
   const SECRET_ROTATED = makeWebhookSecret(48, 0x33)
@@ -165,7 +171,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
   ): Promise<{ readonly status: number; readonly response: Response; readonly body: any }> {
     const context = createContext()
     if (principal !== undefined) {
-      context.set(kPrincipal, principal)
+      withPrincipal(context, principal)
     }
     const response = await server.fetch(modernRequest(method, params, init), { context })
     const text = await response.text()
@@ -221,8 +227,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     const fullServer = createServer({
       name: 'full-webhooks',
       version: '1.0.0',
-      events: [PollOnly, WebhookOnly, PollAndWebhook],
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      events: [PollOnly, WebhookOnly, PollAndWebhook]
     })
     const fullList = await sendModern(fullServer, 'events/list')
     expect(
@@ -256,8 +261,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'no-webhook-runtime',
       version: '1.0.0',
       events: [PollAndWebhook],
-      eventRuntime: pollOnlyRuntime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: pollOnlyRuntime
     })
     const limitedList = await sendModern(noWebhookServer, 'events/list')
     expect(limitedList.body.result.events[0].delivery).toEqual(['poll'])
@@ -343,8 +347,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'verify-test',
       version: '1.0.0',
       events: [OrderAlert],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     // 1. Challenge mismatch -> -32027 CallbackEndpointError { reason: 'challenge_failed' } with NO body/header echo
@@ -502,8 +505,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'signing-test',
       version: '1.0.0',
       events: [OrderAlert],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     const subA = await sendAs(server, 'alice', 'events/subscribe', {
@@ -709,8 +711,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'validation-test',
       version: '1.0.0',
       events: [OrderAlert],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     // Unauthenticated subscribe & unsubscribe -> -32024 Forbidden (no verification sent)
@@ -870,8 +871,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'order-test',
       version: '1.0.0',
       events: [OrderedEvent],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     // 1. stepUp Response from authorize -> HTTP 403 without sending verification or calling onSubscribe
@@ -882,7 +882,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         arguments: { tenant: 't1' },
         delivery: { mode: 'webhook', url: 'https://ord.example.com/hook', secret: SECRET_A }
       }),
-      { context: createContext().set(kPrincipal, 'alice') }
+      { context: withPrincipal('alice') }
     )
     expect(stepUpRes.status).toBe(403)
     expect(stepUpRes.headers.get('www-authenticate')).toBe('Bearer scope="events:write"')
@@ -998,8 +998,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'ttl-test',
       version: '1.0.0',
       events: [BoundedEvent, NoExpiryEvent],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     // 1. Omitted ttlMs uses defaultTtlMs (30_000)
@@ -1141,7 +1140,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         ttlMs: 50_000,
         delivery: { mode: 'webhook', url: 'https://exp.example.com/1', secret: SECRET_A }
       }),
-      { context: createContext().set(kAuth, { scopes: [], userId: 'alice' }) }
+      { context: withPrincipal('alice').set(kAuth, { scopes: [], userId: 'alice' }) }
     )
     const sub1Body = (await sub1.json()) as { result: { refreshBefore: string } }
     expect(sub1Body.result.refreshBefore).toBe(new Date(clock + 12_000).toISOString())
@@ -1154,7 +1153,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         ttlMs: 50_000,
         delivery: { mode: 'webhook', url: 'https://exp.example.com/2', secret: SECRET_A }
       }),
-      { context: createContext().set(kAuth, { scopes: [], userId: 'alice' }) }
+      { context: withPrincipal('alice').set(kAuth, { scopes: [], userId: 'alice' }) }
     )
     const sub2Body = (await sub2.json()) as { result: { refreshBefore: string } }
     expect(sub2Body.result.refreshBefore).toBe(new Date(clock + 8000).toISOString())
@@ -1167,7 +1166,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         ttlMs: 50_000,
         delivery: { mode: 'webhook', url: 'https://exp.example.com/3', secret: SECRET_A }
       }),
-      { context: createContext().set(kAuth, { scopes: [], userId: 'alice' }) }
+      { context: withPrincipal('alice').set(kAuth, { scopes: [], userId: 'alice' }) }
     )
     const sub3Body = (await sub3.json()) as { result: { refreshBefore: string } }
     expect(sub3Body.result.refreshBefore).toBe(new Date(clock + 5000).toISOString())
@@ -1189,7 +1188,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
           name: 'ttl.expiresat',
           delivery: { mode: 'webhook', url: 'https://exp.example.com/denied', secret: SECRET_A }
         }),
-        { context: createContext().set(kAuth, { scopes: [], userId: 'alice' }) }
+        { context: withPrincipal('alice').set(kAuth, { scopes: [], userId: 'alice' }) }
       )
       const deniedBody = (await denied.json()) as { error: { code: number } }
       expect(deniedBody.error.code).toBe(EventErrorCode.Forbidden)
@@ -1203,7 +1202,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         delivery: { mode: 'webhook', url: 'https://exp.example.com/token', secret: SECRET_A }
       }),
       {
-        context: createContext().set(kAuth, {
+        context: withPrincipal('alice').set(kAuth, {
           scopes: [],
           userId: 'alice',
           expiresAt: clock / 1000 + 15
@@ -1219,7 +1218,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         delivery: { mode: 'webhook', url: 'https://exp.example.com/token-exp', secret: SECRET_A }
       }),
       {
-        context: createContext().set(kAuth, {
+        context: withPrincipal('alice').set(kAuth, {
           scopes: [],
           userId: 'alice',
           expiresAt: clock / 1000
@@ -1257,8 +1256,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'refresh-test',
       version: '1.0.0',
       events: [RefreshEvent],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     const first = await sendAs(server, 'alice', 'events/subscribe', {
@@ -1365,8 +1363,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'retry-test',
       version: '1.0.0',
       events: [RetryEvent],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     const sub = await sendAs(server, 'alice', 'events/subscribe', {
@@ -1472,8 +1469,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'scoped-test',
       version: '1.0.0',
       events: [OrderAlert],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     const subA = await sendAs(server, 'alice', 'events/subscribe', {
@@ -1501,7 +1497,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         arguments: { orderId: 'o1' },
         cursor: null
       }),
-      { context: createContext().set(kPrincipal, 'alice') }
+      { context: withPrincipal('alice') }
     )
     const sse = openSseReader(streamRes)
     try {
@@ -1571,8 +1567,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'gap-revoke-test',
       version: '1.0.0',
       events: [GapRevokeEvent],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     const aliceSub = await sendAs(server, 'alice', 'events/subscribe', {
@@ -1608,7 +1603,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     // Open an SSE stream for alice as well, then publish an event (queued, not yet flushed) and revoke alice!
     const aliceStreamRes = await server.fetch(
       modernRequest('events/stream', { name: 'gap.revoke', cursor: null }),
-      { context: createContext().set(kPrincipal, 'alice') }
+      { context: withPrincipal('alice') }
     )
     const aliceSse = openSseReader(aliceStreamRes)
     try {
@@ -1683,8 +1678,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'webhook-headers',
       version: '1.0.0',
       events: [RegionWebhook],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     // Legacy protocol revisions -> -32601 MethodNotFound on both subscribe & unsubscribe
@@ -1782,8 +1776,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'replay-webhook',
       version: '1.0.0',
       events: [OrderAlert],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     // Bootstrap cursor via poll at t=0
@@ -1836,8 +1829,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'ssrf-url-test',
       version: '1.0.0',
       events: [OrderAlert],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     const disallowedUrls = [
@@ -1948,8 +1940,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'redirected-test',
       version: '1.0.0',
       events: [OrderAlert],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     // 1. Redirected 200 OK during verification -> -32027 challenge_failed
@@ -2012,8 +2003,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'midbody-timeout',
       version: '1.0.0',
       events: [OrderAlert],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     const resPromise = sendAs(server, 'alice', 'events/subscribe', {
@@ -2041,8 +2031,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'port-throttle',
       version: '1.0.0',
       events: [OrderAlert],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     for (let i = 0; i < 10; i += 1) {
@@ -2089,8 +2078,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'date-sub-test',
       version: '1.0.0',
       events: [DateEvent],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     const sub1 = await sendAs(server, 'alice', 'events/subscribe', {
@@ -2113,8 +2101,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'decrypt-isolation',
       version: '1.0.0',
       events: [OrderAlert],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     await sendAs(server, 'alice', 'events/subscribe', {
@@ -2211,6 +2198,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     const serve = (
       request: Request,
       options?: {
+        principal?: string
         authInfo?: {
           token: string
           clientId: string
@@ -2219,11 +2207,14 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         }
       }
     ) =>
-      eventsExt.handleRequest(request, (ext, req) =>
-        createMcpHandler(
-          () => new McpServer({ name: 'raw-sdk-app', version: '1.0.0' }, { extensions: [ext] }),
-          { responseMode: 'auto' }
-        ).fetch(req, options)
+      eventsExt.handleRequest(
+        request,
+        { context: withPrincipal(options?.principal ?? '') },
+        (ext, req) =>
+          createMcpHandler(
+            () => new McpServer({ name: 'raw-sdk-app', version: '1.0.0' }, { extensions: [ext] }),
+            { responseMode: 'auto' }
+          ).fetch(req, options)
       )
 
     // 1. events/list
@@ -2257,12 +2248,26 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     const pollBody = await pollRes.json()
     expect(pollBody.result.events.map((e: any) => e.eventId)).toEqual(['sdk_evt_1'])
 
-    // 3. events/subscribe & events/unsubscribe using SDK authInfo (bridged to defaultResolvePrincipal)
+    // 3. events/subscribe & events/unsubscribe using SDK authInfo alongside an explicit principal
     const authInfo = {
       token: 'tok',
       clientId: 'sdk-client',
       scopes: ['events:write'],
       extra: { userId: 'alice-sdk' }
+    }
+    for (const principal of [undefined, '   ']) {
+      const denied = await serve(
+        modernRequest('events/subscribe', {
+          name: 'order.alert',
+          arguments: { orderId: 'o1' },
+          delivery: { mode: 'webhook', url: 'https://raw-sdk.example.com/hook', secret: SECRET_A }
+        }),
+        {
+          authInfo: { token: 'tok', clientId: 'sdk-client', scopes: [] },
+          ...(principal !== undefined && { principal })
+        }
+      )
+      expect((await denied.json()).error.code).toBe(EventErrorCode.Forbidden)
     }
     const subRes = await serve(
       modernRequest('events/subscribe', {
@@ -2270,7 +2275,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         arguments: { orderId: 'o1' },
         delivery: { mode: 'webhook', url: 'https://raw-sdk.example.com/hook', secret: SECRET_A }
       }),
-      { authInfo }
+      { authInfo, principal: 'account:alice' }
     )
     const subBody = await subRes.json()
     expect(subBody.result.resultType).toBe('complete')
@@ -2288,7 +2293,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         arguments: { orderId: 'o1' },
         delivery: { url: 'https://raw-sdk.example.com/hook' }
       }),
-      { authInfo }
+      { authInfo, principal: 'account:alice' }
     )
     const unsubBody = await unsubRes.json()
     expect(unsubBody.result).toMatchObject({ resultType: 'complete' })
@@ -2351,8 +2356,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'authz-dx-test',
       version: '1.0.0',
       events: [AuthzEvent],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     // 1. { allow: false, reason } surfaces the custom denial message on -32024 Forbidden
@@ -2373,7 +2377,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         arguments: { orderId: 'o1' },
         cursor: null
       }),
-      { context: createContext().set(kPrincipal, 'alice') }
+      { context: withPrincipal('alice') }
     )
     expect(pollChallenge.status).toBe(403)
     expect(pollChallenge.headers.get('www-authenticate')).toBe('Bearer scope="events:manage"')
@@ -2426,7 +2430,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         arguments: { orderId: 'o42' },
         delivery: { url: 'https://authz.example.com/hook' }
       }),
-      { context: createContext().set(kPrincipal, 'alice') }
+      { context: withPrincipal('alice') }
     )
     expect(stepUpUnsub.status).toBe(403)
     expect(stepUpUnsub.headers.get('www-authenticate')).toBe('Bearer scope="events:manage"')
@@ -2486,7 +2490,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
               subscriptionId,
               orderId: args.orderId,
               isRefresh,
-              principal: ctx.get(kPrincipal)
+              principal: principalOf(ctx)
             })
           },
           onUnsubscribe: ({ subscriptionId, event, args, reason }, ctx) => {
@@ -2496,7 +2500,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
               orderId: args.orderId,
               reason,
               hasContext: ctx !== undefined,
-              principal: ctx?.get(kPrincipal)
+              principal: ctx ? principalOf(ctx) : undefined
             })
           }
         }
@@ -2509,8 +2513,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'lifecycle-test',
       version: '1.0.0',
       events: [LifecycleEvent],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     // 1. Fresh subscribe -> isRefresh: false, then refresh -> isRefresh: true
@@ -2615,8 +2618,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'precedence-test',
       version: '1.0.0',
       events: [PollOnly, RegionWebhook],
-      eventRuntime: memoryEventRuntime({ fetch: hook.handler }),
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: memoryEventRuntime({ fetch: hook.handler })
     })
 
     for (const method of ['events/subscribe', 'events/unsubscribe'] as const) {
@@ -2699,8 +2701,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'huge-ttl-test',
       version: '1.0.0',
       events: [HugeTtlEvent],
-      eventRuntime: memoryEventRuntime({ now: () => clock, fetch: hook.handler }),
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: memoryEventRuntime({ now: () => clock, fetch: hook.handler })
     })
 
     const res = await sendAs(server, 'alice', 'events/subscribe', {
@@ -2732,8 +2733,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'noexp-verify',
       version: '1.0.0',
       events: [NoExpiryA, NoExpiryB],
-      eventRuntime: rt1,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: rt1
     })
 
     // Finite-TTL subscription verifies once, stays cached at +23h, and re-verifies after 24h default cache TTL
@@ -2809,8 +2809,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'midflight-test',
       version: '1.0.0',
       events: [MidFlightEvent],
-      eventRuntime: rt2,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: rt2
     })
 
     const mfSub = await sendAs(s2, 'alice', 'events/subscribe', {
@@ -2863,8 +2862,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'snap-test',
       version: '1.0.0',
       events: [SnapEvent],
-      eventRuntime: rt3,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: rt3
     })
     const snapA = await sendAs(s3, 'alice', 'events/subscribe', {
       name: 'snap.event',
@@ -2905,8 +2903,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'backdate-test',
       version: '1.0.0',
       events: [BackdateEvent],
-      eventRuntime: rt4,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: rt4
     })
 
     const boot4 = await sendAs(s4, 'alice', 'events/poll', { name: 'backdate.event', cursor: null })
@@ -2932,7 +2929,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         cursor: startCursor4,
         maxAgeMs: 5000
       }),
-      { context: createContext().set(kPrincipal, 'alice') }
+      { context: withPrincipal('alice') }
     )
     const sse4 = openSseReader(streamRes4)
     try {
@@ -3153,8 +3150,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     // Intentionally omit `serverName` here to verify inheritance from `runtime.serverName`.
     const eventsExt = createEventsExtension({
       events: [RegionOrder, DirectPullCtxEvent],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     async function serveWithHandleRequest(
@@ -3162,7 +3158,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       principal: string,
       tenant: string
     ): Promise<Response> {
-      const context = createContext().set(kPrincipal, principal).set(kTenant, tenant)
+      const context = withPrincipal(principal).set(kTenant, tenant)
       return eventsExt.handleRequest(request, { context }, (extension) =>
         createMcpHandler(
           () =>
@@ -3191,7 +3187,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     const dpBody = await dpRes.json()
     expect(dpBody.result.events[0].data).toEqual({ tenant: 'tenant-alpha', topic: 'billing' })
 
-    // 2. Per-request context flow to resolvePrincipal, authorize, onSubscribe (+ eventsOf), and interactive onUnsubscribe;
+    // 2. Per-request context flow to principalOf, authorize, onSubscribe (+ eventsOf), and interactive onUnsubscribe;
     //    AAD inherits `runtime.serverName` ('inherited-runtime-name')
     const subRes = await serveWithHandleRequest(
       modernRequest(
@@ -3404,8 +3400,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'hybrid-test',
       version: '1.0.0',
       events: [HybridWebhookEvent, HybridAllModesEvent, PureDirectPull],
-      eventRuntime: spyRuntime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: spyRuntime
     })
 
     // 1. events/list advertises all enabled modes on hybrid and pure direct-pull events
@@ -3419,7 +3414,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     ])
 
     // 2. Subscribe to hybrid.alert webhook -> runs verification + onSubscribe with HandleContext
-    const subCtx = createContext().set(kPrincipal, 'alice').set(kToken, 'tok_sub')
+    const subCtx = withPrincipal('alice').set(kToken, 'tok_sub')
     const subResp = await server.fetch(
       modernRequest('events/subscribe', {
         name: 'hybrid.alert',
@@ -3470,7 +3465,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     }
 
     // 4. events/poll on hybrid.alert calls custom poll handler directly — NEVER touches runtime.poll or journal events!
-    const pollCtx = createContext().set(kPrincipal, 'alice').set(kToken, 'tok_poll')
+    const pollCtx = withPrincipal('alice').set(kToken, 'tok_poll')
     const pollResp = await server.fetch(
       modernRequest('events/poll', {
         name: 'hybrid.alert',
@@ -3501,7 +3496,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     })
 
     // 5. events/unsubscribe tears down subscription and invokes interactive onUnsubscribe
-    const unsubCtx = createContext().set(kPrincipal, 'alice').set(kToken, 'tok_unsub')
+    const unsubCtx = withPrincipal('alice').set(kToken, 'tok_unsub')
     const unsubResp = await server.fetch(
       modernRequest('events/unsubscribe', {
         name: 'hybrid.alert',
@@ -3529,7 +3524,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         { name: 'hybrid.all', arguments: { accountId: 'acct_1' }, cursor: null },
         { id: 555 }
       ),
-      { context: createContext().set(kPrincipal, 'alice') }
+      { context: withPrincipal('alice') }
     )
     const sse = openSseReader(streamRes)
     try {
@@ -3923,8 +3918,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'drop-flag-test',
       version: '1.0.0',
       events: [OrderAlert],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     const sub = await sendAs(server, 'alice', 'events/subscribe', {
@@ -4016,8 +4010,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'validate-before-auth',
       version: '1.0.0',
       events: [GuardedEvent],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     // Runtime init rejects non-function delivery.webhook.authorize
@@ -4131,7 +4124,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         arguments: { tenant: 'acme' },
         delivery: { mode: 'webhook', url: 'https://ok.example.com/hook', secret: SECRET_A }
       }),
-      { context: createContext().set(kPrincipal, 'alice') }
+      { context: withPrincipal('alice') }
     )
     expect(validSub.status).toBe(403)
     expect(validSub.headers.get('www-authenticate')).toContain('webhooks:write')
@@ -4142,7 +4135,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         arguments: { tenant: 'acme' },
         delivery: { url: 'https://ok.example.com/hook' }
       }),
-      { context: createContext().set(kPrincipal, 'alice') }
+      { context: withPrincipal('alice') }
     )
     expect(validUnsub.status).toBe(403)
     expect(authCalls).toEqual([
@@ -4194,8 +4187,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'concurrent-flush-test',
       version: '1.0.0',
       events: [OrderAlert],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     await sendAs(server, 'alice', 'events/subscribe', {
@@ -4250,8 +4242,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'fail-drop-flag-test',
       version: '1.0.0',
       events: [OrderAlert],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     const sub = await sendAs(server, 'alice', 'events/subscribe', {
@@ -4358,8 +4349,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'gap-replacement-test',
       version: '1.0.0',
       events: [OrderAlert],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     await sendAs(server, 'alice', 'events/subscribe', {
@@ -4494,8 +4484,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'webhook-auth-target',
       version: '1.0.0',
       events: [HookAuthEvent],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     // Uncanonicalized URL (uppercase host, default :443 port, fragment) is canonicalized before authorize
@@ -4564,7 +4553,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     })
 
     const withAuth = (expiresAt?: number) => ({
-      context: createContext().set(kAuth, {
+      context: withPrincipal('alice').set(kAuth, {
         scopes: [],
         userId: 'alice',
         ...(expiresAt !== undefined && { expiresAt })
@@ -4647,8 +4636,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       name: 'nonempty-name-webhook',
       version: '1.0.0',
       events: [OrderAlert],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kPrincipal)
+      eventRuntime: runtime
     })
 
     for (const method of ['events/subscribe', 'events/unsubscribe'] as const) {

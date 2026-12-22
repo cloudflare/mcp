@@ -10,7 +10,7 @@ import {
   SUBSCRIPTION_ID_META_KEY,
   createMcpHandler
 } from '@modelcontextprotocol/server'
-import { createContextKey, createContext, createServer } from '../../src/index.js'
+import { createContextKey, createContext, createServer, withPrincipal } from '../../src/index.js'
 import { EventErrorCode, createEventsExtension, defineEvent } from '../../src/beta/events/index.js'
 import type { EventRuntime, PushAuthorizeResult } from '../../src/beta/events/index.js'
 import type { RuntimeStreamInput } from '../../src/beta/events/runtime.js'
@@ -710,7 +710,6 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
   })
 
   it('terminates matching streams on server.events.revoke with terminated + complete result without affecting others', async () => {
-    const kUser = createContextKey<string | undefined>(undefined, { description: 'user' })
     const Ping = defineEvent({
       name: 'system.ping',
       payloadSchema: z.object({ seq: z.number() }),
@@ -721,8 +720,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
       name: 'revoke-streams',
       version: '1.0.0',
       events: [OrderUpdated, Ping],
-      eventRuntime: memoryEventRuntime(),
-      resolvePrincipal: (ctx) => ctx.get(kUser)
+      eventRuntime: memoryEventRuntime()
     })
 
     // Alice has streams on both order.updated and system.ping; Bob has a stream on order.updated.
@@ -732,11 +730,11 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
         { name: 'order.updated', arguments: { orderId: 'o1' }, cursor: null },
         { id: 101 }
       ),
-      { context: createContext().set(kUser, 'alice') }
+      { context: withPrincipal('alice') }
     )
     const alicePingRes = await server.fetch(
       modernRequest('events/stream', { name: 'system.ping', cursor: null }, { id: 102 }),
-      { context: createContext().set(kUser, 'alice') }
+      { context: withPrincipal('alice') }
     )
     const bobOrderRes = await server.fetch(
       modernRequest(
@@ -744,7 +742,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
         { name: 'order.updated', arguments: { orderId: 'o1' }, cursor: null },
         { id: 103 }
       ),
-      { context: createContext().set(kUser, 'bob') }
+      { context: withPrincipal('bob') }
     )
 
     const aliceOrder = openSseReader(aliceOrderRes)
@@ -984,7 +982,6 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
   })
 
   it('cleans up runtime listener and heartbeat timer cleanly on stream cancel and request abort', async () => {
-    const kUser = createContextKey<string | undefined>(undefined, { description: 'user' })
     let closeCalls = 0
     const base = memoryEventRuntime()
     const spyRuntime: EventRuntime = {
@@ -1008,8 +1005,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
       name: 'cleanup-test',
       version: '1.0.0',
       events: [OrderUpdated],
-      eventRuntime: spyRuntime,
-      resolvePrincipal: (ctx) => ctx.get(kUser)
+      eventRuntime: spyRuntime
     })
 
     // 1. Client cancels SSE reader
@@ -1019,7 +1015,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
         arguments: { orderId: 'o1' },
         cursor: null
       }),
-      { context: createContext().set(kUser, 'u1') }
+      { context: withPrincipal('u1') }
     )
     const sse1 = openSseReader(res1)
     expect((await sse1.next()).method).toBe('notifications/events/active')
@@ -1041,7 +1037,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
         { name: 'order.updated', arguments: { orderId: 'o1' }, cursor: null },
         { signal: controller.signal }
       ),
-      { context: createContext().set(kUser, 'u2') }
+      { context: withPrincipal('u2') }
     )
     const sse2 = openSseReader(res2)
     expect((await sse2.next()).method).toBe('notifications/events/active')
@@ -1203,7 +1199,6 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
 
   it('supports delivery.push.authorize, stepUp, ProtocolError, and SSE Content-Encoding: identity via eventsExt.handleRequest', async () => {
     const kScope = createContextKey<string | undefined>(undefined, { description: 'scope' })
-    const kUser = createContextKey<string | undefined>(undefined, { description: 'user' })
     const seenArgs: Array<{ project: string }> = []
 
     const AlertStream = defineEvent({
@@ -1237,8 +1232,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
     })
 
     const eventsExt = createEventsExtension({
-      events: [AlertStream],
-      resolvePrincipal: (ctx) => ctx.get(kUser)
+      events: [AlertStream]
     })
 
     const fetchViaHandleRequest = (
@@ -1260,7 +1254,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
         arguments: { project: '' },
         cursor: null
       }),
-      { context: createContext().set(kUser, 'u1').set(kScope, 'alerts:stream') }
+      { context: withPrincipal('u1').set(kScope, 'alerts:stream') }
     )
     expect(invalidRes.status).toBe(200)
     expect(((await invalidRes.json()) as { error: { code: number } }).error.code).toBe(
@@ -1275,7 +1269,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
         arguments: { project: 'proj-alpha' },
         cursor: ''
       }),
-      { context: createContext().set(kUser, 'u1').set(kScope, 'alerts:stream') }
+      { context: withPrincipal('u1').set(kScope, 'alerts:stream') }
     )
     expect(emptyCursorRes.status).toBe(200)
     expect(((await emptyCursorRes.json()) as { error: { code: number } }).error.code).toBe(
@@ -1286,7 +1280,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
     // 1c. Empty params.name falls through routing middleware to params validation (-32602), not 400
     const emptyNameRes = await fetchViaHandleRequest(
       modernRequest('events/stream', { name: '', cursor: null }, { mcpName: null }),
-      { context: createContext().set(kUser, 'u1').set(kScope, 'alerts:stream') }
+      { context: withPrincipal('u1').set(kScope, 'alerts:stream') }
     )
     expect(emptyNameRes.status).toBe(200)
     expect(((await emptyNameRes.json()) as { error: { code: number } }).error.code).toBe(
@@ -1301,7 +1295,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
         arguments: { project: 'proj-alpha' },
         cursor: null
       }),
-      { context: createContext().set(kUser, 'u1').set(kScope, 'basic') }
+      { context: withPrincipal('u1').set(kScope, 'basic') }
     )
     expect(stepUpRes.status).toBe(403)
     expect(stepUpRes.headers.get('www-authenticate')).toBe(
@@ -1316,7 +1310,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
         arguments: { project: 'proj-alpha' },
         cursor: null
       }),
-      { context: createContext().set(kUser, 'u1').set(kScope, 'denied') }
+      { context: withPrincipal('u1').set(kScope, 'denied') }
     )
     expect(deniedRes.status).toBe(200)
     expect(deniedRes.headers.get('content-type')).toContain('application/json')
@@ -1332,7 +1326,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
         arguments: { project: 'proj-alpha' },
         cursor: null
       }),
-      { context: createContext().set(kUser, 'u1').set(kScope, 'missing') }
+      { context: withPrincipal('u1').set(kScope, 'missing') }
     )
     const protoErrBody = (await protoErrRes.json()) as { error: { code: number; message: string } }
     expect(protoErrBody.error.code).toBe(EventErrorCode.NotFound)
@@ -1345,7 +1339,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
         arguments: { project: 'proj-alpha' },
         cursor: null
       }),
-      { context: createContext().set(kUser, 'u1').set(kScope, 'alerts:stream') }
+      { context: withPrincipal('u1').set(kScope, 'alerts:stream') }
     )
     expect(streamRes.status).toBe(200)
     expect(streamRes.headers.get('content-type')).toContain('text/event-stream')
@@ -1690,47 +1684,38 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
     }
   })
 
-  it.each(['principal', 'open'])(
-    'rejects a stream when authorization expires during %s resolution',
-    async (stage) => {
-      let now = 1000
-      const base = memoryEventRuntime({ now: () => now })
-      const closed: Array<string> = []
-      const event = defineEvent({
-        name: 'setup.expiry',
-        payloadSchema: z.object({ n: z.number() }),
-        delivery: { push: { authorize: () => ({ allow: true as const, expiresAtMs: 1010 }) } }
-      })
-      const server = createServer({
-        name: 'setup',
-        version: '1',
-        events: [event],
-        resolvePrincipal: () => {
-          if (stage === 'principal') {
-            now += 11
-          }
-          return 'alice'
-        },
-        eventRuntime: {
-          ...base,
-          openStream: async (input) => {
-            const stream = await base.openStream(input)
-            now += 11
-            return {
-              ...stream,
-              close: () => {
-                closed.push('closed')
-                return stream.close()
-              }
+  it('rejects a stream when authorization expires while opening it', async () => {
+    let now = 1000
+    const base = memoryEventRuntime({ now: () => now })
+    const closed: Array<string> = []
+    const event = defineEvent({
+      name: 'setup.expiry',
+      payloadSchema: z.object({ n: z.number() }),
+      delivery: { push: { authorize: () => ({ allow: true as const, expiresAtMs: 1010 }) } }
+    })
+    const server = createServer({
+      name: 'setup',
+      version: '1',
+      events: [event],
+      eventRuntime: {
+        ...base,
+        openStream: async (input) => {
+          const stream = await base.openStream(input)
+          now += 11
+          return {
+            ...stream,
+            close: () => {
+              closed.push('closed')
+              return stream.close()
             }
           }
         }
-      })
-      const response = await sendModern(server, 'events/stream', { name: event.name, cursor: null })
-      expect(response.body.error?.code).toBe(EventErrorCode.Forbidden)
-      expect(closed).toEqual(stage === 'open' ? ['closed'] : [])
-    }
-  )
+      }
+    })
+    const response = await sendModern(server, 'events/stream', { name: event.name, cursor: null })
+    expect(response.body.error?.code).toBe(EventErrorCode.Forbidden)
+    expect(closed).toEqual(['closed'])
+  })
 
   it.each(['timer', 'publish'])(
     'uses the original deadline after slow stream setup (%s)',
@@ -1742,13 +1727,17 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
         payloadSchema: z.object({ n: z.number() }),
         delivery: { push: { authorize: () => ({ allow: true as const, maxDurationMs: 100 }) } }
       })
+      const base = memoryEventRuntime()
       const server = createServer({
         name: 'slow',
         version: '1',
         events: [event],
-        resolvePrincipal: () => {
-          vi.setSystemTime(1080)
-          return 'alice'
+        eventRuntime: {
+          ...base,
+          openStream(input) {
+            vi.setSystemTime(1080)
+            return base.openStream(input)
+          }
         }
       })
       const stream = openSseReader(

@@ -53,8 +53,7 @@ export type {
   EventCallInfo,
   EventCallObserver,
   EventsExtension,
-  EventsExtensionRequestOptions,
-  PrincipalResolver
+  EventsExtensionRequestOptions
 } from './extension.js'
 export { EVENTS_EXTENSION_ID, EventErrorCode } from './runtime.js'
 export type { EventRuntime, RevokeOptions, RevokeResult, ServerEvents } from './runtime.js'

@@ -10,7 +10,6 @@ import { memoryEventRuntime } from '../../src/beta/events/memory/index.js'
 import {
   createEchoWebhookHandler,
   createWorkersFixture,
-  kUser,
   makeSecret,
   mockVerifiedWebhook,
   modernRequest,
@@ -59,8 +58,7 @@ function createContractHarness(
       name: opts.name,
       version: '1.0.0',
       events: opts.events,
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kUser)
+      eventRuntime: runtime
     })
     return {
       server,
@@ -128,8 +126,7 @@ it.each(['default', 'injected'])(
       name: 'memory',
       version: '1',
       events: [event],
-      eventRuntime: runtime,
-      resolvePrincipal: () => 'alice'
+      eventRuntime: runtime
     })
     const listed = await rpc(server, 'events/list', {})
     expect(listed.result.events).toMatchObject([{ name: event.name, delivery: ['webhook'] }])
@@ -163,8 +160,7 @@ it('sweeps expired verification and throttle entries on memory flush', async () 
     name: 'cache',
     version: '1',
     events: [event],
-    eventRuntime: runtime,
-    resolvePrincipal: () => 'alice'
+    eventRuntime: runtime
   })
   const subscribe = (i: number) =>
     subscribeWebhook(
@@ -203,8 +199,7 @@ it('stops a memory flush when the same identity subscribes again without replay'
     name: 'detached',
     version: '1',
     eventRuntime: runtime,
-    events: [event],
-    resolvePrincipal: () => 'alice'
+    events: [event]
   })
   const url = 'https://receiver.example.com/detached'
   await subscribeWebhook(server, event.name, url, makeSecret(15).header)

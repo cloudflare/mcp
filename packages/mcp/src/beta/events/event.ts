@@ -181,7 +181,7 @@ export type WebhookAuthorizeResult =
 /**
  * Consumer-owned authorization hook configured on `delivery.webhook` and executed
  * on live `events/subscribe` (`'subscribe'` / `'refresh'`) and `events/unsubscribe`
- * (`'unsubscribe'`) requests after parameter validation and `resolvePrincipal`
+ * (`'unsubscribe'`) requests after parameter validation and principal lookup
  * (unauthenticated requests return `-32024 Forbidden` before calling `authorize`).
  * Throwing a `Response` (such as via `stepUp(ctx, ...)`) answers the HTTP
  * request with that response; throwing an explicit `ProtocolError` propagates

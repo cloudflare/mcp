@@ -1,9 +1,9 @@
+import { principalOf } from '../../principal.js'
 import type { EventFields } from './event.js'
 import { ProtocolError, SUBSCRIPTION_ID_META_KEY } from '@modelcontextprotocol/server'
 import type { ServerContext } from '@modelcontextprotocol/server'
 import type { HandleContext } from '../../context.js'
 import { authorizePushRequest } from './authorize.js'
-import type { PrincipalResolver } from './extension.js'
 import type { StreamEventsParams } from './params.js'
 import { bindMatcher, nowMs, resolveEventCall } from './registry.js'
 import type { EventRegistry } from './registry.js'
@@ -47,7 +47,6 @@ export function ensureSseFlushHeader(response: Response): Response {
 export async function handleStream(
   registry: EventRegistry,
   runtime: EventRuntime,
-  resolvePrincipal: PrincipalResolver,
   params: StreamEventsParams,
   ctx: ServerContext,
   callCtx: HandleContext
@@ -67,7 +66,7 @@ export async function handleStream(
     }
   }
 
-  const principal = await resolvePrincipal(callCtx)
+  const principal = principalOf(callCtx)
   const subscriptionMeta = { [SUBSCRIPTION_ID_META_KEY]: ctx.mcpReq.id }
   if (callCtx.signal.aborted) {
     return { resultType: 'complete' as const, _meta: subscriptionMeta }

@@ -11,7 +11,14 @@ import {
 } from '@modelcontextprotocol/server'
 // oxlint-disable-next-line import/no-namespace -- The test inspects the module’s complete public export surface.
 import * as rootExports from '../../src/index.js'
-import { createContextKey, createContext, createServer } from '../../src/index.js'
+import {
+  ToolError,
+  createContextKey,
+  createContext,
+  createServer,
+  withPrincipal,
+  principalOf
+} from '../../src/index.js'
 import {
   EVENTS_EXTENSION_ID,
   EventErrorCode,
@@ -22,14 +29,8 @@ import type { EventCallInfo, EventRuntime } from '../../src/beta/events/index.js
 import type { RuntimePollInput, RuntimeRevokeInput } from '../../src/beta/events/runtime.js'
 import { decodeMcpHeaderValue, valueAtPath } from '../../src/beta/events/headers.js'
 import { memoryEventRuntime } from '../../src/beta/events/memory/index.js'
-import { kAuth } from '../../src/oauth/auth.js'
-import {
-  accessToken,
-  authOf,
-  stepUp,
-  createResourceAuth,
-  tokenProps
-} from '../../src/oauth/index.js'
+import { createResourceAuth, oauthContext } from '../../src/oauth/workers.js'
+import { accessToken, authOf, stepUp, withAuth, tokenProps } from '../../src/oauth/index.js'
 import { mcpRequest } from './helpers.js'
 import {
   SECRET_A,
@@ -874,7 +875,7 @@ describe('MCP Events Beta — direct-pull events/poll', () => {
   })
 })
 
-describe('MCP Events Beta — authorize, stepUp, resolvePrincipal & revoke', () => {
+describe('MCP Events Beta — authorize, stepUp, principalOf & revoke', () => {
   it('validates inputSchema before calling delivery.poll.authorize and handles allow, deny, reason, ProtocolError, fail-closed errors, and thrown Response', async () => {
     let mode:
       | 'allow-bool'
@@ -1037,7 +1038,65 @@ describe('MCP Events Beta — authorize, stepUp, resolvePrincipal & revoke', () 
     expect(await stepUpResp.text()).toBe('Step-up needed')
   })
 
-  it('preserves stepUp(ctx) Response and defaults resolvePrincipal to authOf(ctx)?.userId ?? clientId with createResourceAuth', async () => {
+  it.each(['server', 'extension'])(
+    'returns HTTP challenges without exposing tool errors via %s',
+    async (adapter) => {
+      const event = defineEvent({
+        name: 'alerts.secure',
+        payloadSchema: z.object({}),
+        delivery: { poll: { authorize: (_, ctx) => stepUp(ctx, ['alerts:read']) } }
+      })
+      const direct = defineEvent({
+        name: 'alerts.direct',
+        payloadSchema: z.object({}),
+        delivery: { poll: (_, ctx) => stepUp(ctx, ['alerts:read']) }
+      })
+      const events = [event, direct]
+      const server = createServer({ name: 'secured', version: '1', events })
+      const extension = createEventsExtension({ events })
+      const send = (context: ReturnType<typeof withPrincipal>, name: string = event.name) => {
+        const request = modernRequest('events/poll', { name, cursor: null })
+        return adapter === 'server'
+          ? server.fetch(request, { context })
+          : extension.handleRequest(request, { context }, (ext, req) =>
+              createMcpHandler(
+                () => new McpServer({ name: 'secured', version: '1' }, { extensions: [ext] }),
+                { responseMode: 'json' }
+              ).fetch(req)
+            )
+      }
+      const toolClient = oauthContext({
+        auth: {
+          token: 'tok',
+          audience: 'https://mcp.example.com/mcp',
+          scope: [],
+          clientId: 'https://chatgpt.com/oauth/codex/client.json'
+        }
+      })
+      expect(() => stepUp(toolClient, ['alerts:read'])).toThrow(ToolError)
+      const directResponse = await send(toolClient, direct.name)
+      expect(directResponse.status).toBe(403)
+      expect(directResponse.headers.get('www-authenticate')).toContain('insufficient_scope')
+      const provider = await send(toolClient)
+      expect(provider.status).toBe(403)
+      expect(provider.headers.get('www-authenticate')).toContain('insufficient_scope')
+      const header = 'Bearer error="insufficient_scope", scope="alerts:read"'
+      const custom = await send(
+        withAuth({
+          onStepUp: () => new ToolError('private', { _meta: { 'mcp/www_authenticate': [header] } })
+        })
+      )
+      expect(custom.status).toBe(403)
+      expect(custom.headers.get('www-authenticate')).toBe(header)
+      expect(await custom.text()).toBe('')
+      const unrelated = await send(withAuth({ onStepUp: () => new ToolError('private') }))
+      expect(await unrelated.json()).toMatchObject({
+        error: { code: EventErrorCode.Forbidden, message: 'Forbidden' }
+      })
+    }
+  )
+
+  it('preserves stepUp(ctx) Response without inferring a principal with createResourceAuth', async () => {
     const RESOURCE = 'https://mcp.example.com/mcp'
     const observedPrincipals: Array<string | undefined> = []
     const baseRuntime = memoryEventRuntime()
@@ -1118,7 +1177,7 @@ describe('MCP Events Beta — authorize, stepUp, resolvePrincipal & revoke', () 
     expect(res1.headers.get('www-authenticate')).toContain('insufficient_scope')
     expect(res1.headers.get('www-authenticate')).toContain('alerts:read')
 
-    // 2. Token with alerts:read -> allowed, and default resolvePrincipal populates userId
+    // 2. Token with alerts:read -> allowed, but userId does not establish ownership
 
     const req2 = modernRequest(
       'events/poll',
@@ -1127,7 +1186,7 @@ describe('MCP Events Beta — authorize, stepUp, resolvePrincipal & revoke', () 
     )
     const res2 = await worker.fetch(new Request(RESOURCE, req2))
     expect(res2.status).toBe(200)
-    expect(observedPrincipals).toEqual(['alice'])
+    expect(observedPrincipals).toEqual([undefined])
 
     // 3. Direct-pull event accesses live upstream token via accessToken(ctx)
     const req3 = modernRequest(
@@ -1143,8 +1202,7 @@ describe('MCP Events Beta — authorize, stepUp, resolvePrincipal & revoke', () 
     ).toBe('upstream-tok')
   })
 
-  it('uses custom resolvePrincipal and forwards server.events.revoke to EventRuntime', async () => {
-    const kUser = createContextKey<string | undefined>(undefined, { description: 'user' })
+  it('uses an explicit principal and forwards server.events.revoke to EventRuntime', async () => {
     const polls: Array<string | undefined> = []
     const revokes: Array<RuntimeRevokeInput> = []
     const base = memoryEventRuntime()
@@ -1170,14 +1228,13 @@ describe('MCP Events Beta — authorize, stepUp, resolvePrincipal & revoke', () 
       name: 'custom-principal',
       version: '1.0.0',
       events: [Ping],
-      eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kUser)
+      eventRuntime: runtime
     })
 
     const res = await server.fetch(
       modernRequest('events/poll', { name: 'system.ping', cursor: null }),
       {
-        context: createContext().set(kUser, 'acct_42')
+        context: withPrincipal('acct_42')
       }
     )
     expect(res.status).toBe(200)
@@ -1197,7 +1254,7 @@ describe('MCP Events Beta — authorize, stepUp, resolvePrincipal & revoke', () 
     ])
   })
 
-  it('normalizes empty-string userId and clientId to fall back to non-empty sub or clientId', async () => {
+  it('never treats OAuth or SDK identifiers as principals', async () => {
     const observedPrincipals: Array<string | undefined> = []
     const base = memoryEventRuntime()
     const spyRuntime: EventRuntime = {
@@ -1215,7 +1272,7 @@ describe('MCP Events Beta — authorize, stepUp, resolvePrincipal & revoke', () 
       delivery: { poll: true }
     })
 
-    // 1. defaultResolvePrincipal via createServer + kAuth context
+    // 1. createServer with OAuth metadata only
     const server = createServer({
       name: 'principal-norm',
       version: '1.0.0',
@@ -1224,12 +1281,12 @@ describe('MCP Events Beta — authorize, stepUp, resolvePrincipal & revoke', () 
     })
 
     await server.fetch(modernRequest('events/poll', { name: 'system.ping', cursor: null }), {
-      context: createContext().set(kAuth, { scopes: [], userId: '', clientId: 'client_fallback' })
+      context: withAuth({ auth: { scopes: [], userId: '', clientId: 'client_fallback' } })
     })
     await server.fetch(modernRequest('events/poll', { name: 'system.ping', cursor: null }), {
-      context: createContext().set(kAuth, { scopes: [], userId: '', clientId: '' })
+      context: withAuth({ auth: { scopes: [], userId: '', clientId: '' } })
     })
-    expect(observedPrincipals).toEqual(['client_fallback', undefined])
+    expect(observedPrincipals).toEqual([undefined, undefined])
 
     // 2. SDK authInfo bridging in createEventsExtension
     observedPrincipals.length = 0
@@ -1249,29 +1306,15 @@ describe('MCP Events Beta — authorize, stepUp, resolvePrincipal & revoke', () 
           ).fetch(req, { authInfo })
       )
 
-    // Empty extra.userId falls back to non-empty extra.sub
     await callWithAuthInfo({
       token: 'tok',
       clientId: 'client_1',
       scopes: [],
-      extra: { userId: '', sub: 'sub_fallback' }
+      extra: { userId: 'alice', sub: 'subject' }
     })
-    // Empty extra.userId and empty extra.sub fall back to non-empty clientId
-    await callWithAuthInfo({
-      token: 'tok',
-      clientId: 'client_2',
-      scopes: [],
-      extra: { userId: '', sub: '' }
-    })
-    // All empty strings normalize to undefined
-    await callWithAuthInfo({
-      token: 'tok',
-      clientId: '',
-      scopes: [],
-      extra: { userId: '', sub: '' }
-    })
+    await callWithAuthInfo({ token: 'tok', clientId: 'client_2', scopes: [] })
 
-    expect(observedPrincipals).toEqual(['sub_fallback', 'client_2', undefined])
+    expect(observedPrincipals).toEqual([undefined, undefined])
   })
 
   it('bridges finite authInfo.expiresAt onto authOf(ctx) in createEventsExtension', async () => {
@@ -1282,6 +1325,7 @@ describe('MCP Events Beta — authorize, stepUp, resolvePrincipal & revoke', () 
       delivery: {
         poll: {
           authorize(_input, ctx) {
+            expect(principalOf(ctx)).toBe('account:42')
             observedExpiries.push(authOf(ctx)?.expiresAt)
             return true
           }
@@ -1293,6 +1337,7 @@ describe('MCP Events Beta — authorize, stepUp, resolvePrincipal & revoke', () 
     const callWithExpiry = (expiresAt?: number) =>
       eventsExt.handleRequest(
         modernRequest('events/poll', { name: 'system.ping_expiry', cursor: null }),
+        { context: withPrincipal('account:42') },
         (ext, req) =>
           createMcpHandler(
             () =>
@@ -1538,7 +1583,6 @@ describe('MCP Events Beta — HTTP routing header validation (-32020)', () => {
 describe('MCP Events Beta — createEventsExtension & handleRequest', () => {
   it('supports eventsExt.handleRequest(...) with stepUp 403 WWW-Authenticate capture, SEP-2243 400 capture, and normal poll', async () => {
     const kScope = createContextKey<string | undefined>(undefined, { description: 'scope' })
-    const kUser = createContextKey<string | undefined>(undefined, { description: 'user' })
     const observedPrincipals: Array<string | undefined> = []
 
     const baseRuntime = memoryEventRuntime()
@@ -1575,8 +1619,7 @@ describe('MCP Events Beta — createEventsExtension & handleRequest', () => {
 
     const eventsExt = createEventsExtension({
       events: [Alert],
-      eventRuntime: spyRuntime,
-      resolvePrincipal: (ctx) => ctx.get(kUser)
+      eventRuntime: spyRuntime
     })
 
     const fetchWithHandleRequest = (
@@ -1597,7 +1640,7 @@ describe('MCP Events Beta — createEventsExtension & handleRequest', () => {
       cursor: null
     })
     const stepUpRes = await fetchWithHandleRequest(stepUpReq, {
-      context: createContext().set(kUser, 'user_1').set(kScope, 'basic')
+      context: withPrincipal('user_1').set(kScope, 'basic')
     })
     expect(stepUpRes.status).toBe(403)
     expect(stepUpRes.headers.get('www-authenticate')).toBe(
@@ -1623,7 +1666,7 @@ describe('MCP Events Beta — createEventsExtension & handleRequest', () => {
       arguments: { project: 'proj-alpha' },
       cursor: null
     })
-    const ctxValues = createContext().set(kUser, 'user_1').set(kScope, 'alerts:read')
+    const ctxValues = withPrincipal('user_1').set(kScope, 'alerts:read')
     const initRes = await fetchWithHandleRequest(initReq, { context: ctxValues })
     expect(initRes.status).toBe(200)
     const initBody = (await initRes.json()) as {
@@ -1716,7 +1759,6 @@ describe('MCP Events Beta — createEventsExtension & handleRequest', () => {
 
 describe('MCP Events Beta — onCall / onEventCall telemetry observer', () => {
   it('observes ok, ProtocolError, and CallbackEndpointError calls with safe metadata on createServer and createEventsExtension', async () => {
-    const kActor = createContextKey<string | undefined>(undefined)
     let clock = 1_700_000_000_000
     let verifyStatus = 200
     const hook = createEchoWebhookHandler()
@@ -1752,15 +1794,14 @@ describe('MCP Events Beta — onCall / onEventCall telemetry observer', () => {
       version: '1.0.0',
       events: [ObservedEvent],
       eventRuntime: runtime,
-      resolvePrincipal: (ctx) => ctx.get(kActor),
       onEventCall: (info, ctx) => {
-        serverCalls.push({ info, actor: ctx.get(kActor) })
+        serverCalls.push({ info, actor: principalOf(ctx) })
       }
     })
 
     // 1. events/list ok (no eventName)
     await server.fetch(modernRequest('events/list'), {
-      context: createContext().set(kActor, 'alice')
+      context: withPrincipal('alice')
     })
     expect(serverCalls.at(-1)).toEqual({
       info: { method: 'events/list', outcome: 'ok', durationMs: 0 },
@@ -1774,7 +1815,7 @@ describe('MCP Events Beta — onCall / onEventCall telemetry observer', () => {
         arguments: { secretFilter: 'top-secret' },
         cursor: null
       }),
-      { context: createContext().set(kActor, 'alice') }
+      { context: withPrincipal('alice') }
     )
     const pollOk = serverCalls.at(-1)!
     expect(pollOk.info).toEqual({
@@ -1792,7 +1833,7 @@ describe('MCP Events Beta — onCall / onEventCall telemetry observer', () => {
         arguments: { secretFilter: 'forbidden' },
         cursor: null
       }),
-      { context: createContext().set(kActor, 'bob') }
+      { context: withPrincipal('bob') }
     )
     expect(serverCalls.at(-1)).toEqual({
       info: {
@@ -1813,7 +1854,7 @@ describe('MCP Events Beta — onCall / onEventCall telemetry observer', () => {
         arguments: { secretFilter: 'ok' },
         delivery: { mode: 'webhook', url: 'https://obs.example.com/hook', secret: SECRET_A }
       }),
-      { context: createContext().set(kActor, 'alice') }
+      { context: withPrincipal('alice') }
     )
     const subErr = serverCalls.at(-1)!
     expect(subErr.info).toEqual({

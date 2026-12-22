@@ -7,6 +7,9 @@ import { handleContext, createContext } from '../../context.js'
 import type { HandleContext, ContextKey, Context } from '../../context.js'
 import { kAuth } from '../../oauth/auth.js'
 import type { AuthContext } from '../../oauth/auth.js'
+import { toolChallengeResponse } from '../../oauth/challenge.js'
+import { principalOf } from '../../principal.js'
+import { ToolError } from '../../tool.js'
 import { authorizeDeliveryRequest, authorizeWebhookRequest } from './authorize.js'
 import { kServerEvents } from './context.js'
 import type { EventOccurrence, EventSpec, WebhookUnsubscribeReason } from './event.js'
@@ -28,7 +31,6 @@ import {
   buildEventRegistry,
   buildValidatedOccurrence,
   createServerEvents,
-  defaultResolvePrincipal,
   isoNow,
   nowMs,
   reconcileWebhookTtlMs,
@@ -59,16 +61,6 @@ export type RunWithContext = <T>(
   call: (context: HandleContext) => Promise<T>,
   serverCtx?: ServerContext
 ) => Promise<T>
-
-/**
- * Resolves the canonical principal identifier for an MCP request (used for event
- * identity and revocation).
- *
- * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
- */
-export type PrincipalResolver = (
-  context: HandleContext
-) => string | undefined | Promise<string | undefined>
 
 /**
  * Safe telemetry metadata passed to `onCall` / `onEventCall` observers for
@@ -118,6 +110,19 @@ function emitEventCall(
   }
 }
 
+// Events are HTTP requests, not tool calls. Expose only the challenge header.
+async function runEventHandler<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn()
+  } catch (error) {
+    if (!(error instanceof ToolError)) {
+      throw error
+    }
+    // oxlint-disable-next-line typescript/only-throw-error -- The HTTP adapter captures thrown Responses.
+    throw toolChallengeResponse(error) ?? new ProtocolError(EventErrorCode.Forbidden, 'Forbidden')
+  }
+}
+
 async function observeEventCall<T>(
   onCall: EventCallObserver | undefined,
   runtime: EventRuntime,
@@ -127,11 +132,11 @@ async function observeEventCall<T>(
   fn: () => Promise<T>
 ): Promise<T> {
   if (!onCall) {
-    return fn()
+    return runEventHandler(fn)
   }
   const startMs = nowMs(runtime)
   try {
-    const result = await fn()
+    const result = await runEventHandler(fn)
     emitEventCall(
       onCall,
       {
@@ -200,7 +205,6 @@ function registerEventRoutingMiddleware(
 async function handlePoll(
   registry: EventRegistry,
   runtime: EventRuntime,
-  resolvePrincipal: PrincipalResolver,
   params: PollEventsParams,
   ctx: ServerContext,
   callCtx: HandleContext
@@ -230,7 +234,7 @@ async function handlePoll(
     }
   }
 
-  const principal = await resolvePrincipal(callCtx)
+  const principal = principalOf(callCtx)
   const matches = bindMatcher(entry, args)
   const result = await runtime.poll({
     event: params.name,
@@ -253,7 +257,6 @@ async function resolveWebhookTarget(
   params: { readonly name: string; readonly delivery: EventFields },
   args: unknown,
   callCtx: HandleContext,
-  resolvePrincipal: PrincipalResolver,
   options: { readonly requireMode: boolean; readonly validateSecret?: boolean }
 ): Promise<{
   readonly principal: string
@@ -281,8 +284,8 @@ async function resolveWebhookTarget(
     }
     secret = secretValidation.bytes
   }
-  const principal = await resolvePrincipal(callCtx)
-  if (principal === undefined || principal.length === 0) {
+  const principal = principalOf(callCtx)
+  if (principal === undefined) {
     throw new ProtocolError(
       EventErrorCode.Forbidden,
       'Webhook subscriptions require an authenticated principal'
@@ -307,7 +310,6 @@ async function resolveWebhookTarget(
 async function handleSubscribe(
   registry: EventRegistry,
   runtime: EventRuntime,
-  resolvePrincipal: PrincipalResolver,
   serverName: string | undefined,
   params: SubscribeEventsParams,
   ctx: ServerContext,
@@ -330,7 +332,6 @@ async function handleSubscribe(
     params,
     args,
     callCtx,
-    resolvePrincipal,
     { requireMode: true, validateSecret: true }
   )
 
@@ -419,7 +420,6 @@ async function handleSubscribe(
 async function handleUnsubscribe(
   registry: EventRegistry,
   runtime: EventRuntime,
-  resolvePrincipal: PrincipalResolver,
   params: UnsubscribeEventsParams,
   ctx: ServerContext,
   callCtx: HandleContext
@@ -431,7 +431,6 @@ async function handleUnsubscribe(
     params,
     args,
     callCtx,
-    resolvePrincipal,
     { requireMode: false }
   )
 
@@ -482,7 +481,6 @@ async function handleUnsubscribe(
 export function buildEventsExtension(
   registry: EventRegistry,
   runtime: EventRuntime,
-  resolvePrincipal: PrincipalResolver,
   run: RunWithContext,
   serverName?: string,
   onCall?: EventCallObserver
@@ -529,7 +527,7 @@ export function buildEventsExtension(
           ctx.mcpReq.signal,
           (callCtx) =>
             observeEventCall(onCall, runtime, 'events/poll', params.name, callCtx, () =>
-              handlePoll(registry, runtime, resolvePrincipal, params, ctx, callCtx)
+              handlePoll(registry, runtime, params, ctx, callCtx)
             ),
           ctx
         )
@@ -543,7 +541,7 @@ export function buildEventsExtension(
             ctx.mcpReq.signal,
             (callCtx) =>
               observeEventCall(onCall, runtime, 'events/stream', params.name, callCtx, () =>
-                handleStream(registry, runtime, resolvePrincipal, params, ctx, callCtx)
+                handleStream(registry, runtime, params, ctx, callCtx)
               ),
             ctx
           )
@@ -557,15 +555,7 @@ export function buildEventsExtension(
             ctx.mcpReq.signal,
             (callCtx) =>
               observeEventCall(onCall, runtime, 'events/subscribe', params.name, callCtx, () =>
-                handleSubscribe(
-                  registry,
-                  runtime,
-                  resolvePrincipal,
-                  serverName,
-                  params,
-                  ctx,
-                  callCtx
-                )
+                handleSubscribe(registry, runtime, serverName, params, ctx, callCtx)
               ),
             ctx
           )
@@ -579,7 +569,7 @@ export function buildEventsExtension(
             ctx.mcpReq.signal,
             (callCtx) =>
               observeEventCall(onCall, runtime, 'events/unsubscribe', params.name, callCtx, () =>
-                handleUnsubscribe(registry, runtime, resolvePrincipal, params, ctx, callCtx)
+                handleUnsubscribe(registry, runtime, params, ctx, callCtx)
               ),
             ctx
           )
@@ -599,7 +589,7 @@ interface RequestState {
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */
 export interface EventsExtensionRequestOptions {
-  /** Per-request context values exposed to `resolvePrincipal`, delivery `authorize` hooks, direct-pull `poll` handlers, `onSubscribe`, and interactive `onUnsubscribe` via `ctx.get(...)`. */
+  /** Per-request context values exposed to delivery `authorize` hooks, direct-pull `poll` handlers, `onSubscribe`, and interactive `onUnsubscribe` via `ctx.get(...)`. */
   readonly context?: Context
 }
 
@@ -618,11 +608,6 @@ export interface CreateEventsExtensionOptions extends EventsExtensionRequestOpti
    * `flush()` for due deliveries and retries; inject `fetch` to mock or restrict requests.
    */
   readonly eventRuntime?: EventRuntime
-  /**
-   * Resolves the canonical principal identifier for an MCP request (used for event identity and revocation).
-   * Defaults to `authOf(ctx)?.userId ?? authOf(ctx)?.clientId`.
-   */
-  readonly resolvePrincipal?: PrincipalResolver
   /** Optional server name bound into webhook `SecretAad`. Defaults to `eventRuntime.serverName ?? 'default'`. */
   readonly serverName?: string
   /** Optional observer invoked after every `events/*` RPC call with safe telemetry metadata. */
@@ -673,7 +658,6 @@ export function createEventsExtension(options: CreateEventsExtensionOptions): Ev
       typeof runtime.subscribe === 'function' && typeof runtime.unsubscribe === 'function'
   })
   bindRuntimeEvents(runtime, registry, serverName)
-  const resolvePrincipal = options.resolvePrincipal ?? defaultResolvePrincipal
   const events = createServerEvents(registry, runtime)
 
   const makeRun = (
@@ -763,7 +747,6 @@ export function createEventsExtension(options: CreateEventsExtensionOptions): Ev
       const perRequestExtension = buildEventsExtension(
         registry,
         runtime,
-        resolvePrincipal,
         makeRun(requestOptions, state),
         serverName,
         options.onCall

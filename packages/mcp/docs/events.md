@@ -166,7 +166,9 @@ function authorizeAlertWebhook(
 }
 ```
 
-Use `createOAuth({ resolveGrant })` from `@cloudflare/mcp/oauth` so `resolveGrant` returns a stable `userId` across logins, then pass `{ context: auth.context }` to `server.fetch`. If you authenticate requests outside `createOAuth`, pass `resolvePrincipal` to `createServer` or `createEventsExtension`.
+Set an explicit, stable owner with `withPrincipal` from `@cloudflare/mcp` after verifying the caller. Events uses `principalOf(ctx)` for ownership and revocation. Missing or blank principals fail webhook requests with `-32024 Forbidden`; OAuth user IDs, client IDs, and SDK claims never become principals automatically. SDK `authInfo.expiresAt` still limits the lifetime independently.
+
+On Workers, return `principal` alongside `userId` in `createOAuth({ resolveGrant })` from `@cloudflare/mcp/oauth/workers` and pass `{ context: auth.context }` to `server.fetch`.
 
 Revoke active streams and webhooks for a user at any time:
 
@@ -220,7 +222,7 @@ Follow these practices so agents and MCP clients handle your events safely and e
    // src/index.ts
    import { env } from 'cloudflare:workers'
    import { createEventHub, workersEventRuntime } from '@cloudflare/mcp/beta/events/workers'
-   import { createOAuth } from '@cloudflare/mcp/oauth'
+   import { createOAuth } from '@cloudflare/mcp/oauth/workers'
    import { OrderUpdated } from './events.ts'
    import { createOrdersServer } from './server.ts'
 
@@ -239,7 +241,10 @@ Follow these practices so agents and MCP clients handle your events safely and e
      resource: 'https://orders-mcp.example.com/mcp',
      upstream: (e) => ({ authorizationUrl, tokenUrl, clientId: e.CLIENT_ID, clientSecret: e.CLIENT_SECRET }),
      scopes: ['orders.read', 'alerts.write'],
-     resolveGrant: ({ token }) => ({ userId: decodeStableUserId(token) })
+     resolveGrant: ({ token }) => {
+       const userId = decodeStableUserId(token)
+       return { userId, principal: userId }
+     }
    })
 
    const server = createOrdersServer(eventRuntime)
@@ -316,25 +321,26 @@ Switch `--delivery` between `poll`, `push`, and `webhook` to test every enabled 
 Use `createEventsExtension` if you construct `McpServer` directly instead of calling `createServer`. Create the extension once at module scope, then run every HTTP request through `eventsExt.handleRequest` (the sole HTTP entrypoint on `EventsExtension`). `handleRequest` captures thrown HTTP `Response` overrides (such as `403` `stepUp` challenges) and sets `Content-Encoding: identity` on SSE responses:
 
 ```ts
+import { withPrincipal } from '@cloudflare/mcp'
 import { McpServer, createMcpHandler } from '@modelcontextprotocol/server'
 import { createEventsExtension } from '@cloudflare/mcp/beta/events'
 
 const eventsExt = createEventsExtension({
   events: [OrderUpdated],
   eventRuntime,
-  resolvePrincipal,
   onCall: ({ method, eventName, outcome, errorCode, durationMs }) => {
     console.info('events rpc', { method, eventName, outcome, errorCode, durationMs })
   }
 })
 
-// With per-request context values:
+// Use an ID established by your own authentication middleware.
+const context = withPrincipal(verifiedAccountId)
 const response = await eventsExt.handleRequest(request, { context }, (extension) => {
   const handler = createMcpHandler(() => new McpServer(info, { extensions: [extension] }), { responseMode: 'auto' })
   return handler.fetch(request)
 })
 
-// Without per-request context values (2-argument shorthand):
+// Without a principal (no webhook subscriptions):
 const simpleResponse = await eventsExt.handleRequest(request, (extension) => {
   const handler = createMcpHandler(() => new McpServer(info, { extensions: [extension] }), { responseMode: 'auto' })
   return handler.fetch(request)

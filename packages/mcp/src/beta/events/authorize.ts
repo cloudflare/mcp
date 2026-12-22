@@ -1,6 +1,7 @@
 import { ProtocolError } from '@modelcontextprotocol/server'
 import type { HandleContext } from '../../context.js'
 import { authOf } from '../../oauth/auth.js'
+import { ToolError } from '../../tool.js'
 import type {
   EventAuthorizeResult,
   PollAuthorizer,
@@ -27,8 +28,13 @@ export async function runAuthorizer<
   try {
     result = await invoke()
   } catch (error) {
-    // oxlint-disable-next-line @nkzw/no-instanceof -- Use the platform class to distinguish Web API objects at runtime.
-    if (error instanceof Response || ProtocolError.isInstance(error) || signal.aborted) {
+    if (
+      // oxlint-disable-next-line @nkzw/no-instanceof -- Use the platform class to distinguish Web API objects at runtime.
+      error instanceof Response ||
+      error instanceof ToolError ||
+      ProtocolError.isInstance(error) ||
+      signal.aborted
+    ) {
       throw error
     }
     throw new ProtocolError(EventErrorCode.Forbidden, 'Forbidden')

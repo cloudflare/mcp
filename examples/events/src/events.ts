@@ -1,4 +1,4 @@
-import { createContextKey } from '@cloudflare/mcp'
+import { createContextKey, principalOf } from '@cloudflare/mcp'
 import type { HandleContext } from '@cloudflare/mcp'
 import { defineEvent } from '@cloudflare/mcp/beta/events'
 import type {
@@ -33,10 +33,6 @@ const SCOPE_TOKEN_PATTERN = /^[\x21\x23-\x5B\x5D-\x7E]+$/
 
 export function sanitizeScopeTokens(scopes: ReadonlyArray<string>): ReadonlyArray<string> {
   return scopes.filter((scope) => SCOPE_TOKEN_PATTERN.test(scope))
-}
-
-export function resolveCallerPrincipal(context: HandleContext): string | undefined {
-  return context.get(kCaller)?.principal ?? authOf(context)?.userId ?? authOf(context)?.clientId
 }
 
 export interface UpstreamActivityItem {
@@ -249,7 +245,7 @@ function authorizeOrderAccess(
   ctx: HandleContext,
   requireOrdersRead: boolean
 ): EventAuthorizeResult {
-  if (!resolveCallerPrincipal(ctx)) {
+  if (!principalOf(ctx)) {
     return { allow: false, reason: 'Authentication required' }
   }
   if (requireOrdersRead) {
@@ -259,7 +255,7 @@ function authorizeOrderAccess(
 }
 
 function authorizeActivityPoll(ctx: HandleContext): EventAuthorizeResult {
-  if (!resolveCallerPrincipal(ctx)) {
+  if (!principalOf(ctx)) {
     return { allow: false, reason: 'Authentication required' }
   }
   requireScope(ctx, 'activity.read', 'Polling upstream activity requires activity.read')
@@ -273,7 +269,7 @@ function authorizeAlertAccess(
   requiredScope: string,
   ctx: HandleContext
 ): EventAuthorizeResult {
-  if (!resolveCallerPrincipal(ctx)) {
+  if (!principalOf(ctx)) {
     return { allow: false, reason: 'Authentication required' }
   }
   requireScope(ctx, requiredScope, `Event alert.issue requires ${requiredScope}`)
@@ -408,7 +404,7 @@ export function createEvents(options: CreateEventsOptions = {}): ExampleEvents {
         authorize: ({ args, action }, ctx) => {
           if (action === 'unsubscribe') {
             // Allow authenticated callers to unsubscribe even without alerts.write scope.
-            if (!resolveCallerPrincipal(ctx)) {
+            if (!principalOf(ctx)) {
               return { allow: false, reason: 'Authentication required' }
             }
             return true

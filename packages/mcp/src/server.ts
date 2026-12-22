@@ -29,15 +29,13 @@ import type {
   EventCallObserver,
   EventRuntime,
   EventSpec,
-  PrincipalResolver,
   ServerEvents
 } from './beta/events/index.js'
 import { memoryEventRuntime } from './beta/events/memory/index.js'
 import {
   bindRuntimeEvents,
   buildEventRegistry,
-  createServerEvents,
-  defaultResolvePrincipal
+  createServerEvents
 } from './beta/events/registry.js'
 import { ensureSseFlushHeader } from './beta/events/stream.js'
 import { handleContext, createContext } from './context.js'
@@ -80,13 +78,6 @@ export interface ServerOptions extends Source {
    * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
    */
   readonly eventRuntime?: EventRuntime
-  /**
-   * Resolves the canonical principal identifier for an MCP request (used for event identity and revocation).
-   * Defaults to `authOf(ctx)?.userId ?? authOf(ctx)?.clientId`.
-   *
-   * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
-   */
-  readonly resolvePrincipal?: PrincipalResolver
   /**
    * Optional observer invoked after every `events/*` RPC call with safe telemetry metadata.
    *
@@ -443,7 +434,6 @@ export function createServer(options: ServerOptions): EventServer {
       typeof eventRuntime.subscribe === 'function' && typeof eventRuntime.unsubscribe === 'function'
   })
   bindRuntimeEvents(eventRuntime, eventRegistry, options.name)
-  const resolvePrincipal = options.resolvePrincipal ?? defaultResolvePrincipal
   const serverEvents = createServerEvents(eventRegistry, eventRuntime)
   const capabilities: ServerCapabilities = {}
   if (tools.size > 0) {
@@ -587,14 +577,7 @@ export function createServer(options: ServerOptions): EventServer {
     }
     if (era === 'modern' && eventRegistry.entries.size > 0) {
       mcpServerOptions.extensions = [
-        buildEventsExtension(
-          eventRegistry,
-          eventRuntime,
-          resolvePrincipal,
-          run,
-          options.name,
-          options.onEventCall
-        )
+        buildEventsExtension(eventRegistry, eventRuntime, run, options.name, options.onEventCall)
       ]
     }
     const server = new McpServer(identity, mcpServerOptions)

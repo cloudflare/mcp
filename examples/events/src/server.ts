@@ -1,9 +1,9 @@
-import { createContext, createServer, tool } from '@cloudflare/mcp'
+import { createContext, createServer, tool, withPrincipal } from '@cloudflare/mcp'
 import type { EventServer } from '@cloudflare/mcp'
 import { eventsOf } from '@cloudflare/mcp/beta/events'
 import type { EventRuntime } from '@cloudflare/mcp/beta/events'
 import { z } from 'zod'
-import { createEvents, kCaller, resolveCallerPrincipal, sanitizeScopeTokens } from './events.ts'
+import { createEvents, kCaller, sanitizeScopeTokens } from './events.ts'
 import type { CallerIdentity, CreateEventsOptions, ExampleEvents } from './events.ts'
 
 export const SERVER_NAME = 'mcp-events-example'
@@ -130,10 +130,7 @@ export function createEventsServer(options: CreateEventsServerOptions = {}) {
     version: '1.0.0',
     tools: [getOrderTool, updateOrderTool],
     events: [events.orderUpdated, events.upstreamActivity, events.alertIssue],
-    ...(options.eventRuntime !== undefined && { eventRuntime: options.eventRuntime }),
-    // Supplying `resolvePrincipal` gives stable cross-login subscription identity
-    // (or use `createOAuth({ resolveGrant })` to return a stable `userId`).
-    resolvePrincipal: resolveCallerPrincipal
+    ...(options.eventRuntime !== undefined && { eventRuntime: options.eventRuntime })
   })
 
   return { server, events }
@@ -228,7 +225,7 @@ export function createWorkerApp(options: CreateWorkerAppOptions): {
 
       if (url.pathname === '/mcp') {
         const caller = parseDemoCaller(request, now)
-        const context = createContext().set(kCaller, caller)
+        const context = caller ? withPrincipal(caller.principal).set(kCaller, caller) : createContext()
         return server.fetch(request, { context })
       }
 
