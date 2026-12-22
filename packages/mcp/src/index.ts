@@ -16,4 +16,5 @@ export {
   type ContextKey,
   type Context
 } from './context.js'
+export { principalOf, withPrincipal } from './principal.js'
 export type { Infer, JsonSchema, Schema } from './schema.js'

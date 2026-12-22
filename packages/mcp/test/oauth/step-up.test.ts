@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createContext } from '../../src/index.js'
-import {
-  WWW_AUTHENTICATE_META_KEY,
-  oauthContext,
-  stepUpChallenge,
-  withAuth
-} from '../../src/oauth/index.js'
+import { WWW_AUTHENTICATE_META_KEY, stepUpChallenge, withAuth } from '../../src/oauth/index.js'
+import { oauthContext } from '../../src/oauth/workers.js'
 import { connect } from '../helpers.js'
 import {
   ERAS,
@@ -122,7 +118,7 @@ describe('stepping up', () => {
       content: [
         {
           type: 'text',
-          text: 'This call has no upstream access token: authenticate the request with createOAuth or createResourceAuth'
+          text: 'This call has no upstream access token: attach one with withAuth or OAuth middleware'
         }
       ],
       isError: true

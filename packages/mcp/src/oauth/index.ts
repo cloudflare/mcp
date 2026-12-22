@@ -1,4 +1,6 @@
-export { OAuth2Error, oauth2 } from './client.js'
+export { authOf, type AuthContext } from './auth.js'
+
+export { OAuth2Error, oauth2, pkce } from './client.js'
 export type {
   AuthStyle,
   AuthorizeUrlInput,
@@ -14,9 +16,7 @@ export type {
 export {
   WWW_AUTHENTICATE_META_KEY,
   accessToken,
-  authOf,
   authorizedFetch,
-  oauthContext,
   stepUp,
   stepUpChallenge,
   tokenOf,
@@ -24,26 +24,9 @@ export {
   withAuth
 } from './context.js'
 export type {
-  AuthContext,
   AuthInit,
   AuthorizedFetchOptions,
-  ProviderResourceContext,
   StepUpChallenge,
   StepUpChallengeResult,
   TokenProps
 } from './context.js'
-
-export { handleUpstream, redirectToUpstream, refreshUpstream } from './upstream-flow.js'
-export type {
-  ConsentOptions,
-  ConsentRenderer,
-  GrantResolution,
-  RefreshUpstreamOptions,
-  UpstreamFlowOptions
-} from './upstream-flow.js'
-
-export { createResourceAuth } from './resource.js'
-export type { AuthResult, ResourceAuth, ResourceAuthOptions, TokenValidator } from './resource.js'
-
-export { createOAuth } from './oauth.js'
-export type { OAuth, OAuthEndpoints, OAuthOptions, WorkerContext } from './oauth.js'

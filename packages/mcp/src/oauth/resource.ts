@@ -6,8 +6,8 @@ import type {
 import type { Context } from '../index.js'
 import { unionScopes } from './client.js'
 import type { OAuth2Token } from './client.js'
-import { oauthContext, unpackGrantProps } from './context.js'
-import type { AuthContext } from './context.js'
+import type { AuthContext } from './auth.js'
+import { createProviderContext } from './provider-context.js'
 
 const PROTECTED_RESOURCE_PREFIX = '/.well-known/oauth-protected-resource'
 const NO_CACHE_HEADERS = {
@@ -306,7 +306,7 @@ export function createResourceAuth<Env = unknown, Props = unknown>(
           response: insufficientScope(verified, unionScopes(held, baselineScopes))
         }
       }
-      const context = oauthContext<Props>(
+      const result = createProviderContext<Props>(
         { auth: verified, props: validation.props },
         {
           ...(options.scopes !== undefined && { scopes: options.scopes }),
@@ -317,20 +317,7 @@ export function createResourceAuth<Env = unknown, Props = unknown>(
           })
         }
       )
-      const { token, props } = unpackGrantProps<Props>(validation.props)
-      const auth: AuthContext<Props> = {
-        scopes: verified.scope,
-        ...(verified.clientId !== undefined && { clientId: verified.clientId }),
-        ...(verified.userId !== undefined && { userId: verified.userId }),
-        ...(verified.expiresAt !== undefined && { expiresAt: verified.expiresAt }),
-        ...(props !== undefined && { props })
-      }
-      return {
-        ok: true,
-        context,
-        auth,
-        ...(token !== undefined && { token })
-      }
+      return { ok: true, ...result }
     }
   }
 }
