@@ -161,8 +161,10 @@ export function withAuth<Props = unknown>(value: AuthInit<Props>): Context
 /**
  * Attaches OAuth state (`auth`, upstream `token`, `onStepUp`, and/or `principal`)
  * to an existing {@link Context} and returns it.
- * An app-supplied principal survives the first authentication unless overridden.
- * Replacing an existing OAuth grant or token also replaces its principal.
+ * Clears any prior OAuth keys on the context (`auth`, upstream `token`, `onStepUp`,
+ * the step-up challenge builder, and the tool-challenge flag) before writing the new values.
+ * An app-supplied principal survives the first authentication unless overridden;
+ * replacing an existing OAuth grant or token also clears its prior principal.
  */
 export function withAuth<Props = unknown>(context: Context, value: AuthInit<Props>): Context
 export function withAuth<Props = unknown>(
