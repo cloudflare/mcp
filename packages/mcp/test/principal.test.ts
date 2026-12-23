@@ -204,6 +204,39 @@ describe('OAuth withAuth and oauthContext principal handling', () => {
     expect(principalOf(result.context)).toBe(' acct:42 ')
   })
 
+  it('accepts principal directly and optional props from createResourceAuth validateToken, and allows stepUp without clientId', async () => {
+    const resource = createResourceAuth({
+      resource: direct.audience,
+      authorizationServers: ['https://idp.example.com'],
+      scopes: ['read', 'write'],
+      requiredScopes: ['read'],
+      validateToken: () => () =>
+        Promise.resolve({
+          token: 'jwt-without-azp',
+          audience: direct.audience,
+          scope: ['read'],
+          userId: 'auth0|alice',
+          principal: 'idp:https://idp.example.com:auth0|alice'
+        })
+    })
+    const result = await resource.authenticate(
+      new Request(direct.audience, { headers: { authorization: 'Bearer jwt-without-azp' } }),
+      {}
+    )
+    if (!result.ok) {
+      throw new Error('expected authentication to succeed')
+    }
+    expect(principalOf(result.context)).toBe('idp:https://idp.example.com:auth0|alice')
+    expect(authOf(result.context)?.clientId).toBeUndefined()
+    const challenge = stepUpChallenge(result.context, ['write'], 'Need write')
+    expect(challenge?.response.status).toBe(403)
+    expect(challenge?.header).toContain('error="insufficient_scope"')
+    expect(challenge?.header).toContain('write')
+    expect(challenge?.header).toContain(
+      'resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"'
+    )
+  })
+
   it.each(['', '   '])('rejects a blank upstream token %j', (value) => {
     const context = withAuth({ token: { ...token, accessToken: value } })
     expect(() => accessToken(context)).toThrow('no upstream access token')
