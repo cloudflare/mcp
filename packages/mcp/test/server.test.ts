@@ -378,7 +378,7 @@ describe('over Streamable HTTP', () => {
       handle: (_args, context) => text(context.get(kToken) ?? 'anonymous')
     })
     const inner = createServer({ name: 't', version: '1', tools: [whoami] })
-    const served: Server = {
+    const served: Pick<Server, 'fetch'> = {
       fetch(request) {
         const token = request.headers.get('x-api-token')
         return inner.fetch(request, {

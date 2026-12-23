@@ -67,10 +67,23 @@ then those of each source. It throws when two of them share a name or URI.
 The server declares only the capabilities it has: a server without prompts
 doesn't advertise `prompts`.
 
-`server.fetch(request)` answers each request with one JSON response, never a
-stream, once the request's calls are over, so a call can still answer the
-HTTP request itself by throwing a `Response`; see
-[HTTP responses](#http-responses).
+`server.fetch(request)` normally returns JSON. A handler can answer the HTTP
+request by throwing a `Response` before streaming begins; see [HTTP responses](#http-responses).
+
+## Events (Beta)
+
+Register event definitions in `createServer({ name, version, events })` and publish
+occurrences with `server.events.publish`. Modern clients can poll, open an SSE
+stream, or subscribe to signed webhooks. Legacy requests still return JSON and
+do not advertise Events. The extension and API may change.
+
+The default in-memory runtime disables webhook delivery unless you pass an
+explicit `fetch` handler. For webhook tests, keep an explicit
+`memoryEventRuntime({ fetch: mockReceiver })` and call `flush()` for due
+deliveries and retries. Use the Workers runtime for durable delivery.
+
+See the [Events guide](docs/events.md) for authorization, delivery modes, and
+runtime configuration.
 
 ## Sources
 
