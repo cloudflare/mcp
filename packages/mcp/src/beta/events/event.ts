@@ -420,13 +420,15 @@ export interface DirectPushResult<Data = object> {
 
 /**
  * Request-scoped direct push stream handler for `events/stream`.
- * Runs before SSE upgrade (auth via `principalOf` / `authOf` / `stepUp` / `EventError`).
- * Prefer returning a `ReadableStream` when wrapping upstream `fetch().body` or WebSockets:
- * `ReadableStream.cancel()` is awaited (bounded 5s) on client disconnect, expiry, or error so
- * handlers can `await` upstream teardown (e.g. `ws.close()` + `DELETE /tails/:id`) directly in
- * `cancel()` without relying on `waitUntil()` on a peer close event.
+ * Runs before the SSE upgrade so you can enforce authorization with `principalOf`, `authOf`,
+ * `stepUp`, or `EventError`.
+ * Return a `ReadableStream` when wrapping an upstream `fetch().body` or WebSocket. The runtime
+ * awaits `ReadableStream.cancel()` (for up to 5 seconds) on client disconnect, expiration, or
+ * stream error so you can await upstream cleanup (for example, `ws.close()` and
+ * `DELETE /tails/:id`) directly in `cancel()` without relying on `waitUntil()` on a peer close
+ * event.
  *
- * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
+ * @beta Both the MCP Events wire specification and this API are Beta and may change with breaking updates.
  */
 export type DirectPushHandler<Args = EventFields, Data = object> = (
   request: DirectPushRequest<Args>,
