@@ -1147,8 +1147,16 @@ export class McpEventHub<Env = unknown> {
 
       for (const row of rows) {
         const record = parseOccurrence(event, row)
-        if (matcher && canonicalArgs !== undefined && !matcher(canonicalArgs, record.occurrence)) {
-          continue
+        if (matcher && canonicalArgs !== undefined) {
+          let matched: boolean
+          try {
+            matched = matcher(canonicalArgs, record.occurrence)
+          } catch {
+            matched = false
+          }
+          if (!matched) {
+            continue
+          }
         }
         if (isExpiredByMaxAge(record, floorMs)) {
           truncated = true

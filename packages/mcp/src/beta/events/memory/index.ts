@@ -698,15 +698,11 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
       }
       if (entry.subscriptionId === undefined && matches) {
         let matched: boolean
-        if (onMatchError) {
-          try {
-            matched = matches(entry.occurrence)
-          } catch (error) {
-            onMatchError(error)
-            continue
-          }
-        } else {
+        try {
           matched = matches(entry.occurrence)
+        } catch (error) {
+          onMatchError?.(error)
+          continue
         }
         if (!matched) {
           continue
@@ -1506,8 +1502,9 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
       if (prevRevokedAt === undefined || currentMs > prevRevokedAt) {
         revokedPrincipals.set(revokeKey, currentMs)
       }
-      await expireSubscriptions(currentMs, input.event)
-
+      // Clear matching pending reservations and detach live streams synchronously
+      // BEFORE awaiting expireSubscriptions so concurrent publishes cannot deliver
+      // to revoked streams while slow onUnsubscribe hooks run.
       for (const [id, reservation] of pending) {
         if (
           reservation.principal === input.principal &&
@@ -1529,6 +1526,11 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
           }
         }
       }
+      for (const stream of streamTargets) {
+        stream.cleanup()
+      }
+
+      await expireSubscriptions(currentMs, input.event)
 
       const webhookTargets: Array<ActiveWebhookSubscription> = []
       const webhookCandidates: Iterable<ActiveWebhookSubscription> =
@@ -1546,12 +1548,6 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
       const revokedCount = streamTargets.length + webhookTargets.length
       if (revokedCount === 0) {
         return { revokedCount: 0 }
-      }
-
-      // Detach all streams and webhook subscriptions before emitting termination
-      // so concurrent publishes cannot deliver after revocation.
-      for (const stream of streamTargets) {
-        stream.cleanup()
       }
 
       const termination: RuntimeStreamTermination = {

@@ -77,6 +77,9 @@ describe('Combined Events API (E1 Option A + E2)', () => {
       sources: [ordersSource]
     })
 
+    const toolsList = await rpc(server, 'tools/list', {}, 'user:a')
+    expect(toolsList.result?.tools.map((t: { name: string }) => t.name)).toEqual(['update_order'])
+
     const list = await rpc(server, 'events/list', {}, 'user:a')
     expect(list.result?.events.map((e: { name: string }) => e.name)).toEqual([
       'feed.items',
@@ -174,20 +177,21 @@ describe('Combined Events API (E1 Option A + E2)', () => {
 
     for (const srv of [memServer, fixture.server]) {
       await subscribeWebhook(srv, 'order.updated', 'https://hooks.example.com/cb', SECRET_A, {
-        user: 'org/acme_1/u1',
+        user: 'org/acme_1',
         arguments: { orderId: 'o1' }
       })
       await subscribeWebhook(srv, 'order.updated', 'https://hooks.example.com/cb', SECRET_A, {
-        user: 'org/acme_1/u2',
+        user: 'org/acme_10',
         arguments: { orderId: 'o1' }
       })
 
+      // Exact principal match: revoking org/acme_1 must not revoke prefix-matching org/acme_10
       const revoked = await srv.events.revoke({
-        principal: 'org/acme_1/u1',
+        principal: 'org/acme_1',
         reason: 'access_removed'
       })
       expect(revoked.revokedCount).toBe(1)
-      const remaining = await srv.events.revoke({ principal: 'org/acme_1/u2' })
+      const remaining = await srv.events.revoke({ principal: 'org/acme_10' })
       expect(remaining.revokedCount).toBe(1)
     }
   })

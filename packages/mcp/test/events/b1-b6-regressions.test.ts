@@ -782,4 +782,48 @@ describe('B1-B6 & Reconciliation Regression Tests', () => {
       }
     }
   )
+
+  it.each(['memory', 'workers'] as const)(
+    'skips occurrences whose matches predicate throws during filtered events/poll without stalling or leaking (%s)',
+    async (kind) => {
+      const flakyPoll = event({
+        name: 'poll.flaky_match',
+        inputSchema: z.object({ tenant: z.string() }),
+        payloadSchema: z.object({ tenant: z.string(), poison: z.boolean().default(false) }),
+        matches: ({ args, occurrence }) => {
+          if (occurrence.data.poison) {
+            throw new Error('secret poll matcher failure')
+          }
+          return occurrence.data.tenant === args.tenant
+        },
+        delivery: { poll: true }
+      })
+      const server =
+        kind === 'workers'
+          ? createWorkersFixture({ name: 'flaky-poll-do', events: [flakyPoll] }).server
+          : createServer({ name: 'flaky-poll-mem', version: '1', events: [flakyPoll] })
+
+      const init = await rpc(server, 'events/poll', {
+        name: 'poll.flaky_match',
+        arguments: { tenant: 't1' }
+      })
+      await server.events.publish(flakyPoll, {
+        eventId: 'poison_1',
+        data: { tenant: 't1', poison: true }
+      })
+      await server.events.publish(flakyPoll, {
+        eventId: 'good_2',
+        data: { tenant: 't1', poison: false }
+      })
+
+      const next = await rpc(server, 'events/poll', {
+        name: 'poll.flaky_match',
+        arguments: { tenant: 't1' },
+        cursor: init.result.cursor
+      })
+      expect(next.error).toBeUndefined()
+      expect(next.result.events.map((e: { eventId: string }) => e.eventId)).toEqual(['good_2'])
+      expect(next.result.cursor).not.toBe(init.result.cursor)
+    }
+  )
 })

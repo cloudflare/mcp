@@ -551,6 +551,20 @@ export function workersEventRuntime(
     }
   }
 
+  async function sendGapJobsBestEffort(
+    cfg: ResolvedWorkersRuntimeConfig,
+    jobs: ReadonlyArray<WorkersQueueMessage> | undefined
+  ): Promise<void> {
+    if (!jobs || jobs.length === 0) {
+      return
+    }
+    try {
+      await sendToQueue(cfg, jobs)
+    } catch {
+      // Best-effort: unrelated gap-notice queue errors must not fail another caller's poll/stream.
+    }
+  }
+
   async function sendToQueue(
     cfg: ResolvedWorkersRuntimeConfig,
     messages: ReadonlyArray<WorkersQueueMessage>
@@ -646,7 +660,7 @@ export function workersEventRuntime(
         currentMs,
         config: cfg.policyConfig
       })
-      await sendToQueue(cfg, response.gapJobs)
+      await sendGapJobsBestEffort(cfg, response.gapJobs)
       return {
         events: response.events,
         cursor: response.cursor,
@@ -667,7 +681,7 @@ export function workersEventRuntime(
         currentMs,
         config: cfg.policyConfig
       })
-      await sendToQueue(cfg, response.gapJobs)
+      await sendGapJobsBestEffort(cfg, response.gapJobs)
       if (response.filteredInHub) {
         return {
           events: response.events,
@@ -701,7 +715,7 @@ export function workersEventRuntime(
         currentMs,
         config: cfg.policyConfig
       })
-      await sendToQueue(cfg, response.gapJobs)
+      await sendGapJobsBestEffort(cfg, response.gapJobs)
 
       epoch = response.epoch
       headSeq = response.headSeq
@@ -711,7 +725,13 @@ export function workersEventRuntime(
       const records: ReadonlyArray<HubJournalRecord> = response.rawEntries ?? []
       let foundOverflow = false
       for (const record of records) {
-        if (!matches(record.occurrence)) {
+        let matched: boolean
+        try {
+          matched = matches(record.occurrence)
+        } catch {
+          matched = false
+        }
+        if (!matched) {
           continue
         }
         if (isExpiredByMaxAge(record, floorMs)) {
@@ -791,7 +811,7 @@ export function workersEventRuntime(
     }
 
     if (firstFrame.gapJobs && firstFrame.gapJobs.length > 0) {
-      await sendToQueue(cfg, firstFrame.gapJobs)
+      await sendGapJobsBestEffort(cfg, firstFrame.gapJobs)
     }
 
     const { epoch } = firstFrame

@@ -70,8 +70,9 @@ export interface PollAuthorizeInput<Args = object> {
  * on live `events/poll` requests after argument validation.
  * Throwing a `Response` (such as via `stepUp(ctx, ...)`) answers the HTTP
  * request with that response; throwing an explicit `ProtocolError` propagates
- * as-is; returning `false` or `{ allow: false, reason? }` denies with
- * `-32024 Forbidden`; any other thrown error fails closed as `-32024 Forbidden`.
+ * as-is; a non-challenge `ToolError` becomes `-32603 Internal error`; returning
+ * `false` or `{ allow: false, reason? }` denies with `-32024 Forbidden`; any other
+ * thrown error fails closed as `-32024 Forbidden`.
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */
@@ -121,9 +122,9 @@ export type PushAuthorizeResult =
  * on live `events/stream` requests after argument validation and before SSE
  * upgrade. Throwing a `Response` (such as via `stepUp(ctx, ...)`) answers the
  * HTTP request with that response; throwing an explicit `ProtocolError`
- * propagates as-is; returning `false` or `{ allow: false, reason? }` denies
- * with `-32024 Forbidden`; any other thrown error fails closed as
- * `-32024 Forbidden`.
+ * propagates as-is; a non-challenge `ToolError` becomes `-32603 Internal error`;
+ * returning `false` or `{ allow: false, reason? }` denies with `-32024 Forbidden`;
+ * any other thrown error fails closed as `-32024 Forbidden`.
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */
@@ -371,7 +372,7 @@ export type WebhookUnsubscribeReason = 'unsubscribe' | 'expired' | 'revoked'
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */
 export interface WebhookDeliveryOptions<Args = EventFields> {
-  /** Optional authorization hook evaluated on live `events/subscribe` and `events/unsubscribe` requests after validation. */
+  /** Optional authorization hook evaluated on live `events/subscribe` requests after validation. */
   readonly authorize?: WebhookAuthorizer<Args>
   /**
    * Authoritative cap on granted subscription TTL in milliseconds.
