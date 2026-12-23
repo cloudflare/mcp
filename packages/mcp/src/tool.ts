@@ -1,5 +1,7 @@
 import type { CallToolResult, Tool as SdkTool } from '@modelcontextprotocol/server'
+import type { AppToolMeta } from './app.js'
 import type { HandleContext } from './context.js'
+import type { Resource } from './resource.js'
 import type { Infer, JsonSchema, Schema } from './schema.js'
 
 /**
@@ -13,9 +15,7 @@ import type { Infer, JsonSchema, Schema } from './schema.js'
 export interface Tool<
   Input extends Schema = Schema,
   Output extends Schema = Schema
-> extends Readonly<
-  Pick<SdkTool, 'name' | 'title' | 'description' | 'annotations' | 'icons' | '_meta'>
-> {
+> extends Readonly<Pick<SdkTool, 'name' | 'title' | 'description' | 'annotations' | 'icons'>> {
   /**
    * The arguments the tool takes, as an object schema. The server checks
    * arguments against it before `handle` runs, and sends invalid ones back to
@@ -28,6 +28,15 @@ export interface Tool<
    * model gets an error result with the tool's `content` and the reason.
    */
   readonly outputSchema?: Output
+  /**
+   * An MCP App UI resource to display for this tool. When set, {@link createServer}
+   * automatically registers the resource (deduplicating shared object references)
+   * and sets `_meta.ui.resourceUri` to `ui.uri`.
+   */
+  readonly ui?: Resource
+  /** Tool metadata sent to clients, including optional MCP Apps `ui` metadata. */
+  // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- MCP's _meta is an open object whose keys and values the protocol leaves to each extension.
+  readonly _meta?: { readonly [key: string]: unknown; readonly ui?: AppToolMeta }
   /**
    * Runs the tool with validated arguments. If it throws an error, the model
    * gets an error result with the error's message. Throw a {@link ToolError}
