@@ -179,10 +179,13 @@ Node types into the Worker project.
 ## MCP Apps
 
 An MCP App pairs a tool with an HTML UI resource (`text/html;profile=mcp-app`).
-Pass any `Resource` (or `AppResource`) to `tool({ ui })` and `createServer`
-registers the resource automatically, advertises the `resources` capability,
-and sets `_meta.ui.resourceUri` on the tool while preserving any other tool
-metadata (such as `_meta.ui.visibility`).
+Pass an `AppResource` (or any plain `Resource`) to `tool({ ui })` and
+`createServer` registers the resource automatically, advertises the
+`resources` capability, and sets `_meta.ui.resourceUri` on the tool while
+preserving any other tool metadata (such as `_meta.ui.visibility`). When
+passing a plain `resource()`, give it a `ui://` URI and `MCP_APP_MIME_TYPE`
+(`text/html;profile=mcp-app`) on both the resource and each content item its
+`handle` returns so MCP Apps hosts render it.
 
 ### Static or pre-built HTML (`appResource`)
 

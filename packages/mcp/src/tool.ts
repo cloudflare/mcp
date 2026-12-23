@@ -32,6 +32,11 @@ export interface Tool<
    * An MCP App UI resource to display for this tool. When set, {@link createServer}
    * automatically registers the resource (deduplicating shared object references)
    * and sets `_meta.ui.resourceUri` to `ui.uri`.
+   *
+   * MCP Apps hosts only render `ui://` resources served as
+   * `text/html;profile=mcp-app` ({@link MCP_APP_MIME_TYPE}) on both the resource
+   * and each content item its `handle` returns; {@link appResource} sets this
+   * automatically.
    */
   readonly ui?: Resource
   /** Tool metadata sent to clients, including optional MCP Apps `ui` metadata. */

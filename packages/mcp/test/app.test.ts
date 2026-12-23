@@ -78,7 +78,8 @@ describe('MCP Apps (appResource & tool.ui)', () => {
     const method = appResource({
       name: 'Method',
       uri: 'ui://coffee/method.html',
-      html: (context) => {
+      html: async (context) => {
+        await Promise.resolve()
         const html = context.get(kAssets)['/method.html']
         if (!html) {
           throw new Error('Asset not found')
@@ -293,7 +294,7 @@ describe('MCP Apps (appResource & tool.ui)', () => {
     })
   })
 
-  it('preserves default _meta when appResource().handle is called detached and respects explicit _meta: undefined override', async () => {
+  it('preserves default _meta when appResource().handle is called detached and respects omitting _meta on spread', async () => {
     const withMeta = appResource({
       name: 'bordered',
       uri: 'ui://coffee/bordered.html',
@@ -325,12 +326,30 @@ describe('MCP Apps (appResource & tool.ui)', () => {
     })
   })
 
-  it('throws when tool({ ui }) conflicts with an explicit _meta.ui.resourceUri', () => {
+  it('allows matching _meta.ui.resourceUri and throws when it conflicts with tool({ ui })', async () => {
     const ratio = appResource({
       name: 'Ratio',
       uri: 'ui://coffee/ratio.html',
       html: ratioHtml
     })
+    const matchingClient = await connect(
+      createServer({
+        name: 'matching-uri',
+        version: '1.0.0',
+        tools: [
+          tool({
+            name: 'coffee_ratio',
+            ui: ratio,
+            _meta: { ui: { resourceUri: 'ui://coffee/ratio.html', visibility: ['model'] } },
+            handle: () => ({ content: [] })
+          })
+        ]
+      })
+    )
+    expect((await matchingClient.listTools()).tools[0]?._meta).toEqual({
+      ui: { resourceUri: 'ui://coffee/ratio.html', visibility: ['model'] }
+    })
+
     expect(() =>
       createServer({
         name: 'conflict-uri',
