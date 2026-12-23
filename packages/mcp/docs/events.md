@@ -169,7 +169,7 @@ function authorizeAlertWebhook(
 
 Set an explicit, stable owner with `withPrincipal` from `@cloudflare/mcp` after verifying the caller. Events uses `principalOf(ctx)` for ownership and revocation. Missing or blank principals fail webhook requests with `-32024 Forbidden`; OAuth user IDs, client IDs, and SDK claims never become principals automatically. SDK `authInfo.expiresAt` still limits the lifetime independently.
 
-On Workers, return `principal` alongside `userId` in `createOAuth({ resolveGrant })` from `@cloudflare/mcp/oauth/workers` and pass `{ context: auth.context }` to `server.fetch`.
+On Workers, return `principal` from `createOAuth({ resolveGrant })` or `createResourceAuth({ validateToken })` (`@cloudflare/mcp/oauth/workers`) and pass `{ context: auth.context }` to `server.fetch`. For non-OAuth auth (Cloudflare Access, Better Auth, custom sessions), `withPrincipal` intentionally stays a plain string so core stays auth-agnostic: attach your verified session via `createContextKey` and return `{ allow: true, expiresAtMs }` from `delivery.push.authorize` / `delivery.webhook.authorize` to bound stream and webhook lifetimes to that credential.
 
 Revoke active streams and webhooks for a user at any time:
 
