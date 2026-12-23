@@ -246,8 +246,10 @@ export default createServer({
 caches them in a bounded LRU up to `maxMemoryBytes` (set `maxMemoryBytes: 0` to
 read directly from R2 on every request). `syncSkillsToR2` writes blobs before
 the manifest and retains the previous manifest's blobs by default so warm
-isolates never hit digest drift or torn reads. Pass `ttlMs: Infinity` if you
-point `manifestKey` at an immutable deploy-pinned generation.
+isolates avoid digest drift or torn reads, provided syncs are serialized and
+spaced further apart than `r2Skills`'s `ttlMs`. Pass `ttlMs: Infinity` if you
+point `manifestKey` at an immutable deploy-pinned generation (and pass
+`prune: false` to `syncSkillsToR2` when multiple manifests share `blobsPrefix`).
 
 Keep custom resource and template URIs disjoint from the skills namespace. Static adapters reserve `skill://` (or the configured prefix); factories and preloaded extensions must keep their own base URI disjoint. Concurrent cold requests can load independently. A catalog outage omits skills from discovery and listings, while direct skills calls return a JSON-RPC internal error. If you pass a per-request factory `skills: (context) => ...`, returning a raw `SkillFiles` adapter reloads and hashes its files on every request; return a cached `SkillCatalog` when the catalog is static.
 

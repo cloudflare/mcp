@@ -362,17 +362,78 @@ describe('syncSkillsToR2', () => {
       )
     ).rejects.toThrow(/transient R2 read failure/)
 
-    // Corrupt previous manifest JSON recovers cleanly.
+    // Corrupt previous manifest JSON emits a warning and recovers cleanly.
+    const warnings: Array<{ readonly path: string; readonly message: string }> = []
     await bucket.put(opts.manifestKey, '{not-json')
     const recovered = await syncSkillsToR2(
       bucket,
       memorySkillFiles({
         'triage/SKILL.md': '---\nname: triage\ndescription: Recovered\n---\n# Recovered\n'
       }),
-      opts
+      { ...opts, onWarning: (warning) => warnings.push(warning) }
     )
     expect(recovered.changed).toBe(true)
     expect(recovered.manifest.skills).toHaveLength(1)
+    expect(
+      warnings.some((w) => w.path === opts.manifestKey && /unreadable previous/.test(w.message))
+    ).toBe(true)
+  })
+
+  it('repairs missing blobs even when skill content has not changed', async () => {
+    const bucket = createFakeR2Bucket()
+    const opts = { manifestKey: 'skills/manifest.json', blobsPrefix: 'skills/files/' }
+    const initial = await syncSkillsToR2(bucket, sampleFiles(), opts)
+    const digest = initial.manifest.skills[0]?.files[0]?.digest
+    expect(digest).toBeDefined()
+    const missingKey = `skills/files/${(digest ?? '').slice('sha256:'.length)}`
+    bucket.store.delete(missingKey)
+
+    const repaired = await syncSkillsToR2(bucket, sampleFiles(), opts)
+    expect(repaired.changed).toBe(true)
+    expect(repaired.changedSkills).toEqual([])
+    expect(repaired.filesWritten).toBe(1)
+    expect(repaired.filesDeleted).toBe(0)
+    expect(bucket.store.has(missingKey)).toBe(true)
+  })
+
+  it('preserves blobs from other manifests sharing blobsPrefix on first sync and when prune is false', async () => {
+    const bucket = createFakeR2Bucket()
+    const gen1 = await syncSkillsToR2(
+      bucket,
+      memorySkillFiles({
+        'triage/SKILL.md': '---\nname: triage\ndescription: Gen 1\n---\n# Gen 1\n'
+      }),
+      { manifestKey: 'skills/manifests/gen1.json', blobsPrefix: 'skills/files/' }
+    )
+    const gen1Digest = gen1.manifest.skills[0]?.files[0]?.digest ?? ''
+    const gen1BlobKey = `skills/files/${gen1Digest.slice('sha256:'.length)}`
+
+    // First sync to a new manifestKey under the same blobsPrefix does not prune gen1's blobs.
+    const gen2 = await syncSkillsToR2(
+      bucket,
+      memorySkillFiles({
+        'triage/SKILL.md': '---\nname: triage\ndescription: Gen 2\n---\n# Gen 2\n'
+      }),
+      { manifestKey: 'skills/manifests/gen2.json', blobsPrefix: 'skills/files/' }
+    )
+    expect(gen2.filesDeleted).toBe(0)
+    expect(bucket.store.has(gen1BlobKey)).toBe(true)
+
+    // Updating gen2 with prune: false also keeps gen1's blobs intact.
+    const gen2Updated = await syncSkillsToR2(
+      bucket,
+      memorySkillFiles({
+        'triage/SKILL.md': '---\nname: triage\ndescription: Gen 2b\n---\n# Gen 2b\n'
+      }),
+      {
+        manifestKey: 'skills/manifests/gen2.json',
+        blobsPrefix: 'skills/files/',
+        retainPrevious: false,
+        prune: false
+      }
+    )
+    expect(gen2Updated.filesDeleted).toBe(0)
+    expect(bucket.store.has(gen1BlobKey)).toBe(true)
   })
 })
 
@@ -596,7 +657,7 @@ describe('r2Skills', () => {
     expect(tightBucket.getCalls.length).toBe(getsAfterBoth + 1)
   })
 
-  it('serves an empty catalog before first sync and supports immutable ttlMs: Infinity', async () => {
+  it('serves an empty catalog before first sync without caching not-found forever under ttlMs: Infinity', async () => {
     const bucket = createFakeR2Bucket()
     const server = createServer({
       name: 'r2-empty',
@@ -613,8 +674,46 @@ describe('r2Skills', () => {
     expect(asRecord(asRecord(res1.body).result).skills).toEqual([])
     expect(asRecord(asRecord(res1.body).result).ttlMs).toBe(60 * 60 * 1000)
 
+    // Once the manifest is uploaded, the next request sees it immediately and then caches it forever.
+    await syncSkillsToR2(bucket, sampleFiles(), {
+      manifestKey: 'skills/manifest.json',
+      blobsPrefix: 'skills/files/'
+    })
+    bucket.getCalls.length = 0
+
+    const res2 = await post2026(server, 'skills/list')
+    expect(asArray(asRecord(asRecord(res2.body).result).skills)).toHaveLength(2)
     await post2026(server, 'skills/list')
     expect(bucket.getCalls).toEqual(['skills/manifest.json'])
+  })
+
+  it('rejects unissued non-multiple cursor offsets with -32602', async () => {
+    const bucket = createFakeR2Bucket()
+    await syncSkillsToR2(
+      bucket,
+      memorySkillFiles({
+        'alpha/SKILL.md': '---\nname: alpha\ndescription: A\n---\n# A\n',
+        'beta/SKILL.md': '---\nname: beta\ndescription: B\n---\n# B\n',
+        'gamma/SKILL.md': '---\nname: gamma\ndescription: G\n---\n# G\n'
+      }),
+      { manifestKey: 'skills/manifest.json', blobsPrefix: 'skills/files/' }
+    )
+    const server = createServer({
+      name: 'r2-page',
+      version: '1.0.0',
+      skills: r2Skills({
+        bucket,
+        manifestKey: 'skills/manifest.json',
+        blobsPrefix: 'skills/files/',
+        pageSize: 2
+      })
+    })
+
+    const unissued = await post2026(server, 'skills/list', { cursor: '1' })
+    expect(asRecord(asRecord(unissued.body).error).code).toBe(-32_602)
+
+    const valid = await post2026(server, 'skills/list', { cursor: '2' })
+    expect(asArray(asRecord(asRecord(valid.body).result).skills)).toHaveLength(1)
   })
 
   it('sees live R2 updates when composed with a static skills source', async () => {

@@ -140,6 +140,14 @@ export interface SyncSkillsToR2Options extends BuildSkillsManifestOptions {
    * serving in-flight reads before their TTL expires. Defaults to `true`.
    */
   readonly retainPrevious?: boolean | undefined
+  /**
+   * Delete unreferenced `<blobsPrefix><sha256>` blobs after writing the manifest.
+   * Defaults to `true` when updating an existing manifest, and `false` on the
+   * first sync to a new `manifestKey` so deploy-pinned manifests sharing a
+   * `blobsPrefix` do not delete each other's blobs. Pass `false` whenever
+   * multiple manifests share `blobsPrefix`.
+   */
+  readonly prune?: boolean | undefined
   /** Refuse to write a manifest with zero skills. Defaults to `true`. */
   readonly rejectEmpty?: boolean | undefined
 }
@@ -468,7 +476,8 @@ function diffSkills(
 
 async function readStoredManifest(
   bucket: R2SkillsBucket,
-  manifestKey: string
+  manifestKey: string,
+  onWarning?: (warning: SkillWarning) => void
 ): Promise<R2SkillsManifest | undefined> {
   const object = await bucket.get(manifestKey)
   if (!object) {
@@ -479,7 +488,13 @@ async function readStoredManifest(
   const rawBytes = new Uint8Array(await object.arrayBuffer())
   try {
     return parseManifest(JSON.parse(utf8.decode(rawBytes)))
-  } catch {
+  } catch (error) {
+    const message = `Ignoring unreadable previous skills manifest: ${error instanceof Error ? error.message : String(error)}`
+    if (onWarning !== undefined) {
+      onWarning({ path: manifestKey, message })
+    } else {
+      console.warn(message)
+    }
     return undefined
   }
 }
@@ -541,6 +556,7 @@ export async function syncSkillsToR2(
     blobsPrefix,
     concurrency: rawConcurrency,
     retainPrevious = true,
+    prune,
     rejectEmpty = true,
     ...buildOptions
   } = options
@@ -554,9 +570,12 @@ export async function syncSkillsToR2(
     throw new Error('Refusing to sync an empty skills manifest (pass rejectEmpty: false to allow)')
   }
 
-  const previous = await readStoredManifest(bucket, manifestKey)
+  const previous = await readStoredManifest(bucket, manifestKey, buildOptions.onWarning)
   const changedSkills = diffSkills(previous?.skills ?? [], manifest.skills)
-  if (previous !== undefined && changedSkills.length === 0) {
+  const stored = await listStoredKeys(bucket, normalizedPrefix)
+  const missing = [...blobs].filter(([digest]) => !stored.has(blobKey(normalizedPrefix, digest)))
+
+  if (previous !== undefined && changedSkills.length === 0 && missing.length === 0) {
     return {
       changed: false,
       changedSkills: [],
@@ -566,9 +585,6 @@ export async function syncSkillsToR2(
     }
   }
 
-  const stored = await listStoredKeys(bucket, normalizedPrefix)
-  const missing = [...blobs].filter(([digest]) => !stored.has(blobKey(normalizedPrefix, digest)))
-
   for (let index = 0; index < missing.length; index += concurrency) {
     await Promise.all(
       missing
@@ -577,32 +593,48 @@ export async function syncSkillsToR2(
     )
   }
 
+  if (previous !== undefined && changedSkills.length === 0) {
+    return {
+      changed: true,
+      changedSkills: [],
+      filesWritten: missing.length,
+      filesDeleted: 0,
+      manifest: previous
+    }
+  }
+
   await bucket.put(manifestKey, JSON.stringify(manifest), {
     httpMetadata: { contentType: 'application/json' }
   })
 
-  const referenced = new Set<string>()
-  const retained = retainPrevious && previous !== undefined ? [manifest, previous] : [manifest]
-  for (const m of retained) {
-    for (const entry of m.skills) {
-      for (const file of entry.files) {
-        referenced.add(blobKey(normalizedPrefix, file.digest))
+  const shouldPrune = prune ?? previous !== undefined
+  let filesDeleted = 0
+  if (shouldPrune) {
+    const referenced = new Set<string>()
+    const retained = retainPrevious && previous !== undefined ? [manifest, previous] : [manifest]
+    for (const m of retained) {
+      for (const entry of m.skills) {
+        for (const file of entry.files) {
+          referenced.add(blobKey(normalizedPrefix, file.digest))
+        }
       }
     }
-  }
 
-  const unreferenced = [...stored].filter(
-    (key) => key !== manifestKey && isManagedBlobKey(normalizedPrefix, key) && !referenced.has(key)
-  )
-  for (let index = 0; index < unreferenced.length; index += MAX_DELETE_BATCH) {
-    await bucket.delete(unreferenced.slice(index, index + MAX_DELETE_BATCH))
+    const unreferenced = [...stored].filter(
+      (key) =>
+        key !== manifestKey && isManagedBlobKey(normalizedPrefix, key) && !referenced.has(key)
+    )
+    for (let index = 0; index < unreferenced.length; index += MAX_DELETE_BATCH) {
+      await bucket.delete(unreferenced.slice(index, index + MAX_DELETE_BATCH))
+    }
+    filesDeleted = unreferenced.length
   }
 
   return {
     changed: true,
     changedSkills,
     filesWritten: missing.length,
-    filesDeleted: unreferenced.length,
+    filesDeleted,
     manifest
   }
 }
@@ -708,7 +740,7 @@ export function r2Skills(options: R2SkillsOptions): SkillsExtension {
       }
     }
 
-    if (ttlMs > 0) {
+    if (ttlMs > 0 && (object !== null || Number.isFinite(ttlMs))) {
       const expiresAt = Number.isFinite(ttlMs) ? Date.now() + ttlMs : Number.POSITIVE_INFINITY
       cached = { index, expiresAt }
     } else {
@@ -733,7 +765,7 @@ export function r2Skills(options: R2SkillsOptions): SkillsExtension {
           throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown cursor')
         }
         offset = Number.parseInt(cursor, 10)
-        if (!Number.isSafeInteger(offset) || offset >= skills.length) {
+        if (!Number.isSafeInteger(offset) || offset >= skills.length || offset % pageSize !== 0) {
           throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown cursor')
         }
       }
