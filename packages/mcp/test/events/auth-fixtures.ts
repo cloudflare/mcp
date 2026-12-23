@@ -558,3 +558,95 @@ export function createLocalBetterAuth(baseURL = 'https://mcp.example.com') {
     }
   }
 }
+
+export interface SseFrameReader {
+  next(timeoutMs?: number): Promise<Record<string, unknown>>
+  nextOrEnd(timeoutMs?: number): Promise<Record<string, unknown> | undefined>
+  cancel(): Promise<void>
+}
+
+export function openSseFrameReader(response: Response): SseFrameReader {
+  if (!response.body) {
+    throw new Error('Expected SSE response with body')
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let ended = false
+  const queue: Array<Record<string, unknown>> = []
+
+  function parse(): void {
+    let idx = buffer.indexOf('\n\n')
+    while (idx !== -1) {
+      const block = buffer.slice(0, idx)
+      buffer = buffer.slice(idx + 2)
+      const dataLines: Array<string> = []
+      for (const line of block.split('\n')) {
+        if (line.startsWith('data:')) {
+          dataLines.push(line.slice(5).trimStart())
+        }
+      }
+      if (dataLines.length > 0) {
+        queue.push(JSON.parse(dataLines.join('\n')) as Record<string, unknown>)
+      }
+      idx = buffer.indexOf('\n\n')
+    }
+  }
+
+  async function readMore(timeoutMs: number): Promise<boolean> {
+    if (ended) {
+      return false
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error(`Timed out waiting for SSE frame after ${timeoutMs}ms`))
+      }, timeoutMs)
+    })
+    try {
+      const chunk = await Promise.race([reader.read(), timeout])
+      if (chunk.done) {
+        ended = true
+        buffer += decoder.decode()
+        parse()
+        return false
+      }
+      buffer += decoder.decode(chunk.value, { stream: true })
+      parse()
+      return true
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer)
+      }
+    }
+  }
+
+  return {
+    async next(timeoutMs = 5000): Promise<Record<string, unknown>> {
+      while (queue.length === 0) {
+        const more = await readMore(timeoutMs)
+        if (!more && queue.length === 0) {
+          throw new Error('SSE stream ended before next frame arrived')
+        }
+      }
+      const frame = queue.shift()
+      if (!frame) {
+        throw new Error('SSE stream ended before next frame arrived')
+      }
+      return frame
+    },
+    async nextOrEnd(timeoutMs = 5000): Promise<Record<string, unknown> | undefined> {
+      while (queue.length === 0) {
+        const more = await readMore(timeoutMs)
+        if (!more && queue.length === 0) {
+          return undefined
+        }
+      }
+      return queue.shift()
+    },
+    async cancel(): Promise<void> {
+      ended = true
+      await reader.cancel().catch(() => {})
+    }
+  }
+}

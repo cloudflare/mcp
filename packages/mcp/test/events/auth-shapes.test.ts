@@ -13,7 +13,8 @@ import {
   tool,
   withPrincipal
 } from '../../src/index.js'
-import { EventErrorCode, event } from '../../src/beta/events/index.js'
+import { McpServer, createMcpHandler } from '@modelcontextprotocol/server'
+import { EventErrorCode, createEventsExtension, event } from '../../src/beta/events/index.js'
 import { memoryEventRuntime } from '../../src/beta/events/memory/index.js'
 import { authOf, stepUp } from '../../src/oauth/index.js'
 import { createOAuth, createResourceAuth } from '../../src/oauth/workers.js'
@@ -23,6 +24,7 @@ import {
   createLocalBetterAuth,
   createWebhookCapture,
   makeWebhookSecret,
+  openSseFrameReader,
   startLocalAccessServer,
   startLocalJwksIdpServer,
   startLocalOidcServer,
@@ -508,6 +510,7 @@ describe('Auth Shape 1: External OIDC (local OIDC provider + createOAuth)', () =
 // ===========================================================================
 
 describe('Auth Shape 2: JWKS IdP (local JWKS + createResourceAuth + WWW-Authenticate step-up)', () => {
+  const webhookActions: Array<string> = []
   const billingEvent = event({
     name: 'billing.invoice',
     description: 'Emitted when an invoice is finalized.',
@@ -523,8 +526,17 @@ describe('Auth Shape 2: JWKS IdP (local JWKS + createResourceAuth + WWW-Authenti
           return true
         }
       },
-      webhook: {
+      push: {
         authorize: (_input, ctx) => {
+          if (!authOf(ctx)?.scopes.includes('events:stream')) {
+            stepUp(ctx, ['events:stream'], 'Streaming billing events requires events:stream')
+          }
+          return true
+        }
+      },
+      webhook: {
+        authorize: ({ action }, ctx) => {
+          webhookActions.push(action)
           if (!authOf(ctx)?.scopes.includes('events:write')) {
             stepUp(ctx, ['events:write'], 'Webhook subscriptions require events:write')
           }
@@ -550,7 +562,7 @@ describe('Auth Shape 2: JWKS IdP (local JWKS + createResourceAuth + WWW-Authenti
     const resourceAuth = createResourceAuth({
       resource: RESOURCE_URL,
       authorizationServers: [idp.issuer],
-      scopes: ['events:read', 'events:write'],
+      scopes: ['events:read', 'events:write', 'events:stream'],
       requiredScopes: ['events:read'],
       validateToken: () => async (resource, bearer) => {
         try {
@@ -665,6 +677,27 @@ describe('Auth Shape 2: JWKS IdP (local JWKS + createResourceAuth + WWW-Authenti
     const wwwAuth = stepUpRes.response.headers.get('www-authenticate') ?? ''
     expect(wwwAuth).toContain('error="insufficient_scope"')
     expect(wwwAuth).toContain('events:write')
+    expect(wwwAuth).toContain(
+      'resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"'
+    )
+
+    // Step-up on events/stream returns HTTP 403 WWW-Authenticate before opening an SSE stream
+    const streamStepUpRes = await handleMcp(
+      buildModernMcpRequest(
+        RESOURCE_URL,
+        'events/stream',
+        { name: 'billing.invoice', arguments: { orgId: 'org-1' } },
+        { authorization: `Bearer ${aliceReadOnlyJwt}` }
+      )
+    )
+    expect(streamStepUpRes.status).toBe(403)
+    expect(streamStepUpRes.headers.get('content-type') ?? '').not.toContain('text/event-stream')
+    const streamWwwAuth = streamStepUpRes.headers.get('www-authenticate') ?? ''
+    expect(streamWwwAuth).toContain('error="insufficient_scope"')
+    expect(streamWwwAuth).toContain('events:stream')
+    expect(streamWwwAuth).toContain(
+      'resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"'
+    )
 
     // 4. Alice steps up (also tests JWKS key rotation with kid: idp-k2)
     idp.publishSecondKey()
@@ -703,6 +736,37 @@ describe('Auth Shape 2: JWKS IdP (local JWKS + createResourceAuth + WWW-Authenti
     const remainingMs = Date.parse(aliceSubResult.refreshBefore) - Date.now()
     expect(remainingMs).toBeGreaterThan(0)
     expect(remainingMs).toBeLessThanOrEqual(125_000)
+
+    // Renew Alice's JWT with a longer exp (900s) and refresh the active webhook subscription
+    webhookActions.length = 0
+    const aliceRenewedJwt = await idp.mintAccessToken({
+      sub: 'auth0|alice',
+      aud: RESOURCE_URL,
+      scope: 'events:read events:write',
+      azp: 'shared-idp-client',
+      expiresInSec: 900,
+      kid: 'idp-k2'
+    })
+    const aliceRefresh = await callJsonRpc(
+      handleMcp,
+      'events/subscribe',
+      {
+        name: 'billing.invoice',
+        arguments: { orgId: 'org-1' },
+        ttlMs: 3_600_000,
+        delivery: { mode: 'webhook', url: RECEIVER_URL, secret: secretAlice.header }
+      },
+      { authorization: `Bearer ${aliceRenewedJwt}` }
+    )
+    expect(aliceRefresh.status).toBe(200)
+    const aliceRefreshResult = (
+      aliceRefresh.body as { result: { id: string; refreshBefore: string } }
+    ).result
+    expect(aliceRefreshResult.id).toBe(aliceSubResult.id)
+    expect(webhookActions).toEqual(['refresh'])
+    const refreshedRemainingMs = Date.parse(aliceRefreshResult.refreshBefore) - Date.now()
+    expect(refreshedRemainingMs).toBeGreaterThan(500_000)
+    expect(refreshedRemainingMs).toBeLessThanOrEqual(905_000)
 
     // Bob subscribes with the SAME azp (clientId), same event, same args, same URL
     const secretBob = makeWebhookSecret(22)
@@ -814,6 +878,15 @@ describe('Auth Shape 3: Cloudflare Access (Cf-Access-Jwt-Assertion + /cdn-cgi/ac
     matches: ({ args, occurrence }) => args.service === occurrence.data.service,
     delivery: {
       poll: { authorize: (_input, ctx) => ctx.get(kAccess) !== undefined },
+      push: {
+        authorize: (_input, ctx) => {
+          const identity = ctx.get(kAccess)
+          if (!identity) {
+            return { allow: false, reason: 'Missing Cloudflare Access identity' }
+          }
+          return { allow: true, expiresAtMs: identity.expiresAtMs }
+        }
+      },
       webhook: {
         // FRICTION #3: non-OAuth callers using withPrincipal don't get automatic
         // expiresAt clamping, so authorize() must explicitly pass expiresAtMs.
@@ -993,6 +1066,72 @@ describe('Auth Shape 3: Cloudflare Access (Cf-Access-Jwt-Assertion + /cdn-cgi/ac
     expect(after).toHaveLength(1)
     expect(after[0]!.headers.get('x-mcp-subscription-id')).toBe(ciSubId)
   })
+
+  it('terminates a live Cloudflare Access SSE events/stream cleanly when expiresAtMs elapses', async () => {
+    const access = await startLocalAccessServer()
+    const policyAud = 'access-sse-aud'
+    const certsJwks = createRemoteJWKSet(new URL(access.certsUrl))
+    const runtime = memoryEventRuntime()
+    const server = createServer({
+      name: 'cf-access-sse-mcp',
+      version: '1.0.0',
+      events: [deployEvent],
+      eventRuntime: runtime
+    })
+
+    const aliceJwt = await access.mintUserAssertion({
+      sub: 'cf-sse-alice',
+      email: 'alice@cloudflare.com',
+      aud: policyAud,
+      expiresInSec: 60
+    })
+
+    const { payload } = await jwtVerify(aliceJwt, certsJwks, {
+      issuer: access.teamDomain,
+      audience: policyAud
+    })
+    const principal = `access:${access.teamDomain}:${payload.sub}`
+    const context = withPrincipal(createContext(), principal).set(kAccess, {
+      principal,
+      expiresAtMs: Date.now() + 200
+    })
+
+    const res = await server.fetch(
+      buildModernMcpRequest(RESOURCE_URL, 'events/stream', {
+        name: 'deploy.completed',
+        arguments: { service: 'edge-api' }
+      }),
+      { context }
+    )
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toContain('text/event-stream')
+    expect(res.headers.get('content-encoding')).toBe('identity')
+
+    const sse = openSseFrameReader(res)
+    try {
+      const active = await sse.next()
+      expect(active.method).toBe('notifications/events/active')
+
+      await server.events.publish(deployEvent, {
+        eventId: 'dep-sse-1',
+        data: { service: 'edge-api', version: '3.0.0' }
+      })
+      const evt = await sse.next()
+      expect(evt.method).toBe('notifications/events/event')
+      expect((evt.params as { eventId: string }).eventId).toBe('dep-sse-1')
+
+      const terminated = await sse.next(3000)
+      expect(terminated.method).toBe('notifications/events/terminated')
+      expect((terminated.params as { error: { code: number } }).error.code).toBe(
+        EventErrorCode.Forbidden
+      )
+      const complete = await sse.next(2000)
+      expect((complete.result as { resultType: string }).resultType).toBe('complete')
+      expect(await sse.nextOrEnd(2000)).toBeUndefined()
+    } finally {
+      await sse.cancel()
+    }
+  })
 })
 
 // ===========================================================================
@@ -1146,5 +1285,149 @@ describe('Auth Shape 4: Embedded Better Auth (in-process alongside @cloudflare/m
     const after = webhooks.deliveries.slice(before)
     expect(after).toHaveLength(1)
     expect(after[0]!.headers.get('x-mcp-subscription-id')).toBe(bobSubId)
+  })
+})
+
+// ===========================================================================
+// Standalone createEventsExtension (Hono-style direct McpServer composition)
+// ===========================================================================
+
+describe('Standalone createEventsExtension (direct McpServer + createMcpHandler)', () => {
+  const auditEvent = event({
+    name: 'audit.entry',
+    description: 'Emitted when an audit log entry is recorded.',
+    inputSchema: z.object({ tenantId: z.string() }),
+    payloadSchema: z.object({ tenantId: z.string(), action: z.string() }),
+    matches: ({ args, occurrence }) => args.tenantId === occurrence.data.tenantId,
+    delivery: {
+      poll: { authorize: (_input, ctx) => principalOf(ctx) !== undefined },
+      webhook: {
+        authorize: (_input, ctx) => {
+          const oauth = authOf(ctx)
+          if (oauth && !oauth.scopes.includes('events:write')) {
+            stepUp(ctx, ['events:write'], 'Audit webhooks require events:write')
+          }
+          return principalOf(ctx) !== undefined
+        }
+      }
+    }
+  })
+
+  it('captures stepUp 403 WWW-Authenticate for JWKS IdP and isolates/revokes Cloudflare Access webhooks via handleRequest', async () => {
+    const idp = await startLocalJwksIdpServer()
+    const idpJwks = createRemoteJWKSet(new URL(idp.jwksUrl))
+    const access = await startLocalAccessServer()
+    const accessJwks = createRemoteJWKSet(new URL(access.certsUrl))
+    const policyAud = 'ext-access-aud'
+
+    const webhooks = createWebhookCapture()
+    const runtime = memoryEventRuntime({ fetch: webhooks.fetch })
+    const eventsExt = createEventsExtension({
+      events: [auditEvent],
+      eventRuntime: runtime
+    })
+
+    const resourceAuth = createResourceAuth({
+      resource: RESOURCE_URL,
+      authorizationServers: [idp.issuer],
+      scopes: ['events:read', 'events:write'],
+      requiredScopes: ['events:read'],
+      validateToken: () => async (resource, bearer) => {
+        try {
+          const { payload } = await jwtVerify(bearer, idpJwks, {
+            issuer: idp.issuer,
+            audience: resource
+          })
+          return {
+            token: bearer,
+            audience: resource,
+            scope: typeof payload.scope === 'string' ? payload.scope.split(' ') : [],
+            ...(typeof payload.sub === 'string' && { userId: payload.sub }),
+            ...(typeof payload.azp === 'string' && { clientId: payload.azp }),
+            props: {}
+          }
+        } catch {
+          return null
+        }
+      }
+    })
+
+    const runDirectMcp = (request: Request, context: ReturnType<typeof createContext>) =>
+      eventsExt.handleRequest(request, { context }, (extension, req) => {
+        const handler = createMcpHandler(() => {
+          const mcp = new McpServer(
+            { name: 'direct-ext-mcp', version: '1.0.0' },
+            { extensions: [extension] }
+          )
+          return mcp
+        })
+        return handler.fetch(req)
+      })
+
+    const readOnlyJwt = await idp.mintAccessToken({
+      sub: 'idp|ext-alice',
+      aud: RESOURCE_URL,
+      scope: 'events:read',
+      azp: 'ext-client'
+    })
+    const authRes = await resourceAuth.authenticate(
+      new Request(RESOURCE_URL, { headers: { authorization: `Bearer ${readOnlyJwt}` } }),
+      {}
+    )
+    if (!authRes.ok) {
+      throw new Error('Expected JWKS authenticate() to succeed')
+    }
+    const jwksCtx = withPrincipal(authRes.context, `idp:${idp.issuer}:idp|ext-alice`)
+    const stepUpRes = await runDirectMcp(
+      buildModernMcpRequest(RESOURCE_URL, 'events/subscribe', {
+        name: 'audit.entry',
+        arguments: { tenantId: 't-1' },
+        delivery: { mode: 'webhook', url: RECEIVER_URL, secret: makeWebhookSecret(81).header }
+      }),
+      jwksCtx
+    )
+    expect(stepUpRes.status).toBe(403)
+    const wwwAuth = stepUpRes.headers.get('www-authenticate') ?? ''
+    expect(wwwAuth).toContain('error="insufficient_scope"')
+    expect(wwwAuth).toContain('events:write')
+    expect(wwwAuth).toContain(
+      'resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"'
+    )
+
+    const accessJwt = await access.mintUserAssertion({
+      sub: 'cf-ext-alice',
+      email: 'alice@cloudflare.com',
+      aud: policyAud
+    })
+    const { payload } = await jwtVerify(accessJwt, accessJwks, {
+      issuer: access.teamDomain,
+      audience: policyAud
+    })
+    const accessPrincipal = `access:${access.teamDomain}:${payload.sub}`
+    const accessSecret = makeWebhookSecret(82)
+
+    const subRes = await runDirectMcp(
+      buildModernMcpRequest(RESOURCE_URL, 'events/subscribe', {
+        name: 'audit.entry',
+        arguments: { tenantId: 't-1' },
+        delivery: { mode: 'webhook', url: RECEIVER_URL, secret: accessSecret.header }
+      }),
+      withPrincipal(accessPrincipal)
+    )
+    expect(subRes.status).toBe(200)
+    const subId = ((await subRes.json()) as { result: { id: string } }).result.id
+
+    const revoked = await eventsExt.events.revoke({
+      principal: accessPrincipal,
+      reason: 'Extension principal revoked'
+    })
+    expect(revoked.revokedCount).toBe(1)
+    await runtime.flush()
+
+    const terminated = webhooks.deliveries.find(
+      (d) => d.headers.get('x-mcp-subscription-id') === subId && d.json.type === 'terminated'
+    )
+    expect(terminated).toBeDefined()
+    expect(await verifyCapturedWebhookSignature(terminated!, accessSecret.bytes)).toBe(true)
   })
 })

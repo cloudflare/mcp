@@ -10,7 +10,7 @@ import {
   CLIENT_CAPABILITIES_META_KEY,
   PROTOCOL_VERSION_META_KEY
 } from '@modelcontextprotocol/server'
-import { EVENTS_EXTENSION_ID } from '@cloudflare/mcp/beta/events'
+import { EVENTS_EXTENSION_ID, EventErrorCode } from '@cloudflare/mcp/beta/events'
 async function verifyStandardWebhookSignature(opts: {
   readonly secret: Uint8Array
   readonly webhookId: string
@@ -67,6 +67,7 @@ function mcpInit(
   if (
     (method === 'tools/call' ||
       method === 'events/poll' ||
+      method === 'events/stream' ||
       method === 'events/subscribe' ||
       method === 'events/unsubscribe') &&
     typeof params.name === 'string'
@@ -421,6 +422,9 @@ describe('Auth shapes + MCP Events in real workerd (SQLite McpEventHub DO + Queu
     expect(stepUpRes.status).toBe(403)
     expect(stepUpRes.headers.get('www-authenticate')).toContain('error="insufficient_scope"')
     expect(stepUpRes.headers.get('www-authenticate')).toContain('events:write')
+    expect(stepUpRes.headers.get('www-authenticate')).toContain(
+      'resource_metadata="https://example.com/.well-known/oauth-protected-resource/jwks/mcp"'
+    )
 
     // Stepped-up tokens for Alice & Bob sharing azp: 'shared-client'
     const aliceWriteJwt = await new SignJWT({
@@ -501,5 +505,107 @@ describe('Auth shapes + MCP Events in real workerd (SQLite McpEventHub DO + Queu
       throw new Error('Expected terminated webhook delivery')
     }
     expect(await verifySig(terminated, secretAlice.bytes)).toBe(true)
+  })
+
+  it('terminates an open Better Auth SSE events/stream in real workerd when events.revoke({ principal }) is called', async () => {
+    const signUpRes = await worker.fetch('/better-auth/api/auth/sign-up/email', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: 'sse-workerd@example.com',
+        password: 'workerd-sse-password',
+        name: 'SSE User'
+      })
+    })
+    expect(signUpRes.status).toBe(200)
+    const cookie = signUpRes.headers.get('set-cookie')?.split(';')[0] ?? ''
+    const { user } = (await signUpRes.json()) as { user: { id: string } }
+
+    const abortController = new AbortController()
+    const streamRes = await worker.fetch('/better-auth/mcp', {
+      ...mcpInit(
+        'events/stream',
+        { name: 'workspace.updated', arguments: { workspaceId: 'ws-sse-ba' } },
+        { cookie }
+      ),
+      signal: abortController.signal
+    })
+    expect(streamRes.status).toBe(200)
+    expect(streamRes.headers.get('content-type')).toContain('text/event-stream')
+    expect(streamRes.headers.get('content-encoding')).toBe('identity')
+
+    const reader = streamRes.body!.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    const frames: Array<Record<string, unknown>> = []
+
+    const nextFrame = async (): Promise<Record<string, unknown> | undefined> => {
+      while (frames.length === 0) {
+        const chunk = await reader.read()
+        if (chunk.done) {
+          return undefined
+        }
+        buffer += decoder.decode(chunk.value, { stream: true })
+        let idx = buffer.indexOf('\n\n')
+        while (idx !== -1) {
+          const block = buffer.slice(0, idx)
+          buffer = buffer.slice(idx + 2)
+          const dataLines = block
+            .split('\n')
+            .filter((line) => line.startsWith('data:'))
+            .map((line) => line.slice(5).trimStart())
+          if (dataLines.length > 0) {
+            frames.push(JSON.parse(dataLines.join('\n')) as Record<string, unknown>)
+          }
+          idx = buffer.indexOf('\n\n')
+        }
+      }
+      return frames.shift()
+    }
+
+    try {
+      const active = await nextFrame()
+      expect(active?.method).toBe('notifications/events/active')
+
+      await worker.fetch('/admin/publish', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ eventId: 'ba-sse-1', workspaceId: 'ws-sse-ba', rev: 1 })
+      })
+      const evt = await nextFrame()
+      if (!evt) {
+        throw new Error('Expected live event frame')
+      }
+      expect(evt.method).toBe('notifications/events/event')
+      expect((evt.params as { eventId: string }).eventId).toBe('ba-sse-1')
+
+      const revokeRes = await worker.fetch('/admin/revoke', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          principal: `better-auth:${user.id}`,
+          reason: 'Better Auth session revoked'
+        })
+      })
+      expect(revokeRes.status).toBe(200)
+
+      const terminated = await nextFrame()
+      if (!terminated) {
+        throw new Error('Expected terminated frame')
+      }
+      expect(terminated.method).toBe('notifications/events/terminated')
+      expect((terminated.params as { error: { code: number } }).error.code).toBe(
+        EventErrorCode.Forbidden
+      )
+      const complete = await nextFrame()
+      if (!complete) {
+        throw new Error('Expected final complete frame')
+      }
+      expect((complete.result as { resultType: string }).resultType).toBe('complete')
+      expect(await nextFrame()).toBeUndefined()
+    } finally {
+      abortController.abort()
+      await reader.cancel().catch(() => {})
+    }
   })
 })

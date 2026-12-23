@@ -63,6 +63,7 @@ const workspaceEvent = event({
   matches: ({ args, occurrence }) => args.workspaceId === occurrence.data.workspaceId,
   delivery: {
     poll: { authorize: (_input, ctx) => principalOf(ctx) !== undefined },
+    push: { authorize: (_input, ctx) => principalOf(ctx) !== undefined },
     webhook: {
       authorize: (_input, ctx) => {
         const oauth = authOf(ctx)
