@@ -51,7 +51,9 @@ server is a Worker's handler, as its default export or called from one.
 ## Server
 
 `createServer` serves the tools, resources, prompts and skills in its options,
-then those of each source. It throws when two of them share a name or URI.
+then those of each source. It throws eagerly when two tools, prompts, resources,
+or preloaded `SkillCatalog` entries share a name or URI; duplicate skill URIs
+from lazy adapters or factories fail the requests that read them.
 
 | Option              | Description                                             |
 | ------------------- | ------------------------------------------------------- |

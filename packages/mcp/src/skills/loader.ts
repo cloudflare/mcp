@@ -354,7 +354,7 @@ function combineCacheHints(hints: ReadonlyArray<CacheHint>): CacheHint {
 }
 
 function normalizeScheme(uri: string): string {
-  return uri.replace(/^[a-z][a-zd+.-]*:/i, (scheme) => scheme.toLowerCase())
+  return uri.replace(/^[a-z][a-z\d+.-]*:/i, (scheme) => scheme.toLowerCase())
 }
 
 function matchesBaseRoot(uri: string, baseRoot: string | undefined): boolean {

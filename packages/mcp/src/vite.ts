@@ -518,10 +518,14 @@ export function mcp(options: McpViteOptions = {}): Plugin {
             (path) => this.addWatchFile(path)
           )
           const hash = createHash('sha256').update(buffer).digest('hex').slice(0, 12)
+          const consumer = this.environment?.config?.consumer
+          const emitsAssets =
+            consumer === 'client' || Boolean(this.environment?.config?.build?.emitAssets)
           const workerdBuild =
             isBuild &&
+            emitsAssets &&
             (Boolean(this.environment?.config?.resolve?.conditions?.includes('workerd')) ||
-              (hasCloudflarePlugin && this.environment?.config?.consumer !== 'client'))
+              (hasCloudflarePlugin && consumer !== 'client'))
 
           let dataSpecifier: string
           if (workerdBuild) {

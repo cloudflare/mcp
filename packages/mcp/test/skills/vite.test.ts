@@ -575,4 +575,95 @@ describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
     }
     await expect(files.read('triage/oob.md')).rejects.toThrow(RangeError)
   })
+
+  it('inlines the packed buffer in plain SSR builds with workerd condition when emitAssets is false', async () => {
+    const root = makeProject({
+      'skills/triage/SKILL.md': TRIAGE_SKILL,
+      'skills/triage/sample.bin': BINARY_BYTES,
+      'entry.ts': "export { default } from './skills?mcp-skills'\n"
+    })
+    const outDir = join(root, 'dist-ssr')
+    await build({
+      root,
+      logLevel: 'silent',
+      plugins: [mcp()],
+      resolve: { conditions: ['workerd', 'import'] },
+      build: {
+        outDir,
+        minify: false,
+        target: 'es2023',
+        ssr: join(root, 'entry.ts'),
+        ssrEmitAssets: false,
+        rollupOptions: {
+          output: { entryFileNames: 'ssr.js' }
+        }
+      }
+    })
+    const binFiles = readdirSync(outDir).filter((name) => name.endsWith('.bin'))
+    expect(binFiles).toHaveLength(0)
+    const code = await readFile(join(outDir, 'ssr.js'), 'utf8')
+    expect(code).not.toContain('mcp-skills-')
+    expect(code).not.toContain('atob(')
+    const mod: unknown = await import(
+      `${pathToFileURL(join(outDir, 'ssr.js')).href}?t=${Date.now()}`
+    )
+    const built = asBuiltSkillsModule(mod)
+    if (!isSkillFiles(built.default)) {
+      throw new Error('Expected SkillFiles default export')
+    }
+    expect(await built.default.read('triage/sample.bin')).toEqual(BINARY_BYTES)
+  })
+
+  it('emits .bin only for non-client emitAssets environments when vite-plugin-cloudflare is present', async () => {
+    const root = makeProject({
+      'skills/triage/SKILL.md': TRIAGE_SKILL,
+      'skills/triage/sample.bin': BINARY_BYTES,
+      'entry.ts': "export { default } from './skills?mcp-skills'\n"
+    })
+    const stubCloudflarePlugin = { name: 'vite-plugin-cloudflare:stub' }
+
+    // Server environment with emitAssets: true emits .bin.
+    const workerOutDir = join(root, 'dist-worker')
+    await build({
+      root,
+      logLevel: 'silent',
+      plugins: [stubCloudflarePlugin, mcp()],
+      build: {
+        outDir: workerOutDir,
+        minify: false,
+        target: 'es2023',
+        ssr: join(root, 'entry.ts'),
+        ssrEmitAssets: true,
+        rollupOptions: {
+          output: { entryFileNames: 'worker.js' }
+        }
+      }
+    })
+    const workerBins = readdirSync(workerOutDir).filter((name) => name.endsWith('.bin'))
+    expect(workerBins).toHaveLength(1)
+    const workerCode = await readFile(join(workerOutDir, 'worker.js'), 'utf8')
+    expect(workerCode).toContain(`./${workerBins[0] ?? ''}`)
+
+    // Client environment inlines data instead of emitting .bin.
+    const clientOutDir = join(root, 'dist-client')
+    await build({
+      root,
+      logLevel: 'silent',
+      plugins: [stubCloudflarePlugin, mcp()],
+      build: {
+        outDir: clientOutDir,
+        minify: false,
+        target: 'es2023',
+        lib: {
+          entry: join(root, 'entry.ts'),
+          formats: ['es'],
+          fileName: () => 'client.js'
+        }
+      }
+    })
+    const clientBins = readdirSync(clientOutDir).filter((name) => name.endsWith('.bin'))
+    expect(clientBins).toHaveLength(0)
+    const clientCode = await readFile(join(clientOutDir, 'client.js'), 'utf8')
+    expect(clientCode).not.toContain('mcp-skills-')
+  })
 })
