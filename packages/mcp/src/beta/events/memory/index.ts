@@ -225,9 +225,6 @@ function removeFromSetMap<K, V>(map: Map<K, Set<V>>, key: K, value: V): void {
     map.delete(key)
   }
 }
-const defaultFetchEgress: WebhookEgress = {
-  fetch: (request) => globalThis.fetch(request)
-}
 
 /**
  * Creates an in-memory {@link EventRuntime}. Used automatically by
@@ -254,8 +251,8 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
 
   const { fetch: send } = options
   const webhooksEnabled = send !== undefined
-  const egress: WebhookEgress =
-    send !== undefined ? { fetch: (request) => Promise.resolve(send(request)) } : defaultFetchEgress
+  const egress: WebhookEgress | undefined =
+    send !== undefined ? { fetch: (request) => Promise.resolve(send(request)) } : undefined
 
   const secretCipher: SecretCipher = createAesGcmSecretCipher()
 
@@ -777,6 +774,9 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
     readonly rawBody: string
     readonly attemptMs?: number
   }): Promise<WebhookDeliveryAttemptResult | undefined> {
+    if (!egress) {
+      return undefined
+    }
     let secret: Uint8Array
     try {
       secret = await secretCipher.decrypt(target.sealedSecret, target.aad)
@@ -1123,8 +1123,8 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
         onTerminated
       } = input
       if (principal !== undefined && authStartedAtMs !== undefined) {
-        const allRevokedAt = revokedPrincipals.get(`${principal} `)
-        const eventRevokedAt = revokedPrincipals.get(`${principal} ${event}`)
+        const allRevokedAt = revokedPrincipals.get(`${principal}\0`)
+        const eventRevokedAt = revokedPrincipals.get(`${principal}\0${event}`)
         if (
           (allRevokedAt !== undefined && allRevokedAt >= authStartedAtMs) ||
           (eventRevokedAt !== undefined && eventRevokedAt >= authStartedAtMs)
@@ -1288,6 +1288,9 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
       const cacheKey = verificationCacheKey(input.principal, input.url)
       const cachedUntil = verificationCache.get(cacheKey)
       const verifiedByCache = cachedUntil !== undefined && cachedUntil > currentMs
+      if (!egress) {
+        throw new ProtocolError(EventErrorCode.Unsupported, 'Webhook delivery unavailable')
+      }
       if (!verifiedByCache && !hasActiveNoExpirySubscriptionForUrl(input.principal, input.url)) {
         recordVerificationAttemptOrThrow(input.principal, input.url, currentMs)
         const verification = await verifyWebhookEndpoint({
@@ -1498,7 +1501,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
 
     async revoke(input: RuntimeRevokeInput): Promise<RevokeResult> {
       const currentMs = now()
-      const revokeKey = `${input.principal} ${input.event ?? ''}`
+      const revokeKey = `${input.principal}\0${input.event ?? ''}`
       const prevRevokedAt = revokedPrincipals.get(revokeKey)
       if (prevRevokedAt === undefined || currentMs > prevRevokedAt) {
         revokedPrincipals.set(revokeKey, currentMs)

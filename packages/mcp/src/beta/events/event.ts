@@ -174,13 +174,15 @@ export type WebhookAuthorizeResult =
 
 /**
  * Consumer-owned authorization hook configured on `delivery.webhook` and executed
- * on live `events/subscribe` (`'subscribe'` / `'refresh'`) and `events/unsubscribe`
- * (`'unsubscribe'`) requests after parameter validation and principal lookup
- * (unauthenticated requests return `-32024 Forbidden` before calling `authorize`).
+ * on live `events/subscribe` requests (including refreshes, where `isRefresh` is
+ * `true`) after parameter validation and principal lookup (unauthenticated
+ * requests return `-32024 Forbidden` before calling `authorize`; `events/unsubscribe`
+ * is protected by principal ownership and does not invoke `authorize`).
  * Throwing a `Response` (such as via `stepUp(ctx, ...)`) answers the HTTP
  * request with that response; throwing an explicit `ProtocolError` propagates
- * as-is; returning `false` or `{ allow: false, reason? }` denies with
- * `-32024 Forbidden`; any other thrown error fails closed as `-32024 Forbidden`.
+ * as-is; a non-challenge `ToolError` becomes `-32603 Internal error`; returning
+ * `false` or `{ allow: false, reason? }` denies with `-32024 Forbidden`; any other
+ * thrown error fails closed as `-32024 Forbidden`.
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */

@@ -90,8 +90,8 @@ export const AlertIssue = event({
       }
     },
     webhook: {
-      authorize: ({ args, action, subscriptionId, url }, ctx) =>
-        authorizeAlertWebhook(args.accountId, action, subscriptionId, url, ctx),
+      authorize: ({ args, url, isRefresh }, ctx) =>
+        authorizeAlertWebhook(args.accountId, url, isRefresh, ctx),
       onSubscribe: async ({ subscriptionId, args }, ctx) => createUpstreamRule(subscriptionId, args, ctx),
       onUnsubscribe: async ({ subscriptionId, reason }, ctx) => deleteUpstreamRule(subscriptionId, reason, ctx)
     }

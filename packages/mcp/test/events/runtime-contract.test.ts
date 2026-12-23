@@ -113,8 +113,8 @@ function pausePoint() {
   return { entered, resume, started, gate }
 }
 
-it.each(['default', 'injected'])(
-  'uses %s fetch for verification and manually flushed delivery',
+it.each(['globalThis', 'custom'])(
+  'uses explicit %s fetch for verification and manually flushed delivery',
   async (transport) => {
     const spec = event({
       name: 'memory.delivery',
@@ -124,7 +124,7 @@ it.each(['default', 'injected'])(
     const receiver = mockVerifiedWebhook()
     const mock = createEchoWebhookHandler()
     const runtime =
-      transport === 'injected'
+      transport === 'custom'
         ? memoryEventRuntime({ fetch: mock.handler })
         : memoryEventRuntime({ fetch: globalThis.fetch })
     const server = createServer({
@@ -141,13 +141,13 @@ it.each(['default', 'injected'])(
       'https://receiver.example.com/transport',
       makeSecret(28).header
     )
-    expect(receiver.verificationCalls).toBe(transport === 'default' ? 1 : 0)
-    expect(mock.verificationCalls()).toBe(transport === 'injected' ? 1 : 0)
+    expect(receiver.verificationCalls).toBe(transport === 'globalThis' ? 1 : 0)
+    expect(mock.verificationCalls()).toBe(transport === 'custom' ? 1 : 0)
     await server.events.publish(spec, { eventId: 'queued', data: {} })
     expect([...receiver.deliveries, ...mock.deliveries]).toHaveLength(0)
     await runtime.flush()
-    expect(receiver.deliveries).toHaveLength(transport === 'default' ? 1 : 0)
-    expect(mock.deliveries).toHaveLength(transport === 'injected' ? 1 : 0)
+    expect(receiver.deliveries).toHaveLength(transport === 'globalThis' ? 1 : 0)
+    expect(mock.deliveries).toHaveLength(transport === 'custom' ? 1 : 0)
   }
 )
 
