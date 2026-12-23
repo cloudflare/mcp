@@ -145,11 +145,14 @@ export const ReadResourceDirectoryParamsSchema = standardSchema<{
   }
 })
 
+type SkillsRequestContext = Parameters<NonNullable<SdkResourceTemplate['listCallback']>>[0]
+
 /**
  * Uniform runtime handle for one or more composed {@link SkillsExtension}
  * instances, dispatched lazily from `sdk.setRequestHandler(...)`.
  */
 export interface SkillsHandle {
+  readonly baseRoot?: string | undefined
   readonly capability: AdvertisedSkillsCapability
   readonly resourceTemplates: ReadonlyArray<ResourceTemplateType>
   readonly listSkills: (
@@ -196,7 +199,6 @@ function stripLegacyCache<T extends { readonly ttlMs?: number; readonly cacheSco
 
 const adapterCache = new WeakMap<SkillsExtension, SkillsHandle>()
 
-type SkillsRequestContext = Parameters<NonNullable<SdkResourceTemplate['listCallback']>>[0]
 type ExtensionResult = ListSkillsResult | GetSkillResult | ReadResourceDirectoryResult
 interface CapturedParams {
   readonly uri?: string | undefined
@@ -233,21 +235,21 @@ function adaptExtension(extension: SkillsExtension): SkillsHandle {
   host.registerResource = ((
     name: string,
     uriOrTemplate: string | SdkResourceTemplate,
-    metadata: { readonly cacheHint?: CacheHint },
+    metadata: { readonly cacheHint?: CacheHint } | undefined,
     callback: ReadResourceCallback | ReadResourceTemplateCallback
   ) => {
-    cacheHint = metadata.cacheHint
+    cacheHint = metadata?.cacheHint
     if (typeof uriOrTemplate === 'string') {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- String uriOrTemplate uses the fixed resource overload.
       const fixedCallback = callback as ReadResourceCallback
-      return originalRegisterResource(name, uriOrTemplate, metadata, fixedCallback)
+      return originalRegisterResource(name, uriOrTemplate, metadata ?? {}, fixedCallback)
     }
     uriTemplate = uriOrTemplate.uriTemplate.toString()
     templateMatcher = uriOrTemplate.uriTemplate
     listResourcesCallback = uriOrTemplate.listCallback
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Non-string uriOrTemplate uses the template callback overload.
     readCallback = callback as ReadResourceTemplateCallback
-    return originalRegisterResource(name, uriOrTemplate, metadata, readCallback)
+    return originalRegisterResource(name, uriOrTemplate, metadata ?? {}, readCallback)
   }) as McpServer['registerResource']
 
   host.server.getNegotiatedProtocolVersion = () => '2026-07-28'
@@ -271,8 +273,12 @@ function adaptExtension(extension: SkillsExtension): SkillsHandle {
   const listHandler = handlers.get(SKILLS_LIST_METHOD)
   const getHandler = handlers.get(SKILLS_GET_METHOD)
   const readDirectoryHandler = handlers.get(RESOURCES_DIRECTORY_READ_METHOD)
+  const baseRoot = uriTemplate.endsWith('{+path}')
+    ? uriTemplate.slice(0, -'{+path}'.length)
+    : undefined
 
   const handle: SkillsHandle = {
+    baseRoot,
     capability,
     resourceTemplates: [{ uriTemplate, name: SKILLS_EXTENSION_ID }],
     async listSkills(params, modern, ctx) {
@@ -347,46 +353,39 @@ function combineCacheHints(hints: ReadonlyArray<CacheHint>): CacheHint {
   return { ttlMs: Number.isFinite(ttlMs) ? ttlMs : 0, cacheScope }
 }
 
-async function composeHandles(
-  handles: ReadonlyArray<SkillsHandle>,
-  signal: AbortSignal
-): Promise<SkillsHandle> {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Internal catalog drain only reads mcpReq.signal.
-  const internalCtx = { mcpReq: { signal } } as SkillsRequestContext
-  const allSkills: Array<Skill> = []
-  const ownerBySkillUri = new Map<string, SkillsHandle>()
-  const cacheHints: Array<CacheHint> = []
+function normalizeScheme(uri: string): string {
+  return uri.replace(/^[a-z][a-zd+.-]*:/i, (scheme) => scheme.toLowerCase())
+}
 
-  for (const handle of handles) {
-    let cursor: string | undefined
-    let recordedHint = false
-    for (;;) {
-      const page = await handle.listSkills(
-        cursor === undefined ? {} : { cursor },
-        true,
-        internalCtx
-      )
-      if (!recordedHint) {
-        cacheHints.push({ ttlMs: page.ttlMs, cacheScope: page.cacheScope })
-        recordedHint = true
-      }
-      for (const skill of page.skills) {
-        if (ownerBySkillUri.has(skill.uri)) {
-          throw new Error(`Duplicate skill URI: ${skill.uri}`)
-        }
-        ownerBySkillUri.set(skill.uri, handle)
-        allSkills.push(skill)
-      }
-      if (page.nextCursor === undefined) {
-        break
-      }
-      cursor = page.nextCursor
-    }
+function matchesBaseRoot(uri: string, baseRoot: string | undefined): boolean {
+  if (baseRoot === undefined) {
+    return true
   }
+  return normalizeScheme(uri).startsWith(normalizeScheme(baseRoot))
+}
 
-  allSkills.sort((a, b) => compareCodeUnits(a.uri, b.uri))
-  const combinedCache = combineCacheHints(cacheHints)
+function isSkillNotFoundError(error: unknown): boolean {
+  return (
+    ProtocolError.isInstance(error) &&
+    error.code === ProtocolErrorCode.InvalidParams &&
+    error.message.startsWith('No skill is served at ')
+  )
+}
 
+function isNotDirectoryError(error: unknown): boolean {
+  return (
+    ProtocolError.isInstance(error) &&
+    error.code === ProtocolErrorCode.InvalidParams &&
+    error.message.endsWith(' is not a directory resource')
+  )
+}
+
+/**
+ * Lazily composes multiple {@link SkillsHandle}s without pre-draining
+ * `skills/list`, so `SkillCatalog.reload()` and dynamic `SkillsExtension`s
+ * remain live on every request.
+ */
+function composeHandles(handles: ReadonlyArray<SkillsHandle>): SkillsHandle {
   const seenTemplates = new Set<string>()
   const resourceTemplates: Array<ResourceTemplateType> = []
   for (const handle of handles) {
@@ -411,22 +410,48 @@ async function composeHandles(
   return {
     capability,
     resourceTemplates,
-    async listSkills(params, modern) {
+    async listSkills(params, modern, ctx) {
       if (params.cursor !== undefined) {
         throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown cursor')
       }
+      const allSkills: Array<Skill> = []
+      const seenUris = new Set<string>()
+      const cacheHints: Array<CacheHint> = []
+
+      for (const handle of handles) {
+        let cursor: string | undefined
+        let recordedHint = false
+        for (;;) {
+          const page = await handle.listSkills(cursor === undefined ? {} : { cursor }, true, ctx)
+          if (!recordedHint) {
+            cacheHints.push({ ttlMs: page.ttlMs, cacheScope: page.cacheScope })
+            recordedHint = true
+          }
+          for (const skill of page.skills) {
+            if (seenUris.has(skill.uri)) {
+              throw new Error(`Duplicate skill URI: ${skill.uri}`)
+            }
+            seenUris.add(skill.uri)
+            allSkills.push(skill)
+          }
+          if (page.nextCursor === undefined) {
+            break
+          }
+          cursor = page.nextCursor
+        }
+      }
+
+      allSkills.sort((a, b) => compareCodeUnits(a.uri, b.uri))
+      const combinedCache = combineCacheHints(cacheHints)
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Legacy MCP omits 2026 cache fields.
       return (
         modern ? { skills: allSkills, ...combinedCache } : { skills: allSkills }
       ) as ListSkillsResult
     },
     async getSkill(params, modern, ctx) {
-      const owner = ownerBySkillUri.get(params.uri)
-      if (owner !== undefined) {
-        return owner.getSkill(params, modern, ctx)
-      }
+      const candidates = handles.filter((handle) => matchesBaseRoot(params.uri, handle.baseRoot))
       let found: GetSkillResult | undefined
-      for (const handle of handles) {
+      for (const handle of candidates) {
         try {
           const result = await handle.getSkill(params, modern, ctx)
           if (found !== undefined) {
@@ -434,7 +459,7 @@ async function composeHandles(
           }
           found = result
         } catch (error) {
-          if (ProtocolError.isInstance(error) && error.code === ProtocolErrorCode.InvalidParams) {
+          if (isSkillNotFoundError(error)) {
             continue
           }
           throw error
@@ -451,15 +476,18 @@ async function composeHandles(
     readDirectory:
       directoryHandles.length > 0
         ? async (params, modern, ctx) => {
-            const matched: Array<ReadResourceDirectoryResult> = []
+            const matched: Array<{
+              readonly handle: SkillsHandle & {
+                readonly readDirectory: NonNullable<SkillsHandle['readDirectory']>
+              }
+              readonly firstPage: ReadResourceDirectoryResult
+            }> = []
             for (const handle of directoryHandles) {
               try {
-                matched.push(await handle.readDirectory(params, modern, ctx))
+                const firstPage = await handle.readDirectory(params, true, ctx)
+                matched.push({ handle, firstPage })
               } catch (error) {
-                if (
-                  ProtocolError.isInstance(error) &&
-                  error.code === ProtocolErrorCode.InvalidParams
-                ) {
+                if (isNotDirectoryError(error)) {
                   continue
                 }
                 throw error
@@ -473,17 +501,34 @@ async function composeHandles(
               )
             }
             if (matched.length === 1) {
-              return firstMatch
+              return stripLegacyCache(firstMatch.firstPage, modern)
+            }
+            if (params.cursor !== undefined) {
+              throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown cursor')
             }
             const byUri = new Map<string, DirectoryResource>()
-            for (const page of matched) {
-              for (const resource of page.resources) {
-                if (!byUri.has(resource.uri)) {
-                  byUri.set(resource.uri, resource)
+            const cacheHints: Array<CacheHint> = []
+            for (const { handle, firstPage } of matched) {
+              cacheHints.push({ ttlMs: firstPage.ttlMs, cacheScope: firstPage.cacheScope })
+              let page: ReadResourceDirectoryResult = firstPage
+              for (;;) {
+                for (const resource of page.resources) {
+                  if (!byUri.has(resource.uri)) {
+                    byUri.set(resource.uri, resource)
+                  }
                 }
+                if (page.nextCursor === undefined) {
+                  break
+                }
+                page = await handle.readDirectory(
+                  { uri: params.uri, cursor: page.nextCursor },
+                  true,
+                  ctx
+                )
               }
             }
             const resources = [...byUri.values()].toSorted((a, b) => compareCodeUnits(a.uri, b.uri))
+            const combinedCache = combineCacheHints(cacheHints)
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Legacy MCP omits 2026 cache fields.
             return (
               modern ? { resources, ...combinedCache } : { resources }
@@ -506,14 +551,12 @@ async function composeHandles(
       return merged
     },
     async readResource(uri, modern, ctx) {
-      for (const handle of handles) {
+      const candidates = handles.filter((handle) => matchesBaseRoot(uri, handle.baseRoot))
+      for (const handle of candidates) {
         try {
           return await handle.readResource(uri, modern, ctx)
         } catch (error) {
-          if (
-            ResourceNotFoundError.isInstance(error) ||
-            (ProtocolError.isInstance(error) && error.code === ProtocolErrorCode.InvalidParams)
-          ) {
+          if (ResourceNotFoundError.isInstance(error)) {
             continue
           }
           throw error
@@ -546,10 +589,17 @@ interface SingleSkillsResolver {
   readonly load: (context: HandleContext) => Promise<SkillsHandle>
 }
 
-/** Match the SDK's relative prefix normalization, including trailing slashes. */
+/** Match the SDK's relative prefix normalization and joinUri encoding, including trailing slashes. */
 function skillsRoot(prefix = ''): string {
   const parts = prefix.split('/').filter((part) => part !== '' && part !== '.')
-  return 'skill://' + parts.map((part) => encodeURIComponent(part) + '/').join('')
+  const [authority, ...rest] = parts
+  if (authority === undefined) {
+    return 'skill://'
+  }
+  const encodedRest = rest.map((segment) =>
+    segment === '..' ? '%2E%2E' : encodeURIComponent(segment)
+  )
+  return ['skill://' + encodeURIComponent(authority), ...encodedRest].join('/') + '/'
 }
 
 function normalize(input: SkillsInput): NormalizedSkillsInput {
@@ -636,7 +686,7 @@ export function createSkillsResolver(skillsOptions: ReadonlyArray<SkillsOption>)
         return cachedComposed
       }
       const handles = await Promise.all(resolvers.map((resolver) => resolver.load(context)))
-      const composed = await composeHandles(handles, context.signal)
+      const composed = composeHandles(handles)
       return allStatic ? (cachedComposed ??= composed) : composed
     }
   }

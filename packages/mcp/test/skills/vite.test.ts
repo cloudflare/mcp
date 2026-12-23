@@ -17,6 +17,7 @@ import ts from 'typescript'
 import { build, createServer as createViteServer } from 'vite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createServer } from '../../src/index.js'
+import { packedSkillFiles } from '../../src/skills/index.js'
 import type { SkillFiles } from '../../src/skills/index.js'
 import { mcp } from '../../src/vite.js'
 import type { McpViteOptions } from '../../src/vite.js'
@@ -312,7 +313,7 @@ describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
       // Updating a file inside skills/ invalidates and reloads the virtual module.
       const skillPath = join(root, 'skills/triage/SKILL.md')
       writeFileSync(skillPath, TRIAGE_SKILL.replace('Triage issues', 'Updated triage'), 'utf8')
-      expect(await update(skillPath)).toContain(virtualMod)
+      expect(await update(skillPath)).toEqual([virtualMod])
       const secondMod = asBuiltSkillsModule(await server.ssrLoadModule('/entry.ts'))
       if (!isSkillFiles(secondMod.default)) {
         throw new Error('Expected SkillFiles default export')
@@ -336,7 +337,11 @@ describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
         "import oneExtra from './skills/triage/SKILL.md?v=1&mcp-skill'",
         "import { createServer } from '@cloudflare/mcp'",
         'export const server = createServer({ name: "typed", version: "1.0.0", skills })',
-        'export const listAll = [skills, skillsExtra, one, oneExtra]'
+        'export const listAll = [skills, skillsExtra, one, oneExtra]',
+        '// @ts-expect-error -- skills must be SkillFiles, not any',
+        'export const badSkills: number = skills',
+        '// @ts-expect-error -- one must be SkillFiles, not any',
+        'export const badOne: number = one'
       ].join('\n')
     })
 
@@ -497,5 +502,77 @@ describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
     expect(binBytes.byteLength).toBe(
       Buffer.byteLength(TRIAGE_SKILL, 'utf8') + BINARY_BYTES.byteLength
     )
+  })
+
+  it('rewrites workerd .bin asset paths relative to nested output chunks', async () => {
+    const root = makeProject({
+      'skills/triage/SKILL.md': TRIAGE_SKILL,
+      'skills/triage/sample.bin': BINARY_BYTES,
+      'entry.ts': "export const load = () => import('./skills?mcp-skills')\n"
+    })
+    const outDir = join(root, 'dist')
+    await build({
+      root,
+      logLevel: 'silent',
+      plugins: [mcp()],
+      resolve: { conditions: ['workerd', 'import'] },
+      build: {
+        outDir,
+        minify: false,
+        target: 'es2023',
+        lib: {
+          entry: join(root, 'entry.ts'),
+          formats: ['es'],
+          fileName: () => 'out.js'
+        },
+        rollupOptions: {
+          output: {
+            chunkFileNames: 'assets/[name].js'
+          }
+        }
+      }
+    })
+    const binFiles = readdirSync(outDir).filter((name) => name.endsWith('.bin'))
+    expect(binFiles).toHaveLength(1)
+    const binFile = binFiles[0]
+    if (!binFile) {
+      throw new Error('Expected .bin asset')
+    }
+    const assetChunks = readdirSync(join(outDir, 'assets')).filter((name) => name.endsWith('.js'))
+    expect(assetChunks.length).toBeGreaterThan(0)
+    const chunkCode = await readFile(join(outDir, 'assets', assetChunks[0] ?? ''), 'utf8')
+    expect(chunkCode).toContain(`../${binFile}`)
+    expect(chunkCode).not.toContain('__CLOUDFLARE_MCP_SKILLS_BIN_')
+  })
+
+  it('preserves files named __proto__ during packing and round-trip reads', async () => {
+    const root = makeProject({
+      'skills/triage/SKILL.md': TRIAGE_SKILL,
+      'skills/triage/references/__proto__': 'proto-content\n',
+      'entry.ts': "export { default } from './skills?mcp-skills'\n"
+    })
+    const { exports: mod } = await buildEntry(root, 'entry.ts')
+    if (!isSkillFiles(mod.default)) {
+      throw new Error('Expected SkillFiles default export')
+    }
+    const bytes = await mod.default.read('triage/references/__proto__')
+    expect(new TextDecoder().decode(bytes)).toBe('proto-content\n')
+  })
+
+  it('rejects malformed paths and out-of-bounds spans asynchronously in packedSkillFiles', async () => {
+    const buffer = new TextEncoder().encode('hello').buffer
+    const files = packedSkillFiles(buffer, {
+      triage: {
+        'SKILL.md': [0, 5],
+        'oob.md': [3, 10]
+      }
+    })
+    for (const bad of ['/triage/SKILL.md', 'triage//SKILL.md', 'triage/SKILL.md/']) {
+      await expect(files.read(bad)).rejects.toThrow(/no such file/)
+    }
+    for (const bad of ['/triage', 'triage/', 'triage//sub']) {
+      await expect(files.list(bad)).rejects.toThrow(/no such directory/)
+    }
+    await expect(files.read('triage/oob.md')).rejects.toThrow(RangeError)
   })
 })

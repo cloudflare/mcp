@@ -1,7 +1,7 @@
 # @cloudflare/mcp
 
-Builds MCP servers for Cloudflare Workers from tools, resources and prompts:
-your own, or ones a source provides.
+Builds MCP servers for Cloudflare Workers from tools, resources, prompts and
+skills: your own, or ones a source provides.
 
 The library uses only web-standard APIs (`fetch`, `Request`, `Response`), so
 it also runs on Node.js 20+, Deno and Bun. It is built on
@@ -50,7 +50,7 @@ server is a Worker's handler, as its default export or called from one.
 
 ## Server
 
-`createServer` serves the tools, resources and prompts in its options,
+`createServer` serves the tools, resources, prompts and skills in its options,
 then those of each source. It throws when two of them share a name or URI.
 
 | Option              | Description                                             |
@@ -62,7 +62,7 @@ then those of each source. It throws when two of them share a name or URI.
 | `resources`         | `Resource`s at fixed URIs, from `resource`              |
 | `resourceTemplates` | `ResourceTemplate`s, from `resourceTemplate`            |
 | `prompts`           | `Prompt`s, from `prompt`                                |
-| `sources`           | `Source`s: further tools, resources and prompts         |
+| `sources`           | `Source`s: further tools, resources, prompts and skills |
 | `skills`            | Agent Skills (`io.modelcontextprotocol/skills`)         |
 
 The server declares only the capabilities it has: a server without prompts
@@ -180,7 +180,7 @@ Node types into the Worker project.
 
 ## Skills
 
-Pass `skills` directly to `createServer` or attach it to any `Source` in `sources` (multiple sources with `skills` are composed together, rejecting duplicate skill URIs). `skills` accepts:
+Pass `skills` directly to `createServer` or attach it to any `Source` in `sources` (multiple sources with `skills` are composed together, rejecting duplicate skill URIs; composed listings return all skills on one page regardless of per-source `pageSize`, and composed sources fail together if any source fails to load). `skills` accepts:
 
 - A `SkillFiles` adapter (from a Vite `?mcp-skills` / `?mcp-skill` import, `packedSkillFiles(...)`, or `memorySkillFiles(...)`),
 - A `{ files, pageSize?, prefix?, cacheHint?, limits?, strict?, onWarning? }` catalog configuration (defaults to `strict: true`),

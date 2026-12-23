@@ -91,6 +91,39 @@ function betaFiles(): SkillFiles {
   })
 }
 
+function makePagedDir(prefix: string): SkillsExtension {
+  return new SkillsExtension({
+    source: {
+      async list() {
+        return { skills: [] }
+      },
+      async get() {
+        return undefined
+      },
+      async read() {
+        return undefined
+      },
+      async readDirectory(uri, params) {
+        if (uri !== 'skill://shared') {
+          return undefined
+        }
+        if (params.cursor === undefined) {
+          return {
+            resources: [{ uri: `skill://shared/${prefix}-1.md`, name: `${prefix}-1.md` }],
+            nextCursor: 'page-2'
+          }
+        }
+        if (params.cursor === 'page-2') {
+          return {
+            resources: [{ uri: `skill://shared/${prefix}-2.md`, name: `${prefix}-2.md` }]
+          }
+        }
+        return undefined
+      }
+    }
+  })
+}
+
 describe('createServer with skills', () => {
   it('serves skills end-to-end via SkillsClient on 2026-07-28 with pagination, binary verification, and directoryRead', async () => {
     const server = createServer({
@@ -985,6 +1018,143 @@ describe('createServer with skills', () => {
       })
       const dirRes = await post2026(server, 'resources/directory/read', { uri: 'skill://' })
       expect(dirRes.body).toMatchObject({ error: { code: -32_601 } })
+    })
+
+    it('keeps composed SkillCatalog.reload() and dynamic SkillsExtension live in skills/list', async () => {
+      const backing = Object.fromEntries([
+        ['alpha/SKILL.md', '---\nname: alpha\ndescription: Alpha skill\n---\n# Alpha\n']
+      ])
+      const liveCatalog = await SkillCatalog.load(memorySkillFiles(backing), { strict: true })
+      let includeGamma = false
+      const dynamicExt = new SkillsExtension({
+        baseUri: 'skill://dyn/',
+        source: {
+          async list() {
+            return {
+              skills: includeGamma
+                ? [
+                    {
+                      uri: 'skill://dyn/gamma/SKILL.md',
+                      frontmatter: { name: 'gamma', description: 'Gamma skill' },
+                      resources: 'dynamic'
+                    }
+                  ]
+                : []
+            }
+          },
+          async get() {
+            return undefined
+          },
+          async read() {
+            return undefined
+          }
+        }
+      })
+
+      const server = createServer({
+        name: 'live-composed',
+        version: '1.0.0',
+        skills: liveCatalog,
+        sources: [{ skills: dynamicExt }]
+      })
+
+      expect((await post2026(server, 'skills/list')).body).toMatchObject({
+        result: { skills: [{ uri: 'skill://alpha/SKILL.md' }] }
+      })
+
+      backing['delta/SKILL.md'] = '---\nname: delta\ndescription: Delta skill\n---\n# Delta\n'
+      await liveCatalog.reload()
+      includeGamma = true
+
+      const after = SkillsListResponseSchema.parse(
+        (await post2026(server, 'skills/list')).body
+      ).result
+      expect(after.skills.map((s) => s.uri)).toEqual([
+        'skill://alpha/SKILL.md',
+        'skill://delta/SKILL.md',
+        'skill://dyn/gamma/SKILL.md'
+      ])
+    })
+
+    it('drains all pages when merging composed readDirectory responses', async () => {
+      const server = createServer({
+        name: 'paged-dir',
+        version: '1.0.0',
+        skills: makePagedDir('a'),
+        sources: [{ skills: makePagedDir('b') }]
+      })
+
+      const dir = await post2026(server, 'resources/directory/read', { uri: 'skill://shared' })
+      expect(dir.body).toMatchObject({
+        result: {
+          resources: [
+            { uri: 'skill://shared/a-1.md' },
+            { uri: 'skill://shared/a-2.md' },
+            { uri: 'skill://shared/b-1.md' },
+            { uri: 'skill://shared/b-2.md' }
+          ]
+        }
+      })
+    })
+
+    it('degrades gracefully when skills.listResources fails so custom resources still list', async () => {
+      const failingList = new SkillsExtension({
+        source: {
+          async list() {
+            return { skills: [] }
+          },
+          async get() {
+            return undefined
+          },
+          async read() {
+            return undefined
+          },
+          async listResources() {
+            throw new Error('upstream listing outage')
+          }
+        }
+      })
+      const custom = resource({
+        uri: 'demo://ok',
+        name: 'ok',
+        handle: () => ({ contents: [{ uri: 'demo://ok', text: 'ok' }] })
+      })
+      const server = createServer({
+        name: 'list-outage',
+        version: '1.0.0',
+        resources: [custom],
+        skills: failingList
+      })
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        const listed = await post2026(server, 'resources/list')
+        expect(listed.body).toMatchObject({
+          result: { resources: [{ uri: 'demo://ok', name: 'ok' }] }
+        })
+        expect(warn).toHaveBeenCalledWith(
+          'Skills catalog unavailable; serving without skills',
+          expect.objectContaining({ message: 'upstream listing outage' })
+        )
+      } finally {
+        warn.mockRestore()
+      }
+    })
+
+    it('rejects case-insensitive scheme overlap with skills namespace', () => {
+      expect(() =>
+        createServer({
+          name: 'upper-scheme',
+          version: '1.0.0',
+          skills: sampleFiles(),
+          resources: [
+            resource({
+              name: 'upper',
+              uri: 'SKILL://triage/SKILL.md',
+              handle: () => ({ contents: [] })
+            })
+          ]
+        })
+      ).toThrow(/overlaps/)
     })
   })
 })

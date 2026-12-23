@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { lstat, readdir, readFile } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   SkillCatalogError,
@@ -116,9 +116,34 @@ interface PackedSkillsOutput {
   readonly treeCode: string
 }
 
+function createEmptyTree(): MutablePackedTree {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Null-prototype map avoids __proto__ collisions.
+  return Object.create(null) as MutablePackedTree
+}
+
+function encodeLatin1Literal(buffer: Buffer): string {
+  let out = '"'
+  for (const byte of buffer) {
+    if (byte === 0x22) {
+      out += String.raw`\"`
+    } else if (byte === 0x5c) {
+      out += String.raw`\\`
+    } else if (byte === 0x0a) {
+      out += String.raw`\n`
+    } else if (byte === 0x0d) {
+      out += String.raw`\r`
+    } else if (byte >= 0x20 && byte <= 0x7e) {
+      out += String.fromCharCode(byte)
+    } else {
+      out += String.raw`\x` + byte.toString(16).padStart(2, '0')
+    }
+  }
+  return out + '"'
+}
+
 function packSkillFiles(files: ReadonlyMap<string, Buffer>): PackedSkillsOutput {
   const sorted = [...files.entries()].toSorted(([a], [b]) => compareCodeUnits(a, b))
-  const rootTree: MutablePackedTree = {}
+  const rootTree = createEmptyTree()
   const chunks: Array<Buffer> = []
   let offset = 0
 
@@ -128,7 +153,7 @@ function packSkillFiles(files: ReadonlyMap<string, Buffer>): PackedSkillsOutput 
     for (const segment of segments.slice(0, -1)) {
       const existing = Object.hasOwn(node, segment) ? node[segment] : undefined
       if (existing === undefined || isPackedSpan(existing)) {
-        const child: MutablePackedTree = {}
+        const child = createEmptyTree()
         node[segment] = child
         node = child
       } else {
@@ -160,8 +185,8 @@ function fromOpenApiVirtualId(id: string): string | undefined {
   return id.slice(VIRTUAL_OPENAPI_PREFIX.length, -VIRTUAL_SUFFIX.length)
 }
 
-function toSkillsDataVirtualId(skillsId: string): string {
-  return VIRTUAL_SKILLS_DATA_PREFIX + skillsId.slice(VIRTUAL_SKILLS_PREFIX.length)
+function toSkillsDataVirtualId(skillsId: string, hash: string): string {
+  return `${VIRTUAL_SKILLS_DATA_PREFIX}${hash}:${skillsId.slice(VIRTUAL_SKILLS_PREFIX.length)}`
 }
 
 function stripQueryParam(source: string, param: string): string | undefined {
@@ -223,7 +248,9 @@ function resolveSkillFolder(
   // before load() can check every ancestor.
   const alias = aliases.find(({ find }) =>
     typeof find === 'string'
-      ? rawTarget === find || rawTarget.startsWith(find + '/')
+      ? find.endsWith('/')
+        ? rawTarget.startsWith(find)
+        : rawTarget === find || rawTarget.startsWith(find + '/')
       : rawTarget.match(find) !== null
   )
   const target = alias ? rawTarget.replace(alias.find, alias.replacement) : rawTarget
@@ -342,6 +369,8 @@ export function mcp(options: McpViteOptions = {}): Plugin {
   const importersBySpec = new Map<string, string>()
   const skills = new Map<string, SkillsVirtualTarget>()
   const packedData = new Map<string, Buffer>()
+  const activeDataIdBySkillsId = new Map<string, string>()
+  const workerdBinAssets = new Map<string, string>()
   let projectRoot: string | undefined
   let aliases: ReadonlyArray<Alias> = []
   let isBuild = false
@@ -411,12 +440,7 @@ export function mcp(options: McpViteOptions = {}): Plugin {
           )
         }
 
-        if (
-          importer &&
-          skills.has(importer) &&
-          source.startsWith('./mcp-skills-') &&
-          source.endsWith('.bin')
-        ) {
+        if (workerdBinAssets.has(source)) {
           return { id: source, external: true }
         }
 
@@ -472,7 +496,13 @@ export function mcp(options: McpViteOptions = {}): Plugin {
           if (bytes === undefined) {
             this.error(`Missing packed skills buffer for ${id}`)
           }
-          const code = `export default /* @__PURE__ */ new Uint8Array([${Array.from(bytes).join(',')}]).buffer\n`
+          const code = [
+            `const s = ${encodeLatin1Literal(bytes)}`,
+            'const b = new Uint8Array(s.length)',
+            'for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i)',
+            'export default b.buffer',
+            ''
+          ].join('\n')
           return { code, map: { mappings: '' }, moduleType: 'js' }
         }
 
@@ -487,19 +517,26 @@ export function mcp(options: McpViteOptions = {}): Plugin {
             options.skills,
             (path) => this.addWatchFile(path)
           )
+          const hash = createHash('sha256').update(buffer).digest('hex').slice(0, 12)
           const workerdBuild =
             isBuild &&
-            (hasCloudflarePlugin ||
-              Boolean(this.environment?.config?.resolve?.conditions?.includes('workerd')))
+            (Boolean(this.environment?.config?.resolve?.conditions?.includes('workerd')) ||
+              (hasCloudflarePlugin && this.environment?.config?.consumer !== 'client'))
 
           let dataSpecifier: string
           if (workerdBuild) {
-            const hash = createHash('sha256').update(buffer).digest('hex').slice(0, 12)
             const fileName = `mcp-skills-${hash}.bin`
-            this.emitFile({ type: 'asset', fileName, source: buffer })
-            dataSpecifier = `./${fileName}`
+            const ref = this.emitFile({ type: 'asset', fileName, source: buffer })
+            const sentinel = `__CLOUDFLARE_MCP_SKILLS_BIN_${hash}__`
+            workerdBinAssets.set(sentinel, ref)
+            dataSpecifier = sentinel
           } else {
-            const dataId = toSkillsDataVirtualId(id)
+            const previousDataId = activeDataIdBySkillsId.get(id)
+            const dataId = toSkillsDataVirtualId(id, hash)
+            if (previousDataId !== undefined && previousDataId !== dataId) {
+              packedData.delete(previousDataId)
+            }
+            activeDataIdBySkillsId.set(id, dataId)
             packedData.set(dataId, buffer)
             dataSpecifier = dataId
           }
@@ -529,6 +566,24 @@ export function mcp(options: McpViteOptions = {}): Plugin {
         return { code, map: { mappings: '' }, moduleType: 'js' }
       }
     },
+    renderChunk(code, chunk) {
+      if (workerdBinAssets.size === 0) {
+        return null
+      }
+      let next = code
+      for (const [sentinel, ref] of workerdBinAssets) {
+        if (!next.includes(sentinel)) {
+          continue
+        }
+        const assetFileName = this.getFileName(ref)
+        let rel = posix.relative(posix.dirname(chunk.fileName), assetFileName)
+        if (!rel.startsWith('.')) {
+          rel = `./${rel}`
+        }
+        next = next.replaceAll(sentinel, rel)
+      }
+      return next === code ? null : { code: next, map: null }
+    },
     hotUpdate({ file, modules }) {
       const changed = new Set(modules)
       const openApiMod = this.environment.moduleGraph.getModuleById(toOpenApiVirtualId(file))
@@ -543,11 +598,6 @@ export function mcp(options: McpViteOptions = {}): Plugin {
           if (skillMod) {
             this.environment.moduleGraph.invalidateModule(skillMod)
             changed.add(skillMod)
-          }
-          const dataMod = this.environment.moduleGraph.getModuleById(toSkillsDataVirtualId(id))
-          if (dataMod) {
-            this.environment.moduleGraph.invalidateModule(dataMod)
-            changed.add(dataMod)
           }
         }
       }

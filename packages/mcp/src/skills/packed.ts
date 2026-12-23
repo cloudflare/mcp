@@ -24,10 +24,7 @@ function lookup(
   }
   let current: PackedSkillSpan | PackedSkillTree = tree
   for (const segment of path.split('/')) {
-    if (segment === '') {
-      continue
-    }
-    if (isSpan(current) || !Object.hasOwn(current, segment)) {
+    if (segment === '' || isSpan(current) || !Object.hasOwn(current, segment)) {
       return undefined
     }
     const next: PackedSkillSpan | PackedSkillTree | undefined = current[segment]
@@ -46,26 +43,35 @@ function lookup(
  */
 export function packedSkillFiles(buffer: ArrayBuffer, tree: PackedSkillTree): SkillFiles {
   return {
-    list(dir: string): Promise<Array<SkillFileEntry>> {
+    async list(dir: string): Promise<Array<SkillFileEntry>> {
       const node = lookup(tree, dir)
       if (node === undefined || isSpan(node)) {
         if (dir === '') {
-          return Promise.resolve([])
+          return []
         }
-        return Promise.reject(new Error(`no such directory: ${dir}`))
+        throw new Error(`no such directory: ${dir}`)
       }
-      const entries: Array<SkillFileEntry> = Object.entries(node).map(([name, entry]) => ({
+      return Object.entries(node).map(([name, entry]) => ({
         name,
         kind: isSpan(entry) ? 'file' : 'directory'
       }))
-      return Promise.resolve(entries)
     },
-    read(path: string): Promise<Uint8Array> {
+    async read(path: string): Promise<Uint8Array> {
       const node = lookup(tree, path)
       if (node === undefined || !isSpan(node)) {
-        return Promise.reject(new Error(`no such file: ${path}`))
+        throw new Error(`no such file: ${path}`)
       }
-      return Promise.resolve(new Uint8Array(buffer, node[0], node[1]))
+      const [offset, length] = node
+      if (
+        !Number.isSafeInteger(offset) ||
+        !Number.isSafeInteger(length) ||
+        offset < 0 ||
+        length < 0 ||
+        offset + length > buffer.byteLength
+      ) {
+        throw new RangeError(`Invalid packed skill span for ${path}`)
+      }
+      return new Uint8Array(buffer, offset, length)
     }
   }
 }

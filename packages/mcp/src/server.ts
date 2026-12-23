@@ -122,6 +122,10 @@ function isModernVersion(version: string | undefined): boolean {
   return version !== undefined && version >= '2026-07-28'
 }
 
+function normalizeUriScheme(uri: string): string {
+  return uri.replace(/^[a-z][a-z\d+.-]*:/i, (scheme) => scheme.toLowerCase())
+}
+
 /** Adds `item` to `index` under `key`, throwing when an earlier item has the key. */
 function addUnique<T>(index: Map<string, T>, kind: string, key: string, item: T): void {
   if (index.has(key)) {
@@ -404,8 +408,9 @@ export function createServer(options: ServerOptions): Server {
   if (resolver) {
     for (const root of resolver.roots) {
       for (const uri of [...resources.keys(), ...templates.keys()]) {
-        const literal = uri.split('{')[0] ?? ''
-        if (uri.startsWith(root) || (uri.includes('{') && root.startsWith(literal))) {
+        const normalized = normalizeUriScheme(uri)
+        const literal = normalized.split('{')[0] ?? ''
+        if (normalized.startsWith(root) || (normalized.includes('{') && root.startsWith(literal))) {
           throw new Error('Resource URI overlaps the skills namespace: ' + uri)
         }
       }
@@ -624,7 +629,19 @@ export function createServer(options: ServerOptions): Server {
         resources: await run(ctx.mcpReq.signal, async (context) => {
           const custom = await listResources(context)
           const skills = await tryLoadSkills(context)
-          return skills ? [...custom, ...(await skills.listResources(ctx))] : custom
+          if (!skills) {
+            return custom
+          }
+          try {
+            return [...custom, ...(await skills.listResources(ctx))]
+          } catch (error) {
+            // oxlint-disable-next-line @nkzw/no-instanceof -- A deliberate HTTP response takes precedence over JSON-RPC.
+            if (error instanceof Response) {
+              throw error
+            }
+            console.warn(SKILLS_UNAVAILABLE_WARNING, error)
+            return custom
+          }
         })
       }))
       sdk.setRequestHandler('resources/templates/list', async (_message, ctx) => ({
@@ -682,7 +699,20 @@ export function createServer(options: ServerOptions): Server {
       sdk.setRequestHandler(SKILLS_LIST_METHOD, { params: ListSkillsParamsSchema }, (params, ctx) =>
         run(ctx.mcpReq.signal, async (context) => {
           const skills = await loadSkillsOrThrow(context)
-          return skills.listSkills(params, isModernVersion(sdk.getNegotiatedProtocolVersion()), ctx)
+          try {
+            return await skills.listSkills(
+              params,
+              isModernVersion(sdk.getNegotiatedProtocolVersion()),
+              ctx
+            )
+          } catch (error) {
+            // oxlint-disable-next-line @nkzw/no-instanceof -- Preserve protocol errors and deliberate HTTP responses.
+            if (ProtocolError.isInstance(error) || error instanceof Response) {
+              throw error
+            }
+            console.warn(SKILLS_UNAVAILABLE_WARNING, error)
+            throw new ProtocolError(ProtocolErrorCode.InternalError, 'Skills catalog unavailable')
+          }
         })
       )
       sdk.setRequestHandler(SKILLS_GET_METHOD, { params: GetSkillParamsSchema }, (params, ctx) =>
