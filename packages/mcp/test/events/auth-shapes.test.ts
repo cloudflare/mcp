@@ -510,7 +510,7 @@ describe('Auth Shape 1: External OIDC (local OIDC provider + createOAuth)', () =
 // ===========================================================================
 
 describe('Auth Shape 2: JWKS IdP (local JWKS + createResourceAuth + WWW-Authenticate step-up)', () => {
-  const webhookActions: Array<string> = []
+  const webhookRefreshes: Array<boolean> = []
   const billingEvent = event({
     name: 'billing.invoice',
     description: 'Emitted when an invoice is finalized.',
@@ -535,12 +535,14 @@ describe('Auth Shape 2: JWKS IdP (local JWKS + createResourceAuth + WWW-Authenti
         }
       },
       webhook: {
-        authorize: ({ action }, ctx) => {
-          webhookActions.push(action)
+        authorize: (_input, ctx) => {
           if (!authOf(ctx)?.scopes.includes('events:write')) {
             stepUp(ctx, ['events:write'], 'Webhook subscriptions require events:write')
           }
           return true
+        },
+        onSubscribe: ({ isRefresh }) => {
+          webhookRefreshes.push(isRefresh)
         }
       }
     }
@@ -577,7 +579,10 @@ describe('Auth Shape 2: JWKS IdP (local JWKS + createResourceAuth + WWW-Authenti
             token: bearer,
             audience: resource,
             scope,
-            ...(typeof payload.sub === 'string' && { userId: payload.sub }),
+            ...(typeof payload.sub === 'string' && {
+              userId: payload.sub,
+              principal: `idp:${idp.issuer}:${payload.sub}`
+            }),
             ...(clientId !== undefined && { clientId }),
             ...(typeof payload.exp === 'number' && { expiresAt: payload.exp }),
             props: { orgId: payload.org_id }
@@ -604,14 +609,7 @@ describe('Auth Shape 2: JWKS IdP (local JWKS + createResourceAuth + WWW-Authenti
       if (!auth.ok) {
         return auth.response
       }
-      // FRICTION #1: createResourceAuth has no `principal` option or field on
-      // OAuthResourceTokenValidation; principalOf(auth.context) is undefined
-      // until the app explicitly attaches it post-authenticate.
-      const verifiedSub = auth.auth.userId
-      const context = verifiedSub
-        ? withPrincipal(auth.context, `idp:${idp.issuer}:${verifiedSub}`)
-        : auth.context
-      return server.fetch(request, { context })
+      return server.fetch(request, { context: auth.context })
     }
 
     // 1. Fail closed on missing, forged, wrong-audience, and expired tokens
@@ -643,7 +641,7 @@ describe('Auth Shape 2: JWKS IdP (local JWKS + createResourceAuth + WWW-Authenti
         .status
     ).toBe(401)
 
-    // 2. Verify Friction #1 directly on resourceAuth.authenticate()
+    // 2. Verify validateToken's principal flows directly into principalOf(auth.context)
     const aliceReadOnlyJwt = await idp.mintAccessToken({
       sub: 'auth0|alice',
       aud: RESOURCE_URL,
@@ -659,7 +657,7 @@ describe('Auth Shape 2: JWKS IdP (local JWKS + createResourceAuth + WWW-Authenti
     if (!rawAuthResult.ok) {
       throw new Error('Expected authenticate() to succeed')
     }
-    expect(principalOf(rawAuthResult.context)).toBeUndefined()
+    expect(principalOf(rawAuthResult.context)).toBe(`idp:${idp.issuer}:auth0|alice`)
 
     // 3. Step-up: Alice with only events:read tries events/subscribe -> HTTP 403 WWW-Authenticate
     const secretAlice = makeWebhookSecret(21)
@@ -738,7 +736,7 @@ describe('Auth Shape 2: JWKS IdP (local JWKS + createResourceAuth + WWW-Authenti
     expect(remainingMs).toBeLessThanOrEqual(125_000)
 
     // Renew Alice's JWT with a longer exp (900s) and refresh the active webhook subscription
-    webhookActions.length = 0
+    webhookRefreshes.length = 0
     const aliceRenewedJwt = await idp.mintAccessToken({
       sub: 'auth0|alice',
       aud: RESOURCE_URL,
@@ -763,7 +761,7 @@ describe('Auth Shape 2: JWKS IdP (local JWKS + createResourceAuth + WWW-Authenti
       aliceRefresh.body as { result: { id: string; refreshBefore: string } }
     ).result
     expect(aliceRefreshResult.id).toBe(aliceSubResult.id)
-    expect(webhookActions).toEqual(['refresh'])
+    expect(webhookRefreshes).toEqual([true])
     const refreshedRemainingMs = Date.parse(aliceRefreshResult.refreshBefore) - Date.now()
     expect(refreshedRemainingMs).toBeGreaterThan(500_000)
     expect(refreshedRemainingMs).toBeLessThanOrEqual(905_000)
@@ -810,7 +808,7 @@ describe('Auth Shape 2: JWKS IdP (local JWKS + createResourceAuth + WWW-Authenti
     expect(after[0]!.headers.get('x-mcp-subscription-id')).toBe(bobSubId)
   })
 
-  it('documents Friction #2: createResourceAuth disables stepUp challenges when JWT has no azp/client_id', async () => {
+  it('supports stepUp 403 WWW-Authenticate and optional props in createResourceAuth when JWT has no azp/client_id', async () => {
     const idp = await startLocalJwksIdpServer()
     const jwks = createRemoteJWKSet(new URL(idp.jwksUrl))
     const resourceAuth = createResourceAuth({
@@ -827,9 +825,10 @@ describe('Auth Shape 2: JWKS IdP (local JWKS + createResourceAuth + WWW-Authenti
           token: bearer,
           audience: resource,
           scope: typeof payload.scope === 'string' ? payload.scope.split(' ') : [],
-          ...(typeof payload.sub === 'string' && { userId: payload.sub }),
-          props: {}
-          // Note: no clientId because JWT has no azp/client_id
+          ...(typeof payload.sub === 'string' && {
+            userId: payload.sub,
+            principal: `idp:${idp.issuer}:${payload.sub}`
+          })
         }
       }
     })
@@ -847,10 +846,22 @@ describe('Auth Shape 2: JWKS IdP (local JWKS + createResourceAuth + WWW-Authenti
     if (!auth.ok) {
       throw new Error('Expected authenticate() to succeed')
     }
-    // Because verified.clientId is undefined, provider-context.ts omits ChallengeBuilder,
-    // so stepUp() throws a plain Error instead of an HTTP 403 WWW-Authenticate Response.
-    expect(() => stepUp(auth.context, ['events:write'])).toThrow(
-      'This call needs the scopes events:write'
+    expect(principalOf(auth.context)).toBe(`idp:${idp.issuer}:auth0|no-azp`)
+    expect(auth.auth.clientId).toBeUndefined()
+
+    let thrown: unknown
+    try {
+      stepUp(auth.context, ['events:write'], 'Webhook subscriptions require events:write')
+    } catch (error) {
+      thrown = error
+    }
+    const response = thrown as Response
+    expect(response.status).toBe(403)
+    const wwwAuth = response.headers.get('www-authenticate') ?? ''
+    expect(wwwAuth).toContain('error="insufficient_scope"')
+    expect(wwwAuth).toContain('events:write')
+    expect(wwwAuth).toContain(
+      'resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"'
     )
   })
 })
@@ -888,8 +899,8 @@ describe('Auth Shape 3: Cloudflare Access (Cf-Access-Jwt-Assertion + /cdn-cgi/ac
         }
       },
       webhook: {
-        // FRICTION #3: non-OAuth callers using withPrincipal don't get automatic
-        // expiresAt clamping, so authorize() must explicitly pass expiresAtMs.
+        // Non-OAuth callers keep withPrincipal auth-agnostic and bound
+        // lifetimes explicitly via authorize() expiresAtMs.
         authorize: (_input, ctx) => {
           const identity = ctx.get(kAccess)
           if (!identity) {
@@ -1342,9 +1353,11 @@ describe('Standalone createEventsExtension (direct McpServer + createMcpHandler)
             token: bearer,
             audience: resource,
             scope: typeof payload.scope === 'string' ? payload.scope.split(' ') : [],
-            ...(typeof payload.sub === 'string' && { userId: payload.sub }),
-            ...(typeof payload.azp === 'string' && { clientId: payload.azp }),
-            props: {}
+            ...(typeof payload.sub === 'string' && {
+              userId: payload.sub,
+              principal: `idp:${idp.issuer}:${payload.sub}`
+            }),
+            ...(typeof payload.azp === 'string' && { clientId: payload.azp })
           }
         } catch {
           return null
@@ -1377,7 +1390,7 @@ describe('Standalone createEventsExtension (direct McpServer + createMcpHandler)
     if (!authRes.ok) {
       throw new Error('Expected JWKS authenticate() to succeed')
     }
-    const jwksCtx = withPrincipal(authRes.context, `idp:${idp.issuer}:idp|ext-alice`)
+    const jwksCtx = authRes.context
     const stepUpRes = await runDirectMcp(
       buildModernMcpRequest(RESOURCE_URL, 'events/subscribe', {
         name: 'audit.entry',

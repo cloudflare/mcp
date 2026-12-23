@@ -118,10 +118,12 @@ const jwksResourceAuth = createResourceAuth({
         token: bearer,
         audience: resource,
         scope,
-        ...(typeof payload.sub === 'string' && { userId: payload.sub }),
+        ...(typeof payload.sub === 'string' && {
+          userId: payload.sub,
+          principal: `idp:${JWKS_IDP_ISSUER}:${payload.sub}`
+        }),
         ...(clientId !== undefined && { clientId }),
-        ...(typeof payload.exp === 'number' && { expiresAt: payload.exp }),
-        props: {}
+        ...(typeof payload.exp === 'number' && { expiresAt: payload.exp })
       }
     } catch {
       return null
@@ -237,11 +239,7 @@ export default {
       if (!auth.ok) {
         return auth.response
       }
-      const verifiedSub = auth.auth.userId
-      const context = verifiedSub
-        ? withPrincipal(auth.context, `idp:${JWKS_IDP_ISSUER}:${verifiedSub}`)
-        : auth.context
-      return server.fetch(request, { context })
+      return server.fetch(request, { context: auth.context })
     }
 
     return new Response('Not Found', { status: 404 })
