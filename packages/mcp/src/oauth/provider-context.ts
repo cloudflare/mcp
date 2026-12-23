@@ -93,10 +93,16 @@ export function oauthContext<Props = unknown>(
   return createProviderContext<Props>(ctx, options).context
 }
 
+/** Internal options for {@link createProviderContext}. */
+export interface CreateProviderContextOptions extends OAuthContextOptions {
+  /** Allow `stepUp` challenges even without `clientId` (used by `createResourceAuth` for RFC 9728 JWKS IdPs). */
+  readonly canStepUp?: boolean
+}
+
 /** Build the context and resource result from the same verified grant. */
 export function createProviderContext<Props>(
   ctx: ProviderResourceContext,
-  options: OAuthContextOptions
+  options: CreateProviderContextOptions
 ) {
   const verified = ctx.auth
   if (!verified) {
@@ -115,9 +121,10 @@ export function createProviderContext<Props>(
   const baseline = (options.requiredScopes ?? []).filter((scope) => scope !== 'offline_access')
   const held = verified.scope.filter((scope) => scope !== 'offline_access')
   const toolChallenge = usesToolChallenge(auth.clientId, options.request?.headers.get('user-agent'))
-  // Only OAuth-issued tokens (carrying a clientId) can step up; direct API tokens cannot re-authorize.
+  // Direct API tokens cannot re-authorize; OAuth-issued tokens (with clientId)
+  // and RFC 9728 resource-server tokens (canStepUp: true) can.
   const buildChallenge: ChallengeBuilder | undefined =
-    verified.clientId !== undefined
+    (options.canStepUp ?? verified.clientId !== undefined)
       ? (needed, description, message) => {
           if (supported && !needed.every((scope) => supported.has(scope))) {
             return undefined
