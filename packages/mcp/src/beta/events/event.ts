@@ -424,9 +424,13 @@ export interface DirectPushResult<Data = object> {
  * `stepUp`, or `EventError`.
  * Return a `ReadableStream` when wrapping an upstream `fetch().body` or WebSocket. The runtime
  * awaits `ReadableStream.cancel()` (for up to 5 seconds) on client disconnect, expiration, or
- * stream error so you can await upstream cleanup (for example, `ws.close()` and
- * `DELETE /tails/:id`) directly in `cancel()` without relying on `waitUntil()` on a peer close
- * event.
+ * framework validation errors so you can await upstream cleanup (for example, `ws.close()` and
+ * `DELETE /tails/:id`) directly in `cancel()`. Under the Streams specification, `cancel()` does
+ * not run if your source calls `controller.error()` or `controller.close()` itself, so invoke the
+ * same idempotent cleanup before or alongside those calls.
+ * Direct-push streams are not registered with `EventRuntime`, so `server.events.revoke()` does not
+ * close them; bound their lifetime with `expiresAtMs` or `maxDurationMs`, or throw
+ * `new EventError('forbidden')` mid-stream.
  *
  * @beta Both the MCP Events wire specification and this API are Beta and may change with breaking updates.
  */

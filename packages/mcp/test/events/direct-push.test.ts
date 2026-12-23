@@ -476,4 +476,100 @@ describe('MCP Events Beta — direct push (delivery.push: { handle })', () => {
     expect(Date.now() - t0).toBeLessThan(200)
     expect(signalIgnoringReturnCalled).toBe(true)
   })
+
+  it('cleans up an unopened AsyncIterable on pre-active validation failure and rejects non-string eventId/timestamp', async () => {
+    let iterableReturned = false
+
+    const edgeEv = event({
+      name: 'direct.validation-edges',
+      inputSchema: z.object({
+        mode: z.enum(['bad-hb-iterable', 'numeric-event-id', 'numeric-timestamp'])
+      }),
+      payloadSchema: logPayload,
+      delivery: {
+        push: {
+          handle: async ({ args }) => {
+            if (args.mode === 'bad-hb-iterable') {
+              return {
+                cursor: 'c0',
+                heartbeatMs: 0,
+                events: {
+                  [Symbol.asyncIterator]() {
+                    return {
+                      next: () => new Promise(() => {}),
+                      return: () => {
+                        iterableReturned = true
+                        return Promise.resolve({ done: true as const, value: undefined })
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            if (args.mode === 'numeric-event-id') {
+              return {
+                cursor: 'c0',
+                events: (async function* () {
+                  yield {
+                    eventId: 42 as never,
+                    data: { seq: 1, line: 'bad-id' }
+                  }
+                })()
+              }
+            }
+            return {
+              cursor: 'c0',
+              events: (async function* () {
+                yield {
+                  timestamp: 1_234_567_890 as never,
+                  data: { seq: 1, line: 'bad-ts' }
+                }
+              })()
+            }
+          }
+        }
+      }
+    })
+
+    const server = createServer({
+      name: 'validation-edges-test',
+      version: '1.0.0',
+      events: [edgeEv]
+    })
+
+    const badHb = await rpc(server, 'events/stream', {
+      name: 'direct.validation-edges',
+      arguments: { mode: 'bad-hb-iterable' }
+    })
+    expect(badHb.error).toBeDefined()
+    expect(iterableReturned).toBe(true)
+
+    const idFrames = await openSseReader(
+      await server.fetch(
+        modernRequest('events/stream', {
+          name: 'direct.validation-edges',
+          arguments: { mode: 'numeric-event-id' }
+        })
+      )
+    ).drain()
+    expect(
+      idFrames.find(
+        (f: { method?: string; params?: any }) => f.method === 'notifications/events/error'
+      )?.params.error.message
+    ).toContain('Invalid eventId')
+
+    const tsFrames = await openSseReader(
+      await server.fetch(
+        modernRequest('events/stream', {
+          name: 'direct.validation-edges',
+          arguments: { mode: 'numeric-timestamp' }
+        })
+      )
+    ).drain()
+    expect(
+      tsFrames.find(
+        (f: { method?: string; params?: any }) => f.method === 'notifications/events/error'
+      )?.params.error.message
+    ).toContain('Invalid timestamp')
+  })
 })

@@ -177,7 +177,7 @@ Revoke active streams and webhooks for a user at any time:
 await server.events.revoke({ principal: 'user_123', event: AlertIssue, reason: 'Access removed' })
 ```
 
-`events.revoke` closes active streams, deletes matching webhooks, and sends a signed termination webhook. `@cloudflare/mcp` never stores user OAuth tokens. Background webhook delivery and expiration callbacks run without user credentials.
+`events.revoke` closes active managed streams, deletes matching webhooks, and sends a signed termination webhook. Stateless `delivery.push: { handle }` streams are not tracked by `EventRuntime`; bound their lifetime with `expiresAtMs` or `maxDurationMs`, or throw `new EventError('forbidden')` mid-stream. `@cloudflare/mcp` never stores user OAuth tokens. Background webhook delivery and expiration callbacks run without user credentials.
 
 ## Design events for agents and clients
 

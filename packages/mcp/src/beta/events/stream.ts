@@ -432,6 +432,15 @@ async function handleDirectStream(
   const cancelUnopenedSource = async (): Promise<void> => {
     if (readable) {
       await boundedAwait((source as ReadableStream<unknown>).cancel(), READER_CANCEL_TIMEOUT_MS)
+    } else if (iterable) {
+      try {
+        const it = (source as AsyncIterable<unknown>)[Symbol.asyncIterator]()
+        if (typeof it.return === 'function') {
+          void Promise.resolve(it.return()).catch(() => {})
+        }
+      } catch {
+        // Ignore synchronous throw from iterator initialization or return().
+      }
     }
   }
 
@@ -493,10 +502,7 @@ async function handleDirectStream(
   let heartbeatTimer: ReturnType<typeof setTimeout> | undefined
   let expiryTimer: ReturnType<typeof setTimeout> | undefined
 
-  let resolveDone!: () => void
-  const done = new Promise<void>((resolve) => {
-    resolveDone = resolve
-  })
+  let wakePendingRead: (() => void) | undefined
 
   let reader: ReadableStreamDefaultReader<unknown> | undefined
   let iterator: AsyncIterator<unknown> | undefined
@@ -544,7 +550,9 @@ async function handleDirectStream(
     clearHeartbeat()
     clearExpiry()
     closeSource()
-    resolveDone()
+    const wake = wakePendingRead
+    wakePendingRead = undefined
+    wake?.()
   }
 
   let sendChain: Promise<void> = Promise.resolve()
@@ -691,14 +699,44 @@ async function handleDirectStream(
     const readNext = (): Promise<
       { readonly done?: boolean; readonly value?: unknown } | typeof DONE_SENTINEL
     > => {
+      if (finished || callCtx.signal.aborted) {
+        return Promise.resolve(DONE_SENTINEL)
+      }
       const p = reader
         ? reader.read()
         : iterator
           ? iterator.next()
           : Promise.resolve({ done: true as const, value: undefined })
-      // Attach a noop rejection handler when racing so late rejections after finish() don't become unhandled.
-      p.catch(() => {})
-      return Promise.race([p, done.then((): typeof DONE_SENTINEL => DONE_SENTINEL)])
+      return new Promise((resolve, reject) => {
+        let settled = false
+        const settleResolve = (
+          value: { readonly done?: boolean; readonly value?: unknown } | typeof DONE_SENTINEL
+        ) => {
+          if (settled) {
+            return
+          }
+          settled = true
+          if (wakePendingRead === onWake) {
+            wakePendingRead = undefined
+          }
+          resolve(value)
+        }
+        const settleReject = (err: unknown) => {
+          if (settled) {
+            return
+          }
+          settled = true
+          if (wakePendingRead === onWake) {
+            wakePendingRead = undefined
+          }
+          reject(err)
+        }
+        const onWake = () => {
+          settleResolve(DONE_SENTINEL)
+        }
+        wakePendingRead = onWake
+        p.then(settleResolve, settleReject)
+      })
     }
 
     while (!finished && !callCtx.signal.aborted) {
@@ -789,13 +827,34 @@ async function handleDirectStream(
         break
       }
 
+      if (
+        rawItem.eventId !== undefined &&
+        (typeof rawItem.eventId !== 'string' || rawItem.eventId.length === 0)
+      ) {
+        await emitErrorAndClose({
+          code: ProtocolErrorCode.InternalError,
+          message: 'Invalid eventId: expected a non-empty string'
+        })
+        break
+      }
+      if (
+        rawItem.timestamp !== undefined &&
+        (typeof rawItem.timestamp !== 'string' || rawItem.timestamp.length === 0)
+      ) {
+        await emitErrorAndClose({
+          code: ProtocolErrorCode.InternalError,
+          message: 'Invalid timestamp: expected a non-empty string'
+        })
+        break
+      }
+
       let occurrence
       try {
         occurrence = await buildValidatedOccurrence(
           entry,
           {
-            ...(typeof rawItem.eventId === 'string' && { eventId: rawItem.eventId }),
-            ...(typeof rawItem.timestamp === 'string' && { timestamp: rawItem.timestamp }),
+            ...(rawItem.eventId !== undefined && { eventId: rawItem.eventId }),
+            ...(rawItem.timestamp !== undefined && { timestamp: rawItem.timestamp }),
             data: rawItem.data,
             ...(isObject(rawItem._meta) && { _meta: rawItem._meta })
           },
