@@ -1,5 +1,5 @@
 /// <reference types="node" />
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -7,7 +7,8 @@ import { pathToFileURL } from 'node:url'
 import ts from 'typescript'
 import { build, createServer as createViteServer } from 'vite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ToolError, createServer } from '../src/index.js'
+import { MCP_APP_MIME_TYPE, ToolError, createServer, tool } from '../src/index.js'
+import type { AppResource } from '../src/index.js'
 import { isObject } from '../src/openapi/document.js'
 import type { JsonObject } from '../src/openapi/document.js'
 import { fromOpenApi } from '../src/openapi/index.js'
@@ -32,6 +33,9 @@ interface BuiltModule {
   readonly loadDynamic?: () => Promise<{ readonly default?: OpenApiSourceFactory }>
   readonly ToolError?: unknown
   readonly api?: () => { readonly ToolError?: unknown }
+  readonly calculator?: AppResource
+  readonly calculatorEntry?: AppResource
+  readonly calculatorExtraQuery?: AppResource
 }
 
 function asBuiltModule(value: unknown): BuiltModule {
@@ -45,7 +49,9 @@ function makeProject(files: Record<string, string>): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'cloudflare-mcp-vite-')))
   tempDirs.push(dir)
   for (const [relativePath, content] of Object.entries(files)) {
-    writeFileSync(join(dir, relativePath), content, 'utf8')
+    const fullPath = join(dir, relativePath)
+    mkdirSync(dirname(fullPath), { recursive: true })
+    writeFileSync(fullPath, content, 'utf8')
   }
   return dir
 }
@@ -424,10 +430,22 @@ describe('mcp Vite plugin (vite build)', () => {
         "import yamlApi from './spec.yaml?source=openapi'",
         "import jsonApi from './spec.json?source=openapi'",
         "import extraQueryApi from './spec.json?foo=1&source=openapi'",
+        "import calculator from './apps/calculator?mcp-app'",
+        "import calculatorExtra from './apps/calculator/index.html?v=1&mcp-app'",
         "import rawJson from './spec.json'",
         '// @ts-expect-error Old ?openapi suffix is not declared by client.d.ts',
         "import _oldSuffix from './spec.yaml?openapi'",
+        '// @ts-expect-error Unprefixed ?app suffix is not declared by client.d.ts',
+        "import _oldAppSuffix from './apps/calculator?app'",
+        '// @ts-expect-error ?source=app is not declared by client.d.ts (apps are resources, not sources)',
+        "import _sourceAppSuffix from './apps/calculator?source=app'",
         'void _oldSuffix',
+        'void _oldAppSuffix',
+        'void _sourceAppSuffix',
+        'const _appUri: `ui://${string}` = calculator.uri',
+        "const _appMime: 'text/html;profile=mcp-app' = calculatorExtra.mimeType",
+        'void _appUri',
+        'void _appMime',
         '',
         '// @ts-expect-error Node globals must not exist when referencing client.d.ts',
         'export const noNode = process.env',
@@ -624,5 +642,370 @@ describe('mcp Vite plugin (vite dev)', () => {
     } finally {
       await server.close()
     }
+  })
+})
+
+describe('mcp Vite plugin (?mcp-app)', () => {
+  const APP_HTML = [
+    '<!doctype html>',
+    '<html>',
+    '  <head>',
+    '    <meta charset="utf-8" />',
+    '    <style>body { font-family: sans-serif; }</style>',
+    '  </head>',
+    '  <body>',
+    '    <main id="app">Coffee · 1:16</main>',
+    '    <script type="module" src="./main.ts"></script>',
+    '  </body>',
+    '</html>'
+  ].join('\n')
+
+  const APP_MAIN_TS = [
+    'const grams: number = 25',
+    'const el = document.getElementById("app")',
+    'if (el) el.textContent = `coffee-calculator: ${grams * 16} g`'
+  ].join('\n')
+
+  it('bundles ?mcp-app into a single-file AppResource with shared identity across folder and index.html spellings', async () => {
+    const root = makeProject({
+      'apps/calculator/index.html': APP_HTML,
+      'apps/calculator/main.ts': APP_MAIN_TS,
+      'entry.ts': [
+        "import calculator from './apps/calculator?mcp-app'",
+        "import calculatorEntry from './apps/calculator/index.html?mcp-app'",
+        "import calculatorExtraQuery from './apps/calculator?v=1&mcp-app'",
+        'export { calculator, calculatorEntry, calculatorExtraQuery }'
+      ].join('\n')
+    })
+
+    const { exports: mod } = await buildEntry(root, 'entry.ts')
+    expect(mod.calculator).toBeDefined()
+    expect(mod.calculator).toBe(mod.calculatorEntry)
+    expect(mod.calculator).toBe(mod.calculatorExtraQuery)
+
+    const calc = mod.calculator
+    const calcEntry = mod.calculatorEntry
+    if (!calc || !calcEntry) {
+      throw new Error('Expected calculator AppResource')
+    }
+    expect(calc.name).toBe('calculator')
+    expect(calc.uri).toBe('ui://apps/calculator/index.html')
+    expect(calc.mimeType).toBe(MCP_APP_MIME_TYPE)
+
+    // Wire into createServer with shared reference + spread override.
+    const custom: AppResource = {
+      ...calc,
+      name: `Custom ${calc.name}`,
+      uri: 'ui://coffee/custom.html',
+      _meta: { ui: { prefersBorder: true } }
+    }
+    const server = createServer({
+      name: 'coffee',
+      version: '1.0.0',
+      resources: [calc],
+      tools: [
+        tool({
+          name: 'small',
+          ui: calc,
+          _meta: { size: 'small', ui: { visibility: ['model', 'app'] } },
+          handle: () => ({ content: [{ type: 'text', text: '160 g water' }] })
+        }),
+        tool({
+          name: 'large',
+          ui: calcEntry,
+          _meta: { size: 'large' },
+          handle: () => ({ content: [{ type: 'text', text: '480 g water' }] })
+        }),
+        tool({
+          name: 'custom',
+          ui: custom,
+          handle: () => ({ content: [{ type: 'text', text: '320 g water' }] })
+        })
+      ]
+    })
+
+    const client = await connect(server)
+    const { resources } = await client.listResources()
+    expect(resources.map((r) => r.uri)).toEqual([
+      'ui://apps/calculator/index.html',
+      'ui://coffee/custom.html'
+    ])
+    expect(resources[1]).toMatchObject({
+      name: 'Custom calculator',
+      mimeType: MCP_APP_MIME_TYPE,
+      _meta: { ui: { prefersBorder: true } }
+    })
+
+    const readDefault = await client.readResource({ uri: 'ui://apps/calculator/index.html' })
+    const defaultContent = readDefault.contents[0]
+    expect(defaultContent).toMatchObject({
+      uri: 'ui://apps/calculator/index.html',
+      mimeType: MCP_APP_MIME_TYPE
+    })
+    const html = defaultContent && 'text' in defaultContent ? defaultContent.text : ''
+    expect(html).toMatch(/<!doctype html>/i)
+    expect(html).toContain('coffee-calculator:')
+    expect(html).not.toMatch(/<script[^>]+src=/i)
+
+    const readCustom = await client.readResource({ uri: 'ui://coffee/custom.html' })
+    expect(readCustom.contents[0]).toMatchObject({
+      uri: 'ui://coffee/custom.html',
+      mimeType: MCP_APP_MIME_TYPE,
+      text: html,
+      _meta: { ui: { prefersBorder: true } }
+    })
+  })
+
+  it('rejects ?mcp-app imports outside the project root or at the project root itself', async () => {
+    const workspace = makeProject({
+      'outside/index.html': '<!doctype html><html><body>outside</body></html>',
+      'project/index.html': '<!doctype html><html><body>root</body></html>',
+      'project/outside-entry.ts': "import outside from '../outside?mcp-app'\nexport { outside }\n",
+      'project/root-entry.ts': "import rootApp from './index.html?mcp-app'\nexport { rootApp }\n"
+    })
+    const projectRoot = join(workspace, 'project')
+
+    await expect(buildEntry(projectRoot, 'outside-entry.ts')).rejects.toThrow(
+      'An MCP app must be in a subdirectory of the project root'
+    )
+    await expect(buildEntry(projectRoot, 'root-entry.ts')).rejects.toThrow(
+      'An MCP app must be in a subdirectory of the project root'
+    )
+  })
+
+  it('passes custom options.apps.plugins into the app Vite build', async () => {
+    const root = makeProject({
+      'apps/widget/index.html': APP_HTML,
+      'apps/widget/main.ts': APP_MAIN_TS,
+      'entry.ts': "import calculator from './apps/widget?mcp-app'\nexport { calculator }\n"
+    })
+
+    const { exports: mod } = await buildEntry(root, 'entry.ts', {
+      apps: {
+        plugins: [
+          {
+            name: 'test:inject-marker',
+            transformIndexHtml(html) {
+              return html.replace('Coffee · 1:16', 'PLUGIN_MARKER_INJECTED')
+            }
+          }
+        ]
+      }
+    })
+    const calc = mod.calculator
+    if (!calc) {
+      throw new Error('Expected widget AppResource')
+    }
+    const client = await connect(createServer({ name: 'p', version: '1.0.0', resources: [calc] }))
+    const read = await client.readResource({ uri: 'ui://apps/widget/index.html' })
+    const text = read.contents[0] && 'text' in read.contents[0] ? read.contents[0].text : ''
+    expect(text).toContain('PLUGIN_MARKER_INJECTED')
+  })
+
+  it('bundles ?mcp-app in dev mode and reloads when app HTML or TS files change on hotUpdate', async () => {
+    const root = makeProject({
+      'apps/calculator/index.html': APP_HTML,
+      'apps/calculator/main.ts': APP_MAIN_TS,
+      'entry.ts': "import calculator from './apps/calculator?mcp-app'\nexport { calculator }\n"
+    })
+
+    const server = await createViteServer({
+      root,
+      logLevel: 'silent',
+      server: { middlewareMode: true },
+      appType: 'custom',
+      plugins: [mcp()]
+    })
+    try {
+      const readFromMod = async (mod: BuiltModule): Promise<string> => {
+        const calc = mod.calculator
+        if (!calc) {
+          throw new Error('Expected calculator')
+        }
+        const client = await connect(
+          createServer({ name: 'dev-app', version: '1.0.0', resources: [calc] })
+        )
+        const read = await client.readResource({ uri: calc.uri })
+        return read.contents[0] && 'text' in read.contents[0] ? read.contents[0].text : ''
+      }
+
+      const initial = asBuiltModule(await server.ssrLoadModule('/entry.ts'))
+      const initialHtml = await readFromMod(initial)
+      expect(initialHtml).toContain('Coffee · 1:16')
+      expect(initialHtml).toContain('coffee-calculator:')
+
+      const ssrEnv = server.environments.ssr
+      if (!ssrEnv) {
+        throw new Error('Expected Vite SSR environment')
+      }
+      const appFolder = join(root, 'apps', 'calculator')
+      const virtualMod = ssrEnv.moduleGraph.getModuleById(`\0cloudflare-mcp:app:${appFolder}.js`)
+      expect(virtualMod).toBeDefined()
+      const plugin = server.config.plugins.find((p) => p.name === 'cloudflare-mcp')
+      const hotUpdate =
+        plugin && typeof plugin.hotUpdate === 'function' ? plugin.hotUpdate : undefined
+      expect(hotUpdate).toBeDefined()
+
+      // Edit imported TypeScript file inside the app and trigger hotUpdate.
+      const mainTsFile = join(appFolder, 'main.ts')
+      writeFileSync(
+        mainTsFile,
+        'const el = document.getElementById("app")\nif (el) el.textContent = "UPDATED_TS_MARKER"\n',
+        'utf8'
+      )
+      const updated = await hotUpdate?.call(
+        {
+          environment: ssrEnv,
+          meta: { rollupVersion: '', rolldownVersion: '', viteVersion: '', watchMode: true },
+          debug: () => {},
+          info: () => {},
+          warn: () => {},
+          error: (err) => {
+            throw new Error(typeof err === 'string' ? err : err.message)
+          }
+        },
+        {
+          type: 'update',
+          file: mainTsFile,
+          timestamp: Date.now(),
+          modules: [],
+          read: () => Promise.resolve(''),
+          server
+        }
+      )
+      expect(updated).toEqual(virtualMod ? [virtualMod] : [])
+
+      const reloaded = asBuiltModule(await server.ssrLoadModule('/entry.ts'))
+      const reloadedHtml = await readFromMod(reloaded)
+      expect(reloadedHtml).toContain('UPDATED_TS_MARKER')
+
+      // Also edit index.html and verify hotUpdate invalidates and rebuilds.
+      const indexHtmlFile = join(appFolder, 'index.html')
+      writeFileSync(indexHtmlFile, APP_HTML.replace('Coffee · 1:16', 'UPDATED_HTML_MARKER'), 'utf8')
+      const updatedHtml = await hotUpdate?.call(
+        {
+          environment: ssrEnv,
+          meta: { rollupVersion: '', rolldownVersion: '', viteVersion: '', watchMode: true },
+          debug: () => {},
+          info: () => {},
+          warn: () => {},
+          error: (err) => {
+            throw new Error(typeof err === 'string' ? err : err.message)
+          }
+        },
+        {
+          type: 'update',
+          file: indexHtmlFile,
+          timestamp: Date.now(),
+          modules: [],
+          read: () => Promise.resolve(''),
+          server
+        }
+      )
+      expect(updatedHtml).toEqual(virtualMod ? [virtualMod] : [])
+
+      const reloadedAfterHtml = asBuiltModule(await server.ssrLoadModule('/entry.ts'))
+      const htmlAfterEdit = await readFromMod(reloadedAfterHtml)
+      expect(htmlAfterEdit).toContain('UPDATED_HTML_MARKER')
+    } finally {
+      await server.close()
+    }
+  })
+
+  it('supports root-relative /apps/... and Vite resolve.alias imports, and rejects symlinks outside root and missing entries', async () => {
+    const workspace = makeProject({
+      'outside/index.html': '<!doctype html><html><body>outside</body></html>',
+      'project/apps/calculator/index.html': APP_HTML,
+      'project/apps/calculator/main.ts': APP_MAIN_TS,
+      'project/apps/card.html': '<!doctype html><html><body>card</body></html>',
+      'project/entry.ts': [
+        "import calculator from '/apps/calculator?mcp-app'",
+        "import calculatorEntry from '@/calculator?mcp-app'",
+        'export { calculator, calculatorEntry }'
+      ].join('\n'),
+      'project/symlink-entry.ts': "import linked from './apps/escape?mcp-app'\nexport { linked }\n",
+      'project/missing-entry.ts': "import missing from './apps/nope?mcp-app'\nexport { missing }\n",
+      'project/non-index-entry.ts': "import card from './apps/card.html?mcp-app'\nexport { card }\n"
+    })
+    const projectRoot = join(workspace, 'project')
+    symlinkSync(join(workspace, 'outside'), join(projectRoot, 'apps', 'escape'))
+
+    const outDir = join(projectRoot, 'dist')
+    await build({
+      root: projectRoot,
+      logLevel: 'silent',
+      resolve: {
+        alias: {
+          '@': join(projectRoot, 'apps')
+        }
+      },
+      plugins: [mcp()],
+      build: {
+        outDir,
+        minify: false,
+        target: 'es2023',
+        lib: {
+          entry: join(projectRoot, 'entry.ts'),
+          formats: ['es'],
+          fileName: () => 'out.js'
+        }
+      }
+    })
+    const outFile = join(outDir, 'out.js')
+    const mod = asBuiltModule(await import(`${pathToFileURL(outFile).href}?t=${Date.now()}`))
+    expect(mod.calculator).toBeDefined()
+    expect(mod.calculator).toBe(mod.calculatorEntry)
+
+    await expect(buildEntry(projectRoot, 'symlink-entry.ts')).rejects.toThrow(
+      'An MCP app must be in a subdirectory of the project root'
+    )
+    await expect(buildEntry(projectRoot, 'missing-entry.ts')).rejects.toThrow(
+      /Could not find MCP app entry/
+    )
+    await expect(buildEntry(projectRoot, 'non-index-entry.ts')).rejects.toThrow(
+      /Could not find MCP app entry/
+    )
+  })
+
+  it('inlines external CSS, invokes options.apps.plugins factory per build, and tree-shakes unused ?mcp-app imports', async () => {
+    const root = makeProject({
+      'apps/styled/index.html': [
+        '<!doctype html>',
+        '<html>',
+        '  <head><link rel="stylesheet" href="./style.css" /></head>',
+        '  <body><main id="app">Styled</main></body>',
+        '</html>'
+      ].join('\n'),
+      'apps/styled/style.css': 'body { color: rgb(12, 34, 56); }\n',
+      'apps/second/index.html': '<!doctype html><html><body>Second</body></html>',
+      'apps/unused/index.html': '<!doctype html><html><body>UNUSED_APP_MARKER</body></html>',
+      'entry.ts': [
+        "import calculator from './apps/styled?mcp-app'",
+        "import calculatorEntry from './apps/second?mcp-app'",
+        "import _unused from './apps/unused?mcp-app'",
+        'export { calculator, calculatorEntry }'
+      ].join('\n')
+    })
+
+    let factoryCalls = 0
+    const { code, exports: mod } = await buildEntry(root, 'entry.ts', {
+      apps: {
+        plugins: () => {
+          factoryCalls += 1
+          return []
+        }
+      }
+    })
+    expect(factoryCalls).toBe(2)
+    expect(code).not.toContain('UNUSED_APP_MARKER')
+    const calc = mod.calculator
+    if (!calc) {
+      throw new Error('Expected styled AppResource')
+    }
+    const client = await connect(createServer({ name: 'css', version: '1.0.0', resources: [calc] }))
+    const read = await client.readResource({ uri: calc.uri })
+    const html = read.contents[0] && 'text' in read.contents[0] ? read.contents[0].text : ''
+    expect(html).toContain('#0c2238')
+    expect(html).not.toMatch(/<link[^>]+stylesheet/i)
   })
 })

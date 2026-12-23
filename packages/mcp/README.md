@@ -173,7 +173,7 @@ if you pass a custom `serialize`, also set
 
 For TypeScript, add `/// <reference types="@cloudflare/mcp/vite/client" />` to
 a `.d.ts` file (or include `"@cloudflare/mcp/vite/client"` in
-`compilerOptions.types`). That types `?source=openapi` imports without pulling Vite or
+`compilerOptions.types`). That types `?source=openapi` and `?mcp-app` imports without pulling Vite or
 Node types into the Worker project.
 
 ## MCP Apps
@@ -186,6 +186,49 @@ preserving any other tool metadata (such as `_meta.ui.visibility`). When
 passing a plain `resource()`, give it a `ui://` URI and `MCP_APP_MIME_TYPE`
 (`text/html;profile=mcp-app`) on both the resource and each content item its
 `handle` returns so MCP Apps hosts render it.
+
+### Bundling apps with Vite (`?mcp-app`)
+
+With `mcp()` from `@cloudflare/mcp/vite` in `vite.config.ts`, import a project
+subdirectory containing `index.html` (or the `index.html` file itself) with
+`?mcp-app`:
+
+```ts
+// src/index.ts
+import calculator from './apps/calculator?mcp-app'
+import { createServer, tool } from '@cloudflare/mcp'
+import { z } from 'zod'
+
+const coffee = tool({
+  name: 'coffee_calculator',
+  ui: calculator,
+  inputSchema: z.object({ grams: z.number().int().min(5).max(60) }),
+  handle: ({ grams }) => ({
+    content: [{ type: 'text', text: `Use ${grams * 16} g water for ${grams} g coffee.` }],
+    structuredContent: { grams }
+  })
+})
+
+export default createServer({ name: 'coffee', version: '1.0.0', tools: [coffee] })
+```
+
+Each `?mcp-app` import runs an in-memory Vite single-file build using
+`vite-plugin-singlefile` (install `vite-plugin-singlefile` as a devDependency)
+and exports an `AppResource` with `name`, a `ui://apps/<name>/index.html` URI,
+`mimeType: 'text/html;profile=mcp-app'`, and `handle()`. Both
+`./apps/calculator?mcp-app` and `./apps/calculator/index.html?mcp-app`
+resolve to the same module and object reference. Because the default URI uses
+the app folder's basename, spread and override `uri` if two apps in different
+directories share the same folder name.
+
+To use framework plugins (such as React or Tailwind) inside `?mcp-app`
+builds, pass them under `apps.plugins` in `vite.config.ts` (pass a factory
+function when using stateful plugins so concurrent app builds get fresh
+instances):
+
+```ts
+mcp({ apps: { plugins: () => [react(), tailwindcss()] } })
+```
 
 ### Static or pre-built HTML (`appResource`)
 

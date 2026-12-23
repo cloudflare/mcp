@@ -58,7 +58,7 @@ export interface AppToolMeta {
 /**
  * A resource representing an MCP App HTML view (`text/html;profile=mcp-app`).
  *
- * Created with {@link appResource} (or any matching {@link Resource}). Can be
+ * Returned by `?mcp-app` Vite imports and by {@link appResource}. Can be
  * passed directly to `tool({ ui })`, registered explicitly in `resources`, or
  * spread to override `name`, `uri`, or `_meta`.
  */
@@ -81,8 +81,9 @@ export interface AppResourceOptions extends Omit<AppResource, 'mimeType' | 'hand
 /**
  * Defines an MCP App HTML UI resource (`text/html;profile=mcp-app`).
  *
- * Use this for raw or pre-built HTML strings (`import html from './card.html?raw'`)
- * or HTML loaded dynamically per request (for example from Workers Static Assets).
+ * Use this for raw HTML imports (`import html from './card.html?raw'`) or HTML
+ * loaded dynamically per request. For bundled multi-file apps, import the app
+ * directory or `index.html` with `?mcp-app` via `@cloudflare/mcp/vite`.
  *
  * Spreading the returned resource to override `name`, `uri`, or `_meta` keeps
  * `handle` returning the overridden `uri` and `_meta` in `resources/read`.

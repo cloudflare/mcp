@@ -9,3 +9,15 @@ declare module '*&source=openapi' {
   const createSource: OpenApiSourceFactory
   export default createSource
 }
+
+declare module '*?mcp-app' {
+  import type { AppResource } from '@cloudflare/mcp'
+  const app: AppResource
+  export default app
+}
+
+declare module '*&mcp-app' {
+  import type { AppResource } from '@cloudflare/mcp'
+  const app: AppResource
+  export default app
+}
