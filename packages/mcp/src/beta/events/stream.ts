@@ -58,6 +58,7 @@ export async function handleStream(
     'push',
     typeof runtime.openStream === 'function'
   )
+  const authStartedAtMs = nowMs(runtime)
   const deadline = await authorizePushRequest(entry.pushAuthorizer, args, runtime, callCtx)
   const expired = () => deadline !== undefined && nowMs(runtime) >= deadline
   const checkSetup = () => {
@@ -272,6 +273,7 @@ export async function handleStream(
       canonicalArgs: canonicalJson(args),
       ...(matches !== undefined && { matches }),
       ...(principal !== undefined && { principal }),
+      authStartedAtMs,
       signal: callCtx.signal,
       onEvent: (item) => enqueueLiveNotification(() => makeEventNotification(item)),
       onError: (err) =>

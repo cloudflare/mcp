@@ -665,9 +665,9 @@ export interface CreateEventsExtensionOptions extends EventsExtensionRequestOpti
   /** Event types served via the MCP Events Beta extension (`io.modelcontextprotocol/events`). */
   readonly events: ReadonlyArray<EventSpec>
   /**
-   * Defaults to `memoryEventRuntime()`. Webhook verification uses `globalThis.fetch`
-   * with client-supplied URLs. For trusted tests, keep an explicit runtime and call
-   * `flush()` for due deliveries and retries; inject `fetch` to mock or restrict requests.
+   * Defaults to `memoryEventRuntime()`, which disables webhooks until an explicit `fetch`
+   * handler is passed. For webhook tests, keep an explicit `memoryEventRuntime({ fetch })`
+   * and call `flush()` for due deliveries and retries.
    */
   readonly eventRuntime?: EventRuntime
   /** Optional server name bound into webhook `SecretAad`. Defaults to `eventRuntime.serverName ?? 'default'`. */

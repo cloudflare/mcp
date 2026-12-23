@@ -169,6 +169,8 @@ export interface RuntimeStreamInput {
   readonly matches?: (occurrence: EventOccurrence) => boolean
   /** Resolved principal identifier for the live request, if authenticated. */
   readonly principal?: string
+  /** Epoch ms captured before `delivery.push.authorize` ran, to fence concurrent `revoke()`. */
+  readonly authStartedAtMs?: number
   /** Aborts when the client disconnects or cancels the `events/stream` request. */
   readonly signal: AbortSignal
   /** Invoked for each matching live occurrence after the initial replay snapshot. */

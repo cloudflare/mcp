@@ -264,6 +264,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
   const getEpoch = () => (epoch ??= crypto.randomUUID())
   const journals = new Map<string, EventJournal>()
   const activeStreams = new Map<string, Set<ActiveStream>>()
+  const revokedPrincipals = new Map<string, number>()
   const webhookSubscriptions = new Map<string, ActiveWebhookSubscription>()
   // Only in-flight requests own reservations; failures release them in finally.
   const pending = new Map<string, { principal: string; event: string; id: string; users: number }>()
@@ -895,6 +896,11 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
           continue
         }
         const attemptMs = now()
+        if (sub.expiresAtMs !== null && attemptMs >= sub.expiresAtMs) {
+          await expireSubscriptions(attemptMs, sub.event)
+          progressed = true
+          break
+        }
         if (item.nextAttemptAtMs > attemptMs) {
           continue
         }
@@ -1110,11 +1116,22 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
         heartbeatMs: requestedHeartbeatMs,
         matches,
         principal,
+        authStartedAtMs,
         signal,
         onEvent,
         onError,
         onTerminated
       } = input
+      if (principal !== undefined && authStartedAtMs !== undefined) {
+        const allRevokedAt = revokedPrincipals.get(`${principal} `)
+        const eventRevokedAt = revokedPrincipals.get(`${principal} ${event}`)
+        if (
+          (allRevokedAt !== undefined && allRevokedAt >= authStartedAtMs) ||
+          (eventRevokedAt !== undefined && eventRevokedAt >= authStartedAtMs)
+        ) {
+          throw new ProtocolError(EventErrorCode.Forbidden, 'Access revoked')
+        }
+      }
       const journal = getJournal(event)
       const currentMs = now()
       pruneExpired(journal, currentMs)
@@ -1481,6 +1498,11 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
 
     async revoke(input: RuntimeRevokeInput): Promise<RevokeResult> {
       const currentMs = now()
+      const revokeKey = `${input.principal} ${input.event ?? ''}`
+      const prevRevokedAt = revokedPrincipals.get(revokeKey)
+      if (prevRevokedAt === undefined || currentMs > prevRevokedAt) {
+        revokedPrincipals.set(revokeKey, currentMs)
+      }
       await expireSubscriptions(currentMs, input.event)
 
       for (const [id, reservation] of pending) {
