@@ -483,9 +483,7 @@ describe('example-events in workerd', () => {
     // unsubscribe request touches the hub.
     const expiredRecord = await waitFor(
       async () => {
-        const res = await server.fetch('/admin/deprovisioned', {
-          headers: { 'x-upstream-secret': UPSTREAM_SECRET }
-        })
+        const res = await server.fetch('/__test/deprovisioned')
         expect(res.status).toBe(200)
         const body = (await res.json()) as {
           deprovisioned: Array<{

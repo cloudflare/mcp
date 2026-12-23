@@ -236,8 +236,8 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
           payloadSchema: z.object({}),
           delivery: {
             webhook: {
-              authorize: async ({ action: permission }) => {
-                if (permission === 'refresh') {
+              authorize: async ({ isRefresh }) => {
+                if (isRefresh) {
                   return false as const
                 }
                 if (first) {
@@ -327,7 +327,7 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
           delivery: {
             webhook: {
               authorize: async (input) => {
-                if (input.action === 'refresh') {
+                if (input.isRefresh) {
                   started()
                   await paused
                 }

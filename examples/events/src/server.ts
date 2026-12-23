@@ -1,5 +1,5 @@
 import { createContext, createServer, tool, withPrincipal } from '@cloudflare/mcp'
-import type { EventServer, Source } from '@cloudflare/mcp'
+import type { Server, Source } from '@cloudflare/mcp'
 import { eventsOf } from '@cloudflare/mcp/beta/events'
 import type { EventRuntime } from '@cloudflare/mcp/beta/events'
 import { z } from 'zod'
@@ -198,21 +198,24 @@ async function isAuthorizedUpstreamRequest(
   return constantTimeEqual(provided, expectedSecret)
 }
 
-export interface CreateWorkerAppOptions {
-  readonly server: EventServer
+export interface CreateDemoWorkerOptions {
+  readonly server: Server
   readonly events: ExampleEvents
+  /**
+   * Demo-only shared secret for this example's inbound `/webhooks/upstream/:subscriptionId`
+   * and `/admin/revoke` HTTP routes (not a `@cloudflare/mcp` API option).
+   */
   readonly upstreamWebhookSecret: string | (() => string)
-  readonly getDeprovisioned?: () => ReadonlyArray<unknown>
   readonly now?: () => number
 }
 
 /**
- * Infrastructure-neutral HTTP router combining:
+ * Demo HTTP router for this example Worker combining:
  * - `/mcp` (Streamable HTTP MCP endpoint)
  * - `POST /webhooks/upstream/:subscriptionId` (authenticated per-subscription upstream webhook ingress)
  * - `POST /admin/revoke` (authenticated principal revocation endpoint)
  */
-export function createWorkerApp(options: CreateWorkerAppOptions): {
+export function createDemoWorker(options: CreateDemoWorkerOptions): {
   fetch(request: Request): Promise<Response>
 } {
   const { server, events, upstreamWebhookSecret } = options
@@ -313,13 +316,6 @@ export function createWorkerApp(options: CreateWorkerAppOptions): {
           ...(parsed.data.reason !== undefined && { reason: parsed.data.reason })
         })
         return Response.json(result)
-      }
-
-      if (url.pathname === '/admin/deprovisioned' && request.method === 'GET') {
-        if (!(await isAuthorizedUpstreamRequest(request, resolveUpstreamSecret()))) {
-          return Response.json({ error: 'Unauthorized' }, { status: 401 })
-        }
-        return Response.json({ deprovisioned: options.getDeprovisioned?.() ?? [] })
       }
 
       return Response.json({ error: 'Not found' }, { status: 404 })

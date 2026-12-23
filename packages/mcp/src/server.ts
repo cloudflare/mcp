@@ -25,12 +25,7 @@ import type {
 } from '@modelcontextprotocol/server'
 import { withServerEvents } from './beta/events/context.js'
 import { buildEventsExtension, safeCancel } from './beta/events/extension.js'
-import type {
-  EventCallObserver,
-  EventRuntime,
-  EventSpec,
-  ServerEvents
-} from './beta/events/index.js'
+import type { EventRuntime, EventSpec, ServerEvents } from './beta/events/index.js'
 import { memoryEventRuntime } from './beta/events/memory/index.js'
 import {
   bindRuntimeEvents,
@@ -72,12 +67,6 @@ export interface ServerOptions extends Source {
    * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
    */
   readonly eventRuntime?: EventRuntime
-  /**
-   * Optional observer invoked after every `events/*` RPC call with safe telemetry metadata.
-   *
-   * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
-   */
-  readonly onEventCall?: EventCallObserver
 }
 
 /** Options for one call to `server.fetch`. */
@@ -100,10 +89,6 @@ export interface Server {
    * can replace the answer before streaming starts.
    */
   fetch(request: Request, options?: ServeOptions): Promise<Response>
-}
-
-/** A server created by createServer, including its event publisher. */
-export interface EventServer extends Server {
   /**
    * Publishes event occurrences and revokes principal access for events registered on this server.
    *
@@ -385,7 +370,7 @@ function misplacedHints(schema: JsonSchema, args: unknown): Array<string> {
  *
  * @throws If two tools, prompts or resources share a name or URI, or a tool or prompt schema doesn't describe an object.
  */
-export function createServer(options: ServerOptions): EventServer {
+export function createServer(options: ServerOptions): Server {
   const tools = new Map<string, ToolEntry>()
   const prompts = new Map<string, PromptEntry>()
   const resources = new Map<string, Resource>()
@@ -575,7 +560,7 @@ export function createServer(options: ServerOptions): EventServer {
     }
     if (era === 'modern' && eventRegistry.entries.size > 0) {
       mcpServerOptions.extensions = [
-        buildEventsExtension(eventRegistry, eventRuntime, run, options.name, options.onEventCall)
+        buildEventsExtension(eventRegistry, eventRuntime, run, options.name)
       ]
     }
     const server = new McpServer(identity, mcpServerOptions)

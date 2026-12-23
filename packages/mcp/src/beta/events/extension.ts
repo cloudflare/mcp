@@ -63,7 +63,7 @@ export type RunWithContext = <T>(
 ) => Promise<T>
 
 /**
- * Safe telemetry metadata passed to `onCall` / `onEventCall` observers for
+ * Safe telemetry metadata passed to `onCall` observers for
  * every `events/*` RPC call. Never includes request `arguments`, callback
  * `url`, or signing `secret`.
  *
@@ -381,10 +381,10 @@ async function handleSubscribe(
         })
       : false
 
-    // Step 1: authorize (runs with 'refresh' on existing active subscription, 'subscribe' otherwise).
+    // Step 1: authorize (runs with isRefresh: true on an existing active subscription).
     const authGrant = await authorizeWebhookRequest(
       entry.webhookConfig.authorize,
-      { args, action: isRefresh ? 'refresh' : 'subscribe', subscriptionId, url },
+      { args, url, isRefresh },
       runtime,
       callCtx
     )
@@ -467,13 +467,6 @@ async function handleUnsubscribe(
     args,
     callCtx,
     { requireMode: false }
-  )
-
-  await authorizeWebhookRequest(
-    entry.webhookConfig?.authorize,
-    { args, action: 'unsubscribe', subscriptionId, url },
-    runtime,
-    callCtx
   )
 
   if (!runtime.unsubscribe) {

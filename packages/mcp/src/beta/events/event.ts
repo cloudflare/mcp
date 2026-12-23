@@ -133,23 +133,17 @@ export type PushAuthorizer<Args = EventFields> = (
 ) => PushAuthorizeResult | Promise<PushAuthorizeResult>
 
 /**
- * Webhook lifecycle action passed to a `delivery.webhook` {@link WebhookAuthorizer}.
- *
- * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
- */
-export type WebhookAuthorizeAction = 'subscribe' | 'refresh' | 'unsubscribe'
-
-/**
  * Input passed to a `delivery.webhook` {@link WebhookAuthorizer} hook after
- * argument, URL, secret, cursor, and TTL validation succeed.
+ * argument, URL, secret, cursor, and TTL validation succeed on `events/subscribe`
+ * (including refreshes, where `isRefresh` is `true`). `events/unsubscribe` is
+ * protected by principal ownership and does not invoke `authorize`.
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */
 export interface WebhookAuthorizeInput<Args = object> {
   readonly args: Args
-  readonly action: WebhookAuthorizeAction
-  readonly subscriptionId: string
   readonly url: string
+  readonly isRefresh: boolean
 }
 
 /**

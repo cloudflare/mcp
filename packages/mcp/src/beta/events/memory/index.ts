@@ -75,10 +75,10 @@ export interface MemoryEventRuntimeOptions {
   /** Controllable clock returning epoch milliseconds. Defaults to `Date.now`. */
   readonly now?: () => number
   /**
-   * Sends webhook verification and delivery requests. Defaults to `globalThis.fetch`.
-   * Inject a mock receiver, simulate failures, or enforce an outbound policy.
-   * Clients choose the destination. Use the default only for trusted tests;
-   * otherwise restrict destinations at connection time and refuse redirects.
+   * Sends webhook verification and delivery requests. Webhooks are disabled
+   * until an explicit `fetch` handler is passed.
+   * Inject a mock receiver, simulate failures, or enforce an outbound policy
+   * (restrict destinations at connection time and refuse redirects).
    * Verification runs on subscribe. Call `runtime.flush()` to send due deliveries and retries.
    */
   readonly fetch?: (request: Request) => Response | Promise<Response>
@@ -231,9 +231,9 @@ const defaultFetchEgress: WebhookEgress = {
 
 /**
  * Creates an in-memory {@link EventRuntime}. Used automatically by
- * `createServer` when `eventRuntime` is omitted. For webhook tests, pass an
- * explicit runtime and keep it to call `flush()`. Client-supplied callback URLs
- * use `globalThis.fetch` unless you inject a `fetch` handler.
+ * `createServer` when `eventRuntime` is omitted. Webhooks are disabled until
+ * an explicit `fetch` handler is passed. For webhook tests, keep an explicit
+ * `memoryEventRuntime({ fetch })` and call `flush()` for due deliveries and retries.
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */

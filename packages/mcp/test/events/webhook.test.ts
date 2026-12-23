@@ -31,11 +31,7 @@ import {
   event,
   eventsOf
 } from '../../src/beta/events/index.js'
-import type {
-  EventRuntime,
-  WebhookAuthorizeAction,
-  WebhookUnsubscribeReason
-} from '../../src/beta/events/index.js'
+import type { EventRuntime, WebhookUnsubscribeReason } from '../../src/beta/events/index.js'
 import type {
   SecretAad,
   WebhookEgress,
@@ -845,8 +841,8 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       matches: ({ args, occurrence }) => args.tenant === occurrence.data.tenant,
       delivery: {
         webhook: {
-          authorize: async ({ action }) => {
-            trace.push(`authorize:${action}`)
+          authorize: async ({ isRefresh }) => {
+            trace.push(`authorize:${isRefresh ? 'refresh' : 'subscribe'}`)
             if (authMode === 'deny') {
               return false
             }
@@ -1235,9 +1231,9 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     expect(tokenExpiredBody.error.code).toBe(EventErrorCode.Forbidden)
   })
 
-  it('supports idempotent refresh (same id, action: refresh, secret rotation, deliveryStatus)', async () => {
+  it('supports idempotent refresh (same id, isRefresh: true, secret rotation, deliveryStatus)', async () => {
     let clock = 1_700_000_000_000
-    const triggers: Array<string> = []
+    const refreshFlags: Array<boolean> = []
 
     const RefreshEvent = event({
       name: 'refresh.event',
@@ -1247,8 +1243,8 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         args.a === occurrence.data.a && args.b === occurrence.data.b,
       delivery: {
         webhook: {
-          authorize: ({ action }) => {
-            triggers.push(action)
+          authorize: ({ isRefresh }) => {
+            refreshFlags.push(isRefresh)
             return true
           },
           maxTtlMs: 120_000,
@@ -1297,7 +1293,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       lastDeliveryAt: new Date(1_700_000_000_000).toISOString(),
       lastError: null
     })
-    expect(triggers).toEqual(['subscribe', 'refresh'])
+    expect(refreshFlags).toEqual([false, true])
 
     // Subsequent delivery is signed with SECRET_ROTATED (not SECRET_A)
     await server.events.publish(RefreshEvent, { eventId: 'after_rot', data: { a: '1', b: '2' } })
@@ -2414,7 +2410,8 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
           authorize: ({ args }) => evaluateAuth('poll', args.orderId)
         },
         webhook: {
-          authorize: ({ args, action }) => evaluateAuth(action, args.orderId)
+          authorize: ({ args, isRefresh }) =>
+            evaluateAuth(isRefresh ? 'refresh' : 'subscribe', args.orderId)
         }
       }
     })
@@ -2471,7 +2468,8 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     expect(failClosedRes.body.error.code).toBe(EventErrorCode.Forbidden)
     expect(JSON.stringify(failClosedRes.body)).not.toContain('secret internal error detail')
 
-    // 5. Subscribe, then verify events/unsubscribe invokes delivery.webhook.authorize with action: 'unsubscribe'
+    // 5. Subscribe, then verify events/unsubscribe does NOT invoke delivery.webhook.authorize
+    //    (protected by principal ownership so callers can always unsubscribe even after losing scopes)
     authCalls.length = 0
     mode = 'allow'
     const subRes = await sendAs(server, 'alice', 'events/subscribe', {
@@ -2481,31 +2479,8 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     })
     expect(subRes.body.result.resultType).toBe('complete')
 
-    // Deny on unsubscribe blocks with -32024 Forbidden
+    // Even when authorize would deny, bob cannot unsubscribe alice (-32023 NotFound) and alice can still unsubscribe
     mode = 'deny-reason'
-    const deniedUnsub = await sendAs(server, 'alice', 'events/unsubscribe', {
-      name: 'authz.event',
-      arguments: { orderId: 'o42' },
-      delivery: { url: 'https://authz.example.com/hook' }
-    })
-    expect(deniedUnsub.body.error.code).toBe(EventErrorCode.Forbidden)
-    expect(deniedUnsub.body.error.message).toContain('Order belongs to another tenant')
-
-    // Step-up on unsubscribe returns HTTP 403 Response
-    mode = 'response'
-    const stepUpUnsub = await server.fetch(
-      modernRequest('events/unsubscribe', {
-        name: 'authz.event',
-        arguments: { orderId: 'o42' },
-        delivery: { url: 'https://authz.example.com/hook' }
-      }),
-      { context: withPrincipal('alice') }
-    )
-    expect(stepUpUnsub.status).toBe(403)
-    expect(stepUpUnsub.headers.get('www-authenticate')).toBe('Bearer scope="events:manage"')
-
-    // Allowed authorize still enforces principal scoping (-32023 NotFound for bob) and allows alice to unsubscribe
-    mode = 'allow'
     const bobUnsub = await sendAs(server, 'bob', 'events/unsubscribe', {
       name: 'authz.event',
       arguments: { orderId: 'o42' },
@@ -2519,13 +2494,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       delivery: { url: 'https://authz.example.com/hook' }
     })
     expect(allowedUnsub.body.result).toMatchObject({ resultType: 'complete' })
-    expect(authCalls).toEqual([
-      { action: 'subscribe', orderId: 'o42' },
-      { action: 'unsubscribe', orderId: 'o42' },
-      { action: 'unsubscribe', orderId: 'o42' },
-      { action: 'unsubscribe', orderId: 'o42' },
-      { action: 'unsubscribe', orderId: 'o42' }
-    ])
+    expect(authCalls).toEqual([{ action: 'subscribe', orderId: 'o42' }])
   })
 
   it('passes isRefresh to onSubscribe and { subscriptionId, event, args, reason } + optional context to onUnsubscribe', async () => {
@@ -3156,7 +3125,8 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
           authorize: ({ args }, ctx) => checkAuth('poll', args.region, ctx)
         },
         webhook: {
-          authorize: ({ args, action }, ctx) => checkAuth(action, args.region, ctx),
+          authorize: ({ args, isRefresh }, ctx) =>
+            checkAuth(isRefresh ? 'refresh' : 'subscribe', args.region, ctx),
           onSubscribe: async ({ args, isRefresh }, ctx) => {
             trace.push(
               `onSubscribe:${String(args.region)}:${String(isRefresh)}:${ctx.get(kTenant) ?? 'none'}`
@@ -3296,7 +3266,6 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       'poll:billing:tenant-alpha',
       'authorize:subscribe:us-east1:tenant-beta',
       'onSubscribe:us-east1:false:tenant-beta',
-      'authorize:unsubscribe:us-east1:tenant-gamma',
       'onUnsubscribe:us-east1:unsubscribe:tenant-gamma'
     ])
 
@@ -4068,8 +4037,8 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       matches: ({ args, occurrence }) => args.tenant === occurrence.data.tenant,
       delivery: {
         webhook: {
-          authorize: ({ args, action }) => {
-            authCalls.push({ action, tenant: args.tenant })
+          authorize: ({ args, isRefresh }) => {
+            authCalls.push({ action: isRefresh ? 'refresh' : 'subscribe', tenant: args.tenant })
             throw new Response('Step-up required', {
               status: 403,
               headers: {
@@ -4206,6 +4175,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     expect(validSub.status).toBe(403)
     expect(validSub.headers.get('www-authenticate')).toContain('webhooks:write')
 
+    // events/unsubscribe does not invoke authorize (returns -32023 NotFound for non-existent subscription)
     const validUnsub = await server.fetch(
       modernRequest('events/unsubscribe', {
         name: 'guarded.webhook',
@@ -4214,11 +4184,9 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       }),
       { context: withPrincipal('alice') }
     )
-    expect(validUnsub.status).toBe(403)
-    expect(authCalls).toEqual([
-      { action: 'subscribe', tenant: 'acme' },
-      { action: 'unsubscribe', tenant: 'acme' }
-    ])
+    expect(validUnsub.status).toBe(200)
+    expect(await validUnsub.json()).toMatchObject({ error: { code: EventErrorCode.NotFound } })
+    expect(authCalls).toEqual([{ action: 'subscribe', tenant: 'acme' }])
   })
 
   it('preserves own "__proto__" keys in canonicalJson without colliding with empty objects', () => {
@@ -4532,10 +4500,9 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     }
   })
 
-  it('passes subscriptionId and canonical url to WebhookAuthorizeInput across subscribe, refresh, and unsubscribe', async () => {
+  it('passes canonical url and isRefresh to WebhookAuthorizeInput across subscribe and refresh (and skips unsubscribe)', async () => {
     const authCalls: Array<{
-      readonly action: WebhookAuthorizeAction
-      readonly subscriptionId: string
+      readonly isRefresh: boolean
       readonly url: string
       readonly orderId: string
     }> = []
@@ -4547,8 +4514,8 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       matches: ({ args, occurrence }) => args.orderId === occurrence.data.orderId,
       delivery: {
         webhook: {
-          authorize: ({ args, action, subscriptionId, url }) => {
-            authCalls.push({ action, subscriptionId, url, orderId: args.orderId })
+          authorize: ({ args, url, isRefresh }) => {
+            authCalls.push({ isRefresh, url, orderId: args.orderId })
             return true
           }
         }
@@ -4568,12 +4535,11 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     const rawUrl = 'HTTPS://Hooks.Example.COM:443/cb#frag'
     const canonicalUrl = 'https://hooks.example.com/cb'
 
-    const sub = await sendAs(server, 'alice', 'events/subscribe', {
+    await sendAs(server, 'alice', 'events/subscribe', {
       name: 'order.auth.target',
       arguments: { orderId: 'ord-1' },
       delivery: { mode: 'webhook', url: rawUrl, secret: SECRET_A }
     })
-    const subId = sub.body.result.id as string
 
     await sendAs(server, 'alice', 'events/subscribe', {
       name: 'order.auth.target',
@@ -4588,9 +4554,8 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     })
 
     expect(authCalls).toEqual([
-      { action: 'subscribe', subscriptionId: subId, url: canonicalUrl, orderId: 'ord-1' },
-      { action: 'refresh', subscriptionId: subId, url: canonicalUrl, orderId: 'ord-1' },
-      { action: 'unsubscribe', subscriptionId: subId, url: canonicalUrl, orderId: 'ord-1' }
+      { isRefresh: false, url: canonicalUrl, orderId: 'ord-1' },
+      { isRefresh: true, url: canonicalUrl, orderId: 'ord-1' }
     ])
   })
 
@@ -4703,7 +4668,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       )
     ).json()
     expect(unsubRes.result).toMatchObject({ resultType: 'complete' })
-    expect(authCalls).toBe(2)
+    expect(authCalls).toBe(1)
   })
 
   it('uses unified nonEmpty Mcp-Name routing so empty params.name returns -32602 InvalidParams on subscribe and unsubscribe', async () => {

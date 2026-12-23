@@ -4,7 +4,7 @@ import { memoryEventRuntime } from '@cloudflare/mcp/beta/events/memory'
 import { createMemoryProvisioner } from '../src/events.ts'
 import workerEntry, { McpEventHub } from '../src/index.ts'
 import type { Env } from '../src/index.ts'
-import { createEventsServer, createWorkerApp } from '../src/server.ts'
+import { createDemoWorker, createEventsServer } from '../src/server.ts'
 import { makeBase64Key, makeWebhookSecret, mcpPost, verifyWebhookSignature } from './helpers.ts'
 
 const UPSTREAM_SECRET = 'test-upstream-secret'
@@ -14,7 +14,7 @@ describe('example-events reference Worker', () => {
     const { server, events } = createEventsServer({
       eventRuntime: memoryEventRuntime({ fetch: async () => new Response(null, { status: 204 }) })
     })
-    const app = createWorkerApp({ server, events, upstreamWebhookSecret: UPSTREAM_SECRET })
+    const app = createDemoWorker({ server, events, upstreamWebhookSecret: UPSTREAM_SECRET })
 
     const discoverRes = await app.fetch(mcpPost('server/discover'))
     expect(discoverRes.status).toBe(200)
@@ -48,7 +48,7 @@ describe('example-events reference Worker', () => {
 
   it('publishes thin order.updated doorbell from update_order, filters by orderId, and pairs with get_order', async () => {
     const { server, events } = createEventsServer({ eventRuntime: memoryEventRuntime() })
-    const app = createWorkerApp({ server, events, upstreamWebhookSecret: UPSTREAM_SECRET })
+    const app = createDemoWorker({ server, events, upstreamWebhookSecret: UPSTREAM_SECRET })
 
     // Initial poll establishes cursor.
     const initialRes = await app.fetch(
@@ -109,7 +109,7 @@ describe('example-events reference Worker', () => {
 
   it('serves stateless direct-pull upstream.activity with live HandleContext pagination', async () => {
     const { server, events } = createEventsServer({ eventRuntime: memoryEventRuntime() })
-    const app = createWorkerApp({ server, events, upstreamWebhookSecret: UPSTREAM_SECRET })
+    const app = createDemoWorker({ server, events, upstreamWebhookSecret: UPSTREAM_SECRET })
 
     const page1Res = await app.fetch(
       mcpPost('events/poll', {
@@ -141,7 +141,7 @@ describe('example-events reference Worker', () => {
 
   it('returns -32024 Forbidden for anonymous callers and sanitizes X-Demo-Scopes in WWW-Authenticate', async () => {
     const { server, events } = createEventsServer({ eventRuntime: memoryEventRuntime() })
-    const app = createWorkerApp({ server, events, upstreamWebhookSecret: UPSTREAM_SECRET })
+    const app = createDemoWorker({ server, events, upstreamWebhookSecret: UPSTREAM_SECRET })
 
     // Anonymous caller on upstream.activity -> -32024 Forbidden (not 403 insufficient_scope).
     const anonActivityRes = await app.fetch(
@@ -206,7 +206,7 @@ describe('example-events reference Worker', () => {
     })
 
     const { server, events } = createEventsServer({ eventRuntime: runtime, provisioner, now })
-    const app = createWorkerApp({ server, events, upstreamWebhookSecret: UPSTREAM_SECRET, now })
+    const app = createDemoWorker({ server, events, upstreamWebhookSecret: UPSTREAM_SECRET, now })
 
     // 1. Missing `alerts.write` triggers HTTP 403 step-up challenge via thrown `Response` / `stepUp`.
     const stepUpRes = await app.fetch(
@@ -452,7 +452,7 @@ describe('example-events reference Worker', () => {
     })
 
     const { server, events } = createEventsServer({ eventRuntime: runtime })
-    const app = createWorkerApp({ server, events, upstreamWebhookSecret: UPSTREAM_SECRET })
+    const app = createDemoWorker({ server, events, upstreamWebhookSecret: UPSTREAM_SECRET })
 
     // Establish an events/poll cursor on acct_1 before publication.
     const pollBeforeRes = await app.fetch(
@@ -542,7 +542,7 @@ describe('example-events reference Worker', () => {
     })
 
     const { server, events } = createEventsServer({ eventRuntime: runtime, provisioner, now })
-    const app = createWorkerApp({ server, events, upstreamWebhookSecret: UPSTREAM_SECRET, now })
+    const app = createDemoWorker({ server, events, upstreamWebhookSecret: UPSTREAM_SECRET, now })
 
     const ttlMs = 60_000
     const subRes = await app.fetch(
@@ -591,7 +591,7 @@ describe('example-events reference Worker', () => {
     })
 
     const { server, events } = createEventsServer({ eventRuntime: runtime, provisioner })
-    const app = createWorkerApp({ server, events, upstreamWebhookSecret: UPSTREAM_SECRET })
+    const app = createDemoWorker({ server, events, upstreamWebhookSecret: UPSTREAM_SECRET })
 
     const subRes = await app.fetch(
       mcpPost('events/subscribe', {
@@ -608,7 +608,7 @@ describe('example-events reference Worker', () => {
     const subscriptionId = subBody.result.id
     expect(provisioner.active.has(subscriptionId)).toBe(true)
 
-    // Interactive unsubscribe invokes `delivery.webhook.authorize` with `action: 'unsubscribe'`,
+    // Interactive unsubscribe is protected by principal ownership (not `delivery.webhook.authorize`),
     // allowing an authenticated caller without `alerts.write` to clean up their webhook
     // and passing the live request `HandleContext` to `onUnsubscribe`.
     const unsubRes = await app.fetch(
