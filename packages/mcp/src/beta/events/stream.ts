@@ -774,7 +774,7 @@ async function handleDirectStream(
         } else {
           await emitErrorAndClose({
             code: ProtocolErrorCode.InternalError,
-            message: error instanceof Error ? error.message : 'Stream error'
+            message: 'Stream error'
           })
         }
         break

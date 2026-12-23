@@ -358,7 +358,7 @@ describe('MCP Events Beta — direct push (delivery.push: { handle })', () => {
       tFrames.find(
         (f: { method?: string; params?: any }) => f.method === 'notifications/events/error'
       )?.params.error.message
-    ).toContain('upstream connection reset')
+    ).toBe('Stream error')
     expect(tFrames.at(-1)).toHaveProperty('result')
 
     const bFrames = await openSseReader(
