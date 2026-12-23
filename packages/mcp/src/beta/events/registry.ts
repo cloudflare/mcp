@@ -7,6 +7,7 @@ import type { JsonSchema, Schema, Validation } from '../../schema.js'
 import { isDirectPullEvent } from './event.js'
 import type {
   DirectPollHandler,
+  DirectPushHandler,
   EventDeliveryMode,
   EventMatcher,
   EventOccurrence,
@@ -94,6 +95,7 @@ export interface EventEntry {
   readonly descriptor: EventDescriptor
   readonly pollHandler?: DirectPollHandler<unknown, unknown>
   readonly pollAuthorizer?: PollAuthorizer<unknown>
+  readonly pushHandler?: DirectPushHandler<unknown, unknown>
   readonly pushAuthorizer?: PushAuthorizer<unknown>
   readonly validateInput: (value: unknown) => Promise<Validation>
   readonly validatePayload: (value: unknown) => Promise<Validation>
@@ -147,16 +149,29 @@ function resolvePollConfig(name: string, rawPoll: unknown) {
 
 function resolvePushConfig(name: string, rawPush: unknown) {
   if (rawPush === undefined || rawPush === false || rawPush === true) {
-    return { enabled: rawPush === true, authorize: undefined }
+    return { enabled: rawPush === true, handler: undefined, authorize: undefined }
   }
   if (!isObject(rawPush)) {
     throw new Error(`Invalid delivery.push configuration for event ${name}`)
+  }
+  if (rawPush.handler !== undefined) {
+    throw new Error(`Event ${name} uses delivery.push.handler; use delivery.push.handle instead`)
+  }
+  if (rawPush.handle !== undefined && typeof rawPush.handle !== 'function') {
+    throw new Error(`Invalid delivery.push.handle for event ${name}: expected a function`)
+  }
+  if (rawPush.handle !== undefined && rawPush.authorize !== undefined) {
+    throw new Error(
+      `Event ${name} cannot specify delivery.push.authorize alongside delivery.push.handle`
+    )
   }
   if (rawPush.authorize !== undefined && typeof rawPush.authorize !== 'function') {
     throw new Error(`Invalid delivery.push.authorize for event ${name}: expected a function`)
   }
   return {
     enabled: true,
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The registry erases each event’s schema-specific arguments after registration.
+    handler: rawPush.handle as DirectPushHandler<unknown, unknown> | undefined,
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The registry erases each event’s schema-specific arguments after registration.
     authorize: rawPush.authorize as PushAuthorizer<unknown> | undefined
   }
@@ -277,8 +292,9 @@ export function buildEventRegistry(
     }
 
     const hasPublishPoll = poll.enabled && poll.handler === undefined
-    const hasPublishModes = push.enabled || declaredWebhook || hasPublishPoll
-    const directPullOnly = poll.handler !== undefined && !push.enabled && !declaredWebhook
+    const hasPublishPush = push.enabled && push.handler === undefined
+    const hasPublishModes = hasPublishPush || declaredWebhook || hasPublishPoll
+    const directPullOnly = !hasPublishModes
 
     if (directPullOnly) {
       if ((definition as { readonly matches?: unknown }).matches !== undefined) {
@@ -293,11 +309,12 @@ export function buildEventRegistry(
     }
 
     // Only advertise delivery modes enabled on the event AND supported by the runtime.
+    // Direct poll/push handlers run in-process without EventRuntime journal/openStream.
     const delivery: Array<EventDeliveryMode> = []
-    if (poll.enabled && supportsPoll) {
+    if (poll.enabled && (poll.handler !== undefined || supportsPoll)) {
       delivery.push('poll')
     }
-    if (push.enabled && supportsPush) {
+    if (push.enabled && (push.handler !== undefined || supportsPush)) {
       delivery.push('push')
     }
     if (declaredWebhook && supportsWebhook) {
@@ -334,6 +351,7 @@ export function buildEventRegistry(
       descriptor,
       ...(poll.handler !== undefined && { pollHandler: poll.handler }),
       ...(poll.authorize !== undefined && { pollAuthorizer: poll.authorize }),
+      ...(push.handler !== undefined && { pushHandler: push.handler }),
       ...(push.authorize !== undefined && { pushAuthorizer: push.authorize }),
       validateInput: lazyValidator(inputSource),
       validatePayload: lazyValidator(definition.payloadSchema),
@@ -474,6 +492,7 @@ export async function resolveEventCall(
   if (
     (entry.definition.matches || mode === 'webhook') &&
     !(mode === 'poll' && entry.pollHandler) &&
+    !(mode === 'push' && entry.pushHandler) &&
     !isJsonFilter(validation.value)
   ) {
     throw new ProtocolError(
