@@ -12,6 +12,7 @@ export default defineConfig({
   },
   test: {
     include: ['test/**/*.test.ts'],
+    exclude: ['test/**/*.workerd.test.ts'],
     // Bundled by Vite, so the alias applies to its import.
     server: { deps: { inline: ['@cloudflare/workers-oauth-provider'] } }
   }
