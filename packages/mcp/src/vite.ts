@@ -1,10 +1,11 @@
 /// <reference types="node" />
 import { existsSync, realpathSync } from 'node:fs'
 import { readFile, realpath } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build, normalizePath } from 'vite'
-import type { EnvironmentModuleNode, Plugin, PluginOption } from 'vite'
+import type { EnvironmentModuleNode, LogLevel, Plugin, PluginOption } from 'vite'
 import { MCP_APP_MIME_TYPE } from './app.js'
 import type { AppResource } from './app.js'
 import { precompileOpenApi } from './openapi/precompile.js'
@@ -140,10 +141,17 @@ function hasGetWatchFiles(
 }
 
 function isInsideSubdirectory(rootDir: string, entryFile: string): boolean {
-  const rel = relative(rootDir, entryFile)
-  return (
-    rel.length > 0 && !rel.startsWith('..') && !isAbsolute(rel) && dirname(entryFile) !== rootDir
-  )
+  const rel = normalizePath(relative(rootDir, entryFile))
+  return rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel) && rel.includes('/')
+}
+
+function isInsideDir(dir: string, filePath: string): boolean {
+  const rel = normalizePath(relative(dir, filePath))
+  return rel.length > 0 && rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel)
+}
+
+function isRelativeSpecifier(spec: string): boolean {
+  return spec === '.' || spec === '..' || spec.startsWith('./') || spec.startsWith('../')
 }
 
 function runtimeModulePath(): string {
@@ -154,14 +162,29 @@ function runtimeModulePath(): string {
   return fileURLToPath(new URL('./openapi/runtime.ts', import.meta.url))
 }
 
-async function loadViteSingleFile(): Promise<() => PluginOption> {
+async function loadViteSingleFile(projectRoot: string | undefined): Promise<() => PluginOption> {
   try {
     const mod = await import('vite-plugin-singlefile')
     return mod.viteSingleFile
-  } catch (error) {
+  } catch (primaryError) {
+    if (projectRoot) {
+      try {
+        const req = createRequire(join(projectRoot, 'package.json'))
+        const resolved = req.resolve('vite-plugin-singlefile')
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- vite-plugin-singlefile exports viteSingleFile as a named function.
+        const mod = (await import(pathToFileURL(resolved).href)) as {
+          readonly viteSingleFile?: () => PluginOption
+        }
+        if (typeof mod.viteSingleFile === 'function') {
+          return mod.viteSingleFile
+        }
+      } catch {
+        // Fall through to the actionable install error below.
+      }
+    }
     throw new Error(
       'Bundling ?mcp-app imports requires "vite-plugin-singlefile". Install it as a devDependency (for example: npm install -D vite-plugin-singlefile).',
-      { cause: error }
+      { cause: primaryError }
     )
   }
 }
@@ -182,12 +205,15 @@ export function mcp(options: McpViteOptions = {}): Plugin {
   const runtimePath = runtimeModulePath()
   const importersBySpec = new Map<string, string>()
   const appDependencies = new Map<string, Set<string>>()
+  const failedAppFolders = new Set<string>()
   let projectRoot: string | undefined
+  let outerLogLevel: LogLevel | undefined
 
   return {
     name: 'cloudflare-mcp',
     configResolved(config) {
       projectRoot = config.root
+      outerLogLevel = config.logLevel
     },
     resolveId: {
       order: 'pre',
@@ -227,33 +253,45 @@ export function mcp(options: McpViteOptions = {}): Plugin {
         }
         const strippedApp = stripQueryParam(source, APP_QUERY_PARAM)
         if (strippedApp !== undefined) {
-          if (!importer || !projectRoot) {
+          if (!projectRoot) {
             return null
           }
           const rawTarget = stripQueryAndHash(strippedApp)
           let candidatePath: string
-          if (rawTarget.startsWith('/')) {
-            candidatePath = resolve(projectRoot, `.${rawTarget}`)
-          } else if (rawTarget.startsWith('./') || rawTarget.startsWith('../')) {
+          if (isRelativeSpecifier(rawTarget)) {
+            if (!importer) {
+              return null
+            }
             candidatePath = resolve(dirname(stripQueryAndHash(importer)), rawTarget)
           } else {
+            // Try `<target>/index.html` first so aliased app directories containing
+            // `index.ts` / `index.js` resolve to `index.html` rather than the TS file.
+            const normalizedTarget = rawTarget.replace(/\/+$/, '')
             const resolved =
-              (await this.resolve(rawTarget, importer, { ...resolveOptions, skipSelf: true })) ??
-              (await this.resolve(`${rawTarget}/index.html`, importer, {
-                ...resolveOptions,
-                skipSelf: true
-              }))
-            if (!resolved || resolved.external) {
+              basename(normalizedTarget) !== 'index.html'
+                ? ((await this.resolve(`${normalizedTarget}/index.html`, importer, {
+                    ...resolveOptions,
+                    skipSelf: true
+                  })) ??
+                  (await this.resolve(rawTarget, importer, { ...resolveOptions, skipSelf: true })))
+                : await this.resolve(rawTarget, importer, { ...resolveOptions, skipSelf: true })
+            if (resolved && !resolved.external) {
+              const resolvedId = stripQueryAndHash(resolved.id)
+              // Prefer resolving root-relative alias targets (e.g. `'@': '/apps'`)
+              // against `projectRoot` rather than the host OS root.
+              candidatePath =
+                resolvedId.startsWith('/') && !isInsideSubdirectory(projectRoot, resolvedId)
+                  ? resolve(projectRoot, `.${resolvedId}`)
+                  : resolvedId
+            } else if (rawTarget.startsWith('/')) {
+              candidatePath = isInsideSubdirectory(projectRoot, rawTarget)
+                ? rawTarget
+                : resolve(projectRoot, `.${rawTarget}`)
+            } else {
               this.error(
                 `Could not resolve MCP app "${rawTarget}": expected a project subdirectory containing index.html`
               )
             }
-            const resolvedId = stripQueryAndHash(resolved.id)
-            // Support aliases that map to root-relative paths such as `'@': '/src'`.
-            candidatePath =
-              resolvedId.startsWith('/') && !existsSync(resolvedId)
-                ? resolve(projectRoot, `.${resolvedId}`)
-                : resolvedId
           }
           // Both `./apps/calc?mcp-app` and `./apps/calc/index.html?mcp-app`
           // resolve to the same canonical virtual ID and object identity.
@@ -284,7 +322,7 @@ export function mcp(options: McpViteOptions = {}): Plugin {
             this.error('An MCP app must be in a subdirectory of the project root')
           }
           // Virtual ID ends in .js (not .html) so Vite's own HTML transform doesn't run on it.
-          return toAppVirtualId(dirname(entry))
+          return toAppVirtualId(normalizePath(dirname(entry)))
         }
         const strippedOpenApi = stripQueryParam(source, OPENAPI_QUERY_PARAM)
         if (strippedOpenApi === undefined) {
@@ -344,9 +382,11 @@ export function mcp(options: McpViteOptions = {}): Plugin {
         if (htmlFolder !== undefined) {
           const name = basename(htmlFolder)
           const indexHtmlPath = normalizePath(join(htmlFolder, 'index.html'))
+          const previousFiles = appDependencies.get(htmlFolder)
           const files = new Set<string>([indexHtmlPath])
-          // Record index.html before building so fixing an initial dev error triggers hotUpdate.
-          appDependencies.set(htmlFolder, files)
+          if (!previousFiles) {
+            appDependencies.set(htmlFolder, files)
+          }
           this.addWatchFile(indexHtmlPath)
           const recordFile = (rawId: string): void => {
             if (rawId.startsWith('\0')) {
@@ -358,7 +398,7 @@ export function mcp(options: McpViteOptions = {}): Plugin {
             }
             files.add(cleaned)
           }
-          const viteSingleFile = await loadViteSingleFile()
+          const viteSingleFile = await loadViteSingleFile(projectRoot)
           const userPlugins =
             typeof options.apps?.plugins === 'function'
               ? options.apps.plugins()
@@ -370,13 +410,12 @@ export function mcp(options: McpViteOptions = {}): Plugin {
               configFile: false,
               publicDir: false,
               envFile: false,
-              logLevel: 'error',
+              logLevel: outerLogLevel === 'silent' ? 'silent' : 'error',
               build: { write: false },
               plugins: [
-                ...userPlugins,
-                viteSingleFile(),
                 {
                   name: 'cloudflare-mcp:watch-app',
+                  enforce: 'pre',
                   load(moduleId) {
                     recordFile(moduleId)
                     return null
@@ -391,11 +430,22 @@ export function mcp(options: McpViteOptions = {}): Plugin {
                       }
                     }
                   }
-                }
+                },
+                ...userPlugins,
+                viteSingleFile()
               ]
             })
+            failedAppFolders.delete(htmlFolder)
+            appDependencies.set(htmlFolder, files)
+          } catch (error) {
+            failedAppFolders.add(htmlFolder)
+            // Keep prior dependencies alongside any newly discovered files so fixing
+            // any file in the failed build triggers hotUpdate.
+            const merged = new Set<string>([...(previousFiles ?? []), ...files])
+            appDependencies.set(htmlFolder, merged)
+            throw error
           } finally {
-            for (const file of files) {
+            for (const file of appDependencies.get(htmlFolder) ?? files) {
               this.addWatchFile(file)
             }
           }
@@ -456,7 +506,14 @@ export function mcp(options: McpViteOptions = {}): Plugin {
         }
       }
       for (const [folder, files] of appDependencies) {
-        if (!files.has(normalizedFile) && (!realNormalizedFile || !files.has(realNormalizedFile))) {
+        const matchesTracked =
+          files.has(normalizedFile) ||
+          (realNormalizedFile !== undefined && files.has(realNormalizedFile))
+        const matchesFailedFolder =
+          failedAppFolders.has(folder) &&
+          (isInsideDir(folder, normalizedFile) ||
+            (realNormalizedFile !== undefined && isInsideDir(folder, realNormalizedFile)))
+        if (!matchesTracked && !matchesFailedFolder) {
           continue
         }
         for (const id of [toAppHtmlVirtualId(folder), toAppVirtualId(folder)]) {

@@ -222,14 +222,19 @@ resolve to the same module and object reference. Because the default URI uses
 the app folder's basename, spread and override `uri` if two apps in different
 directories share the same folder name.
 
-To use framework plugins (such as React or Tailwind) inside `?mcp-app`
-builds, pass them under `apps.plugins` in `vite.config.ts` (pass a factory
-function when using stateful plugins so concurrent app builds get fresh
-instances):
+Nested `?mcp-app` builds run isolated from the root Vite config
+(`configFile: false`, `envFile: false`, `publicDir: false`). To use framework
+plugins (such as React or Tailwind) inside `?mcp-app` builds, pass them under
+`apps.plugins` in `vite.config.ts` (pass a factory function when using
+stateful plugins so concurrent app builds get fresh instances):
 
 ```ts
 mcp({ apps: { plugins: () => [react(), tailwindcss()] } })
 ```
+
+For TypeScript, add `/// <reference types="@cloudflare/mcp/vite/client" />` to
+a `.d.ts` file (or include `"@cloudflare/mcp/vite/client"` in
+`compilerOptions.types`).
 
 ### Static or pre-built HTML (`appResource`)
 

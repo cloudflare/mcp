@@ -1,5 +1,13 @@
 /// <reference types="node" />
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -991,7 +999,14 @@ describe('mcp Vite plugin (?mcp-app)', () => {
       }
     })
     expect(factoryCalls).toBe(2)
-    expect(code).not.toContain('UNUSED_APP_MARKER')
+    expect(code).not.toContain('ui://apps/unused')
+    // Verify no emitted chunk in dist/ contains the unused app, while lazy chunks exist for used apps.
+    const distFiles = readdirSync(join(root, 'dist'))
+    expect(distFiles.length).toBeGreaterThan(1)
+    for (const file of distFiles) {
+      const content = await readFile(join(root, 'dist', file), 'utf8')
+      expect(content).not.toContain('UNUSED_APP_MARKER')
+    }
     const calc = mod.calculator
     if (!calc) {
       throw new Error('Expected styled AppResource')
@@ -1001,5 +1016,142 @@ describe('mcp Vite plugin (?mcp-app)', () => {
     const html = read.contents[0] && 'text' in read.contents[0] ? read.contents[0].text : ''
     expect(html).toContain('#0c2238')
     expect(html).not.toMatch(/<link[^>]+stylesheet/i)
+  })
+
+  it('resolves an aliased app directory even when it also contains index.ts', async () => {
+    const root = makeProject({
+      'apps/calculator/index.html': APP_HTML,
+      'apps/calculator/main.ts': APP_MAIN_TS,
+      'apps/calculator/index.ts': 'export const helper = 42\n',
+      'entry.ts': "import calculator from '@/calculator?mcp-app'\nexport { calculator }\n"
+    })
+    const outDir = join(root, 'dist')
+    await build({
+      root,
+      logLevel: 'silent',
+      resolve: { alias: { '@': '/apps' } },
+      plugins: [mcp()],
+      build: {
+        outDir,
+        minify: false,
+        target: 'es2023',
+        lib: {
+          entry: join(root, 'entry.ts'),
+          formats: ['es'],
+          fileName: () => 'out.js'
+        }
+      }
+    })
+    const mod = asBuiltModule(
+      await import(`${pathToFileURL(join(outDir, 'out.js')).href}?t=${Date.now()}`)
+    )
+    expect(await readResource(mod.calculator)).toContain('coffee-calculator:')
+  })
+
+  it('recovers in dev mode after a failed app build and reloads on external CSS hotUpdate', async () => {
+    const root = makeProject({
+      'apps/broken/index.html': [
+        '<!doctype html>',
+        '<html>',
+        '  <head><link rel="stylesheet" href="./style.css" /></head>',
+        '  <body><main id="app">Initial</main><script type="module" src="./main.ts"></script></body>',
+        '</html>'
+      ].join('\n'),
+      'apps/broken/style.css': 'body { color: #112233; }\n',
+      'apps/broken/main.ts': 'const broken = (\n',
+      'entry.ts': "import calculator from './apps/broken?mcp-app'\nexport { calculator }\n"
+    })
+
+    const server = await createViteServer({
+      root,
+      logLevel: 'silent',
+      server: { middlewareMode: true },
+      appType: 'custom',
+      plugins: [mcp()]
+    })
+    try {
+      const ssrEnv = server.environments.ssr
+      if (!ssrEnv) {
+        throw new Error('Expected Vite SSR environment')
+      }
+      const plugin = server.config.plugins.find((p) => p.name === 'cloudflare-mcp')
+      const hotUpdate =
+        plugin && typeof plugin.hotUpdate === 'function' ? plugin.hotUpdate : undefined
+      expect(hotUpdate).toBeDefined()
+
+      const triggerHotUpdate = (file: string) =>
+        hotUpdate?.call(
+          {
+            environment: ssrEnv,
+            meta: { rollupVersion: '', rolldownVersion: '', viteVersion: '', watchMode: true },
+            debug: () => {},
+            info: () => {},
+            warn: () => {},
+            error: (err) => {
+              throw new Error(typeof err === 'string' ? err : err.message)
+            }
+          },
+          {
+            type: 'update',
+            file,
+            timestamp: Date.now(),
+            modules: [],
+            read: () => Promise.resolve(''),
+            server
+          }
+        )
+
+      // Initial read fails due to syntax error in main.ts.
+      const initialMod = asBuiltModule(await server.ssrLoadModule('/entry.ts'))
+      await expect(readResource(initialMod.calculator)).rejects.toThrow(/./)
+
+      // Fix main.ts and trigger hotUpdate; app must recover cleanly.
+      const appFolder = join(root, 'apps', 'broken')
+      const mainTsFile = join(appFolder, 'main.ts')
+      writeFileSync(
+        mainTsFile,
+        'const el = document.getElementById("app"); if (el) el.textContent = "RECOVERED_APP"\n',
+        'utf8'
+      )
+      const recoveredModules = await triggerHotUpdate(mainTsFile)
+      expect(recoveredModules?.length).toBeGreaterThan(0)
+
+      const recoveredMod = asBuiltModule(await server.ssrLoadModule('/entry.ts'))
+      const recoveredHtml = await readResource(recoveredMod.calculator)
+      expect(recoveredHtml).toContain('RECOVERED_APP')
+      expect(recoveredHtml).toContain('#123')
+
+      // Edit external CSS file and verify hotUpdate invalidates and rebuilds.
+      const cssFile = join(appFolder, 'style.css')
+      writeFileSync(cssFile, 'body { color: #abcdef; }\n', 'utf8')
+      const cssModules = await triggerHotUpdate(cssFile)
+      expect(cssModules?.length).toBeGreaterThan(0)
+
+      const afterCssMod = asBuiltModule(await server.ssrLoadModule('/entry.ts'))
+      expect(await readResource(afterCssMod.calculator)).toContain('#abcdef')
+    } finally {
+      await server.close()
+    }
+  })
+
+  it('lists emitted file names when an app build emits extra assets alongside index.html', async () => {
+    const root = makeProject({
+      'apps/extra/index.html': '<!doctype html><html><body>Extra</body></html>',
+      'entry.ts': "import calculator from './apps/extra?mcp-app'\nexport { calculator }\n"
+    })
+    await expect(
+      buildEntry(root, 'entry.ts', {
+        apps: {
+          plugins: [
+            {
+              name: 'test:emit-extra-asset',
+              generateBundle() {
+                this.emitFile({ type: 'asset', fileName: 'extra.txt', source: 'oops' })
+              }
+            }
+          ]
+        }
+      })
+    ).rejects.toThrow(/Expected a self-contained index.html bundle for extra, but got:.*extra.txt/)
   })
 })
