@@ -14,8 +14,8 @@ export interface Source {
   readonly prompts?: ReadonlyArray<Prompt>
   /**
    * Agent Skills served via the MCP Skills extension (`io.modelcontextprotocol/skills`).
-   * Accepts a `SkillFiles` adapter (such as a Vite `?mcp-skills` import or
-   * `r2SkillFiles(env.SKILLS)`), a `{ files, ...options }` catalog configuration,
+   * Accepts a `SkillFiles` adapter (such as a Vite `?mcp-skills` import,
+   * `packedSkillFiles(...)`, or `memorySkillFiles(...)`), a `{ files, ...options }` catalog configuration,
    * a preloaded `SkillsExtension` / `SkillCatalog`, or a per-request factory
    * receiving {@link HandleContext}.
    */

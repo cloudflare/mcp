@@ -182,7 +182,7 @@ Node types into the Worker project.
 
 Pass `skills` directly to `createServer` or attach it to any `Source` in `sources` (multiple sources with `skills` are composed together, rejecting duplicate skill URIs). `skills` accepts:
 
-- A `SkillFiles` adapter (from a Vite `?mcp-skills` / `?mcp-skill` import, `r2SkillFiles(bucket)`, or `memorySkillFiles(...)`),
+- A `SkillFiles` adapter (from a Vite `?mcp-skills` / `?mcp-skill` import, `packedSkillFiles(...)`, or `memorySkillFiles(...)`),
 - A `{ files, pageSize?, prefix?, cacheHint?, limits?, strict?, onWarning? }` catalog configuration (defaults to `strict: true`),
 - A preloaded `SkillsExtension` or `SkillCatalog` instance from `@cloudflare/mcp/skills`, or
 - A per-request factory `(context: HandleContext) => SkillsInput | Promise<SkillsInput>`.
@@ -216,28 +216,7 @@ export const withSources = createServer({
 
 Include `/// <reference types="@cloudflare/mcp/vite/client" />` (or `"@cloudflare/mcp/vite/client"` in `compilerOptions.types`) to type `?mcp-skills` and `?mcp-skill` imports as `SkillFiles` without pulling Node or Vite types into your Worker project. If you raise `skills.limits` in `vite.config.ts`, pass the same `limits` to `createServer({ skills: { files, limits } })` so runtime loading uses them too.
 
-### R2-backed catalogs
-
-Use `r2SkillFiles` from `@cloudflare/mcp/skills` to serve a skill catalog stored in a Cloudflare R2 bucket. With `cloudflare:workers`, pass the binding directly so `createServer` caches the catalog after the first successful load:
-
-```ts
-import { env } from 'cloudflare:workers'
-import { createServer } from '@cloudflare/mcp'
-import { r2SkillFiles } from '@cloudflare/mcp/skills'
-
-export default createServer({
-  name: 'example',
-  version: '1.0.0',
-  skills: {
-    files: r2SkillFiles(env.SKILLS, 'skills/'),
-    cacheHint: { ttlMs: 3_600_000, cacheScope: 'public' }
-  }
-})
-```
-
-Keep custom resource and template URIs disjoint from the skills namespace. Static adapters reserve `skill://` (or the configured prefix); factories and preloaded extensions must keep their own base URI disjoint. Concurrent cold requests can load independently. A catalog outage omits skills from discovery and listings, while direct skills calls return a JSON-RPC internal error.
-
-Use a dedicated, immutable key prefix per published catalog release so R2 listings and file reads stay consistent. If you instead pass a per-request factory `skills: (context) => ...`, returning a raw `SkillFiles` adapter reloads and hashes the bucket on every request; return a cached `SkillCatalog` when the prefix is static.
+Keep custom resource and template URIs disjoint from the skills namespace. Static adapters reserve `skill://` (or the configured prefix); factories and preloaded extensions must keep their own base URI disjoint. Concurrent cold requests can load independently. A catalog outage omits skills from discovery and listings, while direct skills calls return a JSON-RPC internal error. If you pass a per-request factory `skills: (context) => ...`, returning a raw `SkillFiles` adapter reloads and hashes its files on every request; return a cached `SkillCatalog` when the catalog is static.
 
 ## Definitions
 

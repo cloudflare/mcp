@@ -13,19 +13,11 @@ import {
   SKILLS_EXTENSION_ID,
   SkillCatalog,
   SkillsExtension,
-  memorySkillFiles,
-  r2SkillFiles
+  memorySkillFiles
 } from '../../src/skills/index.js'
-import type { R2BucketLike, SkillFiles, SkillWarning } from '../../src/skills/index.js'
+import type { SkillFiles, SkillWarning } from '../../src/skills/index.js'
 import { connect } from '../helpers.js'
-import {
-  ENVELOPE_2026,
-  BINARY_SAMPLE,
-  createMockR2Bucket,
-  post2026,
-  postJson,
-  sampleFiles
-} from './helpers.js'
+import { ENVELOPE_2026, BINARY_SAMPLE, post2026, postJson, sampleFiles } from './helpers.js'
 
 const SkillsListResponseSchema = z.object({
   result: z.object({
@@ -378,20 +370,20 @@ describe('createServer with skills', () => {
     expect(notification.status).toBe(202)
   })
 
-  it('supports per-request factories, R2 buckets, thrown Responses, and skips factory on non-POST', async () => {
-    const kBucket = createContextKey<R2BucketLike | undefined>(undefined)
+  it('supports per-request factories, thrown Responses, and skips factory on non-POST', async () => {
+    const kFiles = createContextKey<SkillFiles | undefined>(undefined)
     let factoryCalls = 0
 
     const server = createServer({
-      name: 'r2-factory',
+      name: 'dynamic-factory',
       version: '1.0.0',
       skills: (ctx) => {
         factoryCalls += 1
-        const bucket = ctx.get(kBucket)
-        if (!bucket) {
+        const files = ctx.get(kFiles)
+        if (!files) {
           throw new Response(null, { status: 401 })
         }
-        return r2SkillFiles(bucket)
+        return files
       }
     })
 
@@ -400,21 +392,22 @@ describe('createServer with skills', () => {
     expect(getRes.status).toBe(405)
     expect(factoryCalls).toBe(0)
 
-    // Missing bucket throws a 401 Response.
+    // Missing context value throws a 401 Response.
     expect((await post2026(server, 'skills/list')).status).toBe(401)
 
-    const bucket = createMockR2Bucket({
-      'skills/r2-demo/SKILL.md': '---\nname: r2-demo\ndescription: From R2\n---\n# R2 Demo\n'
+    const tenantFiles = memorySkillFiles({
+      'tenant-demo/SKILL.md':
+        '---\nname: tenant-demo\ndescription: Per-request skill\n---\n# Tenant Demo\n'
     })
-    const r2Res = await post2026(
+    const dynamicRes = await post2026(
       server,
       'skills/list',
       {},
-      { context: createContext().set(kBucket, bucket) }
+      { context: createContext().set(kFiles, tenantFiles) }
     )
-    expect(r2Res.status).toBe(200)
-    expect(r2Res.body).toMatchObject({
-      result: { skills: [{ uri: 'skill://r2-demo/SKILL.md' }] }
+    expect(dynamicRes.status).toBe(200)
+    expect(dynamicRes.body).toMatchObject({
+      result: { skills: [{ uri: 'skill://tenant-demo/SKILL.md' }] }
     })
   })
 
@@ -439,7 +432,7 @@ describe('createServer with skills', () => {
           listCalls += 1
           if (shouldFail) {
             shouldFail = false
-            throw new Error('transient R2 error')
+            throw new Error('transient storage error')
           }
         }
         return backing.list(dir)
@@ -511,7 +504,7 @@ describe('createServer with skills', () => {
       tools: [echo],
       skills: () => {
         factoryCalls += 1
-        throw new Error('R2 outage')
+        throw new Error('catalog outage')
       }
     })
 

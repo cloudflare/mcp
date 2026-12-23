@@ -1,12 +1,4 @@
 export { packedSkillFiles, type PackedSkillSpan, type PackedSkillTree } from './packed.js'
-export {
-  r2SkillFiles,
-  type R2BucketLike,
-  type R2ListOptionsLike,
-  type R2ObjectBodyLike,
-  type R2ObjectLike,
-  type R2ObjectsLike
-} from './r2.js'
 export type { SkillsCatalogConfig, SkillsFactory, SkillsInput, SkillsOption } from './loader.js'
 export {
   DIRECTORY_MIME_TYPE,
