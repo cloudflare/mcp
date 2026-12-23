@@ -478,12 +478,33 @@ describe('example-events in workerd', () => {
     const sentinelSubId = ((await sentinelSubRes.json()) as { result: { id: string } }).result.id
     expect(verifications).toHaveLength(2)
 
-    // Poll until past the subscription's `refreshBefore` deadline so real `workerd` DO `alarm()` reclaims it.
-    await waitFor(
-      () => Date.now(),
-      (now) => now > expiresAtMs + 100,
+    // Wait for real `workerd` DO `alarm()` itself to reclaim the expired subscription
+    // and invoke `onUnsubscribe` (with `hadContext: false`) BEFORE any publish or
+    // unsubscribe request touches the hub.
+    const expiredRecord = await waitFor(
+      async () => {
+        const res = await server.fetch('/admin/deprovisioned', {
+          headers: { 'x-upstream-secret': UPSTREAM_SECRET }
+        })
+        expect(res.status).toBe(200)
+        const body = (await res.json()) as {
+          deprovisioned: Array<{
+            subscriptionId: string
+            reason: string
+            hadContext: boolean
+          }>
+        }
+        return body.deprovisioned.find((entry) => entry.subscriptionId === subscriptionId)
+      },
+      (entry) => entry !== undefined,
       { timeoutMs: 5_000, intervalMs: 50 }
     )
+    expect(expiredRecord).toMatchObject({
+      subscriptionId,
+      reason: 'expired',
+      hadContext: false
+    })
+    expect(Date.now()).toBeGreaterThanOrEqual(expiresAtMs)
 
     // Publish an alert after expiry (must not deliver) and a sentinel alert on the same Queue.
     const postExpiryRes = await server.fetch(

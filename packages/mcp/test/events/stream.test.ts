@@ -11,7 +11,7 @@ import {
   createMcpHandler
 } from '@modelcontextprotocol/server'
 import { createContextKey, createContext, createServer, withPrincipal } from '../../src/index.js'
-import { EventErrorCode, createEventsExtension, defineEvent } from '../../src/beta/events/index.js'
+import { EventErrorCode, createEventsExtension, event } from '../../src/beta/events/index.js'
 import type { EventRuntime, PushAuthorizeResult } from '../../src/beta/events/index.js'
 import type { RuntimeStreamInput } from '../../src/beta/events/runtime.js'
 import { ensureSseFlushHeader } from '../../src/beta/events/stream.js'
@@ -26,7 +26,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
     vi.unstubAllGlobals()
   })
 
-  const OrderUpdated = defineEvent({
+  const OrderUpdated = event({
     name: 'order.updated',
     inputSchema: z.object({ orderId: z.string() }),
     payloadSchema: z.object({
@@ -34,30 +34,30 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
       status: z.enum(['placed', 'paid', 'fulfilled']),
       priority: z.number().default(1)
     }),
-    matches: ({ args, event }) => args.orderId === event.data.orderId,
+    matches: ({ args, occurrence }) => args.orderId === occurrence.data.orderId,
     delivery: { poll: true, push: true }
   })
 
   it('advertises push only when enabled and supported by runtime, and returns -32026 otherwise', async () => {
-    const pollOnly = defineEvent({
+    const pollOnly = event({
       name: 'only.poll',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: { poll: true }
     })
-    const pushOnly = defineEvent({
+    const pushOnly = event({
       name: 'only.push',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: { push: true }
     })
-    const both = defineEvent({
+    const both = event({
       name: 'both.modes',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: { poll: true, push: true }
     })
-    const directPull = defineEvent({
+    const directPull = event({
       name: 'direct.pull',
       payloadSchema: z.object({ ok: z.boolean() }),
-      delivery: { poll: async () => ({ events: [], cursor: null }) }
+      delivery: { poll: { handle: async () => ({ events: [], cursor: null }) } }
     })
 
     // Default memoryEventRuntime supports openStream -> advertises ['poll'], ['push'], ['poll', 'push'], ['poll']
@@ -627,15 +627,15 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
   })
 
   it('reports recoverable notifications/events/error when matches throws during openStream replay and keeps stream open', async () => {
-    const FlakyMatch = defineEvent({
+    const FlakyMatch = event({
       name: 'flaky.match',
       inputSchema: z.object({ tenant: z.string() }),
       payloadSchema: z.object({ tenant: z.string(), poison: z.boolean().default(false) }),
-      matches: ({ args, event }) => {
-        if (event.data.poison) {
-          throw new Error(`boom on ${event.eventId}`)
+      matches: ({ args, occurrence }) => {
+        if (occurrence.data.poison) {
+          throw new Error(`boom on ${occurrence.eventId}`)
         }
-        return args.tenant === event.data.tenant
+        return args.tenant === occurrence.data.tenant
       },
       delivery: { poll: true, push: true }
     })
@@ -710,7 +710,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
   })
 
   it('terminates matching streams on server.events.revoke with terminated + complete result without affecting others', async () => {
-    const Ping = defineEvent({
+    const Ping = event({
       name: 'system.ping',
       payloadSchema: z.object({ seq: z.number() }),
       delivery: { push: true }
@@ -837,11 +837,11 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
       'deny'
     const seenArgs: Array<{ tenant: string }> = []
 
-    const ProtectedStream = defineEvent({
+    const ProtectedStream = event({
       name: 'protected.stream',
       inputSchema: z.object({ tenant: z.string().min(1) }),
       payloadSchema: z.object({ tenant: z.string() }),
-      matches: ({ args, event }) => args.tenant === event.data.tenant,
+      matches: ({ args, occurrence }) => args.tenant === occurrence.data.tenant,
       delivery: {
         push: {
           authorize: async ({ args }) => {
@@ -1057,7 +1057,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
   })
 
   it('validates routing headers (-32020), legacy protocol versions (-32601), unknown event (-32023), and params (-32602) on events/stream', async () => {
-    const RegionStream = defineEvent({
+    const RegionStream = event({
       name: 'region.stream',
       inputSchema: {
         type: 'object',
@@ -1071,7 +1071,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
         properties: { region: { type: 'string' } },
         required: ['region']
       },
-      matches: ({ args, event }) => args.region === event.data.region,
+      matches: ({ args, occurrence }) => args.region === occurrence.data.region,
       delivery: { push: true }
     })
 
@@ -1201,11 +1201,11 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
     const kScope = createContextKey<string | undefined>(undefined, { description: 'scope' })
     const seenArgs: Array<{ project: string }> = []
 
-    const AlertStream = defineEvent({
+    const AlertStream = event({
       name: 'alert.stream',
       inputSchema: z.object({ project: z.string().min(1) }),
       payloadSchema: z.object({ project: z.string(), level: z.string() }),
-      matches: ({ args, event }) => args.project === event.data.project,
+      matches: ({ args, occurrence }) => args.project === occurrence.data.project,
       delivery: {
         push: {
           authorize: ({ args }, ctx) => {
@@ -1499,14 +1499,14 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
     let allowPoll = true
     let allowPush = true
 
-    const DualEvent = defineEvent({
+    const DualEvent = event({
       name: 'dual.auth',
       inputSchema: z.object({
         topic: z.string(),
         level: z.coerce.number().default(2)
       }),
       payloadSchema: z.object({ topic: z.string(), body: z.string() }),
-      matches: ({ args, event }) => args.topic === event.data.topic,
+      matches: ({ args, occurrence }) => args.topic === occurrence.data.topic,
       delivery: {
         poll: {
           authorize: ({ args }) => {
@@ -1589,7 +1589,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
   })
 
   it('guards scheduleHeartbeat against invalid, non-positive, and overflowing heartbeatMs from custom runtimes', async () => {
-    const Ping = defineEvent({
+    const Ping = event({
       name: 'ping.hb',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: { push: true }
@@ -1688,7 +1688,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
     let now = 1000
     const base = memoryEventRuntime({ now: () => now })
     const closed: Array<string> = []
-    const event = defineEvent({
+    const spec = event({
       name: 'setup.expiry',
       payloadSchema: z.object({ n: z.number() }),
       delivery: { push: { authorize: () => ({ allow: true as const, expiresAtMs: 1010 }) } }
@@ -1696,7 +1696,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
     const server = createServer({
       name: 'setup',
       version: '1',
-      events: [event],
+      events: [spec],
       eventRuntime: {
         ...base,
         openStream: async (input) => {
@@ -1712,7 +1712,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
         }
       }
     })
-    const response = await sendModern(server, 'events/stream', { name: event.name, cursor: null })
+    const response = await sendModern(server, 'events/stream', { name: spec.name, cursor: null })
     expect(response.body.error?.code).toBe(EventErrorCode.Forbidden)
     expect(closed).toEqual(['closed'])
   })
@@ -1722,7 +1722,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
     async (trigger) => {
       vi.useFakeTimers()
       vi.setSystemTime(1000)
-      const event = defineEvent({
+      const spec = event({
         name: 'slow.stream',
         payloadSchema: z.object({ n: z.number() }),
         delivery: { push: { authorize: () => ({ allow: true as const, maxDurationMs: 100 }) } }
@@ -1731,7 +1731,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
       const server = createServer({
         name: 'slow',
         version: '1',
-        events: [event],
+        events: [spec],
         eventRuntime: {
           ...base,
           openStream(input) {
@@ -1741,7 +1741,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
         }
       })
       const stream = openSseReader(
-        await server.fetch(modernRequest('events/stream', { name: event.name, cursor: null }))
+        await server.fetch(modernRequest('events/stream', { name: spec.name, cursor: null }))
       )
       try {
         expect((await stream.next()).method).toBe('notifications/events/active')
@@ -1750,7 +1750,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
         } else {
           // Move the clock past expiry without giving the scheduled timer a turn.
           vi.setSystemTime(1101)
-          await server.events.publish(event, { eventId: 'late', data: { n: 1 } })
+          await server.events.publish(spec, { eventId: 'late', data: { n: 1 } })
         }
         expect(await stream.next()).toMatchObject({
           method: 'notifications/events/terminated',
@@ -1788,7 +1788,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
       }
     }
 
-    const Bounded = defineEvent({
+    const Bounded = event({
       name: 'bounded.stream',
       payloadSchema: z.object({ seq: z.number() }),
       delivery: {
@@ -1974,12 +1974,12 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
 
       let authResult: PushAuthorizeResult = true
       let authCalls = 0
-      const AutoClampedPush = defineEvent({
+      const AutoClampedPush = event({
         name: 'push.autoclamp',
         payloadSchema: z.object({ n: z.number() }),
         delivery: { push: true }
       })
-      const GuardedPush = defineEvent({
+      const GuardedPush = event({
         name: 'push.guarded.autoclamp',
         payloadSchema: z.object({ n: z.number() }),
         delivery: {

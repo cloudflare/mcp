@@ -19,13 +19,6 @@ import type {
 export const EVENTS_EXTENSION_ID = 'io.modelcontextprotocol/events' as const
 
 /**
- * JSON-RPC error codes defined by the MCP Events Beta wire specification
- * (`modelcontextprotocol/ext-events` @ `c77b84395e`) and Streamable HTTP
- * routing header validation (SEP-2243).
- *
- * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
- */
-/**
  * Machine-readable error kinds for {@link EventError}.
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
@@ -61,6 +54,13 @@ export class EventError extends Error {
   }
 }
 
+/**
+ * JSON-RPC error codes defined by the MCP Events Beta wire specification
+ * (`modelcontextprotocol/ext-events` @ `c77b84395e`) and Streamable HTTP
+ * routing header validation (SEP-2243).
+ *
+ * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
+ */
 export const EventErrorCode = {
   /** HTTP routing header (`Mcp-Method`, `Mcp-Name`, or `Mcp-Param-*`) disagrees with request body. */
   HeaderMismatch: -32_020,

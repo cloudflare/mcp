@@ -23,7 +23,7 @@ import {
   EVENTS_EXTENSION_ID,
   EventErrorCode,
   createEventsExtension,
-  defineEvent
+  event
 } from '../../src/beta/events/index.js'
 import type { EventCallInfo, EventRuntime } from '../../src/beta/events/index.js'
 import type { RuntimePollInput, RuntimeRevokeInput } from '../../src/beta/events/runtime.js'
@@ -50,7 +50,7 @@ describe('MCP Events Beta — capabilities & events/list', () => {
   })
 
   it('advertises io.modelcontextprotocol/events in server/discover only when events are configured', async () => {
-    const ping = defineEvent({
+    const ping = event({
       name: 'system.ping',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: { poll: true }
@@ -75,7 +75,7 @@ describe('MCP Events Beta — capabilities & events/list', () => {
   })
 
   it('does not advertise events on legacy 2025-06-18 initialize and returns -32601 on older revisions', async () => {
-    const ping = defineEvent({
+    const ping = event({
       name: 'system.ping',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: { poll: true }
@@ -122,7 +122,7 @@ describe('MCP Events Beta — capabilities & events/list', () => {
   })
 
   it('lists Standard Schema and plain JSON Schema events with only implemented delivery modes', async () => {
-    const orderUpdated = defineEvent({
+    const orderUpdated = event({
       name: 'order.updated',
       title: 'Order updated',
       description: 'Fires when an order changes status.',
@@ -132,12 +132,12 @@ describe('MCP Events Beta — capabilities & events/list', () => {
         status: z.enum(['placed', 'paid']),
         priority: z.number().default(1)
       }),
-      matches: ({ args, event }) => args.orderId === event.data.orderId,
+      matches: ({ args, occurrence }) => args.orderId === occurrence.data.orderId,
       delivery: { poll: true },
       _meta: { vendor: 'acme' }
     })
 
-    const rawAlert = defineEvent({
+    const rawAlert = event({
       name: 'alert.raw',
       description: 'JSON Schema event.',
       inputSchema: {
@@ -150,15 +150,15 @@ describe('MCP Events Beta — capabilities & events/list', () => {
         properties: { severity: { type: 'string' }, message: { type: 'string' } },
         required: ['severity', 'message']
       },
-      matches: ({ args, event }) => args.severity === event.data.severity,
+      matches: ({ args, occurrence }) => args.severity === occurrence.data.severity,
       delivery: { poll: true }
     })
 
-    const directFeed = defineEvent({
+    const directFeed = event({
       name: 'feed.direct',
       payloadSchema: z.object({ id: z.string() }),
       delivery: {
-        poll: async () => ({ events: [], cursor: null })
+        poll: { handle: async () => ({ events: [], cursor: null }) }
       }
     })
 
@@ -219,7 +219,7 @@ describe('MCP Events Beta — capabilities & events/list', () => {
   })
 
   it('rejects duplicate event names, non-object schemas, and missing runtime matches', () => {
-    const a = defineEvent({
+    const a = event({
       name: 'dup.event',
       payloadSchema: z.object({ x: z.number() }),
       delivery: { poll: true }
@@ -228,7 +228,7 @@ describe('MCP Events Beta — capabilities & events/list', () => {
       'Duplicate event name: dup.event'
     )
 
-    const nonObjectPayload = defineEvent({
+    const nonObjectPayload = event({
       name: 'bad.payload',
       payloadSchema: z.string(),
       delivery: { poll: true }
@@ -275,7 +275,7 @@ describe('MCP Events Beta — capabilities & events/list', () => {
       'a/b',
       'a'.repeat(101)
     ]) {
-      const invalid = defineEvent({
+      const invalid = event({
         name: invalidName,
         payloadSchema: z.object({ ok: z.boolean() }),
         delivery: { poll: true }
@@ -288,7 +288,7 @@ describe('MCP Events Beta — capabilities & events/list', () => {
 })
 
 describe('MCP Events Beta — journaled events/poll', () => {
-  const OrderUpdated = defineEvent({
+  const OrderUpdated = event({
     name: 'order.updated',
     inputSchema: z.object({ orderId: z.string() }),
     payloadSchema: z.object({
@@ -296,7 +296,7 @@ describe('MCP Events Beta — journaled events/poll', () => {
       status: z.enum(['placed', 'paid', 'fulfilled']),
       priority: z.number().default(1)
     }),
-    matches: ({ args, event }) => args.orderId === event.data.orderId,
+    matches: ({ args, occurrence }) => args.orderId === occurrence.data.orderId,
     delivery: { poll: true }
   })
 
@@ -671,7 +671,7 @@ describe('MCP Events Beta — journaled events/poll', () => {
   })
 
   it('validates payloads on publish and arguments on events/poll for both Standard Schema and JSON Schema', async () => {
-    const jsonEvent = defineEvent({
+    const jsonEvent = event({
       name: 'json.alert',
       inputSchema: {
         type: 'object',
@@ -683,7 +683,7 @@ describe('MCP Events Beta — journaled events/poll', () => {
         properties: { severity: { type: 'string' }, count: { type: 'integer' } },
         required: ['severity', 'count']
       },
-      matches: ({ args, event }) => args.severity === event.data.severity,
+      matches: ({ args, occurrence }) => args.severity === occurrence.data.severity,
       delivery: { poll: true }
     })
 
@@ -731,31 +731,33 @@ describe('MCP Events Beta — direct-pull events/poll', () => {
       token?: string
     }> = []
 
-    const RepoActivity = defineEvent({
+    const RepoActivity = event({
       name: 'repo.activity',
       inputSchema: z.object({ owner: z.string(), repo: z.string() }),
       payloadSchema: z.object({ id: z.string(), actor: z.string() }),
       delivery: {
-        poll: async ({ args, cursor, maxEvents, maxAgeMs }, ctx) => {
-          const token = ctx.get(kToken)
-          seen.push({
-            args,
-            cursor,
-            ...(maxEvents !== undefined && { maxEvents }),
-            ...(maxAgeMs !== undefined && { maxAgeMs }),
-            ...(token !== undefined && { token })
-          })
-          return {
-            events: [
-              {
-                eventId: 'gh_1',
-                timestamp: '2026-12-08T12:00:00.000Z',
-                data: { id: 'gh_1', actor: 'octocat' }
-              }
-            ],
-            cursor: 'gh_cursor_2',
-            hasMore: true,
-            nextPollMs: 15_000
+        poll: {
+          handle: async ({ args, cursor, maxEvents, maxAgeMs }, ctx) => {
+            const token = ctx.get(kToken)
+            seen.push({
+              args,
+              cursor,
+              ...(maxEvents !== undefined && { maxEvents }),
+              ...(maxAgeMs !== undefined && { maxAgeMs }),
+              ...(token !== undefined && { token })
+            })
+            return {
+              events: [
+                {
+                  eventId: 'gh_1',
+                  timestamp: '2026-12-08T12:00:00.000Z',
+                  data: { id: 'gh_1', actor: 'octocat' }
+                }
+              ],
+              cursor: 'gh_cursor_2',
+              hasMore: true,
+              nextPollMs: 15_000
+            }
           }
         }
       }
@@ -807,24 +809,21 @@ describe('MCP Events Beta — direct-pull events/poll', () => {
     ).rejects.toThrow(/Cannot publish to direct-pull event/)
   })
 
-  it('supports direct-pull delivery.poll object form { handler, authorize } with fail-closed auth before handler', async () => {
+  it('supports direct-pull delivery.poll object form { handle } with fail-closed auth inside handle', async () => {
     const handlerCalls: Array<unknown> = []
     const authCalls: Array<unknown> = []
 
-    const RepoFeed = defineEvent({
+    const RepoFeed = event({
       name: 'repo.feed',
       inputSchema: z.object({ repo: z.string(), limit: z.coerce.number().default(5) }),
       payloadSchema: z.object({ id: z.string() }),
       delivery: {
         poll: {
-          authorize: ({ args }) => {
+          handle: async ({ args }) => {
             authCalls.push(args)
             if (args.repo === 'forbidden') {
-              return { allow: false, reason: 'Repository access denied' }
+              throw new ProtocolError(EventErrorCode.Forbidden, 'Repository access denied')
             }
-            return true
-          },
-          handler: async ({ args }) => {
             handlerCalls.push(args)
             return {
               events: [{ eventId: 'ev_1', data: { id: `${args.repo}:${args.limit}` } }],
@@ -888,11 +887,11 @@ describe('MCP Events Beta — authorize, stepUp, principalOf & revoke', () => {
       | 'throw-response' = 'allow-bool'
     const seenArgs: Array<unknown> = []
 
-    const Protected = defineEvent({
+    const Protected = event({
       name: 'secret.event',
       inputSchema: z.object({ tenant: z.string(), tier: z.number().default(1) }),
       payloadSchema: z.object({ tenant: z.string() }),
-      matches: ({ args, event }) => args.tenant === event.data.tenant,
+      matches: ({ args, occurrence }) => args.tenant === occurrence.data.tenant,
       delivery: {
         poll: {
           authorize: async ({ args }) => {
@@ -1041,20 +1040,20 @@ describe('MCP Events Beta — authorize, stepUp, principalOf & revoke', () => {
   it.each(['server', 'extension'])(
     'returns HTTP challenges without exposing tool errors via %s',
     async (adapter) => {
-      const event = defineEvent({
+      const spec = event({
         name: 'alerts.secure',
         payloadSchema: z.object({}),
         delivery: { poll: { authorize: (_, ctx) => stepUp(ctx, ['alerts:read']) } }
       })
-      const direct = defineEvent({
+      const direct = event({
         name: 'alerts.direct',
         payloadSchema: z.object({}),
-        delivery: { poll: (_, ctx) => stepUp(ctx, ['alerts:read']) }
+        delivery: { poll: { handle: (_, ctx) => stepUp(ctx, ['alerts:read']) } }
       })
-      const events = [event, direct]
+      const events = [spec, direct]
       const server = createServer({ name: 'secured', version: '1', events })
       const extension = createEventsExtension({ events })
-      const send = (context: ReturnType<typeof withPrincipal>, name: string = event.name) => {
+      const send = (context: ReturnType<typeof withPrincipal>, name: string = spec.name) => {
         const request = modernRequest('events/poll', { name, cursor: null })
         return adapter === 'server'
           ? server.fetch(request, { context })
@@ -1109,7 +1108,7 @@ describe('MCP Events Beta — authorize, stepUp, principalOf & revoke', () => {
       revoke: (input) => baseRuntime.revoke(input)
     }
 
-    const Alerts = defineEvent({
+    const Alerts = event({
       name: 'alerts.fired',
       payloadSchema: z.object({ id: z.string() }),
       delivery: {
@@ -1124,14 +1123,16 @@ describe('MCP Events Beta — authorize, stepUp, principalOf & revoke', () => {
       }
     })
 
-    const DirectAlerts = defineEvent({
+    const DirectAlerts = event({
       name: 'alerts.direct',
       payloadSchema: z.object({ token: z.string() }),
       delivery: {
-        poll: (_req, ctx) => ({
-          events: [{ eventId: '1', data: { token: accessToken(ctx) } }],
-          cursor: null
-        })
+        poll: {
+          handle: (_req, ctx) => ({
+            events: [{ eventId: '1', data: { token: accessToken(ctx) } }],
+            cursor: null
+          })
+        }
       }
     })
 
@@ -1218,7 +1219,7 @@ describe('MCP Events Beta — authorize, stepUp, principalOf & revoke', () => {
       }
     }
 
-    const Ping = defineEvent({
+    const Ping = event({
       name: 'system.ping',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: { poll: true }
@@ -1266,7 +1267,7 @@ describe('MCP Events Beta — authorize, stepUp, principalOf & revoke', () => {
       revoke: (input) => base.revoke(input)
     }
 
-    const Ping = defineEvent({
+    const Ping = event({
       name: 'system.ping',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: { poll: true }
@@ -1319,7 +1320,7 @@ describe('MCP Events Beta — authorize, stepUp, principalOf & revoke', () => {
 
   it('bridges finite authInfo.expiresAt onto authOf(ctx) in createEventsExtension', async () => {
     const observedExpiries: Array<number | undefined> = []
-    const Ping = defineEvent({
+    const Ping = event({
       name: 'system.ping_expiry',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: {
@@ -1363,7 +1364,7 @@ describe('MCP Events Beta — authorize, stepUp, principalOf & revoke', () => {
 })
 
 describe('MCP Events Beta — HTTP routing header validation (-32020)', () => {
-  const RegionEvent = defineEvent({
+  const RegionEvent = event({
     name: 'region.alert',
     inputSchema: {
       type: 'object',
@@ -1377,7 +1378,7 @@ describe('MCP Events Beta — HTTP routing header validation (-32020)', () => {
       type: 'object',
       properties: { region: { type: 'string' } }
     },
-    matches: ({ args, event }) => args.region === event.data.region,
+    matches: ({ args, occurrence }) => args.region === occurrence.data.region,
     delivery: { poll: true }
   })
 
@@ -1547,7 +1548,7 @@ describe('MCP Events Beta — HTTP routing header validation (-32020)', () => {
     expect(overlappingSentinel.body.error.code).toBe(EventErrorCode.HeaderMismatch)
 
     // End-to-end: prototype keys in x-mcp-header paths are treated as absent
-    const ProtoEvent = defineEvent({
+    const ProtoEvent = event({
       name: 'proto.event',
       inputSchema: {
         type: 'object',
@@ -1595,11 +1596,11 @@ describe('MCP Events Beta — createEventsExtension & handleRequest', () => {
       revoke: (input) => baseRuntime.revoke(input)
     }
 
-    const Alert = defineEvent({
+    const Alert = event({
       name: 'alert.raised',
       inputSchema: z.object({ project: z.string() }),
       payloadSchema: z.object({ project: z.string(), level: z.string() }),
-      matches: ({ args, event }) => args.project === event.data.project,
+      matches: ({ args, occurrence }) => args.project === occurrence.data.project,
       delivery: {
         poll: {
           authorize: ({ args }, ctx) => {
@@ -1700,7 +1701,7 @@ describe('MCP Events Beta — createEventsExtension & handleRequest', () => {
   })
 
   it('supports the 2-arg handleRequest(request, (ext, req) => ...) overload forwarding request', async () => {
-    const Protected = defineEvent({
+    const Protected = event({
       name: 'twoarg.alert',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: {
@@ -1716,7 +1717,7 @@ describe('MCP Events Beta — createEventsExtension & handleRequest', () => {
         }
       }
     })
-    const Open = defineEvent({
+    const Open = event({
       name: 'twoarg.open',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: { poll: true }
@@ -1772,11 +1773,11 @@ describe('MCP Events Beta — onCall / onEventCall telemetry observer', () => {
       }
     })
 
-    const ObservedEvent = defineEvent({
+    const ObservedEvent = event({
       name: 'obs.order',
       inputSchema: z.object({ secretFilter: z.string() }),
       payloadSchema: z.object({ secretFilter: z.string() }),
-      matches: ({ args, event }) => args.secretFilter === event.data.secretFilter,
+      matches: ({ args, occurrence }) => args.secretFilter === occurrence.data.secretFilter,
       delivery: {
         poll: {
           authorize: ({ args }) => {

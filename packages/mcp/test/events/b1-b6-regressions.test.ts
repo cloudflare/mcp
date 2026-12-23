@@ -2,13 +2,16 @@
 import { McpServer, ProtocolErrorCode, createMcpHandler } from '@modelcontextprotocol/server'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { createEventsExtension, defineEvent } from '../../src/beta/events/index.js'
+import { createEventsExtension, event } from '../../src/beta/events/index.js'
+import type { EventSpec } from '../../src/beta/events/index.js'
 import { memoryEventRuntime } from '../../src/beta/events/memory/index.js'
 import { DEFAULT_MAX_EVENTS, decodeCursor } from '../../src/beta/events/shared.js'
 import { validateAndCanonicalizeWebhookUrl } from '../../src/beta/events/webhook/index.js'
+import { createEventHub } from '../../src/beta/events/workers/index.js'
 import { createContext, createContextKey, createServer } from '../../src/index.js'
 import {
   SECRET_A,
+  SqliteHubNamespace,
   createEchoWebhookHandler,
   createWorkersFixture,
   mockVerifiedWebhook,
@@ -36,7 +39,7 @@ describe('B1-B6 & Reconciliation Regression Tests', () => {
   })
 
   it('B1: verification throttling isolates principals on a shared host (principal A cannot DoS principal B)', async () => {
-    const ev = defineEvent({
+    const ev = event({
       name: 'b1.ev',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: { webhook: { authorize: () => true } }
@@ -71,16 +74,16 @@ describe('B1-B6 & Reconciliation Regression Tests', () => {
   })
 
   it('rejects non-JSON-round-trippable filter outputs (Date, Set) with -32602 across memory and Workers while preserving direct-pull handlers', async () => {
-    const tagged = defineEvent({
+    const tagged = event({
       name: 'filter.set',
       inputSchema: z.object({
         tags: z.array(z.string()).transform((list) => new Set(list))
       }),
       payloadSchema: z.object({ tag: z.string() }),
-      matches: ({ args, event }) => args.tags.has(event.data.tag),
+      matches: ({ args, occurrence }) => args.tags.has(occurrence.data.tag),
       delivery: { poll: true, push: true, webhook: true }
     })
-    const directDate = defineEvent({
+    const directDate = event({
       name: 'filter.direct_date',
       inputSchema: z.object({
         since: z.string().transform((s) => new Date(s))
@@ -146,7 +149,7 @@ describe('B1-B6 & Reconciliation Regression Tests', () => {
   it('preserves wire-arg subscriptionId identity, avoids hub double-parsing, and delivers validated JSON args to Workers onUnsubscribe', async () => {
     const onSubscribeArgs: Array<unknown> = []
     const onUnsubscribeArgs: Array<unknown> = []
-    const transformed = defineEvent({
+    const transformed = event({
       name: 'filter.json_transform',
       inputSchema: z.object({
         // String -> number transform fails if parsed a second time by the hub!
@@ -154,10 +157,10 @@ describe('B1-B6 & Reconciliation Regression Tests', () => {
         region: z.string().default('us')
       }),
       payloadSchema: z.object({ code: z.number(), region: z.string() }),
-      matches: ({ args, event }) =>
+      matches: ({ args, occurrence }) =>
         typeof args.minCode === 'number' &&
-        event.data.code >= args.minCode &&
-        event.data.region === args.region,
+        occurrence.data.code >= args.minCode &&
+        occurrence.data.region === args.region,
       delivery: {
         poll: true,
         push: true,
@@ -250,7 +253,7 @@ describe('B1-B6 & Reconciliation Regression Tests', () => {
   it('isolates default options.context per request in createEventsExtension', async () => {
     const kSeen = createContextKey<string>('default')
     const observed: Array<string> = []
-    const ev = defineEvent({
+    const ev = event({
       name: 'ctx.iso',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: {
@@ -280,11 +283,11 @@ describe('B1-B6 & Reconciliation Regression Tests', () => {
   })
 
   it('advances heartbeat cursor on quiet filtered Workers SSE streams when non-matching events publish', async () => {
-    const filtered = defineEvent({
+    const filtered = event({
       name: 'sse.quiet_filtered',
       inputSchema: z.object({ channel: z.string() }),
       payloadSchema: z.object({ channel: z.string() }),
-      matches: ({ args, event }) => args.channel === event.data.channel,
+      matches: ({ args, occurrence }) => args.channel === occurrence.data.channel,
       delivery: { push: true }
     })
     const fixture = createWorkersFixture({ name: 'quiet-sse-do', events: [filtered] })
@@ -322,5 +325,276 @@ describe('B1-B6 & Reconciliation Regression Tests', () => {
       controller.abort()
       await reader.cancel()
     }
+  })
+
+  it('disables webhooks on memoryEventRuntime() unless fetch is explicitly provided', async () => {
+    const ev = event({
+      name: 'mem.optin',
+      payloadSchema: z.object({ ok: z.boolean() }),
+      delivery: { poll: true, webhook: true }
+    })
+    const runtime = memoryEventRuntime()
+    expect(runtime.supportsWebhook?.()).toBe(false)
+
+    const server = createServer({
+      name: 'mem-no-fetch',
+      version: '1.0.0',
+      events: [ev],
+      eventRuntime: runtime
+    })
+    const list = await rpc(server, 'events/list')
+    expect(list.result.events[0].delivery).toEqual(['poll'])
+
+    const sub = await subscribeWebhook(
+      server,
+      'mem.optin',
+      'https://hooks.example.com/optin',
+      SECRET_A,
+      { user: 'alice' }
+    )
+    expect(sub.error?.code).toBe(-32_026)
+
+    const unsub = await unsubscribeWebhook(server, 'mem.optin', 'https://hooks.example.com/optin', {
+      user: 'alice'
+    })
+    expect(unsub.error?.code).toBe(-32_026)
+  })
+
+  it('delivers unscoped publishes for hub-registered events without matches even when subscriber passed args', async () => {
+    const broadcast = event({
+      name: 'hub.broadcast_with_args',
+      payloadSchema: z.object({ msg: z.string() }),
+      delivery: { webhook: true }
+    })
+    const fixture = createWorkersFixture({ name: 'hub-nomatch', events: [broadcast] })
+    const hook = mockVerifiedWebhook()
+
+    const sub = await subscribeWebhook(
+      fixture.server,
+      'hub.broadcast_with_args',
+      'https://hooks.example.com/nomatch',
+      SECRET_A,
+      { user: 'alice', arguments: { extra: 'ignored' } }
+    )
+    expect(sub.error).toBeUndefined()
+
+    await fixture.server.events.publish(broadcast, {
+      eventId: 'evt_broadcast_1',
+      data: { msg: 'hello' }
+    })
+    await fixture.queue.drainDue(fixture.runtime)
+    expect(hook.deliveries.map((d) => String(d.json.eventId))).toEqual(['evt_broadcast_1'])
+  })
+
+  it('supports additive schema defaults on refresh and unsubscribe across memory and Workers runtimes', async () => {
+    const hook = createEchoWebhookHandler()
+    const memRuntime = memoryEventRuntime({ fetch: hook.handler })
+
+    const v1Event = event({
+      name: 'schema.evolve',
+      inputSchema: z.object({ accountId: z.string() }),
+      payloadSchema: z.object({ accountId: z.string(), tier: z.string() }),
+      matches: ({ args, occurrence }) => occurrence.data.accountId === args.accountId,
+      delivery: { webhook: true }
+    })
+    const v2UnsubArgs: Array<unknown> = []
+    const v2Event = event({
+      name: 'schema.evolve',
+      inputSchema: z.object({
+        accountId: z.string(),
+        tier: z.string().default('standard')
+      }),
+      payloadSchema: z.object({ accountId: z.string(), tier: z.string() }),
+      matches: ({ args, occurrence }) =>
+        occurrence.data.accountId === args.accountId && occurrence.data.tier === args.tier,
+      delivery: {
+        webhook: {
+          onUnsubscribe: ({ args }) => {
+            v2UnsubArgs.push(args)
+          }
+        }
+      }
+    })
+
+    // Memory runtime: subscribe with v1, then refresh & unsubscribe with v2 sharing the same runtime
+    const memV1 = createServer({
+      name: 'evolve-mem',
+      version: '1.0.0',
+      events: [v1Event],
+      eventRuntime: memRuntime
+    })
+    const memSub1 = await subscribeWebhook(
+      memV1,
+      'schema.evolve',
+      'https://hooks.example.com/evolve',
+      SECRET_A,
+      { user: 'alice', arguments: { accountId: 'a1' } }
+    )
+    expect(memSub1.error).toBeUndefined()
+
+    const memV2 = createServer({
+      name: 'evolve-mem',
+      version: '2.0.0',
+      events: [v2Event],
+      eventRuntime: memRuntime
+    })
+    // Refresh under v2 updates persisted canonicalArgs and keeps same subscriptionId
+    const memRefresh = await subscribeWebhook(
+      memV2,
+      'schema.evolve',
+      'https://hooks.example.com/evolve',
+      SECRET_A,
+      { user: 'alice', arguments: { accountId: 'a1' } }
+    )
+    expect(memRefresh.error).toBeUndefined()
+    expect(memRefresh.result.id).toBe(memSub1.result.id)
+
+    // Unsubscribe directly from v2 without error even when validated canonicalArgs gained a default
+    const memUnsub = await unsubscribeWebhook(
+      memV2,
+      'schema.evolve',
+      'https://hooks.example.com/evolve',
+      { user: 'alice', arguments: { accountId: 'a1' } }
+    )
+    expect(memUnsub.error).toBeUndefined()
+
+    // Workers runtime: subscribe with v1, upgrade DO hub & server to v2 sharing SQLite storage,
+    // verify v2 matches & background revoke onUnsubscribe see the new default after refresh,
+    // and verify unsubscribe works even without a prior refresh.
+    let activeHubEvents: ReadonlyArray<EventSpec> = [v1Event]
+    const sharedHub = new SqliteHubNamespace((state) => {
+      const Hub = createEventHub({ events: activeHubEvents })
+      return new Hub(state, undefined)
+    })
+    const workersV1 = createWorkersFixture({
+      name: 'evolve-do',
+      events: [v1Event],
+      hub: sharedHub
+    })
+    const wSub1 = await subscribeWebhook(
+      workersV1.server,
+      'schema.evolve',
+      'https://hooks.example.com/evolve-w1',
+      SECRET_A,
+      { user: 'bob', arguments: { accountId: 'a1' } }
+    )
+    const wSub2 = await subscribeWebhook(
+      workersV1.server,
+      'schema.evolve',
+      'https://hooks.example.com/evolve-w2',
+      SECRET_A,
+      { user: 'bob', arguments: { accountId: 'a1' } }
+    )
+    expect(wSub1.error).toBeUndefined()
+    expect(wSub2.error).toBeUndefined()
+
+    // Deploy v2: swap hub events and cold-restart DO partitions on the same SQLite DB
+    activeHubEvents = [v2Event]
+    sharedHub.restartAll()
+    const workersV2 = createWorkersFixture({
+      name: 'evolve-do',
+      events: [v2Event],
+      hub: sharedHub
+    })
+    // wSub2 unsubscribes under v2 WITHOUT refreshing first -> succeeds because canonical_args isn't in WHERE
+    const wUnsub2 = await unsubscribeWebhook(
+      workersV2.server,
+      'schema.evolve',
+      'https://hooks.example.com/evolve-w2',
+      { user: 'bob', arguments: { accountId: 'a1' } }
+    )
+    expect(wUnsub2.error).toBeUndefined()
+
+    // wSub1 refreshes under v2 -> updates canonical_args to include tier: 'standard'
+    const wRefresh1 = await subscribeWebhook(
+      workersV2.server,
+      'schema.evolve',
+      'https://hooks.example.com/evolve-w1',
+      SECRET_A,
+      { user: 'bob', arguments: { accountId: 'a1' } }
+    )
+    expect(wRefresh1.error).toBeUndefined()
+    expect(wRefresh1.result.id).toBe(wSub1.result.id)
+
+    await workersV2.server.events.publish(v2Event, {
+      eventId: 'evolve_hit',
+      data: { accountId: 'a1', tier: 'standard' }
+    })
+    await workersV2.server.events.publish(v2Event, {
+      eventId: 'evolve_miss',
+      data: { accountId: 'a1', tier: 'enterprise' }
+    })
+    await workersV2.queue.drainDue(workersV2.runtime)
+    expect(workersV2.webhook!.deliveries.map((d) => String(d.json.eventId))).toEqual(['evolve_hit'])
+
+    v2UnsubArgs.length = 0
+    await workersV2.server.events.revoke({ principal: 'bob' })
+    expect(v2UnsubArgs).toEqual([{ accountId: 'a1', tier: 'standard' }])
+  })
+
+  it('skips onUnsubscribe rollback when an in-flight Workers subscribe is superseded by a concurrent retry', async () => {
+    let subscribeCalls = 0
+    let releaseFirst!: () => void
+    const firstEntered = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+    let allowFirstToContinue!: () => void
+    const firstGate = new Promise<void>((resolve) => {
+      allowFirstToContinue = resolve
+    })
+    const unsubCalls: Array<{ subscriptionId: string; reason: string }> = []
+
+    const retryEvent = event({
+      name: 'concurrent.retry',
+      payloadSchema: z.object({ ok: z.boolean() }),
+      delivery: {
+        webhook: {
+          onSubscribe: async () => {
+            subscribeCalls += 1
+            if (subscribeCalls === 1) {
+              releaseFirst()
+              await firstGate
+            }
+          },
+          onUnsubscribe: ({ subscriptionId, reason }) => {
+            unsubCalls.push({ subscriptionId, reason })
+          }
+        }
+      }
+    })
+
+    const fixture = createWorkersFixture({ name: 'concurrent-retry-do', events: [retryEvent] })
+    mockVerifiedWebhook()
+
+    const firstPromise = subscribeWebhook(
+      fixture.server,
+      'concurrent.retry',
+      'https://hooks.example.com/retry',
+      SECRET_A,
+      { user: 'alice' }
+    )
+    await firstEntered
+
+    // Second subscribe (retry) takes over pending_subscribes while first is paused in onSubscribe
+    let releaseSecond!: () => void
+    const secondPromise = subscribeWebhook(
+      fixture.server,
+      'concurrent.retry',
+      'https://hooks.example.com/retry',
+      SECRET_A,
+      { user: 'alice' }
+    )
+    // Wait a tick for second subscribe to register its pending op, then release first
+    await new Promise<void>((resolve) => {
+      releaseSecond = resolve
+      setTimeout(releaseSecond, 20)
+    })
+    allowFirstToContinue()
+
+    const [firstRes, secondRes] = await Promise.all([firstPromise, secondPromise])
+    expect(firstRes.error?.code).toBe(ProtocolErrorCode.InternalError)
+    expect(secondRes.error).toBeUndefined()
+    // Cancelled first call MUST NOT tear down the retry's upstream setup via onUnsubscribe
+    expect(unsubCalls).toEqual([])
   })
 })

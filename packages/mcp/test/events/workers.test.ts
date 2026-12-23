@@ -14,7 +14,7 @@ import * as rootExports from '../../src/index.js'
 import { createServer, withPrincipal, principalOf } from '../../src/index.js'
 // oxlint-disable-next-line import/no-namespace -- The test inspects the module’s complete public export surface.
 import * as eventsBarrelExports from '../../src/beta/events/index.js'
-import { EventErrorCode, createEventsExtension, defineEvent } from '../../src/beta/events/index.js'
+import { EventErrorCode, createEventsExtension, event } from '../../src/beta/events/index.js'
 import type { EventSpec } from '../../src/beta/events/index.js'
 import {
   MCP_SUBSCRIPTION_ID_HEADER,
@@ -54,7 +54,7 @@ import {
 async function expiryFixture() {
   const cleanup: Array<{ subscriptionId: string; reason: string }> = []
   let advanceDuringActivation = false
-  const event = defineEvent({
+  const spec = event({
     name: 'expiry.queue',
     payloadSchema: z.object({}),
     delivery: {
@@ -72,12 +72,12 @@ async function expiryFixture() {
   })
   const { server, clock, queue } = createWorkersFixture({
     name: 'expiry-queue',
-    events: [event]
+    events: [spec]
   })
   const secret = makeSecret(27).header
   const old = await subscribeWebhook(
     server,
-    event.name,
+    spec.name,
     'https://receiver.example.com/old',
     secret,
     { ttlMs: 1000 }
@@ -87,10 +87,10 @@ async function expiryFixture() {
     clock,
     cleanup,
     expired: { subscriptionId: old.result.id, reason: 'expired' },
-    publish: () => server.events.publish(event, { eventId: 'queued', data: {} }),
+    publish: () => server.events.publish(spec, { eventId: 'queued', data: {} }),
     subscribe: (expire = false) => {
       advanceDuringActivation = expire
-      return subscribeWebhook(server, event.name, 'https://receiver.example.com/current', secret, {
+      return subscribeWebhook(server, spec.name, 'https://receiver.example.com/current', secret, {
         cursor: old.result.cursor
       })
     }
@@ -122,11 +122,11 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
 
   describe('Capability gating & initialization guardrails', () => {
     it('supports hub-only poll+push while omitting webhook capability and returning -32026', async () => {
-      const OrderUpdated = defineEvent({
+      const OrderUpdated = event({
         name: 'order.updated',
         inputSchema: z.object({ orderId: z.string() }),
         payloadSchema: z.object({ orderId: z.string(), status: z.string() }),
-        matches: ({ args, event }) => args.orderId === event.data.orderId,
+        matches: ({ args, occurrence }) => args.orderId === occurrence.data.orderId,
         delivery: { poll: true, push: true, webhook: true }
       })
       const { runtime, server } = createWorkersFixture({
@@ -211,7 +211,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
     })
 
     it('throws on serverName mismatch at init and fails fast in cold queue() when serverName is unset', async () => {
-      const Ev = defineEvent({
+      const Ev = event({
         name: 'srv.mismatch',
         payloadSchema: z.object({ ok: z.boolean() }),
         delivery: { webhook: true }
@@ -272,11 +272,11 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
 
   describe('McpEventHub SQLite journal persistence, eviction & retention', () => {
     it('persists journal, epoch, cursors, deduplication across DO restarts and reports truncation on eviction & retention', async () => {
-      const ItemEvent = defineEvent({
+      const ItemEvent = event({
         name: 'item.changed',
         inputSchema: z.object({ bucket: z.string() }),
         payloadSchema: z.object({ bucket: z.string(), seq: z.number() }),
-        matches: ({ args, event }) => args.bucket === event.data.bucket,
+        matches: ({ args, occurrence }) => args.bucket === occurrence.data.bucket,
         delivery: { poll: true }
       })
       const { clock, baseHub, server } = createWorkersFixture({
@@ -377,14 +377,14 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
 
   describe('Live SSE push fan-out, EOF handling & revocation ordering', () => {
     it('delivers atomic replay-to-live events, filters with matches, cleans up on disconnect, and terminates across partitions on revoke()', async () => {
-      const AlertEvent = defineEvent({
+      const AlertEvent = event({
         name: 'alert.fired',
         inputSchema: z.object({ severity: z.string() }),
         payloadSchema: z.object({ severity: z.string(), msg: z.string() }),
-        matches: ({ args, event }) => args.severity === event.data.severity,
+        matches: ({ args, occurrence }) => args.severity === occurrence.data.severity,
         delivery: { poll: true, push: true }
       })
-      const AuditEvent = defineEvent({
+      const AuditEvent = event({
         name: 'audit.logged',
         payloadSchema: z.object({ action: z.string() }),
         delivery: { push: true }
@@ -535,7 +535,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
         return new Response(proxied, { status: res.status, headers: res.headers })
       })
 
-      const Ping = defineEvent({
+      const Ping = event({
         name: 'eof.ping',
         payloadSchema: z.object({ ok: z.boolean() }),
         delivery: { push: true }
@@ -581,7 +581,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
           alarmPause = r
         })
       }
-      const OrderEvent = defineEvent({
+      const OrderEvent = event({
         name: 'sse.order',
         payloadSchema: z.object({ seq: z.number() }),
         delivery: { push: true, webhook: { maxTtlMs: 60_000, defaultTtlMs: 5000 } }
@@ -665,19 +665,19 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
 
   describe('Webhook lifecycle, SQLite persistence, DO alarms & Queue delivery', () => {
     it('prunes expired verification cache rows when verifying another endpoint', async () => {
-      const event = defineEvent({
+      const spec = event({
         name: 'cache.expiry',
         payloadSchema: z.object({}),
         delivery: { webhook: true }
       })
       const { server, baseHub, clock } = createWorkersFixture({
         name: 'cache-expiry',
-        events: [event]
+        events: [spec]
       })
       const subscribe = (path: string) =>
         subscribeWebhook(
           server,
-          event.name,
+          spec.name,
           `https://receiver.example.com/${path}`,
           makeSecret(13).header
         )
@@ -687,7 +687,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       clock.advance(24 * 60 * 60 * 1000 - 1000)
       await subscribe('latest')
       const rows = baseHub.partitions
-        .get(event.name)
+        .get(spec.name)
         ?.db.prepare('SELECT canonical_url FROM verification_cache ORDER BY canonical_url')
         .all()
       expect(rows).toEqual([
@@ -703,11 +703,11 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       const unsubscribedIds: Array<string> = []
       const nextResponses: Array<Response> = []
 
-      const OrderUpdated = defineEvent({
+      const OrderUpdated = event({
         name: 'order.updated',
         inputSchema: z.object({ orderId: z.string() }),
         payloadSchema: z.object({ orderId: z.string(), status: z.string() }),
-        matches: ({ args, event }) => args.orderId === event.data.orderId,
+        matches: ({ args, occurrence }) => args.orderId === occurrence.data.orderId,
         delivery: {
           poll: true,
           webhook: {
@@ -908,7 +908,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
         }
         return next()
       })
-      const Ev = defineEvent({
+      const Ev = event({
         name: 'rollback.test',
         payloadSchema: z.object({ ok: z.boolean() }),
         delivery: {
@@ -942,7 +942,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
 
     it('protects safe watermarks across out-of-order acks & DO restarts, handles non-retryable 410/413/3xx/redirected/oversized, emits gap envelopes, and isolates per-message errors', async () => {
       const scriptedResponses: Array<Response> = []
-      const TickEvent = defineEvent({
+      const TickEvent = event({
         name: 'tick.event',
         payloadSchema: z.object({ n: z.number(), big: z.string().optional() }),
         delivery: { poll: true, webhook: { maxTtlMs: null } }
@@ -1062,12 +1062,12 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
     })
 
     it('routes each event to its own DO partition, assigns unique webhook-ids, and fans out cross-event revoke', async () => {
-      const SharedEvent = defineEvent({
+      const SharedEvent = event({
         name: 'shared.event',
         payloadSchema: z.object({ v: z.number() }),
         delivery: { webhook: true }
       })
-      const OtherEvent = defineEvent({
+      const OtherEvent = event({
         name: 'other.event',
         payloadSchema: z.object({ v: z.number() }),
         delivery: { webhook: true }
@@ -1111,11 +1111,11 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
 
     it('replays matching backlog with maxAgeMs, isolates scoped publishes, drops after unsubscribe, settles on retry exhaustion, and combines stream + webhook revokedCount', async () => {
       let forceFail503 = false
-      const OrderEvent = defineEvent({
+      const OrderEvent = event({
         name: 'order.replay',
         inputSchema: z.object({ tenant: z.string() }),
         payloadSchema: z.object({ tenant: z.string(), step: z.number() }),
-        matches: ({ args, event }) => args.tenant === event.data.tenant,
+        matches: ({ args, occurrence }) => args.tenant === occurrence.data.tenant,
         delivery: { poll: true, push: true, webhook: true }
       })
       const { clock, queue, runtime, server, webhook } = createWorkersFixture({
@@ -1266,7 +1266,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
 
     it('defaults maxRetryAttempts to 4 with 1s/2s/4s exponential backoff and stamps User-Agent', async () => {
       vi.spyOn(Math, 'random').mockReturnValue(0.5)
-      const RetryEvent = defineEvent({
+      const RetryEvent = event({
         name: 'retry.default',
         payloadSchema: z.object({ n: z.number() }),
         delivery: { webhook: true }
@@ -1465,11 +1465,11 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
   describe('Concurrency, cold DO isolates, pointer-only Queue & hybrid events', () => {
     it('evaluates matches atomically in single /publish and /subscribe-activate DO calls and cleans up SQLite on unsubscribe', async () => {
       const hubPaths: Array<string> = []
-      const ReplayEvent = defineEvent({
+      const ReplayEvent = event({
         name: 'replay.atomic',
         inputSchema: z.object({ grp: z.string() }),
         payloadSchema: z.object({ grp: z.string(), n: z.number() }),
-        matches: ({ args, event }) => args.grp === event.data.grp,
+        matches: ({ args, occurrence }) => args.grp === occurrence.data.grp,
         delivery: { poll: true, webhook: true }
       })
       const base = new SqliteHubNamespace(createWorkersHubFactory([ReplayEvent]))
@@ -1534,12 +1534,12 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       mockVerifiedWebhook()
 
       const spyA = vi.fn<() => void>()
-      const WithHook = defineEvent({
+      const WithHook = event({
         name: 'shared.alarm',
         payloadSchema: z.object({ ok: z.boolean() }),
         delivery: { webhook: { maxTtlMs: 10_000, onUnsubscribe: spyA } }
       })
-      const WithoutHook = defineEvent({
+      const WithoutHook = event({
         name: 'shared.alarm',
         payloadSchema: z.object({ ok: z.boolean() }),
         delivery: { webhook: { maxTtlMs: 10_000 } }
@@ -1596,7 +1596,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
         }
         return next()
       })
-      const Ev = defineEvent({
+      const Ev = event({
         name: 'wedge.test',
         payloadSchema: z.object({ n: z.number() }),
         delivery: { webhook: true }
@@ -1642,7 +1642,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
     })
 
     it('forwards gapJobs from handleStream() on retentionMs pruning and coalesces duplicate gapJobs in handlePublish()', async () => {
-      const GapEvent = defineEvent({
+      const GapEvent = event({
         name: 'gap.coalesce',
         payloadSchema: z.object({ n: z.number() }),
         delivery: { poll: true, push: true, webhook: true }
@@ -1726,7 +1726,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
     })
 
     it('rejects tampered queue messages and swapped SQLite ciphertexts using trusted AAD', async () => {
-      const SecEvent = defineEvent({
+      const SecEvent = event({
         name: 'sec.aad',
         payloadSchema: z.object({ v: z.number() }),
         delivery: { webhook: true }
@@ -1804,11 +1804,11 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
         readonly isRefresh: boolean
       }> = []
       const unsubEvents: Array<any> = []
-      const Ev = defineEvent({
+      const Ev = event({
         name: 'refresh.expiry',
         inputSchema: z.object({ channel: z.string() }),
         payloadSchema: z.object({ channel: z.string() }),
-        matches: ({ args, event }) => args.channel === event.data.channel,
+        matches: ({ args, occurrence }) => args.channel === occurrence.data.channel,
         delivery: {
           webhook: {
             maxTtlMs: 60_000,
@@ -1918,11 +1918,11 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
     it('passes live HandleContext on interactive unsubscribe and parsed args on revoke and DO alarm expiry', async () => {
       const authCalls: Array<string> = []
       const unsubCalls: Array<any> = []
-      const LifecycleEvent = defineEvent({
+      const LifecycleEvent = event({
         name: 'life.cycle',
         inputSchema: z.object({ repo: z.string() }),
         payloadSchema: z.object({ repo: z.string() }),
-        matches: ({ args, event }) => args.repo === event.data.repo,
+        matches: ({ args, occurrence }) => args.repo === occurrence.data.repo,
         delivery: {
           webhook: {
             maxTtlMs: 60_000,
@@ -2050,11 +2050,11 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       const secret = makeSecret(92).bytes
       const unsubCalls: Array<any> = []
 
-      const ColdOrderEvent = defineEvent({
+      const ColdOrderEvent = event({
         name: 'cold.hub.order',
         inputSchema: z.object({ orderId: z.string() }),
         payloadSchema: z.object({ orderId: z.string(), status: z.string() }),
-        matches: ({ args, event }) => args.orderId === event.data.orderId,
+        matches: ({ args, occurrence }) => args.orderId === occurrence.data.orderId,
         delivery: {
           webhook: {
             maxTtlMs: 30_000,
@@ -2064,10 +2064,10 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
           }
         }
       })
-      const ColdGuardedEvent = defineEvent({
+      const ColdGuardedEvent = event({
         name: 'cold.hub.guarded',
         payloadSchema: z.object({ important: z.boolean() }),
-        matches: ({ event }) => event.data.important === true,
+        matches: ({ occurrence }) => occurrence.data.important === true,
         delivery: { webhook: true }
       })
 
@@ -2158,11 +2158,11 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
         }
         return true
       }
-      const ExtEvent = defineEvent({
+      const ExtEvent = event({
         name: 'ext.workers.inherit',
         inputSchema: z.object({ orderId: z.string() }),
         payloadSchema: z.object({ orderId: z.string(), status: z.string() }),
-        matches: ({ args, event }) => args.orderId === event.data.orderId,
+        matches: ({ args, occurrence }) => args.orderId === occurrence.data.orderId,
         delivery: {
           poll: { authorize: stepUpAuthorize },
           webhook: {
@@ -2283,7 +2283,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
     })
 
     it('keeps pointer-only Queue messages under 512 B for 200 KiB payloads and settles cleanly when event_journal row is evicted', async () => {
-      const LargeEvent = defineEvent({
+      const LargeEvent = event({
         name: 'large.payload',
         payloadSchema: z.object({ blob: z.string() }),
         delivery: { webhook: true }
@@ -2370,7 +2370,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       let inFlight = 0
       let maxInFlight = 0
 
-      const ConcurrentEvent = defineEvent({
+      const ConcurrentEvent = event({
         name: 'concurrent.batch',
         payloadSchema: z.object({ tag: z.string() }),
         delivery: { webhook: true }
@@ -2457,22 +2457,24 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       const subscribeTrace: Array<any> = []
       const unsubscribeTrace: Array<any> = []
 
-      const HybridEvent = defineEvent({
+      const HybridEvent = event({
         name: 'hybrid.workers.order',
         inputSchema: z.object({ accountId: z.string() }),
         payloadSchema: z.object({ accountId: z.string(), status: z.string() }),
-        matches: ({ args, event }) => args.accountId === event.data.accountId,
+        matches: ({ args, occurrence }) => args.accountId === occurrence.data.accountId,
         delivery: {
-          poll: async ({ args, cursor }) => {
-            pollCalls.push({ accountId: args.accountId, cursor })
-            return {
-              events: [
-                {
-                  eventId: `polled_${pollCalls.length}`,
-                  data: { accountId: args.accountId, status: 'live-snapshot' }
-                }
-              ],
-              cursor: `poll_cursor_${pollCalls.length}`
+          poll: {
+            handle: async ({ args, cursor }) => {
+              pollCalls.push({ accountId: args.accountId, cursor })
+              return {
+                events: [
+                  {
+                    eventId: `polled_${pollCalls.length}`,
+                    data: { accountId: args.accountId, status: 'live-snapshot' }
+                  }
+                ],
+                cursor: `poll_cursor_${pollCalls.length}`
+              }
             }
           },
           webhook: {
@@ -2605,11 +2607,11 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       let factoryCalls = 0
       let envReady = false
 
-      const LazyOrderEvent = defineEvent({
+      const LazyOrderEvent = event({
         name: 'lazy.order.updated',
         inputSchema: z.object({ orderId: z.string() }),
         payloadSchema: z.object({ orderId: z.string(), status: z.string() }),
-        matches: ({ args, event }) => args.orderId === event.data.orderId,
+        matches: ({ args, occurrence }) => args.orderId === occurrence.data.orderId,
         delivery: {
           poll: true,
           webhook: {
@@ -2792,7 +2794,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       let throwMode: 'none' | 'sync' | 'async' = 'none'
       const scriptedResponses: Array<Response> = []
 
-      const ObsEvent = defineEvent({
+      const ObsEvent = event({
         name: 'obs.event',
         payloadSchema: z.object({ n: z.number() }),
         delivery: { webhook: true }
@@ -2950,7 +2952,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       const subscribedIds: Array<string> = []
       const rolledBackIds: Array<string> = []
 
-      const FencedEvent = defineEvent({
+      const FencedEvent = event({
         name: 'fenced.sub',
         payloadSchema: z.object({ ok: z.boolean() }),
         delivery: {
@@ -3115,7 +3117,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
 
     it('applies 429 floor, bounded Retry-After, and ±20% jitter in queue() retries', async () => {
       const scriptedResponses: Array<Response> = []
-      const RateLimitedEvent = defineEvent({
+      const RateLimitedEvent = event({
         name: 'rate.limited',
         payloadSchema: z.object({ n: z.number() }),
         delivery: { webhook: true }
@@ -3180,7 +3182,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
     it('renews an unclaimed subscription lease without changing its ID after denial', async () => {
       let allow = false
       let reused: unknown
-      const event = defineEvent({
+      const spec = event({
         name: 'lease.fresh',
         payloadSchema: z.object({}),
         delivery: {
@@ -3198,19 +3200,19 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       })
       const { server, clock, baseHub } = createWorkersFixture({
         name: 'lease-fresh',
-        events: [event]
+        events: [spec]
       })
       const subscribe = () =>
         subscribeWebhook(
           server,
-          event.name,
+          spec.name,
           'https://receiver.example.com/fresh',
           makeSecret(11).header
         )
       expect((await subscribe()).error.code).toBe(EventErrorCode.Forbidden)
       const lease = () =>
         baseHub.partitions
-          .get(event.name)
+          .get(spec.name)
           ?.db.prepare('SELECT operation_id FROM pending_subscribes')
           .get()
       const first = lease()
@@ -3232,7 +3234,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       const gate = new Promise<void>((resolve) => {
         resume = resolve
       })
-      const event = defineEvent({
+      const spec = event({
         name: 'lease.claimed',
         payloadSchema: z.object({}),
         delivery: {
@@ -3245,11 +3247,11 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
           }
         }
       })
-      const { server, clock } = createWorkersFixture({ name: 'lease-claimed', events: [event] })
+      const { server, clock } = createWorkersFixture({ name: 'lease-claimed', events: [spec] })
       const subscribe = () =>
         subscribeWebhook(
           server,
-          event.name,
+          spec.name,
           'https://receiver.example.com/claimed',
           makeSecret(12).header
         )
@@ -3265,21 +3267,21 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
     })
 
     it('reuses the same gap ID if batch enqueue fails after event settlement', async () => {
-      const event = defineEvent({
+      const spec = event({
         name: 'enqueue.gap',
         payloadSchema: z.object({}),
         delivery: { webhook: true }
       })
       const { server, queue, runtime, webhook } = createWorkersFixture({
         name: 'gap-fallback',
-        events: [event],
+        events: [spec],
         runtimeOptions: { maxRetryAttempts: 1 },
         onDelivery: ({ json }) => new Response(null, { status: json.type === 'gap' ? 200 : 503 })
       })
       const url = 'https://receiver.example.com/enqueue'
       const secret = makeSecret(23)
-      await subscribeWebhook(server, event.name, url, secret.header)
-      await server.events.publish(event, { eventId: 'dropped', data: {} })
+      await subscribeWebhook(server, spec.name, url, secret.header)
+      await server.events.publish(spec, { eventId: 'dropped', data: {} })
       const batch = vi
         .spyOn(queue, 'sendBatch')
         .mockRejectedValueOnce(new Error('temporary enqueue failure'))
@@ -3293,59 +3295,59 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
         throw new Error('Missing recovered gap')
       }
       expect(await verifySig(gap, secret.bytes)).toBe(true)
-      expect(
-        (await subscribeWebhook(server, event.name, url, secret.header)).result.truncated
-      ).toBe(true)
+      expect((await subscribeWebhook(server, spec.name, url, secret.header)).result.truncated).toBe(
+        true
+      )
     })
 
     it('surfaces a sustained gap queue outage and keeps the refresh truncation flag', async () => {
-      const event = defineEvent({
+      const spec = event({
         name: 'enqueue.outage',
         payloadSchema: z.object({}),
         delivery: { webhook: true }
       })
       const { server, queue, runtime } = createWorkersFixture({
         name: 'gap-outage',
-        events: [event],
+        events: [spec],
         runtimeOptions: { maxRetryAttempts: 1 },
         onDelivery: () => new Response(null, { status: 503 })
       })
       const url = 'https://receiver.example.com/outage'
       const secret = makeSecret(24)
-      await subscribeWebhook(server, event.name, url, secret.header)
-      await server.events.publish(event, { eventId: 'lost', data: {} })
+      await subscribeWebhook(server, spec.name, url, secret.header)
+      await server.events.publish(spec, { eventId: 'lost', data: {} })
       vi.spyOn(queue, 'sendBatch').mockRejectedValue(new Error('batch unavailable'))
       const retry = vi.spyOn(queue, 'send').mockRejectedValue(new Error('queue unavailable'))
       await expect(queue.deliverIndex(runtime, 0)).rejects.toThrow('queue unavailable')
       expect(retry).toHaveBeenCalledTimes(1)
-      expect(
-        (await subscribeWebhook(server, event.name, url, secret.header)).result.truncated
-      ).toBe(true)
+      expect((await subscribeWebhook(server, spec.name, url, secret.header)).result.truncated).toBe(
+        true
+      )
     })
 
     it.each(['replace', 'refresh'])(
       'checks gap identity across %s even at the same timestamp',
       async (action) => {
-        const event = defineEvent({
+        const spec = event({
           name: 'queued.gap',
           payloadSchema: z.object({}),
           delivery: { webhook: true }
         })
         const { server, queue, runtime, webhook, baseHub } = createWorkersFixture({
           name: 'queued-gap',
-          events: [event],
+          events: [spec],
           onDelivery: ({ json }) => new Response(null, { status: json.type === 'gap' ? 200 : 410 })
         })
         const url = 'https://receiver.example.com/queued'
-        await subscribeWebhook(server, event.name, url, makeSecret(21).header)
-        await server.events.publish(event, { eventId: 'failed', data: {} })
+        await subscribeWebhook(server, spec.name, url, makeSecret(21).header)
+        await server.events.publish(spec, { eventId: 'failed', data: {} })
         await queue.deliverIndex(runtime, 0)
         expect(queue.pending[0]?.body).toMatchObject({ kind: 'gap' })
         if (action === 'replace') {
-          await unsubscribeWebhook(server, event.name, url)
+          await unsubscribeWebhook(server, spec.name, url)
         }
         const secret = makeSecret(22)
-        await subscribeWebhook(server, event.name, url, secret.header)
+        await subscribeWebhook(server, spec.name, url, secret.header)
         baseHub.restartAll()
         await queue.drainDue(runtime)
         const gap = webhook?.deliveries.find((d) => d.json.type === 'gap')
@@ -3364,14 +3366,14 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       const paused = new Promise<void>((resolve) => {
         resume = resolve
       })
-      const event = defineEvent({
+      const spec = event({
         name: 'replacement.alert',
         payloadSchema: z.object({ n: z.number() }),
         delivery: { webhook: true }
       })
       const { server, queue, runtime, webhook } = createWorkersFixture({
         name: 'replacement',
-        events: [event],
+        events: [spec],
         onDelivery: async () => {
           entered()
           await paused
@@ -3379,19 +3381,19 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
         }
       })
       const url = 'https://receiver.example.com/replay'
-      const initial = await subscribeWebhook(server, event.name, url, makeSecret(12).header)
-      await server.events.publish(event, { eventId: 'replay', data: { n: 1 } })
+      const initial = await subscribeWebhook(server, spec.name, url, makeSecret(12).header)
+      await server.events.publish(spec, { eventId: 'replay', data: { n: 1 } })
       const pending = queue.deliverIndex(runtime, 0)
       await started
-      await unsubscribeWebhook(server, event.name, url)
+      await unsubscribeWebhook(server, spec.name, url)
       const next = makeSecret(13)
-      const replacement = await subscribeWebhook(server, event.name, url, next.header, {
+      const replacement = await subscribeWebhook(server, spec.name, url, next.header, {
         cursor: initial.result.cursor
       })
       expect(replacement.result.id).toBe(initial.result.id)
       resume()
       await pending
-      const refresh = await subscribeWebhook(server, event.name, url, next.header)
+      const refresh = await subscribeWebhook(server, spec.name, url, next.header)
       expect(refresh.result.truncated).toBe(false)
       expect(refresh.result.cursor).toBe(initial.result.cursor)
       await queue.deliverIndex(runtime, 0)
@@ -3406,7 +3408,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
     it('runs teardown for committed partitions even when another hub fails to revoke', async () => {
       const revoked: Array<string> = []
       const events = ['one', 'two'].map((name) =>
-        defineEvent({
+        event({
           name,
           payloadSchema: z.object({}),
           delivery: {
@@ -3446,7 +3448,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
 
     it('runs teardown after committed revocation even if the termination queue fails', async () => {
       const reasons: Array<string> = []
-      const event = defineEvent({
+      const spec = event({
         name: 'revoked.alert',
         payloadSchema: z.object({ n: z.number() }),
         delivery: {
@@ -3457,10 +3459,10 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
           }
         }
       })
-      const { server, queue } = createWorkersFixture({ name: 'teardown', events: [event] })
+      const { server, queue } = createWorkersFixture({ name: 'teardown', events: [spec] })
       await subscribeWebhook(
         server,
-        event.name,
+        spec.name,
         'https://receiver.example.com/cleanup',
         makeSecret(15).header
       )
@@ -3475,7 +3477,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
     it('sets had_dropped_event on retry exhaustion and permanent failure, reporting truncated: true on next refresh and clearing it', async () => {
       vi.spyOn(Math, 'random').mockReturnValue(0.5)
       const scriptedResponses: Array<Response> = []
-      const DropEvent = defineEvent({
+      const DropEvent = event({
         name: 'drop.tracking',
         payloadSchema: z.object({ n: z.number() }),
         delivery: { webhook: true }
@@ -3570,7 +3572,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
 
       const subscribedIds: Array<string> = []
       const unsubscribedIds: Array<string> = []
-      const RevokeFenceEvent = defineEvent({
+      const RevokeFenceEvent = event({
         name: 'revoke.fence',
         payloadSchema: z.object({ ok: z.boolean() }),
         delivery: {
@@ -3640,11 +3642,11 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
 
     it('preserves winning subscription and skips onUnsubscribe when a concurrent fresh subscribe is superseded', async () => {
       const clock = stubClock()
-      const RaceEvent = defineEvent({
+      const RaceEvent = event({
         name: 'inline.race',
         inputSchema: z.object({ team: z.string() }),
         payloadSchema: z.object({ team: z.string() }),
-        matches: ({ args, event }) => args.team === event.data.team,
+        matches: ({ args, occurrence }) => args.team === occurrence.data.team,
         delivery: { webhook: true }
       })
       const hub = new SqliteHubNamespace(createWorkersHubFactory([RaceEvent]))
@@ -3811,7 +3813,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       const secret = makeSecret(112)
       const webhook = mockVerifiedWebhook()
 
-      const DefaultNameEvent = defineEvent({
+      const DefaultNameEvent = event({
         name: 'default.srv.ev',
         payloadSchema: z.object({ msg: z.string() }),
         delivery: { webhook: true }
@@ -3869,11 +3871,11 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       const webhook = mockVerifiedWebhook()
       const importKeySpy = vi.spyOn(crypto.subtle, 'importKey')
 
-      const IsolatedEvent = defineEvent({
+      const IsolatedEvent = event({
         name: 'iso.lazy.ev',
         inputSchema: z.object({ tag: z.string() }),
         payloadSchema: z.object({ tag: z.string() }),
-        matches: ({ args, event }) => args.tag === event.data.tag,
+        matches: ({ args, occurrence }) => args.tag === occurrence.data.tag,
         delivery: { webhook: true }
       })
       const isoHubFactory = createWorkersHubFactory([IsolatedEvent])
@@ -3961,7 +3963,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
 
     it('sets had_dropped_event on missing journal rows, evicted unsettled deliveries, and permanent gap failure, and enforces serverName consistency', async () => {
       const scriptedResponses: Array<Response> = []
-      const DropAuditEvent = defineEvent({
+      const DropAuditEvent = event({
         name: 'drop.audit',
         payloadSchema: z.object({ n: z.number() }),
         delivery: { webhook: true }
@@ -4063,7 +4065,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       })
 
       const unsubReasons: Array<string> = []
-      const RefreshNoBeforeEvent = defineEvent({
+      const RefreshNoBeforeEvent = event({
         name: 'refresh.nobefore',
         payloadSchema: z.object({ ok: z.boolean() }),
         delivery: {
@@ -4146,7 +4148,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
     })
 
     it('recovers unsettled webhook deliveries on deduplicated publish retry after sendBatch failure and does not re-enqueue after settlement', async () => {
-      const RetryEvent = defineEvent({
+      const RetryEvent = event({
         name: 'retry.recover',
         payloadSchema: z.object({ seq: z.number() }),
         delivery: { poll: true, webhook: true }
@@ -4290,7 +4292,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       const secret = makeSecret(122)
       mockVerifiedWebhook()
 
-      const DynamicEvent = defineEvent({
+      const DynamicEvent = event({
         name: 'dynamic.modes',
         payloadSchema: z.object({ ok: z.boolean() }),
         delivery: { poll: true, push: true, webhook: true }
@@ -4355,20 +4357,20 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       const queue = new MockWorkersQueue(clock.now)
       const aesKey = makeAesKey(123)
 
-      const WebhookOnlyEvent = defineEvent({
+      const WebhookOnlyEvent = event({
         name: 'hook.only',
         payloadSchema: z.object({ id: z.string() }),
         delivery: { webhook: true }
       })
-      const HybridPollWebhookEvent = defineEvent({
+      const HybridPollWebhookEvent = event({
         name: 'poll.and.hook',
         payloadSchema: z.object({ id: z.string() }),
         delivery: {
-          poll: async () => ({ events: [], cursor: 'c1' }),
+          poll: { handle: async () => ({ events: [], cursor: 'c1' }) },
           webhook: true
         }
       })
-      const PollOnlyEvent = defineEvent({
+      const PollOnlyEvent = event({
         name: 'poll.only',
         payloadSchema: z.object({ id: z.string() }),
         delivery: { poll: true }
@@ -4419,7 +4421,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       vi.spyOn(Math, 'random').mockReturnValue(0.5)
       let failFirstEventOnce = true
 
-      const BurstEvent = defineEvent({
+      const BurstEvent = event({
         name: 'burst.pin',
         payloadSchema: z.object({ n: z.number() }),
         delivery: { poll: true, push: true, webhook: true }
@@ -4528,7 +4530,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       const secret = makeSecret(125)
       const webhook = mockVerifiedWebhook()
 
-      const AlertEvent = defineEvent({
+      const AlertEvent = event({
         name: 'monitor.alert',
         payloadSchema: z.object({ kind: z.string() }),
         delivery: {
@@ -4598,11 +4600,11 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
     })
 
     it('filters SSE replay and live fan-out hub-side using matches so non-matching streams never receive unmatched hub frames', async () => {
-      const TenantEvent = defineEvent({
+      const TenantEvent = event({
         name: 'sse.hub.filter',
         inputSchema: z.object({ tenant: z.string() }),
         payloadSchema: z.object({ tenant: z.string(), seq: z.number() }),
-        matches: ({ args, event }) => args.tenant === event.data.tenant,
+        matches: ({ args, occurrence }) => args.tenant === occurrence.data.tenant,
         delivery: { poll: true, push: true }
       })
 
@@ -4777,11 +4779,11 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       mockVerifiedWebhook()
 
       let authCalls = 0
-      const GuardedEvent = defineEvent({
+      const GuardedEvent = event({
         name: 'lazy.gate',
         inputSchema: z.object({ tenant: z.string().min(3) }),
         payloadSchema: z.object({ tenant: z.string() }),
-        matches: ({ args, event }) => args.tenant === event.data.tenant,
+        matches: ({ args, occurrence }) => args.tenant === occurrence.data.tenant,
         delivery: {
           poll: true,
           webhook: {
@@ -4908,11 +4910,11 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
     })
 
     it('filters events/poll hub-side in a single DO RPC when createEventHub({ events }) has the event bound', async () => {
-      const TenantPollEvent = defineEvent({
+      const TenantPollEvent = event({
         name: 'poll.hub.filter',
         inputSchema: z.object({ tenant: z.string() }),
         payloadSchema: z.object({ tenant: z.string(), n: z.number() }),
-        matches: ({ args, event }) => args.tenant === event.data.tenant,
+        matches: ({ args, occurrence }) => args.tenant === occurrence.data.tenant,
         delivery: { poll: true }
       })
 

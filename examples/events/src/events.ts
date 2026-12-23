@@ -1,6 +1,6 @@
 import { createContextKey, principalOf } from '@cloudflare/mcp'
 import type { HandleContext } from '@cloudflare/mcp'
-import { EventError, defineEvent } from '@cloudflare/mcp/beta/events'
+import { EventError, event } from '@cloudflare/mcp/beta/events'
 import type {
   DirectPullEventSpec,
   EventAuthorizeResult,
@@ -294,7 +294,7 @@ export function createEvents(options: CreateEventsOptions = {}): ExampleEvents {
    * exercised end-to-end. On high-scale Cloudflare Workers deployments, prefer
    * `poll` + `webhook` because Durable Objects do not hibernate HTTP SSE streams today.
    */
-  const orderUpdated = defineEvent({
+  const orderUpdated = event({
     name: 'order.updated',
     title: 'Order status updated',
     description:
@@ -305,13 +305,13 @@ export function createEvents(options: CreateEventsOptions = {}): ExampleEvents {
     payloadSchema: orderUpdatedPayloadSchema,
     // Required when `inputSchema` is declared on a publish-fed event so
     // occurrences cannot accidentally leak across subscribers.
-    matches: ({ args, event }) => args.orderId === event.data.orderId,
+    matches: ({ args, occurrence }) => args.orderId === occurrence.data.orderId,
     delivery: {
       poll: {
-        authorize: (_input, ctx) => authorizeOrderAccess(ctx, false)
+        authorize: (_input, ctx) => authorizeOrderAccess(ctx, true)
       },
       push: {
-        authorize: (_input, ctx) => authorizeOrderAccess(ctx, false)
+        authorize: (_input, ctx) => authorizeOrderAccess(ctx, true)
       },
       webhook: {
         authorize: ({ action }, ctx) =>
@@ -321,12 +321,12 @@ export function createEvents(options: CreateEventsOptions = {}): ExampleEvents {
   })
 
   /**
-   * Pattern 2: Direct-pull (`delivery: { poll: { authorize, handler } }`) event.
+   * Pattern 2: Direct-pull (`delivery: { poll: { handle } }`) event.
    *
    * Stateless live-request polling against an upstream API/log using the live
    * `HandleContext` (no Durable Object journal, no Queue, no persisted user tokens).
    */
-  const upstreamActivity = defineEvent({
+  const upstreamActivity = event({
     name: 'upstream.activity',
     title: 'Upstream project activity',
     description:
@@ -337,8 +337,13 @@ export function createEvents(options: CreateEventsOptions = {}): ExampleEvents {
     payloadSchema: upstreamActivityPayloadSchema,
     delivery: {
       poll: {
-        authorize: (_input, ctx) => authorizeActivityPoll(ctx),
-        handler: async ({ args, cursor, maxEvents }, ctx) => {
+        handle: async ({ args, cursor, maxEvents }, ctx) => {
+          const auth = authorizeActivityPoll(ctx)
+          if (auth !== true) {
+            throw new EventError('forbidden', {
+              ...(typeof auth === 'object' && auth.reason !== undefined && { message: auth.reason })
+            })
+          }
           const token = getUpstreamToken(ctx)
           if (!token) {
             return { events: [], cursor, hasMore: false }
@@ -383,7 +388,7 @@ export function createEvents(options: CreateEventsOptions = {}): ExampleEvents {
    *   `defaultTtlMs`, `onSubscribe` (`isRefresh`), and `onUnsubscribe` (`reason`, optional `context`)
    * - Subscription-scoped publication via `POST /webhooks/upstream/:subscriptionId`
    */
-  const alertIssue = defineEvent({
+  const alertIssue = event({
     name: 'alert.issue',
     title: 'Real-time service issue alert',
     description:
@@ -393,9 +398,9 @@ export function createEvents(options: CreateEventsOptions = {}): ExampleEvents {
       service: z.string().min(1).optional()
     }),
     payloadSchema: alertIssuePayloadSchema,
-    matches: ({ args, event }) =>
-      args.accountId === event.data.accountId &&
-      (!args.service || args.service === event.data.service),
+    matches: ({ args, occurrence }) =>
+      args.accountId === occurrence.data.accountId &&
+      (!args.service || args.service === occurrence.data.service),
     delivery: {
       poll: {
         authorize: ({ args }, ctx) => authorizeAlertAccess(args.accountId, 'alerts.read', ctx)

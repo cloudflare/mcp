@@ -10,7 +10,7 @@ import {
   ProtocolErrorCode
 } from '@modelcontextprotocol/server'
 import { createServer, tool, withPrincipal } from '../../src/index.js'
-import { EVENTS_EXTENSION_ID, defineEvent } from '../../src/beta/events/index.js'
+import { EVENTS_EXTENSION_ID, event } from '../../src/beta/events/index.js'
 import { memoryEventRuntime } from '../../src/beta/events/memory/index.js'
 import { SECRET_A, createEchoWebhookHandler, makeSecret, verifySig } from './helpers.js'
 
@@ -60,11 +60,11 @@ describe('MCP Events Beta — @modelcontextprotocol/client StreamableHTTPClientT
       handle: () => ({ content: [{ type: 'text', text: 'pong' }] })
     })
 
-    const OrderUpdated = defineEvent({
+    const OrderUpdated = event({
       name: 'order.updated',
       inputSchema: z.object({ orderId: z.string() }),
       payloadSchema: z.object({ orderId: z.string(), status: z.string() }),
-      matches: ({ args, event }) => args.orderId === event.data.orderId,
+      matches: ({ args, occurrence }) => args.orderId === occurrence.data.orderId,
       delivery: { poll: true, push: true, webhook: true }
     })
 

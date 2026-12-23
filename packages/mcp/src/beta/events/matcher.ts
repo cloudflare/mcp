@@ -48,13 +48,13 @@ export function canonicalMatcher(definition: EventSpec) {
   if (!matches) {
     return undefined
   }
-  return (canonicalArgs: string, event: EventOccurrence): boolean => {
+  return (canonicalArgs: string, occurrence: EventOccurrence): boolean => {
     let args: unknown
     try {
       args = JSON.parse(canonicalArgs)
     } catch {
       return false
     }
-    return matches({ args, event })
+    return matches({ args, occurrence })
   }
 }

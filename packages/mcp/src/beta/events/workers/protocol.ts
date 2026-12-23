@@ -261,6 +261,7 @@ export interface HubRpcMap {
       | {
           readonly cancelled: true
           readonly stillActive: boolean
+          readonly supersededByPending?: true
           readonly expired: ReadonlyArray<ExpiredSubscriptionRef>
         }
       | {

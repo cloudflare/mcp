@@ -73,7 +73,8 @@ const { server, events } = createEventsServer({
 const app = createWorkerApp({
   server,
   events,
-  upstreamWebhookSecret: () => env.UPSTREAM_WEBHOOK_SECRET
+  upstreamWebhookSecret: () => env.UPSTREAM_WEBHOOK_SECRET,
+  getDeprovisioned: () => memoryProvisioner.deprovisioned
 })
 
 /**

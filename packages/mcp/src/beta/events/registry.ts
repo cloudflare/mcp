@@ -119,27 +119,14 @@ function resolvePollConfig(name: string, rawPoll: unknown) {
   if (rawPoll === undefined || rawPoll === false || rawPoll === true) {
     return { enabled: rawPoll === true, handler: undefined, authorize: undefined }
   }
-  if (typeof rawPoll === 'function') {
-    return {
-      enabled: true,
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The registry erases each event’s schema-specific arguments after registration.
-      handler: rawPoll as DirectPollHandler<unknown, unknown>,
-      authorize: undefined
-    }
-  }
   if (!isObject(rawPoll)) {
     throw new Error(`Invalid delivery.poll configuration for event ${name}`)
   }
+  if (rawPoll.handler !== undefined) {
+    throw new Error(`Event ${name} uses delivery.poll.handler; use delivery.poll.handle instead`)
+  }
   if (rawPoll.handle !== undefined && typeof rawPoll.handle !== 'function') {
     throw new Error(`Invalid delivery.poll.handle for event ${name}: expected a function`)
-  }
-  if (rawPoll.handler !== undefined && typeof rawPoll.handler !== 'function') {
-    throw new Error(`Invalid delivery.poll.handler for event ${name}: expected a function`)
-  }
-  if (rawPoll.handle !== undefined && rawPoll.handler !== undefined) {
-    throw new Error(
-      `Event ${name} cannot specify both delivery.poll.handle and delivery.poll.handler`
-    )
   }
   if (rawPoll.handle !== undefined && rawPoll.authorize !== undefined) {
     throw new Error(
@@ -152,7 +139,7 @@ function resolvePollConfig(name: string, rawPoll: unknown) {
   return {
     enabled: true,
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The registry erases each event’s schema-specific arguments after registration.
-    handler: (rawPoll.handle ?? rawPoll.handler) as DirectPollHandler<unknown, unknown> | undefined,
+    handler: rawPoll.handle as DirectPollHandler<unknown, unknown> | undefined,
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The registry erases each event’s schema-specific arguments after registration.
     authorize: rawPoll.authorize as PollAuthorizer<unknown> | undefined
   }
@@ -503,5 +490,5 @@ export function bindMatcher(
 ): ((occurrence: EventOccurrence) => boolean) | undefined {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The registry erases each event’s schema-specific arguments after registration.
   const matcher = entry.definition.matches as EventMatcher<unknown, unknown> | undefined
-  return matcher ? (occurrence) => matcher({ args, event: occurrence }) : undefined
+  return matcher ? (occurrence) => matcher({ args, occurrence }) : undefined
 }

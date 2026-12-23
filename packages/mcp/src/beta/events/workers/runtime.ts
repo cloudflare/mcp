@@ -1039,7 +1039,8 @@ export function workersEventRuntime(
 
     const reconcileInactive = async (
       stillActive: boolean,
-      expiredRef: ExpiredSubscriptionRef | undefined
+      expiredRef: ExpiredSubscriptionRef | undefined,
+      skipRollback = false
     ): Promise<void> => {
       if (stillActive) {
         return
@@ -1050,7 +1051,7 @@ export function workersEventRuntime(
         } else {
           await invokeUnsubscribeHooks([expiredRef], 'expired')
         }
-      } else if (beforeActivateRan) {
+      } else if (beforeActivateRan && !skipRollback) {
         await notifyLocalUnsubscribe('unsubscribe')
       }
     }
@@ -1106,7 +1107,11 @@ export function workersEventRuntime(
         (ref) => ref.subscriptionId === input.subscriptionId
       )
       await notifyOtherExpired(activated.expired)
-      await reconcileInactive(activated.stillActive, selfExpired)
+      await reconcileInactive(
+        activated.stillActive,
+        selfExpired,
+        activated.supersededByPending === true
+      )
       throw new ProtocolError(
         ProtocolErrorCode.InternalError,
         'Subscription activation was cancelled or superseded by a concurrent operation'

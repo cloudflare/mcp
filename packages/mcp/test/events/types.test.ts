@@ -13,7 +13,7 @@ import type { HandleContext } from '../../src/index.js'
 import {
   DEFAULT_MAX_WEBHOOK_PAYLOAD_BYTES,
   createEventsExtension,
-  defineEvent,
+  event,
   eventsOf
 } from '../../src/beta/events/index.js'
 import type {
@@ -80,18 +80,20 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
       priority: z.number().default(1)
     })
 
-    const OrderUpdated = defineEvent({
+    const OrderUpdated = event({
       name: 'order.updated',
       inputSchema,
       payloadSchema,
-      matches: ({ args, event }) => {
+      matches: ({ args, occurrence }) => {
         expectTypeOf(args).toEqualTypeOf<{ orderId: string; minPriority: number }>()
-        expectTypeOf(event.data).toEqualTypeOf<{
+        expectTypeOf(occurrence.data).toEqualTypeOf<{
           orderId: string
           status: 'placed' | 'paid'
           priority: number
         }>()
-        return args.orderId === event.data.orderId && event.data.priority >= args.minPriority
+        return (
+          args.orderId === occurrence.data.orderId && occurrence.data.priority >= args.minPriority
+        )
       },
       delivery: {
         poll: {
@@ -126,7 +128,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
 
     // Top-level authorize is rejected on defineEvent
     const rejectTopLevelAuthorize = () =>
-      defineEvent({
+      event({
         name: 'bad.top.auth',
         payloadSchema,
         // @ts-expect-error top-level authorize is not supported; configure authorize on delivery.poll
@@ -165,17 +167,17 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
       orderId: string
     }
 
-    const JsonEvent = defineEvent({
+    const JsonEvent = event({
       name: 'json.event',
       inputSchema: { type: 'object', properties: { topic: { type: 'string' } } },
       payloadSchema: {
         type: 'object',
         properties: { topic: { type: 'string' }, count: { type: 'number' } }
       },
-      matches: ({ args, event }) => {
+      matches: ({ args, occurrence }) => {
         expectTypeOf(args).toEqualTypeOf<Record<string, unknown>>()
-        expectTypeOf(event.data).toEqualTypeOf<Record<string, unknown>>()
-        return args.topic === event.data.topic
+        expectTypeOf(occurrence.data).toEqualTypeOf<Record<string, unknown>>()
+        return args.topic === occurrence.data.topic
       },
       delivery: { poll: true }
     })
@@ -189,24 +191,26 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     const okInterfacePublish = () => server.events.publish(JsonEvent, { data: orderPayload })
     expectTypeOf(okInterfacePublish).toBeFunction()
 
-    const DirectJsonOrder = defineEvent({
+    const DirectJsonOrder = event({
       name: 'order.direct.json',
       payloadSchema: {
         type: 'object',
         properties: { orderId: { type: 'string' }, status: { type: 'string' } }
       },
       delivery: {
-        poll: async () => ({
-          events: [{ eventId: '1', data: orderPayload }],
-          cursor: null
-        })
+        poll: {
+          handle: async () => ({
+            events: [{ eventId: '1', data: orderPayload }],
+            cursor: null
+          })
+        }
       }
     })
     expectTypeOf(DirectJsonOrder).toExtend<DirectPullEventSpec>()
 
     // TypeScript `interface` works cleanly with a Standard Schema typed to an interface as well
     const interfaceStandardSchema = {} as StandardSchemaWithJSON<OrderPayload, OrderPayload>
-    const InterfaceStandardEvent = defineEvent({
+    const InterfaceStandardEvent = event({
       name: 'order.interface.std',
       payloadSchema: interfaceStandardSchema,
       delivery: { poll: true }
@@ -250,7 +254,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
 
   it('requires matches whenever inputSchema is set on publish-fed events (and allows omitting it when inputSchema is omitted or undefined)', () => {
     // Omitted inputSchema -> matches is optional
-    const noInput = defineEvent({
+    const noInput = event({
       name: 'ping',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: { poll: true }
@@ -258,7 +262,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     expectTypeOf(noInput).toExtend<PublishEventSpec>()
 
     // Explicit inputSchema: undefined -> matches is optional
-    const undefinedInput = defineEvent({
+    const undefinedInput = event({
       name: 'ping.undef',
       inputSchema: undefined,
       payloadSchema: z.object({ ok: z.boolean() }),
@@ -275,7 +279,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
 
     // Standard Schema inputSchema WITHOUT matches -> compile-time error
     const missingMatchesZod = () =>
-      defineEvent({
+      event({
         name: 'bad.zod',
         // @ts-expect-error matches is required when inputSchema is set on a publish-fed event
         inputSchema: z.object({ id: z.string() }),
@@ -286,7 +290,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
 
     // Standard Schema inputSchema + delivery.poll object authorize WITHOUT matches -> compile-time error
     const missingMatchesAuth = () =>
-      defineEvent({
+      event({
         name: 'bad.auth.matches',
         // @ts-expect-error matches is required when inputSchema is set on a publish-fed event
         inputSchema: z.object({ id: z.string() }),
@@ -297,7 +301,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
 
     // Plain JSON Schema inputSchema WITHOUT matches -> compile-time error
     const missingMatchesJson = () =>
-      defineEvent({
+      event({
         name: 'bad.json',
         // @ts-expect-error matches is required when inputSchema is set on a publish-fed event
         inputSchema: { type: 'object', properties: { id: { type: 'string' } } },
@@ -308,34 +312,32 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
   })
 
   it('enforces pure direct-pull exclusivity with matches and rejects pure direct-pull (function or { handler, authorize }) in server.events.publish', () => {
-    const RepoActivity = defineEvent({
+    const RepoActivity = event({
       name: 'repo.activity',
       inputSchema: z.object({ owner: z.string(), repo: z.string() }),
       payloadSchema: z.object({ id: z.string(), actor: z.string() }),
       delivery: {
-        poll: async ({ args, cursor, maxEvents }) => {
-          expectTypeOf(args).toEqualTypeOf<{ owner: string; repo: string }>()
-          expectTypeOf(cursor).toEqualTypeOf<string | null>()
-          expectTypeOf(maxEvents).toEqualTypeOf<number | undefined>()
-          return {
-            events: [{ eventId: '1', data: { id: '1', actor: 'octocat' } }],
-            cursor: 'c1'
+        poll: {
+          handle: async ({ args, cursor, maxEvents }) => {
+            expectTypeOf(args).toEqualTypeOf<{ owner: string; repo: string }>()
+            expectTypeOf(cursor).toEqualTypeOf<string | null>()
+            expectTypeOf(maxEvents).toEqualTypeOf<number | undefined>()
+            return {
+              events: [{ eventId: '1', data: { id: '1', actor: 'octocat' } }],
+              cursor: 'c1'
+            }
           }
         }
       }
     })
 
-    const RepoActivityWithAuth = defineEvent({
+    const RepoActivityWithAuth = event({
       name: 'repo.activity.auth',
       inputSchema: z.object({ owner: z.string(), repo: z.string() }),
       payloadSchema: z.object({ id: z.string(), actor: z.string() }),
       delivery: {
         poll: {
-          authorize: ({ args }) => {
-            expectTypeOf(args).toEqualTypeOf<{ owner: string; repo: string }>()
-            return true
-          },
-          handler: async ({ args, cursor }) => {
+          handle: async ({ args, cursor }) => {
             expectTypeOf(args).toEqualTypeOf<{ owner: string; repo: string }>()
             expectTypeOf(cursor).toEqualTypeOf<string | null>()
             return {
@@ -348,14 +350,16 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     })
 
     // Explicit push: false / webhook: false remains pure direct-pull
-    const ExplicitFalsePull = defineEvent({
+    const ExplicitFalsePull = event({
       name: 'repo.activity.false',
       inputSchema: z.object({ owner: z.string() }),
       payloadSchema: z.object({ id: z.string() }),
       delivery: {
-        poll: async ({ args }) => {
-          expectTypeOf(args).toEqualTypeOf<{ owner: string }>()
-          return { events: [{ data: { id: '1' } }], cursor: null }
+        poll: {
+          handle: async ({ args }) => {
+            expectTypeOf(args).toEqualTypeOf<{ owner: string }>()
+            return { events: [{ data: { id: '1' } }], cursor: null }
+          }
         },
         push: false,
         webhook: false
@@ -385,7 +389,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     }
     expectTypeOf(rejectPublishPullObject).toBeFunction()
     const rejectPullWithMatches = () =>
-      defineEvent({
+      event({
         name: 'bad.pull.matches',
         // @ts-expect-error pure direct-pull events cannot specify matches
         inputSchema: z.object({ owner: z.string() }),
@@ -393,30 +397,30 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
         matches: () => true,
         // @ts-expect-error pure direct-pull events cannot specify matches
         delivery: {
-          poll: async () => ({ events: [], cursor: null })
+          poll: { handle: async () => ({ events: [], cursor: null }) }
         }
       })
     expectTypeOf(rejectPullWithMatches).toBeFunction()
 
     const rejectPullWithUndefinedPush = () =>
-      defineEvent({
+      event({
         name: 'bad.pull.undef.push',
         payloadSchema: z.object({ id: z.string() }),
         // @ts-expect-error exactOptionalPropertyTypes rejects undefined for optional push
         delivery: {
-          poll: async () => ({ events: [], cursor: null }),
+          poll: { handle: async () => ({ events: [], cursor: null }) },
           push: undefined
         }
       })
     expectTypeOf(rejectPullWithUndefinedPush).toBeFunction()
 
     const rejectPullWithUndefinedWebhook = () =>
-      defineEvent({
+      event({
         name: 'bad.pull.undef.webhook',
         payloadSchema: z.object({ id: z.string() }),
         // @ts-expect-error exactOptionalPropertyTypes rejects undefined for optional webhook
         delivery: {
-          poll: async () => ({ events: [], cursor: null }),
+          poll: { handle: async () => ({ events: [], cursor: null }) },
           webhook: undefined
         }
       })
@@ -424,7 +428,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
   })
 
   it('exposes clean createEventsExtension handleRequest signatures and EventCallObserver on onCall / onEventCall', () => {
-    const Ping = defineEvent({
+    const Ping = event({
       name: 'ping',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: { poll: true }
@@ -483,7 +487,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
   })
 
   it('respects exactOptionalPropertyTypes for omitted vs undefined optional fields', () => {
-    const Ping = defineEvent({
+    const Ping = event({
       name: 'ping',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: { poll: true }
@@ -500,7 +504,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     // Explicit undefined on optional string/number fields fails under exactOptionalPropertyTypes
     const badTitle = () =>
       // @ts-expect-error exactOptionalPropertyTypes rejects undefined for optional title?: string
-      defineEvent({
+      event({
         name: 'bad.title',
         title: undefined,
         payloadSchema: z.object({ ok: z.boolean() }),
@@ -570,7 +574,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     expectTypeOf(rejectRemovedTuningKnobs).toBeFunction()
 
     const badUndefinedPush = () =>
-      defineEvent({
+      event({
         name: 'bad.push.undef',
         payloadSchema: z.object({ ok: z.boolean() }),
         // @ts-expect-error exactOptionalPropertyTypes rejects undefined for optional push?: boolean
@@ -579,7 +583,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     expectTypeOf(badUndefinedPush).toBeFunction()
 
     const badUndefinedPoll = () =>
-      defineEvent({
+      event({
         name: 'bad.poll.undef',
         payloadSchema: z.object({ ok: z.boolean() }),
         // @ts-expect-error exactOptionalPropertyTypes rejects undefined for optional poll?: boolean
@@ -589,18 +593,18 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
   })
 
   it('supports push-only and poll+push delivery while rejecting empty delivery', () => {
-    const pushOnly = defineEvent({
+    const pushOnly = event({
       name: 'push.only',
       payloadSchema: z.object({ id: z.string() }),
       delivery: { push: true }
     })
     expectTypeOf(pushOnly).toExtend<PublishEventSpec>()
 
-    const pollAndPush = defineEvent({
+    const pollAndPush = event({
       name: 'poll.and.push',
       inputSchema: z.object({ id: z.string() }),
       payloadSchema: z.object({ id: z.string() }),
-      matches: ({ args, event }) => args.id === event.data.id,
+      matches: ({ args, occurrence }) => args.id === occurrence.data.id,
       delivery: { poll: true, push: true }
     })
     expectTypeOf(pollAndPush).toExtend<PublishEventSpec>()
@@ -610,7 +614,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     expectTypeOf(validPublish).toBeFunction()
 
     const rejectEmptyDelivery = () =>
-      defineEvent({
+      event({
         name: 'bad.empty.delivery',
         payloadSchema: z.object({ id: z.string() }),
         // @ts-expect-error at least one delivery mode must be enabled
@@ -619,7 +623,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     expectTypeOf(rejectEmptyDelivery).toBeFunction()
 
     const rejectAllFalseDelivery = () =>
-      defineEvent({
+      event({
         name: 'bad.false.delivery',
         payloadSchema: z.object({ id: z.string() }),
         // @ts-expect-error at least one delivery mode must be true
@@ -662,11 +666,11 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     expectTypeOf(rejectPushDenyWithExpiry).toExtend<PushAuthorizeResult>()
     expectTypeOf(rejectPushAllowWithReason).toExtend<PushAuthorizeResult>()
 
-    const pushWithAuth = defineEvent({
+    const pushWithAuth = event({
       name: 'push.with.auth',
       inputSchema: z.object({ id: z.string(), minLevel: z.coerce.number().default(1) }),
       payloadSchema: z.object({ id: z.string() }),
-      matches: ({ args, event }) => args.id === event.data.id,
+      matches: ({ args, occurrence }) => args.id === occurrence.data.id,
       delivery: {
         poll: false,
         push: {
@@ -679,7 +683,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     })
     expectTypeOf(pushWithAuth).toExtend<PublishEventSpec>()
 
-    const pollAndPushAuth = defineEvent({
+    const pollAndPushAuth = event({
       name: 'poll.push.auth',
       payloadSchema: z.object({ id: z.string() }),
       delivery: {
@@ -699,14 +703,14 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     })
     expectTypeOf(pollAndPushAuth).toExtend<PublishEventSpec>()
 
-    const typedPollAndPushAuth = defineEvent({
+    const typedPollAndPushAuth = event({
       name: 'poll.push.typed.auth',
       inputSchema: z.object({ topic: z.string(), level: z.coerce.number().default(1) }),
       payloadSchema: z.object({ topic: z.string(), body: z.string() }),
-      matches: ({ args, event }) => {
+      matches: ({ args, occurrence }) => {
         expectTypeOf(args).toEqualTypeOf<{ topic: string; level: number }>()
-        expectTypeOf(event.data).toEqualTypeOf<{ topic: string; body: string }>()
-        return args.topic === event.data.topic
+        expectTypeOf(occurrence.data).toEqualTypeOf<{ topic: string; body: string }>()
+        return args.topic === occurrence.data.topic
       },
       delivery: {
         poll: {
@@ -726,7 +730,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     expectTypeOf(typedPollAndPushAuth).toExtend<PublishEventSpec>()
 
     const rejectPushMissingMatches = () =>
-      defineEvent({
+      event({
         name: 'bad.push.matches',
         // @ts-expect-error matches is required when inputSchema is set on a publish-fed event
         inputSchema: z.object({ id: z.string() }),
@@ -736,7 +740,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     expectTypeOf(rejectPushMissingMatches).toBeFunction()
 
     const rejectTopLevelAuthOnPush = () =>
-      defineEvent({
+      event({
         name: 'bad.push.top.auth',
         payloadSchema: z.object({ id: z.string() }),
         // @ts-expect-error top-level authorize is not supported; configure authorize on delivery.push
@@ -745,11 +749,11 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
       })
     expectTypeOf(rejectTopLevelAuthOnPush).toBeFunction()
 
-    const hybridPullWithPushOptions = defineEvent({
+    const hybridPullWithPushOptions = event({
       name: 'hybrid.pull.push.opts',
       payloadSchema: z.object({ id: z.string() }),
       delivery: {
-        poll: async () => ({ events: [], cursor: null }),
+        poll: { handle: async () => ({ events: [], cursor: null }) },
         push: { authorize: () => true }
       }
     })
@@ -766,19 +770,19 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
       value: z.number()
     })
 
-    const webhookOnlyBool = defineEvent({
+    const webhookOnlyBool = event({
       name: 'webhook.bool',
       payloadSchema,
       delivery: { webhook: true }
     })
     expectTypeOf(webhookOnlyBool).toExtend<PublishEventSpec<typeof payloadSchema>>()
 
-    const webhookWithHooks = defineEvent({
+    const webhookWithHooks = event({
       name: 'webhook.hooks',
       inputSchema,
       payloadSchema,
-      matches: ({ args, event }) =>
-        args.accountId === event.data.accountId && event.data.value >= args.threshold,
+      matches: ({ args, occurrence }) =>
+        args.accountId === occurrence.data.accountId && occurrence.data.value >= args.threshold,
       delivery: {
         poll: true,
         push: true,
@@ -805,7 +809,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     })
     expectTypeOf(webhookWithHooks).toExtend<PublishEventSpec<typeof payloadSchema>>()
 
-    const webhookNoInput = defineEvent({
+    const webhookNoInput = event({
       name: 'webhook.noinput',
       payloadSchema,
       delivery: {
@@ -857,7 +861,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     expectTypeOf(webhookAllowExpiry).toExtend<WebhookAuthorizeResult>()
 
     const rejectDenyWithMaxTtl = () =>
-      defineEvent({
+      event({
         name: 'bad.deny.maxttl',
         payloadSchema,
         delivery: {
@@ -870,7 +874,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     expectTypeOf(rejectDenyWithMaxTtl).toBeFunction()
 
     const rejectDenyWithExpiresAt = () =>
-      defineEvent({
+      event({
         name: 'bad.deny.expiresat',
         payloadSchema,
         delivery: {
@@ -883,7 +887,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     expectTypeOf(rejectDenyWithExpiresAt).toBeFunction()
 
     const rejectAllowWithReason = () =>
-      defineEvent({
+      event({
         name: 'bad.allow.reason',
         payloadSchema,
         delivery: {
@@ -910,7 +914,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     expectTypeOf(rejectDenyWithResponse).toBeFunction()
 
     const rejectAllowNoExpiry = () =>
-      defineEvent({
+      event({
         name: 'bad.allowNoExpiry',
         payloadSchema,
         delivery: {
@@ -936,7 +940,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     expectTypeOf(rejectUndefinedExtRuntime).toBeFunction()
 
     const rejectWebhookFalseOnly = () =>
-      defineEvent({
+      event({
         name: 'bad.webhook.false',
         payloadSchema,
         // @ts-expect-error webhook: false alone does not enable any delivery mode
@@ -945,7 +949,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     expectTypeOf(rejectWebhookFalseOnly).toBeFunction()
 
     const rejectAllThreeFalse = () =>
-      defineEvent({
+      event({
         name: 'bad.all.false',
         payloadSchema,
         // @ts-expect-error at least one delivery mode must be enabled
@@ -954,7 +958,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     expectTypeOf(rejectAllThreeFalse).toBeFunction()
 
     const rejectUndefinedWebhook = () =>
-      defineEvent({
+      event({
         name: 'bad.webhook.undef',
         payloadSchema,
         // @ts-expect-error exactOptionalPropertyTypes rejects undefined for optional webhook
@@ -963,7 +967,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     expectTypeOf(rejectUndefinedWebhook).toBeFunction()
 
     const rejectUndefinedMaxTtl = () =>
-      defineEvent({
+      event({
         name: 'bad.webhook.maxttl.undef',
         payloadSchema,
         delivery: {
@@ -992,27 +996,24 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
       message: z.string()
     })
 
-    const hybridWebhook = defineEvent({
+    const hybridWebhook = event({
       name: 'hybrid.webhook',
       inputSchema,
       payloadSchema,
-      matches: ({ args, event }) => {
+      matches: ({ args, occurrence }) => {
         expectTypeOf(args).toEqualTypeOf<{ accountId: string; minLevel: number }>()
-        expectTypeOf(event.data).toEqualTypeOf<{
+        expectTypeOf(occurrence.data).toEqualTypeOf<{
           accountId: string
           level: number
           message: string
         }>()
-        return args.accountId === event.data.accountId && event.data.level >= args.minLevel
+        return (
+          args.accountId === occurrence.data.accountId && occurrence.data.level >= args.minLevel
+        )
       },
       delivery: {
         poll: {
-          authorize: ({ args }, ctx) => {
-            expectTypeOf(args).toEqualTypeOf<{ accountId: string; minLevel: number }>()
-            expectTypeOf(ctx.signal).toEqualTypeOf<AbortSignal>()
-            return true
-          },
-          handler: async ({ args, cursor, maxEvents, maxAgeMs }, ctx) => {
+          handle: async ({ args, cursor, maxEvents, maxAgeMs }, ctx) => {
             expectTypeOf(args).toEqualTypeOf<{ accountId: string; minLevel: number }>()
             expectTypeOf(cursor).toEqualTypeOf<string | null>()
             expectTypeOf(maxEvents).toEqualTypeOf<number | undefined>()
@@ -1051,17 +1052,19 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     })
     expectTypeOf(hybridWebhook).toExtend<PublishEventSpec<typeof payloadSchema>>()
 
-    const hybridAllThree = defineEvent({
+    const hybridAllThree = event({
       name: 'hybrid.all',
       inputSchema,
       payloadSchema,
-      matches: ({ args, event }) => args.accountId === event.data.accountId,
+      matches: ({ args, occurrence }) => args.accountId === occurrence.data.accountId,
       delivery: {
-        poll: async ({ args }) => {
-          expectTypeOf(args).toEqualTypeOf<{ accountId: string; minLevel: number }>()
-          return {
-            events: [{ data: { accountId: args.accountId, message: 'live' } }],
-            cursor: null
+        poll: {
+          handle: async ({ args }) => {
+            expectTypeOf(args).toEqualTypeOf<{ accountId: string; minLevel: number }>()
+            return {
+              events: [{ data: { accountId: args.accountId, message: 'live' } }],
+              cursor: null
+            }
           }
         },
         push: true,
@@ -1077,26 +1080,30 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     })
     expectTypeOf(hybridAllThree).toExtend<PublishEventSpec<typeof payloadSchema>>()
 
-    const hybridPushOnlyNoInput = defineEvent({
+    const hybridPushOnlyNoInput = event({
       name: 'hybrid.push.noinput',
       payloadSchema,
       delivery: {
-        poll: async ({ args }) => {
-          expectTypeOf(args).toEqualTypeOf<Record<string, never>>()
-          return { events: [], cursor: null }
+        poll: {
+          handle: async ({ args }) => {
+            expectTypeOf(args).toEqualTypeOf<Record<string, never>>()
+            return { events: [], cursor: null }
+          }
         },
         push: true
       }
     })
     expectTypeOf(hybridPushOnlyNoInput).toExtend<PublishEventSpec<typeof payloadSchema>>()
 
-    const hybridWebhookNoInput = defineEvent({
+    const hybridWebhookNoInput = event({
       name: 'hybrid.webhook.noinput',
       payloadSchema,
       delivery: {
-        poll: async ({ args }) => {
-          expectTypeOf(args).toEqualTypeOf<Record<string, never>>()
-          return { events: [], cursor: null }
+        poll: {
+          handle: async ({ args }) => {
+            expectTypeOf(args).toEqualTypeOf<Record<string, never>>()
+            return { events: [], cursor: null }
+          }
         },
         webhook: true
       }
@@ -1127,41 +1134,43 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
 
     // Hybrid events with inputSchema MUST provide matches
     const rejectHybridWebhookWithoutMatches = () =>
-      defineEvent({
+      event({
         name: 'bad.hybrid.webhook.nomatches',
         // @ts-expect-error matches is required when inputSchema is set on a hybrid event
         inputSchema,
         payloadSchema,
         delivery: {
-          poll: async () => ({ events: [], cursor: null }),
+          poll: { handle: async () => ({ events: [], cursor: null }) },
           webhook: true
         }
       })
     expectTypeOf(rejectHybridWebhookWithoutMatches).toBeFunction()
 
     const rejectHybridPushWithoutMatches = () =>
-      defineEvent({
+      event({
         name: 'bad.hybrid.push.nomatches',
         // @ts-expect-error matches is required when inputSchema is set on a hybrid event
         inputSchema,
         payloadSchema,
         delivery: {
-          poll: async () => ({ events: [], cursor: null }),
+          poll: { handle: async () => ({ events: [], cursor: null }) },
           push: true
         }
       })
     expectTypeOf(rejectHybridPushWithoutMatches).toBeFunction()
 
     const rejectHybridPollInvalidPayload = () =>
-      defineEvent({
+      event({
         name: 'bad.hybrid.poll.payload',
         payloadSchema,
         delivery: {
-          // @ts-expect-error poll handler event data must satisfy InferInput<Payload>
-          poll: async () => ({
-            events: [{ data: { accountId: 'a1' } }],
-            cursor: null
-          }),
+          poll: {
+            // @ts-expect-error poll handler event data must satisfy InferInput<Payload>
+            handle: async () => ({
+              events: [{ data: { accountId: 'a1' } }],
+              cursor: null
+            })
+          },
           webhook: true
         }
       })
@@ -1284,7 +1293,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
 
     // createEventHub accepts { events } and returns a Durable Object class constructible with (state, env)
     type CustomEnv = { readonly KV: string }
-    const sampleHubEvent = defineEvent({
+    const sampleHubEvent = event({
       name: 'sample.hub.ev',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: { webhook: true }

@@ -1,12 +1,14 @@
 /* oxlint-disable typescript/no-unsafe-call */
+import { ProtocolErrorCode } from '@modelcontextprotocol/server'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { EventError, EventErrorCode, defineEvent, eventsOf } from '../../src/beta/events/index.js'
+import { EventError, EventErrorCode, event, eventsOf } from '../../src/beta/events/index.js'
 import { memoryEventRuntime } from '../../src/beta/events/memory/index.js'
 import { ToolError, createServer, tool } from '../../src/index.js'
 import type { Source } from '../../src/index.js'
 import {
   SECRET_A,
+  createEchoWebhookHandler,
   createWorkersFixture,
   mockVerifiedWebhook,
   rpc,
@@ -14,11 +16,11 @@ import {
 } from './helpers.js'
 
 describe('Combined Events API (E1 Option A + E2 + E5)', () => {
-  const orderUpdated = defineEvent({
+  const orderUpdated = event({
     name: 'order.updated',
     inputSchema: z.object({ orderId: z.string() }),
     payloadSchema: z.object({ orderId: z.string(), status: z.string() }),
-    matches: ({ args, event: ev }) => ev.data.orderId === args.orderId,
+    matches: ({ args, occurrence: ev }) => ev.data.orderId === args.orderId,
     delivery: {
       poll: { authorize: () => true },
       push: { authorize: () => true },
@@ -26,7 +28,7 @@ describe('Combined Events API (E1 Option A + E2 + E5)', () => {
     }
   })
 
-  const feedItems = defineEvent({
+  const feedItems = event({
     name: 'feed.items',
     inputSchema: z.object({ mode: z.enum(['ok', 'forbid', 'exhaust', 'toolerr', 'overlimit']) }),
     payloadSchema: z.object({ seq: z.number() }),
@@ -65,11 +67,13 @@ describe('Combined Events API (E1 Option A + E2 + E5)', () => {
     })
 
     const ordersSource: Source = { tools: [updateOrder], events: [orderUpdated] }
+    const echo = createEchoWebhookHandler()
     const server = createServer({
       name: 'combined',
       version: '1.0.0',
       events: [feedItems],
       sources: [ordersSource],
+      eventRuntime: memoryEventRuntime({ fetch: echo.handler }),
       webhookUrlPolicy: (url) => url.hostname.endsWith('.allowed.example.com')
     })
 
@@ -133,8 +137,7 @@ describe('Combined Events API (E1 Option A + E2 + E5)', () => {
       'user:a'
     )
     expect(blocked.error).toMatchObject({
-      code: EventErrorCode.CallbackEndpointError,
-      data: { reason: 'invalid_url' }
+      code: ProtocolErrorCode.InvalidParams
     })
 
     // Duplicate across top-level events and source throws synchronously
@@ -149,7 +152,7 @@ describe('Combined Events API (E1 Option A + E2 + E5)', () => {
   })
 
   it('preserves EventError message and data thrown inside authorize()', async () => {
-    const guarded = defineEvent({
+    const guarded = event({
       name: 'guarded.ev',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: {
@@ -183,11 +186,12 @@ describe('Combined Events API (E1 Option A + E2 + E5)', () => {
     expect(list.result?.events[0]?.delivery).toEqual(['poll'])
 
     // Exact opaque principal revocation across memory + Workers DO
+    const memEcho = createEchoWebhookHandler()
     const memServer = createServer({
       name: 'revoke-mem',
       version: '1.0.0',
       events: [orderUpdated],
-      eventRuntime: memoryEventRuntime()
+      eventRuntime: memoryEventRuntime({ fetch: memEcho.handler })
     })
     const fixture = createWorkersFixture({ name: 'revoke-do', events: [orderUpdated] })
     mockVerifiedWebhook()

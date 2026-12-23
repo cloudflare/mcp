@@ -28,7 +28,7 @@ import {
   DEFAULT_MAX_WEBHOOK_PAYLOAD_BYTES,
   EventErrorCode,
   createEventsExtension,
-  defineEvent,
+  event,
   eventsOf
 } from '../../src/beta/events/index.js'
 import type {
@@ -146,14 +146,14 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
   const SECRET_B = makeWebhookSecret(32, 0x22)
   const SECRET_ROTATED = makeWebhookSecret(48, 0x33)
 
-  const OrderAlert = defineEvent({
+  const OrderAlert = event({
     name: 'order.alert',
     inputSchema: z.object({ orderId: z.string() }),
     payloadSchema: z.object({
       orderId: z.string(),
       status: z.enum(['placed', 'paid', 'fulfilled'])
     }),
-    matches: ({ args, event }) => args.orderId === event.data.orderId,
+    matches: ({ args, occurrence }) => args.orderId === occurrence.data.orderId,
     delivery: { poll: true, push: true, webhook: true }
   })
 
@@ -202,33 +202,34 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       'EventError',
       'EventErrorCode',
       'createEventsExtension',
-      'defineEvent',
+      'event',
       'eventsOf'
     ])
   })
 
   it('advertises webhook in events/list only when enabled AND supported by runtime, and fails fast if zero modes are supported', async () => {
-    const PollOnly = defineEvent({
+    const PollOnly = event({
       name: 'poll.only',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: { poll: true }
     })
-    const WebhookOnly = defineEvent({
+    const WebhookOnly = event({
       name: 'webhook.only',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: { webhook: true }
     })
-    const PollAndWebhook = defineEvent({
+    const PollAndWebhook = event({
       name: 'poll.and.webhook',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: { poll: true, webhook: true }
     })
 
-    // Runtime with full webhook support (default memoryEventRuntime)
+    // Runtime with full webhook support (memoryEventRuntime with explicit fetch)
     const fullServer = createServer({
       name: 'full-webhooks',
       version: '1.0.0',
-      events: [PollOnly, WebhookOnly, PollAndWebhook]
+      events: [PollOnly, WebhookOnly, PollAndWebhook],
+      eventRuntime: memoryEventRuntime({ fetch: createEchoWebhookHandler().handler })
     })
     const fullList = await sendModern(fullServer, 'events/list')
     expect(
@@ -293,7 +294,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         name: 'bad-webhook-cfg',
         version: '1.0.0',
         events: [
-          defineEvent({
+          event({
             name: 'bad.ttl',
             payloadSchema: z.object({ ok: z.boolean() }),
             delivery: { webhook: { maxTtlMs: 0 } }
@@ -837,11 +838,11 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       return Response.json({ challenge: captured.json.challenge }, { status: 200 })
     })
 
-    const OrderedEvent = defineEvent({
+    const OrderedEvent = event({
       name: 'ordered.event',
       inputSchema: z.object({ tenant: z.string() }),
       payloadSchema: z.object({ tenant: z.string() }),
-      matches: ({ args, event }) => args.tenant === event.data.tenant,
+      matches: ({ args, occurrence }) => args.tenant === occurrence.data.tenant,
       delivery: {
         webhook: {
           authorize: async ({ action }) => {
@@ -968,7 +969,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     let authMaxTtlMs: number | undefined
     const expiredCallbacks: Array<string> = []
 
-    const BoundedEvent = defineEvent({
+    const BoundedEvent = event({
       name: 'ttl.bounded',
       payloadSchema: z.object({ n: z.number() }),
       delivery: {
@@ -984,7 +985,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       }
     })
 
-    const NoExpiryEvent = defineEvent({
+    const NoExpiryEvent = event({
       name: 'ttl.noexpiry',
       payloadSchema: z.object({ n: z.number() }),
       delivery: {
@@ -1098,7 +1099,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       | { readonly allow: true; readonly maxTtlMs?: number; readonly expiresAtMs?: number }
       | { readonly allow: false; readonly reason?: string } = true
 
-    const ExpiryEvent = defineEvent({
+    const ExpiryEvent = event({
       name: 'ttl.expiresat',
       payloadSchema: z.object({ n: z.number() }),
       delivery: {
@@ -1110,7 +1111,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       }
     })
 
-    const TokenBoundEvent = defineEvent({
+    const TokenBoundEvent = event({
       name: 'ttl.tokenbound',
       payloadSchema: z.object({ n: z.number() }),
       delivery: {
@@ -1238,11 +1239,12 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     let clock = 1_700_000_000_000
     const triggers: Array<string> = []
 
-    const RefreshEvent = defineEvent({
+    const RefreshEvent = event({
       name: 'refresh.event',
       inputSchema: z.object({ a: z.string(), b: z.string() }),
       payloadSchema: z.object({ a: z.string(), b: z.string() }),
-      matches: ({ args, event }) => args.a === event.data.a && args.b === event.data.b,
+      matches: ({ args, occurrence }) =>
+        args.a === occurrence.data.a && args.b === occurrence.data.b,
       delivery: {
         webhook: {
           authorize: ({ action }) => {
@@ -1340,7 +1342,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     ])
     const unsubCalls: Array<string> = []
 
-    const RetryEvent = defineEvent({
+    const RetryEvent = event({
       name: 'retry.event',
       payloadSchema: z.object({ step: z.string() }),
       delivery: {
@@ -1547,7 +1549,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
 
   it('emits gap envelope on cursor truncation and terminates both SSE streams and webhook subscriptions on revoke() with combined revokedCount', async () => {
     const unsubscribed: Array<string> = []
-    const GapRevokeEvent = defineEvent({
+    const GapRevokeEvent = event({
       name: 'gap.revoke',
       payloadSchema: z.object({ seq: z.number() }),
       delivery: {
@@ -1659,7 +1661,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
   })
 
   it('validates routing headers (-32020) and legacy protocol revisions (-32601) on events/subscribe and events/unsubscribe', async () => {
-    const RegionWebhook = defineEvent({
+    const RegionWebhook = event({
       name: 'region.webhook',
       inputSchema: {
         type: 'object',
@@ -1673,7 +1675,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         properties: { region: { type: 'string' } },
         required: ['region']
       },
-      matches: ({ args, event }) => args.region === event.data.region,
+      matches: ({ args, occurrence }) => args.region === occurrence.data.region,
       delivery: { webhook: true }
     })
 
@@ -2069,19 +2071,19 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     expect(canonicalJson({ b: d1, a: 1 })).toBe('{"a":1,"b":"2026-01-01T00:00:00.000Z"}')
     expect(canonicalJson({ b: d1, a: 1 })).not.toBe(canonicalJson({ b: d2, a: 1 }))
 
-    const DateEvent = defineEvent({
+    const DateEvent = event({
       name: 'date.event',
       inputSchema: z.object({ since: z.string().transform((s) => new Date(s)) }),
       payloadSchema: z.object({ at: z.string() }),
-      matches: ({ args, event }) => Date.parse(event.data.at) >= args.since.getTime(),
+      matches: ({ args, occurrence }) => Date.parse(occurrence.data.at) >= args.since.getTime(),
       delivery: { webhook: true }
     })
 
-    const TimestampEvent = defineEvent({
+    const TimestampEvent = event({
       name: 'timestamp.event',
       inputSchema: z.object({ since: z.string().transform((s) => Date.parse(s)) }),
       payloadSchema: z.object({ at: z.string() }),
-      matches: ({ args, event }) => Date.parse(event.data.at) >= args.since,
+      matches: ({ args, occurrence }) => Date.parse(occurrence.data.at) >= args.since,
       delivery: { webhook: true }
     })
 
@@ -2219,18 +2221,18 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         now: () => now * 1000,
         fetch: createEchoWebhookHandler().handler
       })
-      const event = defineEvent({
+      const spec = event({
         name: 'ttl.sdk',
         payloadSchema: z.object({}),
         delivery: {
           webhook: { authorize: (_, ctx) => authOf(ctx)?.scopes.includes('app:read') ?? false }
         }
       })
-      const extension = createEventsExtension({ events: [event], eventRuntime: runtime })
+      const extension = createEventsExtension({ events: [spec], eventRuntime: runtime })
       const auth = { scopes: ['app:read'], ...(app !== undefined && { expiresAt: now + app }) }
       const context = withOAuth({ principal: 'account:42', auth })
       const request = modernRequest('events/subscribe', {
-        name: event.name,
+        name: spec.name,
         ttlMs: 50_000,
         delivery: { mode: 'webhook', url: 'https://raw-sdk.example.com/hook', secret: SECRET_A }
       })
@@ -2402,11 +2404,11 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       return true
     }
 
-    const AuthzEvent = defineEvent({
+    const AuthzEvent = event({
       name: 'authz.event',
       inputSchema: z.object({ orderId: z.string() }),
       payloadSchema: z.object({ orderId: z.string() }),
-      matches: ({ args, event }) => args.orderId === event.data.orderId,
+      matches: ({ args, occurrence }) => args.orderId === occurrence.data.orderId,
       delivery: {
         poll: {
           authorize: ({ args }) => evaluateAuth('poll', args.orderId)
@@ -2543,11 +2545,11 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       principal: string | undefined
     }> = []
 
-    const LifecycleEvent = defineEvent({
+    const LifecycleEvent = event({
       name: 'lifecycle.event',
       inputSchema: z.object({ orderId: z.string() }),
       payloadSchema: z.object({ orderId: z.string() }),
-      matches: ({ args, event }) => args.orderId === event.data.orderId,
+      matches: ({ args, occurrence }) => args.orderId === occurrence.data.orderId,
       delivery: {
         webhook: {
           maxTtlMs: 60_000,
@@ -2659,12 +2661,12 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
   })
 
   it('checks unknown event, unsupported mode, Mcp-Param-*, and invalid params BEFORE rejecting unauthenticated principals on subscribe/unsubscribe', async () => {
-    const PollOnly = defineEvent({
+    const PollOnly = event({
       name: 'prec.pollonly',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: { poll: true }
     })
-    const RegionWebhook = defineEvent({
+    const RegionWebhook = event({
       name: 'prec.region',
       inputSchema: {
         type: 'object',
@@ -2676,7 +2678,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         properties: { region: { type: 'string' } },
         required: ['region']
       },
-      matches: ({ args, event }) => args.region === event.data.region,
+      matches: ({ args, occurrence }) => args.region === occurrence.data.region,
       delivery: { webhook: true }
     })
 
@@ -2757,7 +2759,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
 
   it('clamps huge finite ttlMs so expiresAtMs never overflows JS max Date', async () => {
     const clock = 1_700_000_000_000
-    const HugeTtlEvent = defineEvent({
+    const HugeTtlEvent = event({
       name: 'huge.ttl',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: { webhook: { maxTtlMs: null } }
@@ -2784,12 +2786,12 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     let clock = 1_700_000_000_000
 
     // 1. Verification cache enforces 24h default TTL and persists across active expiresAtMs === null subscriptions
-    const NoExpiryA = defineEvent({
+    const NoExpiryA = event({
       name: 'noexp.a',
       payloadSchema: z.object({ v: z.number() }),
       delivery: { webhook: { maxTtlMs: null } }
     })
-    const NoExpiryB = defineEvent({
+    const NoExpiryB = event({
       name: 'noexp.b',
       payloadSchema: z.object({ v: z.number() }),
       delivery: { webhook: { maxTtlMs: null } }
@@ -2858,7 +2860,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     // 2. Mid-flight refresh expiry rollback in subscribe() catch path
     let clock2 = 1_700_000_000_000
     const unsubReasons: Array<WebhookUnsubscribeReason> = []
-    const MidFlightEvent = defineEvent({
+    const MidFlightEvent = event({
       name: 'midflight.event',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: {
@@ -2914,7 +2916,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       }
       return new Response('ok', { status: 200 })
     })
-    const SnapEvent = defineEvent({
+    const SnapEvent = event({
       name: 'snap.event',
       payloadSchema: z.object({ n: z.number() }),
       delivery: { webhook: true }
@@ -2959,7 +2961,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
 
     // 4. Backdated event after a fresh event does NOT advance skippedMaxSeq past the first replayed item
     const clock4 = 1_700_000_020_000
-    const BackdateEvent = defineEvent({
+    const BackdateEvent = event({
       name: 'backdate.event',
       payloadSchema: z.object({ label: z.string() }),
       delivery: { poll: true, push: true, webhook: true }
@@ -3027,11 +3029,11 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
   it('exposes eventsOf(ctx) to static top-level tool handlers without closing over server and exports DEFAULT_MAX_WEBHOOK_PAYLOAD_BYTES', async () => {
     expect(DEFAULT_MAX_WEBHOOK_PAYLOAD_BYTES).toBe(256 * 1024)
 
-    const TaskCompleted = defineEvent({
+    const TaskCompleted = event({
       name: 'task.completed',
       inputSchema: z.object({ projectId: z.string() }),
       payloadSchema: z.object({ projectId: z.string(), taskId: z.string() }),
-      matches: ({ args, event }) => args.projectId === event.data.projectId,
+      matches: ({ args, occurrence }) => args.projectId === occurrence.data.projectId,
       delivery: { poll: true }
     })
 
@@ -3131,7 +3133,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       return true
     }
 
-    const RegionOrder = defineEvent({
+    const RegionOrder = event({
       name: 'region.order',
       inputSchema: {
         type: 'object',
@@ -3148,7 +3150,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         },
         required: ['region']
       },
-      matches: ({ args, event }) => args.region === event.data.region,
+      matches: ({ args, occurrence }) => args.region === occurrence.data.region,
       delivery: {
         poll: {
           authorize: ({ args }, ctx) => checkAuth('poll', args.region, ctx)
@@ -3174,21 +3176,23 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       }
     })
 
-    const DirectPullCtxEvent = defineEvent({
+    const DirectPullCtxEvent = event({
       name: 'direct.ctx',
       inputSchema: z.object({ topic: z.string() }),
       payloadSchema: z.object({ tenant: z.string(), topic: z.string() }),
       delivery: {
-        poll: async ({ args }, ctx) => {
-          trace.push(`poll:${args.topic}:${ctx.get(kTenant) ?? 'none'}`)
-          return {
-            events: [
-              {
-                eventId: 'dp_1',
-                data: { tenant: ctx.get(kTenant) ?? 'missing', topic: args.topic }
-              }
-            ],
-            cursor: 'c1'
+        poll: {
+          handle: async ({ args }, ctx) => {
+            trace.push(`poll:${args.topic}:${ctx.get(kTenant) ?? 'none'}`)
+            return {
+              events: [
+                {
+                  eventId: 'dp_1',
+                  data: { tenant: ctx.get(kTenant) ?? 'missing', topic: args.topic }
+                }
+              ],
+              cursor: 'c1'
+            }
           }
         }
       }
@@ -3355,7 +3359,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     }> = []
     let runtimePollCalls = 0
 
-    const HybridWebhookEvent = defineEvent({
+    const HybridWebhookEvent = event({
       name: 'hybrid.alert',
       inputSchema: z.object({ accountId: z.string() }),
       payloadSchema: z.object({
@@ -3363,27 +3367,29 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
         source: z.enum(['direct-poll', 'published']),
         severity: z.number().default(1)
       }),
-      matches: ({ args, event }) => args.accountId === event.data.accountId,
+      matches: ({ args, occurrence }) => args.accountId === occurrence.data.accountId,
       delivery: {
-        poll: async ({ args, cursor, maxEvents, maxAgeMs }, ctx) => {
-          const token = ctx.get(kToken)
-          pollCalls.push({
-            accountId: args.accountId,
-            cursor,
-            ...(maxEvents !== undefined && { maxEvents }),
-            ...(maxAgeMs !== undefined && { maxAgeMs }),
-            ...(token !== undefined && { token })
-          })
-          return {
-            events: [
-              {
-                eventId: `upstream_${args.accountId}`,
-                timestamp: '2026-12-10T01:00:00.000Z',
-                data: { accountId: args.accountId, source: 'direct-poll' as const }
-              }
-            ],
-            cursor: 'upstream_cursor_1',
-            nextPollMs: 12_000
+        poll: {
+          handle: async ({ args, cursor, maxEvents, maxAgeMs }, ctx) => {
+            const token = ctx.get(kToken)
+            pollCalls.push({
+              accountId: args.accountId,
+              cursor,
+              ...(maxEvents !== undefined && { maxEvents }),
+              ...(maxAgeMs !== undefined && { maxAgeMs }),
+              ...(token !== undefined && { token })
+            })
+            return {
+              events: [
+                {
+                  eventId: `upstream_${args.accountId}`,
+                  timestamp: '2026-12-10T01:00:00.000Z',
+                  data: { accountId: args.accountId, source: 'direct-poll' as const }
+                }
+              ],
+              cursor: 'upstream_cursor_1',
+              nextPollMs: 12_000
+            }
           }
         },
         webhook: {
@@ -3410,38 +3416,42 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       }
     })
 
-    const HybridAllModesEvent = defineEvent({
+    const HybridAllModesEvent = event({
       name: 'hybrid.all',
       inputSchema: z.object({ accountId: z.string() }),
       payloadSchema: z.object({
         accountId: z.string(),
         source: z.enum(['direct-poll', 'published'])
       }),
-      matches: ({ args, event }) => args.accountId === event.data.accountId,
+      matches: ({ args, occurrence }) => args.accountId === occurrence.data.accountId,
       delivery: {
-        poll: async ({ args }) => ({
-          events: [
-            {
-              eventId: 'all_poll_1',
-              data: { accountId: args.accountId, source: 'direct-poll' as const }
-            }
-          ],
-          cursor: 'all_cursor_1'
-        }),
+        poll: {
+          handle: async ({ args }) => ({
+            events: [
+              {
+                eventId: 'all_poll_1',
+                data: { accountId: args.accountId, source: 'direct-poll' as const }
+              }
+            ],
+            cursor: 'all_cursor_1'
+          })
+        },
         push: true,
         webhook: true
       }
     })
 
-    const PureDirectPull = defineEvent({
+    const PureDirectPull = event({
       name: 'pure.direct.pull',
       inputSchema: z.object({ repo: z.string() }),
       payloadSchema: z.object({ repo: z.string() }),
       delivery: {
-        poll: async ({ args }) => ({
-          events: [{ eventId: 'p1', data: { repo: args.repo } }],
-          cursor: null
-        }),
+        poll: {
+          handle: async ({ args }) => ({
+            events: [{ eventId: 'p1', data: { repo: args.repo } }],
+            cursor: null
+          })
+        },
         push: false,
         webhook: false
       }
@@ -3626,7 +3636,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       inputSchema: z.object({ id: z.string() }),
       payloadSchema: z.object({ id: z.string() }),
       delivery: {
-        poll: async () => ({ events: [], cursor: null }),
+        poll: { handle: async () => ({ events: [], cursor: null }) },
         webhook: true
       }
     } as never
@@ -3639,7 +3649,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       inputSchema: z.object({ id: z.string() }),
       payloadSchema: z.object({ id: z.string() }),
       delivery: {
-        poll: async () => ({ events: [], cursor: null }),
+        poll: { handle: async () => ({ events: [], cursor: null }) },
         push: true
       }
     } as never
@@ -3654,7 +3664,7 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       payloadSchema: z.object({ id: z.string() }),
       matches: () => true,
       delivery: {
-        poll: async () => ({ events: [], cursor: null }),
+        poll: { handle: async () => ({ events: [], cursor: null }) },
         push: false,
         webhook: false
       }
@@ -4051,11 +4061,11 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
 
   it('validates arguments, URL, secret, cursor, and ttlMs BEFORE invoking delivery.webhook.authorize on subscribe and unsubscribe', async () => {
     const authCalls: Array<{ action: string; tenant: string }> = []
-    const GuardedEvent = defineEvent({
+    const GuardedEvent = event({
       name: 'guarded.webhook',
       inputSchema: z.object({ tenant: z.string().min(2) }),
       payloadSchema: z.object({ tenant: z.string() }),
-      matches: ({ args, event }) => args.tenant === event.data.tenant,
+      matches: ({ args, occurrence }) => args.tenant === occurrence.data.tenant,
       delivery: {
         webhook: {
           authorize: ({ args, action }) => {
@@ -4530,11 +4540,11 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
       readonly orderId: string
     }> = []
 
-    const HookAuthEvent = defineEvent({
+    const HookAuthEvent = event({
       name: 'order.auth.target',
       inputSchema: z.object({ orderId: z.string() }),
       payloadSchema: z.object({ orderId: z.string() }),
-      matches: ({ args, event }) => args.orderId === event.data.orderId,
+      matches: ({ args, occurrence }) => args.orderId === occurrence.data.orderId,
       delivery: {
         webhook: {
           authorize: ({ args, action, subscriptionId, url }) => {
@@ -4589,14 +4599,14 @@ describe('MCP Events Beta — webhook delivery (events/subscribe & events/unsubs
     let authCalls = 0
     let authOverride: { readonly allow: true; readonly maxTtlMs?: number } = { allow: true }
 
-    const OpenWebhook = defineEvent({
+    const OpenWebhook = event({
       name: 'token.open.hook',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: {
         webhook: { maxTtlMs: null, defaultTtlMs: 3_600_000 }
       }
     })
-    const GuardedWebhook = defineEvent({
+    const GuardedWebhook = event({
       name: 'token.guarded.hook',
       payloadSchema: z.object({ ok: z.boolean() }),
       delivery: {

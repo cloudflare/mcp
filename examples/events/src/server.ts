@@ -202,6 +202,7 @@ export interface CreateWorkerAppOptions {
   readonly server: EventServer
   readonly events: ExampleEvents
   readonly upstreamWebhookSecret: string | (() => string)
+  readonly getDeprovisioned?: () => ReadonlyArray<unknown>
   readonly now?: () => number
 }
 
@@ -312,6 +313,13 @@ export function createWorkerApp(options: CreateWorkerAppOptions): {
           ...(parsed.data.reason !== undefined && { reason: parsed.data.reason })
         })
         return Response.json(result)
+      }
+
+      if (url.pathname === '/admin/deprovisioned' && request.method === 'GET') {
+        if (!(await isAuthorizedUpstreamRequest(request, resolveUpstreamSecret()))) {
+          return Response.json({ error: 'Unauthorized' }, { status: 401 })
+        }
+        return Response.json({ deprovisioned: options.getDeprovisioned?.() ?? [] })
       }
 
       return Response.json({ error: 'Not found' }, { status: 404 })

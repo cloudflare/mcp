@@ -11,7 +11,9 @@ const UPSTREAM_SECRET = 'test-upstream-secret'
 
 describe('example-events reference Worker', () => {
   it('advertises events extension and lists all three event patterns', async () => {
-    const { server, events } = createEventsServer({ eventRuntime: memoryEventRuntime() })
+    const { server, events } = createEventsServer({
+      eventRuntime: memoryEventRuntime({ fetch: async () => new Response(null, { status: 204 }) })
+    })
     const app = createWorkerApp({ server, events, upstreamWebhookSecret: UPSTREAM_SECRET })
 
     const discoverRes = await app.fetch(mcpPost('server/discover'))

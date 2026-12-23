@@ -84,13 +84,6 @@ export interface EventCallInfo {
 }
 
 /**
- * Observer callback invoked after each `events/*` RPC completes or fails.
- * Thrown errors and rejected promises are isolated so observer failures never
- * fail or delay RPC responses.
- *
- * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
- */
-/**
  * Server-level callback URL policy evaluated on `events/subscribe` after built-in
  * HTTPS/SSRF validation (never blocks `events/unsubscribe`).
  *
@@ -98,6 +91,13 @@ export interface EventCallInfo {
  */
 export type WebhookUrlPolicy = (url: URL, context: HandleContext) => boolean | Promise<boolean>
 
+/**
+ * Observer callback invoked after each `events/*` RPC completes or fails.
+ * Thrown errors and rejected promises are isolated so observer failures never
+ * fail or delay RPC responses.
+ *
+ * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
+ */
 export type EventCallObserver = (
   info: EventCallInfo,
   context: HandleContext
@@ -382,9 +382,8 @@ async function handleSubscribe(
     const allowed = await webhookUrlPolicy(new URL(url), callCtx)
     if (!allowed) {
       throw new ProtocolError(
-        EventErrorCode.CallbackEndpointError,
-        'Callback URL rejected by server policy',
-        { reason: 'invalid_url' }
+        ProtocolErrorCode.InvalidParams,
+        'Callback URL rejected by server policy'
       )
     }
   }

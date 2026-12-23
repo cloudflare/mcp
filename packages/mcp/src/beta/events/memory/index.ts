@@ -170,7 +170,7 @@ interface ActiveWebhookSubscription {
   readonly id: string
   readonly principal: string
   readonly event: string
-  readonly canonicalArgs: string
+  canonicalArgs: string
   readonly url: string
   sealedSecret: SealedSecret
   aad: SecretAad
@@ -253,6 +253,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
   }
 
   const { fetch: send } = options
+  const webhooksEnabled = send !== undefined
   const egress: WebhookEgress =
     send !== undefined ? { fetch: (request) => Promise.resolve(send(request)) } : defaultFetchEgress
 
@@ -1220,7 +1221,18 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
       return true
     },
 
+    supportsWebhook(): boolean {
+      return webhooksEnabled
+    },
+
     async subscribe(input: RuntimeSubscribeInput & RefreshGuard): Promise<RuntimeSubscribeResult> {
+      if (!webhooksEnabled) {
+        throw new ProtocolError(
+          EventErrorCode.Unsupported,
+          'Webhook delivery is disabled on memoryEventRuntime without an explicit fetch option',
+          { feature: 'deliveryMode', value: 'webhook' }
+        )
+      }
       const currentMs = now()
       await expireSubscriptions(currentMs, input.event)
 
@@ -1314,6 +1326,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
           const truncated = existing.hadDroppedEvent
           existing.hadDroppedEvent = false
           existing.version = crypto.randomUUID()
+          existing.canonicalArgs = input.canonicalArgs
           existing.sealedSecret = sealedSecret
           existing.aad = aad
           existing.expiresAtMs = input.expiresAtMs
@@ -1439,6 +1452,13 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
     },
 
     async unsubscribe(input: RuntimeUnsubscribeInput): Promise<RuntimeUnsubscribeResult> {
+      if (!webhooksEnabled) {
+        throw new ProtocolError(
+          EventErrorCode.Unsupported,
+          'Webhook delivery is disabled on memoryEventRuntime without an explicit fetch option',
+          { feature: 'deliveryMode', value: 'webhook' }
+        )
+      }
       await expireSubscriptions(now(), input.event)
       const reservation = pending.get(input.subscriptionId)
       if (reservation?.principal === input.principal && reservation.event === input.event) {
@@ -1449,8 +1469,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
         !sub ||
         sub.principal !== input.principal ||
         sub.event !== input.event ||
-        sub.url !== input.url ||
-        sub.canonicalArgs !== input.canonicalArgs
+        sub.url !== input.url
       ) {
         return { removed: false }
       }

@@ -453,8 +453,8 @@ export class McpEventHub<Env = unknown> {
         return false
       }
     }
-    // Fail closed when filter arguments are present and no matcher is registered on createEventHub({ events }).
-    return canonicalArgs === '{}'
+    // Fail closed when filter arguments are present and the event is not registered on createEventHub({ events }).
+    return this.localEvents.has(eventName) || canonicalArgs === '{}'
   }
 
   private evaluateStreamMatch(
@@ -1504,6 +1504,10 @@ export class McpEventHub<Env = unknown> {
           pending.operation_id !== req.operationId ||
           Number(pending.expires_at_ms) <= req.currentMs
         ) {
+          const supersededByPending =
+            pending !== undefined &&
+            pending.operation_id !== req.operationId &&
+            Number(pending.expires_at_ms) > req.currentMs
           if (pending && Number(pending.expires_at_ms) <= req.currentMs) {
             this.sql.exec(
               'DELETE FROM pending_subscribes WHERE subscription_id = ?',
@@ -1515,7 +1519,12 @@ export class McpEventHub<Env = unknown> {
             req.subscriptionId,
             req.currentMs
           )
-          return { cancelled: true as const, stillActive, expired }
+          return {
+            cancelled: true as const,
+            stillActive,
+            ...(supersededByPending && { supersededByPending: true as const }),
+            expired
+          }
         }
         this.sql.exec(
           'DELETE FROM pending_subscribes WHERE subscription_id = ?',
@@ -1544,9 +1553,10 @@ export class McpEventHub<Env = unknown> {
 
           this.sql.exec(
             `UPDATE webhook_subscriptions
-             SET sealed_secret_json = ?, server_name = ?, expires_at_ms = ?, watermark_seq = ?,
+             SET canonical_args = ?, sealed_secret_json = ?, server_name = ?, expires_at_ms = ?, watermark_seq = ?,
                  active = 1, had_dropped_event = 0, operation_id = ?, verified_at_ms = ?, updated_at_ms = ?
              WHERE subscription_id = ?`,
+            req.canonicalArgs,
             JSON.stringify(req.sealedSecret),
             req.serverName,
             req.expiresAtMs,
@@ -1690,15 +1700,8 @@ export class McpEventHub<Env = unknown> {
       req.currentMs,
       req.event,
       (expired) => {
-        const matchBindings = [
-          req.subscriptionId,
-          req.principal,
-          req.event,
-          req.canonicalArgs,
-          req.url
-        ]
-        const whereClause =
-          'subscription_id = ? AND principal = ? AND event_name = ? AND canonical_args = ? AND url = ?'
+        const matchBindings = [req.subscriptionId, req.principal, req.event, req.url]
+        const whereClause = 'subscription_id = ? AND principal = ? AND event_name = ? AND url = ?'
         // The ID already binds the canonical URL and arguments, including for
         // pre-authorization reservations where those fields are not stored.
         this.sql.exec(

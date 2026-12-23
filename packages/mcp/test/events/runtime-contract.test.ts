@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { createServer } from '../../src/index.js'
-import { defineEvent, EventErrorCode } from '../../src/beta/events/index.js'
+import { event, EventErrorCode } from '../../src/beta/events/index.js'
 import type { EventSpec } from '../../src/beta/events/index.js'
 import { decodeCursor, encodeCursor } from '../../src/beta/events/shared.js'
 import { memoryEventRuntime } from '../../src/beta/events/memory/index.js'
@@ -116,7 +116,7 @@ function pausePoint() {
 it.each(['default', 'injected'])(
   'uses %s fetch for verification and manually flushed delivery',
   async (transport) => {
-    const event = defineEvent({
+    const spec = event({
       name: 'memory.delivery',
       payloadSchema: z.object({}),
       delivery: { webhook: true }
@@ -124,24 +124,26 @@ it.each(['default', 'injected'])(
     const receiver = mockVerifiedWebhook()
     const mock = createEchoWebhookHandler()
     const runtime =
-      transport === 'injected' ? memoryEventRuntime({ fetch: mock.handler }) : memoryEventRuntime()
+      transport === 'injected'
+        ? memoryEventRuntime({ fetch: mock.handler })
+        : memoryEventRuntime({ fetch: globalThis.fetch })
     const server = createServer({
       name: 'memory',
       version: '1',
-      events: [event],
+      events: [spec],
       eventRuntime: runtime
     })
     const listed = await rpc(server, 'events/list', {})
-    expect(listed.result.events).toMatchObject([{ name: event.name, delivery: ['webhook'] }])
+    expect(listed.result.events).toMatchObject([{ name: spec.name, delivery: ['webhook'] }])
     await subscribeWebhook(
       server,
-      event.name,
+      spec.name,
       'https://receiver.example.com/transport',
       makeSecret(28).header
     )
     expect(receiver.verificationCalls).toBe(transport === 'default' ? 1 : 0)
     expect(mock.verificationCalls()).toBe(transport === 'injected' ? 1 : 0)
-    await server.events.publish(event, { eventId: 'queued', data: {} })
+    await server.events.publish(spec, { eventId: 'queued', data: {} })
     expect([...receiver.deliveries, ...mock.deliveries]).toHaveLength(0)
     await runtime.flush()
     expect(receiver.deliveries).toHaveLength(transport === 'default' ? 1 : 0)
@@ -150,7 +152,7 @@ it.each(['default', 'injected'])(
 )
 
 it('sweeps expired verification and throttle entries on memory flush', async () => {
-  const event = defineEvent({
+  const spec = event({
     name: 'cleanup.cache',
     payloadSchema: z.object({}),
     delivery: { webhook: true }
@@ -162,13 +164,13 @@ it('sweeps expired verification and throttle entries on memory flush', async () 
   const server = createServer({
     name: 'cache',
     version: '1',
-    events: [event],
+    events: [spec],
     eventRuntime: runtime
   })
   const subscribe = (i: number) =>
     subscribeWebhook(
       server,
-      event.name,
+      spec.name,
       `https://receiver.example.com/${i}`,
       makeSecret(51).header,
       { ttlMs: 1000 }
@@ -187,7 +189,7 @@ it('sweeps expired verification and throttle entries on memory flush', async () 
 
 it('stops a memory flush when the same identity subscribes again without replay', async () => {
   const { entered, resume, started, gate } = pausePoint()
-  const event = defineEvent({
+  const spec = event({
     name: 'contract.detach',
     payloadSchema: z.object({}),
     delivery: { webhook: true }
@@ -202,16 +204,16 @@ it('stops a memory flush when the same identity subscribes again without replay'
     name: 'detached',
     version: '1',
     eventRuntime: runtime,
-    events: [event]
+    events: [spec]
   })
   const url = 'https://receiver.example.com/detached'
-  await subscribeWebhook(server, event.name, url, makeSecret(15).header)
-  await server.events.publish(event, { eventId: 'first', data: {} })
-  await server.events.publish(event, { eventId: 'second', data: {} })
+  await subscribeWebhook(server, spec.name, url, makeSecret(15).header)
+  await server.events.publish(spec, { eventId: 'first', data: {} })
+  await server.events.publish(spec, { eventId: 'second', data: {} })
   const flushing = runtime.flush()
   await started
-  await unsubscribeWebhook(server, event.name, url)
-  await subscribeWebhook(server, event.name, url, makeSecret(16).header)
+  await unsubscribeWebhook(server, spec.name, url)
+  await subscribeWebhook(server, spec.name, url, makeSecret(16).header)
   resume()
   await flushing
   expect(hook.deliveries.map((d) => d.json.eventId)).toEqual(['first'])
@@ -229,7 +231,7 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
       async (action) => {
         const { entered, resume, started, gate } = pausePoint()
         let first = true
-        const event = defineEvent({
+        const spec = event({
           name: 'contract.initial',
           payloadSchema: z.object({}),
           delivery: {
@@ -250,22 +252,22 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
         })
         const { server, deliveries, flushWebhooks } = createContractHarness(kind, {
           name: 'initial',
-          events: [event]
+          events: [spec]
         })
         const url = 'https://receiver.example.com/initial'
-        const pending = subscribeWebhook(server, event.name, url, makeSecret(11).header)
+        const pending = subscribeWebhook(server, spec.name, url, makeSecret(11).header)
         await started
         const winner = makeSecret(12)
         if (action === 'subscribe') {
-          await subscribeWebhook(server, event.name, url, winner.header)
+          await subscribeWebhook(server, spec.name, url, winner.header)
         } else if (action === 'revoke') {
           await server.events.revoke({ principal: 'alice' })
         } else {
-          await unsubscribeWebhook(server, event.name, url)
+          await unsubscribeWebhook(server, spec.name, url)
         }
         resume()
         const result = await pending
-        await server.events.publish(event, { eventId: 'later', data: {} })
+        await server.events.publish(spec, { eventId: 'later', data: {} })
         await flushWebhooks()
         expect(result.error).toBeDefined()
         const delivery = deliveries[0]
@@ -277,14 +279,14 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
 
     it('does not apply a late failed gap to a replacement subscription', async () => {
       const { entered, resume, started, gate } = pausePoint()
-      const event = defineEvent({
+      const spec = event({
         name: 'contract.lategap',
         payloadSchema: z.object({}),
         delivery: { webhook: true }
       })
       const { server, flushWebhooks } = createContractHarness(kind, {
         name: 'late-gap',
-        events: [event],
+        events: [spec],
         onDelivery: async ({ json }) => {
           if (json.type === 'gap') {
             entered()
@@ -294,16 +296,16 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
         }
       })
       const url = 'https://receiver.example.com/late-gap'
-      await subscribeWebhook(server, event.name, url, makeSecret(13).header)
-      await server.events.publish(event, { eventId: 'failed', data: {} })
+      await subscribeWebhook(server, spec.name, url, makeSecret(13).header)
+      await server.events.publish(spec, { eventId: 'failed', data: {} })
       const flushing = flushWebhooks()
       await started
-      await unsubscribeWebhook(server, event.name, url)
+      await unsubscribeWebhook(server, spec.name, url)
       const secret = makeSecret(14)
-      await subscribeWebhook(server, event.name, url, secret.header)
+      await subscribeWebhook(server, spec.name, url, secret.header)
       resume()
       await flushing
-      const refresh = await subscribeWebhook(server, event.name, url, secret.header)
+      const refresh = await subscribeWebhook(server, spec.name, url, secret.header)
       expect(refresh.result.truncated).toBe(false)
       expect(refresh.result.deliveryStatus.lastError).toBeNull()
     })
@@ -319,7 +321,7 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
         const paused = new Promise<void>((resolve) => {
           resume = resolve
         })
-        const event = defineEvent({
+        const spec = event({
           name: 'contract.refresh',
           payloadSchema: z.object({ seq: z.number() }),
           delivery: {
@@ -334,10 +336,10 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
             }
           }
         })
-        const harness = createContractHarness(kind, { name: 'refresh', events: [event] })
+        const harness = createContractHarness(kind, { name: 'refresh', events: [spec] })
         const url = 'https://refresh.example.com/hook'
         const secret = makeSecret(32)
-        const subscribe = () => subscribeWebhook(harness.server, event.name, url, secret.header)
+        const subscribe = () => subscribeWebhook(harness.server, spec.name, url, secret.header)
         expect((await subscribe()).result.id).toMatch(/^sub_/)
         const pending = subscribe()
         await entered
@@ -345,14 +347,14 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
         if (action === 'revoke') {
           await harness.server.events.revoke({ principal: 'alice' })
         } else {
-          await unsubscribeWebhook(harness.server, event.name, url)
+          await unsubscribeWebhook(harness.server, spec.name, url)
           if (action === 'replacement') {
-            await subscribeWebhook(harness.server, event.name, url, replacement.header)
+            await subscribeWebhook(harness.server, spec.name, url, replacement.header)
           }
         }
         resume()
         expect((await pending).error).toBeDefined()
-        await harness.server.events.publish(event, { eventId: 'later', data: { seq: 1 } })
+        await harness.server.events.publish(spec, { eventId: 'later', data: { seq: 1 } })
         await harness.flushWebhooks()
         const later = harness.deliveries.find((d) => d.json.eventId === 'later')
         expect(later ? await verifySig(later, replacement.bytes) : undefined).toBe(
@@ -362,14 +364,14 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
     )
 
     it('keeps the gap cursor behind an earlier unsettled delivery', async () => {
-      const event = defineEvent({
+      const spec = event({
         name: 'contract.watermark',
         payloadSchema: z.object({ seq: z.number() }),
         delivery: { webhook: true }
       })
       const harness = createContractHarness(kind, {
         name: 'watermark',
-        events: [event],
+        events: [spec],
         maxRetryAttempts: 2,
         onDelivery: ({ json }) =>
           new Response(null, {
@@ -378,39 +380,39 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
       })
       const sub = await subscribeWebhook(
         harness.server,
-        event.name,
+        spec.name,
         'https://receiver.example.com/watermark',
         makeSecret(4).header
       )
-      await harness.server.events.publish(event, { eventId: 'waiting', data: { seq: 1 } })
-      await harness.server.events.publish(event, { eventId: 'lost', data: { seq: 2 } })
+      await harness.server.events.publish(spec, { eventId: 'waiting', data: { seq: 1 } })
+      await harness.server.events.publish(spec, { eventId: 'lost', data: { seq: 2 } })
       await harness.flushWebhooks()
       const gap = harness.deliveries.find((d) => d.json.type === 'gap')
       expect(gap?.json.cursor).toBe(sub.result.cursor)
     })
 
     it('posts one signed gap after exhausted events and does not recurse on a failed gap', async () => {
-      const event = defineEvent({
+      const spec = event({
         name: 'contract.gap',
         payloadSchema: z.object({ seq: z.number() }),
         delivery: { webhook: true }
       })
       const harness = createContractHarness(kind, {
         name: 'gap',
-        events: [event],
+        events: [spec],
         maxRetryAttempts: 1,
         onDelivery: () => new Response(null, { status: 503 })
       })
       const secret = makeSecret(33)
       await subscribeWebhook(
         harness.server,
-        event.name,
+        spec.name,
         'https://gap.example.com/hook',
         secret.header,
         { ttlMs: null }
       )
-      await harness.server.events.publish(event, { eventId: 'first', data: { seq: 1 } })
-      const last = await harness.server.events.publish(event, {
+      await harness.server.events.publish(spec, { eventId: 'first', data: { seq: 1 } })
+      const last = await harness.server.events.publish(spec, {
         eventId: 'second',
         data: { seq: 2 }
       })
@@ -428,19 +430,19 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
     it.each([true, false])(
       'reports journal eviction during activation (surviving scoped row: %s)',
       async (scoped) => {
-        const event = defineEvent({
+        const spec = event({
           name: 'contract.evicted',
           payloadSchema: z.object({ n: z.number() }),
           delivery: {
             webhook: {
               onSubscribe: async ({ subscriptionId }) => {
                 await harness.server.events.publish(
-                  event,
+                  spec,
                   { eventId: 'first', data: { n: 1 } },
                   { subscriptionId }
                 )
                 await harness.server.events.publish(
-                  event,
+                  spec,
                   { eventId: 'second', data: { n: 2 } },
                   scoped ? { subscriptionId } : undefined
                 )
@@ -450,12 +452,12 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
         })
         const harness = createContractHarness(kind, {
           name: 'eviction',
-          events: [event],
+          events: [spec],
           maxJournalSize: 1
         })
         const sub = await subscribeWebhook(
           harness.server,
-          event.name,
+          spec.name,
           'https://eviction.example.com/hook',
           makeSecret(34).header
         )
@@ -466,11 +468,11 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
     )
 
     it('supports poll cursor pagination, argument filtering, and eventId deduplication', async () => {
-      const OrderEvent = defineEvent({
+      const OrderEvent = event({
         name: 'contract.order',
         inputSchema: z.object({ tenant: z.string() }),
         payloadSchema: z.object({ tenant: z.string(), seq: z.number() }),
-        matches: ({ args, event }) => args.tenant === event.data.tenant,
+        matches: ({ args, occurrence }) => args.tenant === occurrence.data.tenant,
         delivery: { poll: true }
       })
 
@@ -522,11 +524,11 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
     })
 
     it('supports live SSE push replay and filtered fan-out', async () => {
-      const StreamEvent = defineEvent({
+      const StreamEvent = event({
         name: 'contract.stream',
         inputSchema: z.object({ room: z.string() }),
         payloadSchema: z.object({ room: z.string(), text: z.string() }),
-        matches: ({ args, event }) => args.room === event.data.room,
+        matches: ({ args, occurrence }) => args.room === occurrence.data.room,
         delivery: { poll: true, push: true }
       })
 
@@ -588,7 +590,7 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
       'completes unsubscribe even when cleanup fails (%s)',
       async (mode) => {
         let calls = 0
-        const event = defineEvent({
+        const spec = event({
           name: 'contract.cleanup',
           payloadSchema: z.object({}),
           delivery: {
@@ -604,13 +606,13 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
             }
           }
         })
-        const { server } = createContractHarness(kind, { name: 'cleanup', events: [event] })
+        const { server } = createContractHarness(kind, { name: 'cleanup', events: [spec] })
         const url = 'https://receiver.example.com/cleanup'
-        await subscribeWebhook(server, event.name, url, makeSecret(17).header)
-        expect((await unsubscribeWebhook(server, event.name, url)).result).toMatchObject({
+        await subscribeWebhook(server, spec.name, url, makeSecret(17).header)
+        expect((await unsubscribeWebhook(server, spec.name, url)).result).toMatchObject({
           resultType: 'complete'
         })
-        expect((await unsubscribeWebhook(server, event.name, url)).error.code).toBe(
+        expect((await unsubscribeWebhook(server, spec.name, url)).error.code).toBe(
           EventErrorCode.NotFound
         )
         expect(calls).toBe(1)
@@ -626,11 +628,11 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
         readonly hasCtx: boolean
       }> = []
 
-      const HookEvent = defineEvent({
+      const HookEvent = event({
         name: 'contract.hook',
         inputSchema: z.object({ topic: z.string() }),
         payloadSchema: z.object({ topic: z.string(), msg: z.string() }),
-        matches: ({ args, event }) => args.topic === event.data.topic,
+        matches: ({ args, occurrence }) => args.topic === occurrence.data.topic,
         delivery: {
           webhook: {
             maxTtlMs: 60_000,
@@ -735,7 +737,7 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
     })
 
     it('preserves unsettled webhook deliveries across journal eviction until settled, and emits a gap envelope after the 1-hour orphan TTL', async () => {
-      const EvictEvent = defineEvent({
+      const EvictEvent = event({
         name: 'contract.evict',
         payloadSchema: z.object({ n: z.number() }),
         delivery: { poll: true, webhook: true }
@@ -788,7 +790,7 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
     it.each([1, 2])(
       'checks cursor %i against the reservation head before onSubscribe publishes',
       async (seq) => {
-        const event = defineEvent({
+        const spec = event({
           name: 'contract.reservation',
           payloadSchema: z.object({}),
           delivery: {
@@ -803,7 +805,7 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
                   ['6', subscriptionId]
                 ] as const) {
                   await harness.server.events.publish(
-                    event,
+                    spec,
                     { eventId, data: {} },
                     target === undefined ? undefined : { subscriptionId: target }
                   )
@@ -812,22 +814,22 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
             }
           }
         })
-        const harness = createContractHarness(kind, { name: 'reservation', events: [event] })
+        const harness = createContractHarness(kind, { name: 'reservation', events: [spec] })
         const { server, deliveries, flushWebhooks } = harness
-        await server.events.publish(event, { eventId: '1', data: {} })
-        const initial = await rpc(server, 'events/poll', { name: event.name })
-        const { epoch } = decodeCursor(initial.result.cursor, event.name)
+        await server.events.publish(spec, { eventId: '1', data: {} })
+        const initial = await rpc(server, 'events/poll', { name: spec.name })
+        const { epoch } = decodeCursor(initial.result.cursor, spec.name)
         const subscribe = () =>
           subscribeWebhook(
             server,
-            event.name,
+            spec.name,
             'https://scoped.example.com/reservation',
             makeSecret(33).header,
-            { cursor: encodeCursor(epoch, event.name, seq) }
+            { cursor: encodeCursor(epoch, spec.name, seq) }
           )
         const sub = await subscribe()
         expect(sub.result.truncated).toBe(seq === 2)
-        expect(decodeCursor(sub.result.cursor, event.name)).toMatchObject({ epoch, seq: 1 })
+        expect(decodeCursor(sub.result.cursor, spec.name)).toMatchObject({ epoch, seq: 1 })
         const expected = seq === 2 ? ['2', '3', '6'] : ['2', '3', '4', '6']
         expect(harness.pendingJobs ?? []).toMatchObject(
           kind === 'workersEventRuntime'
@@ -845,14 +847,14 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
             : delivered
         ).toEqual(expected)
         const refresh = await subscribe()
-        expect(decodeCursor(refresh.result.cursor, event.name)).toMatchObject({ epoch, seq: 6 })
+        expect(decodeCursor(refresh.result.cursor, spec.name)).toMatchObject({ epoch, seq: 6 })
       }
     )
 
     it.each(['epoch', 'past head'])(
       'recovers only retained activation snapshots on cursor reset (%s)',
       async (reset) => {
-        const event = defineEvent({
+        const spec = event({
           name: 'contract.reset',
           payloadSchema: z.object({}),
           delivery: {
@@ -860,11 +862,11 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
             webhook: {
               onSubscribe: async ({ subscriptionId }) => {
                 const { server } = harness
-                await server.events.publish(event, { eventId: 'old', data: {} }, { subscriptionId })
+                await server.events.publish(spec, { eventId: 'old', data: {} }, { subscriptionId })
                 harness.advance(2000)
-                await server.events.publish(event, { eventId: 'broadcast', data: {} })
+                await server.events.publish(spec, { eventId: 'broadcast', data: {} })
                 await server.events.publish(
-                  event,
+                  spec,
                   { eventId: 'snapshot', data: {} },
                   { subscriptionId }
                 )
@@ -872,30 +874,30 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
             }
           }
         })
-        const harness = createContractHarness(kind, { name: 'reset', events: [event] })
+        const harness = createContractHarness(kind, { name: 'reset', events: [spec] })
         const { server, deliveries, flushWebhooks } = harness
-        await server.events.publish(event, { eventId: 'history', data: {} })
-        const initial = await rpc(server, 'events/poll', { name: event.name })
-        const { epoch } = decodeCursor(initial.result.cursor, event.name)
+        await server.events.publish(spec, { eventId: 'history', data: {} })
+        const initial = await rpc(server, 'events/poll', { name: spec.name })
+        const { epoch } = decodeCursor(initial.result.cursor, spec.name)
         const cursor =
           reset === 'epoch'
-            ? encodeCursor('old-epoch', event.name, 0)
-            : encodeCursor(epoch, event.name, 999)
+            ? encodeCursor('old-epoch', spec.name, 0)
+            : encodeCursor(epoch, spec.name, 999)
         const subscribe = () =>
           subscribeWebhook(
             server,
-            event.name,
+            spec.name,
             'https://scoped.example.com/reset',
             makeSecret(32).header,
             { cursor, maxAgeMs: 1000 }
           )
         const sub = await subscribe()
         expect(sub.result.truncated).toBe(true)
-        expect(decodeCursor(sub.result.cursor, event.name)).toMatchObject({ epoch, seq: 2 })
+        expect(decodeCursor(sub.result.cursor, spec.name)).toMatchObject({ epoch, seq: 2 })
         await flushWebhooks()
         expect(deliveries.map((d) => d.json.eventId)).toEqual(['snapshot'])
         const refresh = await subscribe()
-        expect(decodeCursor(refresh.result.cursor, event.name)).toMatchObject({ epoch, seq: 4 })
+        expect(decodeCursor(refresh.result.cursor, spec.name)).toMatchObject({ epoch, seq: 4 })
         await flushWebhooks()
         expect(deliveries).toHaveLength(1)
       }
@@ -904,7 +906,7 @@ describe.each<RuntimeKind>(['memoryEventRuntime', 'workersEventRuntime'])(
     it.each([null, encodeCursor('prior-epoch', 'contract.scoped', 0)])(
       'replays only targeted snapshots for missing or reset cursor %s',
       async (cursor) => {
-        const ScopedEvent = defineEvent({
+        const ScopedEvent = event({
           name: 'contract.scoped',
           payloadSchema: z.object({ kind: z.string() }),
           delivery: {

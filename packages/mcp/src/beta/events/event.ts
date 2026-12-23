@@ -224,7 +224,7 @@ export type MatchedEvent<Data = object> = EventOccurrence<Data>
  */
 export interface EventMatchInput<Args = object, Data = object> {
   readonly args: Args
-  readonly event: MatchedEvent<Data>
+  readonly occurrence: MatchedEvent<Data>
 }
 
 /**
@@ -332,7 +332,6 @@ export type DirectPollHandler<Args = EventFields, Data = object> = (
 export interface PublishPollDeliveryOptions<Args = EventFields> {
   /** Optional authorization hook evaluated on live `events/poll` requests after argument validation. */
   readonly authorize?: PollAuthorizer<Args>
-  readonly handler?: never
   readonly handle?: never
 }
 
@@ -463,33 +462,25 @@ export type PublishDeliveryOptions<Args = EventFields, Data = object> =
 
 /**
  * Object form of `delivery.poll` for direct-pull events, pairing a stateless
- * upstream `handler` with an optional poll-scoped {@link PollAuthorizer}.
+ * upstream `handle` function with in-handler access checks.
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */
-export type DirectPollDeliveryOptions<Args = EventFields, Data = object> =
-  | {
-      /** Tool-like stateless upstream poll handler. Performs its own access checks via principalOf/authOf/stepUp/EventError. */
-      readonly handle: DirectPollHandler<Args, Data>
-      readonly handler?: never
-      readonly authorize?: never
-    }
-  | {
-      /** Legacy form: stateless upstream poll handler with optional separate authorize hook. */
-      readonly handler: DirectPollHandler<Args, Data>
-      readonly authorize?: PollAuthorizer<Args>
-      readonly handle?: never
-    }
+export interface DirectPollDeliveryOptions<Args = EventFields, Data = object> {
+  /** Tool-like stateless upstream poll handler. Performs its own access checks via principalOf/authOf/stepUp/EventError. */
+  readonly handle: DirectPollHandler<Args, Data>
+  readonly authorize?: never
+}
 
 /**
- * Poll delivery configuration for direct-pull events: either a handler function
- * shorthand or `{ handler, authorize? }`.
+ * Poll delivery configuration for direct-pull events (`{ handle }`).
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */
-export type DirectPollDelivery<Args = EventFields, Data = object> =
-  | DirectPollHandler<Args, Data>
-  | DirectPollDeliveryOptions<Args, Data>
+export type DirectPollDelivery<Args = EventFields, Data = object> = DirectPollDeliveryOptions<
+  Args,
+  Data
+>
 
 /**
  * Delivery configuration for pure direct-pull events (without `push` or `webhook`).
@@ -573,7 +564,7 @@ export interface PublishEventWithoutInputSpec<Payload extends Schema> extends Ev
 }
 
 /**
- * A compiled publish-fed event specification returned by {@link defineEvent}.
+ * A compiled publish-fed event specification returned by {@link event}.
  * Can be registered on `createServer({ events })` and passed to
  * `server.events.publish(event, occurrence, options?)`.
  *
@@ -587,7 +578,7 @@ export interface PublishEventSpec<Payload extends Schema = Schema> extends Event
 }
 
 /**
- * A compiled direct-pull event specification returned by {@link defineEvent}.
+ * A compiled direct-pull event specification returned by {@link event}.
  * Can be registered on `createServer({ events })`, and cannot be passed to
  * `server.events.publish(...)`.
  *
@@ -615,11 +606,9 @@ export function isDirectPullEvent(spec: EventSpec): spec is DirectPullEventSpec 
     readonly webhook?: unknown
   }
   const hasPollHandler =
-    typeof delivery.poll === 'function' ||
-    (typeof delivery.poll === 'object' &&
-      delivery.poll !== null &&
-      (typeof (delivery.poll as { readonly handle?: unknown }).handle === 'function' ||
-        typeof (delivery.poll as { readonly handler?: unknown }).handler === 'function'))
+    typeof delivery.poll === 'object' &&
+    delivery.poll !== null &&
+    typeof (delivery.poll as { readonly handle?: unknown }).handle === 'function'
   return (
     hasPollHandler &&
     (delivery.push === undefined || delivery.push === false) &&
@@ -638,27 +627,26 @@ export function isDirectPullEvent(spec: EventSpec): spec is DirectPullEventSpec 
  *   (including TypeScript `interface` types) on `publish(...)` while typing
  *   validated outputs as `EventFields`.
  * - Publish-fed and hybrid events with `inputSchema` require `matches`.
- * - Pure direct-pull events (`delivery: { poll: fn }` or `{ poll: { handler: fn, authorize? } }`
- *   without `push`/`webhook`) do not accept `matches` and cannot be passed to
- *   `server.events.publish(...)`.
- * - Hybrid events (`delivery: { poll: fn, push: true }` or `{ poll: fn, webhook: ... }`)
- *   serve `events/poll` via `poll` handler while serving `push`/`webhook` via `publish(...)`.
+ * - Pure direct-pull events (`delivery: { poll: { handle } }` without `push`/`webhook`)
+ *   do not accept `matches` and cannot be passed to `server.events.publish(...)`.
+ * - Hybrid events (`delivery: { poll: { handle }, push: true }` or `{ poll: { handle }, webhook: ... }`)
+ *   serve `events/poll` via `poll.handle` while serving `push`/`webhook` via `publish(...)`.
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */
-export function defineEvent<Input extends Schema, Payload extends Schema>(
+export function event<Input extends Schema, Payload extends Schema>(
   spec: DirectPullEventWithInputSpec<Input, Payload>
 ): DirectPullEventSpec<Payload>
-export function defineEvent<Payload extends Schema>(
+export function event<Payload extends Schema>(
   spec: DirectPullEventWithoutInputSpec<Payload>
 ): DirectPullEventSpec<Payload>
-export function defineEvent<Input extends Schema, Payload extends Schema>(
+export function event<Input extends Schema, Payload extends Schema>(
   spec: PublishEventWithInputSpec<Input, Payload>
 ): PublishEventSpec<Payload>
-export function defineEvent<Payload extends Schema>(
+export function event<Payload extends Schema>(
   spec: PublishEventWithoutInputSpec<Payload>
 ): PublishEventSpec<Payload>
-export function defineEvent(
+export function event(
   spec:
     | DirectPullEventWithInputSpec<Schema, Schema>
     | DirectPullEventWithoutInputSpec<Schema>
