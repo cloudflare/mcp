@@ -53,14 +53,15 @@
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
     "prepack": "npm run build",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.workerd.json",
     "lint": "oxlint -c ../../oxlint.config.ts src/ test/",
-    "format": "oxfmt --write src/ test/ client.d.ts vitest.config.ts",
-    "format:check": "oxfmt --check src/ test/ client.d.ts vitest.config.ts",
+    "format": "oxfmt --write src/ test/ client.d.ts vitest.config.ts vitest.workerd.config.ts",
+    "format:check": "oxfmt --check src/ test/ client.d.ts vitest.config.ts vitest.workerd.config.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "smoke:node": "node --input-type=module -e \"import './dist/index.js'; import './dist/oauth/index.js'\"",
-    "check": "npm run build && npm run smoke:node && npm run format:check && npm run lint && npm run typecheck && npm run test"
+    "check": "npm run build && npm run smoke:node && npm run format:check && npm run lint && npm run typecheck && npm run test && npm run test:workerd",
+    "test:workerd": "vitest run --config vitest.workerd.config.ts"
   },
   "peerDependencies": {
     "vite": ">=6.0.0"
@@ -79,6 +80,8 @@
   "devDependencies": {
     "@modelcontextprotocol/client": "2.5.0",
     "@types/node": "^25.0.6",
+    "better-auth": "^1.7.31",
+    "jose": "^6.3.1",
     "oxfmt": "^0.74.0",
     "oxlint": "1.94.0",
     "typescript": "^5.9.3",

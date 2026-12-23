@@ -3,7 +3,11 @@
     "target": "ES2023",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "types": [],
     "strict": true,
     "noUncheckedIndexedAccess": true,
@@ -16,5 +20,13 @@
     "sourceMap": true,
     "outDir": "dist"
   },
-  "include": ["src", "test", "vitest.config.ts"]
+  "include": [
+    "src",
+    "test",
+    "vitest.config.ts"
+  ],
+  "exclude": [
+    "test/events/workerd-auth-worker.ts",
+    "test/events/auth-shapes.workerd.test.ts"
+  ]
 }
