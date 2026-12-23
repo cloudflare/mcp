@@ -218,6 +218,37 @@ export const withSources = createServer({
 
 Include `/// <reference types="@cloudflare/mcp/vite/client" />` (or `"@cloudflare/mcp/vite/client"` in `compilerOptions.types`) to type `?mcp-skills` and `?mcp-skill` imports as `SkillFiles` without pulling Node or Vite types into your Worker project. If you raise `skills.limits` in `vite.config.ts`, pass the same `limits` to `createServer({ skills: { files, limits } })` so runtime loading uses them too.
 
+### R2-backed skills (`r2Skills` / `syncSkillsToR2`)
+
+To update skills out-of-band without redeploying the Worker, store a precomputed
+manifest and content-addressed file blobs in R2 using `syncSkillsToR2` (e.g.
+from a `scheduled()` handler) and serve them with `r2Skills`:
+
+```ts
+import { env } from 'cloudflare:workers'
+import { createServer } from '@cloudflare/mcp'
+import { r2Skills, syncSkillsToR2 } from '@cloudflare/mcp/skills'
+
+export default createServer({
+  name: 'example',
+  version: '1.0.0',
+  skills: r2Skills({
+    bucket: () => env.SKILLS_BUCKET,
+    manifestKey: 'skills/manifest.json',
+    blobsPrefix: 'skills/files/'
+    // defaults: ttlMs: 5 * 60 * 1000 (5 min), maxMemoryBytes: 16 * 1024 * 1024 (16 MiB; 0 to disable)
+  })
+})
+```
+
+`skills/list` and `skills/get` read only the manifest JSON (cached per isolate for
+`ttlMs`). `resources/read` lazily fetches immutable blobs by SHA-256 digest and
+caches them in a bounded LRU up to `maxMemoryBytes` (set `maxMemoryBytes: 0` to
+read directly from R2 on every request). `syncSkillsToR2` writes blobs before
+the manifest and retains the previous manifest's blobs by default so warm
+isolates never hit digest drift or torn reads. Pass `ttlMs: Infinity` if you
+point `manifestKey` at an immutable deploy-pinned generation.
+
 Keep custom resource and template URIs disjoint from the skills namespace. Static adapters reserve `skill://` (or the configured prefix); factories and preloaded extensions must keep their own base URI disjoint. Concurrent cold requests can load independently. A catalog outage omits skills from discovery and listings, while direct skills calls return a JSON-RPC internal error. If you pass a per-request factory `skills: (context) => ...`, returning a raw `SkillFiles` adapter reloads and hashes its files on every request; return a cached `SkillCatalog` when the catalog is static.
 
 ## Definitions

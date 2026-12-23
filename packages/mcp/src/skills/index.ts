@@ -1,3 +1,21 @@
+export {
+  buildSkillsManifest,
+  r2Skills,
+  syncSkillsToR2,
+  type BuildSkillsManifestOptions,
+  type BuiltSkillsManifest,
+  type R2SkillFile,
+  type R2SkillManifestEntry,
+  type R2SkillsBucket,
+  type R2SkillsListResult,
+  type R2SkillsManifest,
+  type R2SkillsManifestSource,
+  type R2SkillsObjectBody,
+  type R2SkillsOptions,
+  type R2SkillsWritableBucket,
+  type SyncSkillsToR2Options,
+  type SyncSkillsToR2Result
+} from './r2.js'
 export { packedSkillFiles, type PackedSkillSpan, type PackedSkillTree } from './packed.js'
 export type { SkillsCatalogConfig, SkillsFactory, SkillsInput, SkillsOption } from './loader.js'
 export {

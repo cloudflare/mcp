@@ -627,10 +627,12 @@ function createSingleResolver(skills: SkillsOption): SingleSkillsResolver {
     }
   }
   const catalog = normalize(skills)
+  // oxlint-disable-next-line @nkzw/no-instanceof -- Custom SkillsExtension sources (such as r2Skills) may change over time; only SkillCatalog and SkillFiles catalogs are static.
+  const isStatic = !(skills instanceof SkillsExtension) || skills instanceof SkillCatalog
   let cached: SkillsHandle | undefined
   return {
     root: catalog.root,
-    isStatic: true,
+    isStatic,
     async load() {
       if (cached !== undefined) {
         return cached
