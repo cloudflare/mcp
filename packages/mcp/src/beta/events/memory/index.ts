@@ -75,10 +75,10 @@ export interface MemoryEventRuntimeOptions {
   /** Controllable clock returning epoch milliseconds. Defaults to `Date.now`. */
   readonly now?: () => number
   /**
-   * Sends webhook verification and delivery requests. Defaults to `globalThis.fetch`.
-   * Inject a mock receiver, simulate failures, or enforce an outbound policy.
-   * Clients choose the destination. Use the default only for trusted tests;
-   * otherwise restrict destinations at connection time and refuse redirects.
+   * Sends webhook verification and delivery requests. Webhooks are disabled
+   * until an explicit `fetch` handler is passed.
+   * Inject a mock receiver, simulate failures, or enforce an outbound policy
+   * (restrict destinations at connection time and refuse redirects).
    * Verification runs on subscribe. Call `runtime.flush()` to send due deliveries and retries.
    */
   readonly fetch?: (request: Request) => Response | Promise<Response>
@@ -231,9 +231,9 @@ const defaultFetchEgress: WebhookEgress = {
 
 /**
  * Creates an in-memory {@link EventRuntime}. Used automatically by
- * `createServer` when `eventRuntime` is omitted. For webhook tests, pass an
- * explicit runtime and keep it to call `flush()`. Client-supplied callback URLs
- * use `globalThis.fetch` unless you inject a `fetch` handler.
+ * `createServer` when `eventRuntime` is omitted. Webhooks are disabled until
+ * an explicit `fetch` handler is passed. For webhook tests, keep an explicit
+ * `memoryEventRuntime({ fetch })` and call `flush()` for due deliveries and retries.
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */
@@ -264,6 +264,7 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
   const getEpoch = () => (epoch ??= crypto.randomUUID())
   const journals = new Map<string, EventJournal>()
   const activeStreams = new Map<string, Set<ActiveStream>>()
+  const revokedPrincipals = new Map<string, number>()
   const webhookSubscriptions = new Map<string, ActiveWebhookSubscription>()
   // Only in-flight requests own reservations; failures release them in finally.
   const pending = new Map<string, { principal: string; event: string; id: string; users: number }>()
@@ -895,6 +896,11 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
           continue
         }
         const attemptMs = now()
+        if (sub.expiresAtMs !== null && attemptMs >= sub.expiresAtMs) {
+          await expireSubscriptions(attemptMs, sub.event)
+          progressed = true
+          break
+        }
         if (item.nextAttemptAtMs > attemptMs) {
           continue
         }
@@ -1110,11 +1116,22 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
         heartbeatMs: requestedHeartbeatMs,
         matches,
         principal,
+        authStartedAtMs,
         signal,
         onEvent,
         onError,
         onTerminated
       } = input
+      if (principal !== undefined && authStartedAtMs !== undefined) {
+        const allRevokedAt = revokedPrincipals.get(`${principal} `)
+        const eventRevokedAt = revokedPrincipals.get(`${principal} ${event}`)
+        if (
+          (allRevokedAt !== undefined && allRevokedAt >= authStartedAtMs) ||
+          (eventRevokedAt !== undefined && eventRevokedAt >= authStartedAtMs)
+        ) {
+          throw new ProtocolError(EventErrorCode.Forbidden, 'Access revoked')
+        }
+      }
       const journal = getJournal(event)
       const currentMs = now()
       pruneExpired(journal, currentMs)
@@ -1481,6 +1498,11 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
 
     async revoke(input: RuntimeRevokeInput): Promise<RevokeResult> {
       const currentMs = now()
+      const revokeKey = `${input.principal} ${input.event ?? ''}`
+      const prevRevokedAt = revokedPrincipals.get(revokeKey)
+      if (prevRevokedAt === undefined || currentMs > prevRevokedAt) {
+        revokedPrincipals.set(revokeKey, currentMs)
+      }
       await expireSubscriptions(currentMs, input.event)
 
       for (const [id, reservation] of pending) {

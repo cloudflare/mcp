@@ -1,6 +1,6 @@
 export { authOf, type AuthContext } from './auth.js'
 
-export { OAuth2Error, oauth2, pkce } from './client.js'
+export { OAuth2Error, oauth2 } from './client.js'
 export type {
   AuthStyle,
   AuthorizeUrlInput,

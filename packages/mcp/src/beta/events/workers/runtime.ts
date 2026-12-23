@@ -772,6 +772,7 @@ export function workersEventRuntime(
       cursor,
       ...(heartbeatMs !== undefined && { heartbeatMs }),
       ...(principal !== undefined && { principal }),
+      ...(input.authStartedAtMs !== undefined && { authStartedAtMs: input.authStartedAtMs }),
       ...(input.canonicalArgs !== undefined && { canonicalArgs: input.canonicalArgs }),
       serverName,
       currentMs,
@@ -804,10 +805,10 @@ export function workersEventRuntime(
       currentMs,
       ...(maxAgeMs !== undefined && { maxAgeMs }),
       ...(matches !== undefined && { matches: (record) => matches(record.occurrence) }),
-      onMatchError: (error) =>
+      onMatchError: () =>
         replayErrors.push({
           code: ProtocolErrorCode.InternalError,
-          message: error instanceof Error ? error.message : String(error)
+          message: 'Event filter failed'
         })
     })
     const replay: Array<RuntimeStreamEvent> = filtered.records.map((record) => ({
@@ -861,11 +862,13 @@ export function workersEventRuntime(
               if (matches) {
                 try {
                   matched = matches(frame.occurrence)
-                } catch (error) {
+                } catch {
                   if (onError) {
-                    const message = error instanceof Error ? error.message : String(error)
                     await safeCall(() =>
-                      onError({ code: ProtocolErrorCode.InternalError, message })
+                      onError({
+                        code: ProtocolErrorCode.InternalError,
+                        message: 'Event filter failed'
+                      })
                     )
                   }
                   continue

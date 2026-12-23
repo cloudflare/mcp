@@ -713,8 +713,8 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
           webhook: {
             maxTtlMs: 60_000,
             defaultTtlMs: 30_000,
-            authorize: ({ action }) => {
-              authTriggers.push(action)
+            authorize: ({ isRefresh }) => {
+              authTriggers.push(isRefresh ? 'refresh' : 'subscribe')
               return true
             },
             onSubscribe: ({ subscriptionId }) => {
@@ -1927,8 +1927,8 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
           webhook: {
             maxTtlMs: 60_000,
             defaultTtlMs: 5000,
-            authorize: ({ action }) => {
-              authCalls.push(action)
+            authorize: ({ isRefresh }) => {
+              authCalls.push(isRefresh ? 'refresh' : 'subscribe')
               return true
             },
             onUnsubscribe: (input, ctx) => {
@@ -1973,7 +1973,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
           })
         ).result.resultType
       ).toBe('complete')
-      expect(authCalls).toEqual(['subscribe', 'subscribe', 'subscribe', 'unsubscribe'])
+      expect(authCalls).toEqual(['subscribe', 'subscribe', 'subscribe'])
 
       await server.events.revoke({ principal: 'bob', event: LifecycleEvent })
       clock.advance(10_000)

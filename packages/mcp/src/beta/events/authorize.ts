@@ -7,7 +7,6 @@ import type {
   PollAuthorizer,
   PushAuthorizeResult,
   PushAuthorizer,
-  WebhookAuthorizeAction,
   WebhookAuthorizeResult,
   WebhookAuthorizer
 } from './event.js'
@@ -146,16 +145,14 @@ export async function authorizeWebhookRequest(
   authorizer: WebhookAuthorizer<unknown> | undefined,
   target: {
     readonly args: unknown
-    readonly action: WebhookAuthorizeAction
-    readonly subscriptionId: string
     readonly url: string
+    readonly isRefresh: boolean
   },
   runtime: EventRuntime,
   callCtx: HandleContext
 ): Promise<AuthorizedWebhookGrant> {
-  const clampToken = target.action !== 'unsubscribe'
   const initialMs = nowMs(runtime)
-  const initialTokenMs = clampToken ? resolveTokenRemainingMs(callCtx, initialMs) : undefined
+  const initialTokenMs = resolveTokenRemainingMs(callCtx, initialMs)
 
   if (!authorizer) {
     return {
@@ -166,7 +163,7 @@ export async function authorizeWebhookRequest(
 
   const authResult = await runAuthorizer(() => authorizer(target, callCtx), callCtx.signal)
   const currentMs = nowMs(runtime)
-  const tokenRemainingMs = clampToken ? resolveTokenRemainingMs(callCtx, currentMs) : undefined
+  const tokenRemainingMs = resolveTokenRemainingMs(callCtx, currentMs)
 
   const authMaxTtlMs = isObject(authResult)
     ? resolveBoundedLifetimeMs(authResult.maxTtlMs, authResult.expiresAtMs, currentMs)

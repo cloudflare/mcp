@@ -78,10 +78,11 @@ describe('MCP Events Beta — @modelcontextprotocol/client StreamableHTTPClientT
       eventRuntime: runtime
     })
 
-    const mirroredHeaders: Array<{
+    const observedSdkHeaders: Array<{
       readonly method: string
-      readonly mcpMethod: string | null
-      readonly mcpName: string | null
+      readonly contentType: string | null
+      readonly accept: string | null
+      readonly protocolVersion: string | null
     }> = []
 
     const transport = new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), {
@@ -121,10 +122,11 @@ describe('MCP Events Beta — @modelcontextprotocol/client StreamableHTTPClientT
               }
             }
             bodyToSend = JSON.stringify({ ...parsed, params: nextParams })
-            mirroredHeaders.push({
+            observedSdkHeaders.push({
               method: parsed.method,
-              mcpMethod: headers.get('mcp-method'),
-              mcpName: headers.get('mcp-name')
+              contentType: original.headers.get('content-type'),
+              accept: original.headers.get('accept'),
+              protocolVersion: original.headers.get('mcp-protocol-version')
             })
           }
         } catch {
@@ -232,14 +234,20 @@ describe('MCP Events Beta — @modelcontextprotocol/client StreamableHTTPClientT
     )
     expect(unsub).toEqual({})
 
-    // Verify mirrored SEP-2243 headers were sent cleanly for every events/* request
-    expect(mirroredHeaders).toEqual([
-      { method: 'events/list', mcpMethod: 'events/list', mcpName: null },
-      { method: 'events/poll', mcpMethod: 'events/poll', mcpName: 'order.updated' },
-      { method: 'events/poll', mcpMethod: 'events/poll', mcpName: 'order.updated' },
-      { method: 'events/subscribe', mcpMethod: 'events/subscribe', mcpName: 'order.updated' },
-      { method: 'events/unsubscribe', mcpMethod: 'events/unsubscribe', mcpName: 'order.updated' }
+    // Verify actual headers sent by the SDK StreamableHTTPClientTransport for every events/* call
+    expect(observedSdkHeaders.map((h) => h.method)).toEqual([
+      'events/list',
+      'events/poll',
+      'events/poll',
+      'events/subscribe',
+      'events/unsubscribe'
     ])
+    for (const h of observedSdkHeaders) {
+      expect(h.contentType).toContain('application/json')
+      expect(h.accept).toContain('application/json')
+      expect(h.accept).toContain('text/event-stream')
+      expect(h.protocolVersion).toBeTruthy()
+    }
 
     // 5. Verify a raw pre-2026-07-28 client without protocol upgrade receives -32601 MethodNotFound on events/list
     const legacyTransport = new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), {

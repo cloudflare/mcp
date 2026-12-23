@@ -124,6 +124,7 @@ export interface HubStreamRequest {
   readonly cursor: string | null
   readonly heartbeatMs?: number
   readonly principal?: string
+  readonly authStartedAtMs?: number
   readonly canonicalArgs?: string
   readonly serverName?: string
   readonly currentMs: number

@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   plugins: [
     cloudflareTest({
-      main: './src/index.ts',
+      main: './test/workerd-entry.ts',
       miniflare: {
         compatibilityDate: '2026-10-23',
         compatibilityFlags: ['global_fetch_strictly_public', 'nodejs_compat'],

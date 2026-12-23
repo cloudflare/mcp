@@ -134,7 +134,7 @@ export async function openApi(
 
   const source = fromOpenApi(document, openApiOptions)
   const server = createServer({ name: 'test-openapi', version: '1.0.0', sources: [source] })
-  const served: Server = context
+  const served: Pick<Server, 'fetch'> = context
     ? { fetch: (request) => server.fetch(request, { context: context() }) }
     : server
   const client = await connect(served, {

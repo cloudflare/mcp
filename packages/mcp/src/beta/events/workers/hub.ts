@@ -232,7 +232,13 @@ const SCHEMA_STATEMENTS: ReadonlyArray<string> = [
     attempted_at_ms INTEGER NOT NULL
   )`,
   'CREATE INDEX IF NOT EXISTS idx_verification_attempts_host ON verification_attempts (hostname, attempted_at_ms)',
-  'CREATE INDEX IF NOT EXISTS idx_verification_attempts_principal ON verification_attempts (principal, hostname, attempted_at_ms)'
+  'CREATE INDEX IF NOT EXISTS idx_verification_attempts_principal ON verification_attempts (principal, hostname, attempted_at_ms)',
+  `CREATE TABLE IF NOT EXISTS revoked_principals (
+    principal TEXT NOT NULL,
+    event_name TEXT NOT NULL DEFAULT '',
+    revoked_at_ms INTEGER NOT NULL,
+    PRIMARY KEY (principal, event_name)
+  )`
 ]
 
 function parseOccurrence(eventName: string, row: JournalRow): HubJournalRecord {
@@ -1182,6 +1188,20 @@ export class McpEventHub<Env = unknown> {
     const heartbeatMs = resolveHeartbeatMs(requestedHeartbeatMs, DEFAULT_HEARTBEAT_MS)
 
     const snapshot = this.runTransaction(() => {
+      if (principal !== undefined && req.authStartedAtMs !== undefined) {
+        const revoked = this.queryOne<{ revoked_at_ms: number | null }>(
+          "SELECT MAX(revoked_at_ms) AS revoked_at_ms FROM revoked_principals WHERE principal = ? AND (event_name = '' OR event_name = ?)",
+          principal,
+          event
+        )
+        if (
+          revoked?.revoked_at_ms !== null &&
+          revoked?.revoked_at_ms !== undefined &&
+          Number(revoked.revoked_at_ms) >= req.authStartedAtMs
+        ) {
+          throw new ProtocolError(EventErrorCode.Forbidden, 'Access revoked')
+        }
+      }
       const meta = this.pruneJournalSync(event, currentMs, config)
       let truncated = false
       let startSeq = meta.headSeq
@@ -1762,6 +1782,15 @@ export class McpEventHub<Env = unknown> {
 
     const txResult = this.runTransaction(() => {
       const expired = this.expireSubscriptionsSync(req.currentMs, req.event)
+      this.sql.exec(
+        `INSERT INTO revoked_principals (principal, event_name, revoked_at_ms)
+         VALUES (?, ?, ?)
+         ON CONFLICT(principal, event_name) DO UPDATE SET
+           revoked_at_ms = MAX(revoked_at_ms, excluded.revoked_at_ms)`,
+        req.principal,
+        req.event ?? '',
+        req.currentMs
+      )
       const eventClause = req.event !== undefined ? ' AND event_name = ?' : ''
       const scopeBindings: Array<unknown> =
         req.event !== undefined ? [req.principal, req.event] : [req.principal]

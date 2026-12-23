@@ -1758,8 +1758,8 @@ describe('MCP Events Beta — createEventsExtension & handleRequest', () => {
   })
 })
 
-describe('MCP Events Beta — onCall / onEventCall telemetry observer', () => {
-  it('observes ok, ProtocolError, and CallbackEndpointError calls with safe metadata on createServer and createEventsExtension', async () => {
+describe('MCP Events Beta — onCall telemetry observer', () => {
+  it('observes ok, ProtocolError, and CallbackEndpointError calls with safe metadata on createEventsExtension', async () => {
     let clock = 1_700_000_000_000
     let verifyStatus = 200
     const hook = createEchoWebhookHandler()
@@ -1789,36 +1789,40 @@ describe('MCP Events Beta — onCall / onEventCall telemetry observer', () => {
       }
     })
 
-    const serverCalls: Array<{ info: EventCallInfo; actor: string | undefined }> = []
-    const server = createServer({
-      name: 'obs-server',
-      version: '1.0.0',
+    const observedCalls: Array<{ info: EventCallInfo; actor: string | undefined }> = []
+    const obsExt = createEventsExtension({
       events: [ObservedEvent],
       eventRuntime: runtime,
-      onEventCall: (info, ctx) => {
-        serverCalls.push({ info, actor: principalOf(ctx) })
+      onCall: (info, ctx) => {
+        observedCalls.push({ info, actor: principalOf(ctx) })
       }
     })
+    const callObs = (req: Request, principal: string) =>
+      obsExt.handleRequest(req, { context: withPrincipal(principal) }, (serverExt, forwarded) =>
+        createMcpHandler(
+          () =>
+            new McpServer({ name: 'obs-server', version: '1.0.0' }, { extensions: [serverExt] }),
+          { responseMode: 'json' }
+        ).fetch(forwarded)
+      )
 
     // 1. events/list ok (no eventName)
-    await server.fetch(modernRequest('events/list'), {
-      context: withPrincipal('alice')
-    })
-    expect(serverCalls.at(-1)).toEqual({
+    await callObs(modernRequest('events/list'), 'alice')
+    expect(observedCalls.at(-1)).toEqual({
       info: { method: 'events/list', outcome: 'ok', durationMs: 0 },
       actor: 'alice'
     })
 
     // 2. events/poll ok (records durationMs and never exposes args/url/secret)
-    await server.fetch(
+    await callObs(
       modernRequest('events/poll', {
         name: 'obs.order',
         arguments: { secretFilter: 'top-secret' },
         cursor: null
       }),
-      { context: withPrincipal('alice') }
+      'alice'
     )
-    const pollOk = serverCalls.at(-1)!
+    const pollOk = observedCalls.at(-1)!
     expect(pollOk.info).toEqual({
       method: 'events/poll',
       eventName: 'obs.order',
@@ -1828,15 +1832,15 @@ describe('MCP Events Beta — onCall / onEventCall telemetry observer', () => {
     expect(JSON.stringify(pollOk.info)).not.toContain('top-secret')
 
     // 3. events/poll denied -> outcome: 'error', errorCode: -32024
-    await server.fetch(
+    await callObs(
       modernRequest('events/poll', {
         name: 'obs.order',
         arguments: { secretFilter: 'forbidden' },
         cursor: null
       }),
-      { context: withPrincipal('bob') }
+      'bob'
     )
-    expect(serverCalls.at(-1)).toEqual({
+    expect(observedCalls.at(-1)).toEqual({
       info: {
         method: 'events/poll',
         eventName: 'obs.order',
@@ -1849,15 +1853,15 @@ describe('MCP Events Beta — onCall / onEventCall telemetry observer', () => {
 
     // 4. events/subscribe verification failure -> outcome: 'error', errorCode: -32027, callbackErrorReason: 'challenge_failed'
     verifyStatus = 500
-    await server.fetch(
+    await callObs(
       modernRequest('events/subscribe', {
         name: 'obs.order',
         arguments: { secretFilter: 'ok' },
         delivery: { mode: 'webhook', url: 'https://obs.example.com/hook', secret: SECRET_A }
       }),
-      { context: withPrincipal('alice') }
+      'alice'
     )
-    const subErr = serverCalls.at(-1)!
+    const subErr = observedCalls.at(-1)!
     expect(subErr.info).toEqual({
       method: 'events/subscribe',
       eventName: 'obs.order',

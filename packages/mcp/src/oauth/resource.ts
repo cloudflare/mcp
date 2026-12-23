@@ -15,11 +15,24 @@ const NO_CACHE_HEADERS = {
   pragma: 'no-cache'
 }
 
+/**
+ * Verified token details returned by {@link TokenValidator}. Extends the Workers
+ * OAuth Provider shape so external JWKS/OIDC resource servers can return
+ * `principal` directly and omit `props` when unused.
+ */
+export type ResourceTokenValidation<Props = unknown> = Omit<
+  OAuthResourceTokenValidation<Props>,
+  'props'
+> & {
+  readonly props?: Props
+  readonly principal?: string
+}
+
 /** Validates a bearer token for an MCP endpoint URL. */
 export type TokenValidator<Env = unknown, Props = unknown> = (
   env: Env,
   request: Request
-) => (resource: string, token: string) => Promise<OAuthResourceTokenValidation<Props> | null>
+) => (resource: string, token: string) => Promise<ResourceTokenValidation<Props> | null>
 
 /** Options for {@link createResourceAuth}. */
 export interface ResourceAuthOptions<Env = unknown, Props = unknown> {
@@ -122,9 +135,9 @@ function parseBearerToken(authorization: string | null): string | undefined {
 }
 
 function isValidTokenValidation(
-  validation: OAuthResourceTokenValidation<unknown> | null,
+  validation: ResourceTokenValidation<unknown> | null,
   canonicalResource: string
-): validation is OAuthResourceTokenValidation<unknown> {
+): validation is ResourceTokenValidation<unknown> {
   if (!validation || typeof validation !== 'object') {
     return false
   }
@@ -264,7 +277,7 @@ export function createResourceAuth<Env = unknown, Props = unknown>(
       if (!bearer) {
         return { ok: false, response: bearerChallenge(false) }
       }
-      let validation: OAuthResourceTokenValidation<Props> | null
+      let validation: ResourceTokenValidation<Props> | null
       try {
         validation = await options.validateToken(env, request)(canonicalResource, bearer)
       } catch (error) {
@@ -309,6 +322,10 @@ export function createResourceAuth<Env = unknown, Props = unknown>(
       const result = createProviderContext<Props>(
         { auth: verified, props: validation.props },
         {
+          ...(validation.principal !== undefined && { principal: validation.principal }),
+          // External JWKS IdP JWTs often omit azp/client_id; RFC 9728 clients
+          // still step up via resource_metadata, so allow stepUp() here.
+          canStepUp: true,
           ...(options.scopes !== undefined && { scopes: options.scopes }),
           ...(baselineScopes.length > 0 && { requiredScopes: baselineScopes }),
           request,

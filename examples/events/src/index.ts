@@ -2,7 +2,7 @@ import { env as bindings } from 'cloudflare:workers'
 import { createEventHub, workersEventRuntime } from '@cloudflare/mcp/beta/events/workers'
 import type { WorkersQueueMessage } from '@cloudflare/mcp/beta/events/workers'
 import { createMemoryProvisioner } from './events.ts'
-import { SERVER_NAME, createEventsServer, createWorkerApp } from './server.ts'
+import { SERVER_NAME, createDemoWorker, createEventsServer } from './server.ts'
 
 export interface Env {
   /** SQLite-backed Durable Object storing event journals, subscriptions, and verification cache. */
@@ -70,11 +70,12 @@ const { server, events } = createEventsServer({
     }
   }
 })
-const app = createWorkerApp({
+// Demo-only Worker router wrapping `server.fetch` with example inbound webhook/admin routes.
+const app = createDemoWorker({
   server,
   events,
-  upstreamWebhookSecret: () => env.UPSTREAM_WEBHOOK_SECRET,
-  getDeprovisioned: () => memoryProvisioner.deprovisioned
+  // Demo-only shared secret for /webhooks/upstream/* and /admin/revoke (not a @cloudflare/mcp API).
+  upstreamWebhookSecret: () => env.UPSTREAM_WEBHOOK_SECRET
 })
 
 /**

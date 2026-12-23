@@ -39,7 +39,6 @@ export type {
   PushAuthorizer,
   PushDelivery,
   PushDeliveryOptions,
-  WebhookAuthorizeAction,
   WebhookAuthorizeInput,
   WebhookAuthorizeResult,
   WebhookAuthorizer,

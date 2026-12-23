@@ -314,8 +314,7 @@ export function createEvents(options: CreateEventsOptions = {}): ExampleEvents {
         authorize: (_input, ctx) => authorizeOrderAccess(ctx, true)
       },
       webhook: {
-        authorize: ({ action }, ctx) =>
-          authorizeOrderAccess(ctx, action === 'subscribe' || action === 'refresh')
+        authorize: (_input, ctx) => authorizeOrderAccess(ctx, true)
       }
     }
   })
@@ -380,7 +379,7 @@ export function createEvents(options: CreateEventsOptions = {}): ExampleEvents {
    *
    * Demonstrates:
    * - Per-delivery `authorize` on `delivery.poll` and `delivery.webhook`
-   *   (`action: 'subscribe' | 'refresh' | 'unsubscribe'`), throwing `stepUp` / `Response`
+   *   (`{ args, url, isRefresh }`), throwing `stepUp` / `Response`
    *   for 403 challenges, returning `{ allow: false, reason }` for `-32024 Forbidden`,
    *   and clamping webhook TTL via `{ allow: true, maxTtlMs?, expiresAtMs? }`
    *   (and `{ allow: true, maxDurationMs?, expiresAtMs? }` on `delivery.push.authorize`)
@@ -406,14 +405,7 @@ export function createEvents(options: CreateEventsOptions = {}): ExampleEvents {
         authorize: ({ args }, ctx) => authorizeAlertAccess(args.accountId, 'alerts.read', ctx)
       },
       webhook: {
-        authorize: ({ args, action }, ctx) => {
-          if (action === 'unsubscribe') {
-            // Allow authenticated callers to unsubscribe even without alerts.write scope.
-            if (!principalOf(ctx)) {
-              return { allow: false, reason: 'Authentication required' }
-            }
-            return true
-          }
+        authorize: ({ args }, ctx) => {
           const base = authorizeAlertAccess(args.accountId, 'alerts.write', ctx)
           if (base !== true) {
             return base
@@ -421,10 +413,7 @@ export function createEvents(options: CreateEventsOptions = {}): ExampleEvents {
           // Clamp webhook subscription lifetime to the live credential's expiry timestamp.
           // Behind OAuth, `authOf(ctx)?.expiresAt` is clamped automatically by the runtime.
           const caller = ctx.get(kCaller)
-          if (
-            (action === 'subscribe' || action === 'refresh') &&
-            caller?.tokenExpiresAtMs !== undefined
-          ) {
+          if (caller?.tokenExpiresAtMs !== undefined) {
             return { allow: true, expiresAtMs: caller.tokenExpiresAtMs }
           }
           return true

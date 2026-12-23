@@ -1,5 +1,5 @@
 /* oxlint-disable typescript/no-unsafe-call */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { EventError, EventErrorCode, event, eventsOf } from '../../src/beta/events/index.js'
 import { memoryEventRuntime } from '../../src/beta/events/memory/index.js'
@@ -15,6 +15,10 @@ import {
 } from './helpers.js'
 
 describe('Combined Events API (E1 Option A + E2)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   const orderUpdated = event({
     name: 'order.updated',
     inputSchema: z.object({ orderId: z.string() }),

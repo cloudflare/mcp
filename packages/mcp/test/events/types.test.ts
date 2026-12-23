@@ -33,7 +33,6 @@ import type {
   PushDelivery,
   PushDeliveryOptions,
   ServerEvents,
-  WebhookAuthorizeAction,
   WebhookAuthorizeInput,
   WebhookAuthorizeResult,
   WebhookAuthorizer,
@@ -427,7 +426,7 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     expectTypeOf(rejectPullWithUndefinedWebhook).toBeFunction()
   })
 
-  it('exposes clean createEventsExtension handleRequest signatures and EventCallObserver on onCall / onEventCall', () => {
+  it('exposes clean createEventsExtension handleRequest signatures and EventCallObserver on onCall', () => {
     const Ping = event({
       name: 'ping',
       payloadSchema: z.object({ ok: z.boolean() }),
@@ -440,13 +439,12 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     }
 
     const ext = createEventsExtension({ events: [Ping], onCall: observer })
-    const serverWithObserver = createServer({
+    const server = createServer({
       name: 'obs',
       version: '1',
-      events: [Ping],
-      onEventCall: observer
+      events: [Ping]
     })
-    expectTypeOf(serverWithObserver.events).toEqualTypeOf<ServerEvents>()
+    expectTypeOf(server.events).toEqualTypeOf<ServerEvents>()
 
     const req = new Request('http://localhost/mcp', { method: 'POST' })
     const handled = ext.handleRequest(
@@ -815,12 +813,12 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
       delivery: {
         webhook: {
           maxTtlMs: null,
-          authorize: ({ args, action }, ctx) => {
+          authorize: ({ args, url, isRefresh }, ctx) => {
             expectTypeOf(args).toEqualTypeOf<Record<string, never>>()
-            expectTypeOf(action).toEqualTypeOf<WebhookAuthorizeAction>()
-            expectTypeOf(action).toEqualTypeOf<'subscribe' | 'refresh' | 'unsubscribe'>()
+            expectTypeOf(url).toEqualTypeOf<string>()
+            expectTypeOf(isRefresh).toEqualTypeOf<boolean>()
             expectTypeOf(ctx.signal).toEqualTypeOf<AbortSignal>()
-            if (action === 'subscribe') {
+            if (!isRefresh) {
               return { allow: false, reason: 'Subscriptions disabled' }
             }
             return { allow: true, maxTtlMs: 60_000 }
@@ -846,9 +844,8 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
       input: WebhookAuthorizeInput<WebhookFilter>
     ): WebhookAuthorizeResult => {
       expectTypeOf(input.args).toEqualTypeOf<WebhookFilter>()
-      expectTypeOf(input.action).toEqualTypeOf<'subscribe' | 'refresh' | 'unsubscribe'>()
-      expectTypeOf(input.subscriptionId).toEqualTypeOf<string>()
       expectTypeOf(input.url).toEqualTypeOf<string>()
+      expectTypeOf(input.isRefresh).toEqualTypeOf<boolean>()
       return { allow: true, maxTtlMs: 60_000, expiresAtMs: Date.now() + 60_000 }
     }
     const namedWebhookOpts: WebhookDeliveryOptions<WebhookFilter> = { authorize: namedWebhookAuth }
@@ -1028,9 +1025,10 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
         },
         webhook: {
           maxTtlMs: 60_000,
-          authorize: ({ args, action }, ctx) => {
+          authorize: ({ args, url, isRefresh }, ctx) => {
             expectTypeOf(args).toEqualTypeOf<{ accountId: string; minLevel: number }>()
-            expectTypeOf(action).toEqualTypeOf<'subscribe' | 'refresh' | 'unsubscribe'>()
+            expectTypeOf(url).toEqualTypeOf<string>()
+            expectTypeOf(isRefresh).toEqualTypeOf<boolean>()
             expectTypeOf(ctx.signal).toEqualTypeOf<AbortSignal>()
             return { allow: true, maxTtlMs: 60_000 }
           },
@@ -1177,9 +1175,10 @@ describe('MCP Events Beta — compile-time type guardrails', () => {
     expectTypeOf(rejectHybridPollInvalidPayload).toBeFunction()
 
     // WebhookAuthorizer defaults Args to Record<string, unknown> and WebhookDelivery is exported symmetrically
-    const defaultWebhookAuth: WebhookAuthorizer = ({ args, action }) => {
+    const defaultWebhookAuth: WebhookAuthorizer = ({ args, url, isRefresh }) => {
       expectTypeOf(args).toEqualTypeOf<Record<string, unknown>>()
-      expectTypeOf(action).toEqualTypeOf<WebhookAuthorizeAction>()
+      expectTypeOf(url).toEqualTypeOf<string>()
+      expectTypeOf(isRefresh).toEqualTypeOf<boolean>()
       return true
     }
     const webhookDeliveryTrue: WebhookDelivery = true

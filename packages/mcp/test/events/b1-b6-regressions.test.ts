@@ -1,8 +1,8 @@
 /* oxlint-disable typescript/no-unsafe-call */
 import { McpServer, ProtocolErrorCode, createMcpHandler } from '@modelcontextprotocol/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { createEventsExtension, event } from '../../src/beta/events/index.js'
+import { EventErrorCode, createEventsExtension, event } from '../../src/beta/events/index.js'
 import type { EventSpec } from '../../src/beta/events/index.js'
 import { memoryEventRuntime } from '../../src/beta/events/memory/index.js'
 import { DEFAULT_MAX_EVENTS, decodeCursor } from '../../src/beta/events/shared.js'
@@ -18,12 +18,17 @@ import {
   modernRequest,
   openSseReader,
   rpc,
+  stubClock,
   subscribeWebhook,
   unsubscribeWebhook,
   userContext
 } from './helpers.js'
 
 describe('B1-B6 & Reconciliation Regression Tests', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('B4: canonicalizes trailing-dot hostnames and empty query string ?', () => {
     const a = validateAndCanonicalizeWebhookUrl('https://hooks.example.com/x')
     const b = validateAndCanonicalizeWebhookUrl('https://hooks.example.com./x')
@@ -599,4 +604,182 @@ describe('B1-B6 & Reconciliation Regression Tests', () => {
     // Cancelled first call MUST NOT tear down the retry's upstream setup via onUnsubscribe
     expect(unsubCalls).toEqual([])
   })
+
+  it('sanitizes throwing matches predicate errors on Workers SSE streams (replay and live)', async () => {
+    const flaky = event({
+      name: 'workers.flaky_match',
+      inputSchema: z.object({ tenant: z.string() }),
+      payloadSchema: z.object({ tenant: z.string(), poison: z.boolean().default(false) }),
+      matches: ({ args, occurrence }) => {
+        if (occurrence.data.poison) {
+          throw new Error('secret internal matcher stack')
+        }
+        return occurrence.data.tenant === args.tenant
+      },
+      delivery: { poll: true, push: true }
+    })
+    const fixture = createWorkersFixture({ name: 'flaky-workers-sse', events: [flaky] })
+    const initial = await rpc(fixture.server, 'events/poll', {
+      name: 'workers.flaky_match',
+      arguments: { tenant: 't1' }
+    })
+    await fixture.server.events.publish(flaky, {
+      eventId: 'replay_poison',
+      data: { tenant: 't1', poison: true }
+    })
+    const controller = new AbortController()
+    const response = await fixture.server.fetch(
+      modernRequest(
+        'events/stream',
+        { name: 'workers.flaky_match', arguments: { tenant: 't1' }, cursor: initial.result.cursor },
+        { signal: controller.signal }
+      ),
+      userContext('user:flaky')
+    )
+    const reader = openSseReader(response)
+    try {
+      const active = await reader.next()
+      expect(active?.method).toBe('notifications/events/active')
+      const replayErr = await reader.next()
+      expect(replayErr?.method).toBe('notifications/events/error')
+      expect(replayErr?.params.error).toEqual({
+        code: ProtocolErrorCode.InternalError,
+        message: 'Event filter failed'
+      })
+      await fixture.server.events.publish(flaky, {
+        eventId: 'live_poison',
+        data: { tenant: 't1', poison: true }
+      })
+      const liveErr = await reader.next()
+      expect(liveErr?.method).toBe('notifications/events/error')
+      expect(liveErr?.params.error).toEqual({
+        code: ProtocolErrorCode.InternalError,
+        message: 'Event filter failed'
+      })
+    } finally {
+      controller.abort()
+      await reader.cancel()
+    }
+  })
+
+  it('stops draining queued backlog items in memoryEventRuntime once subscription expires mid-flush', async () => {
+    const clock = stubClock()
+    const deliveredIds: Array<string> = []
+    const unsubReasons: Array<string> = []
+    const echo = createEchoWebhookHandler((req) => {
+      deliveredIds.push(String(req.json.eventId))
+      // Slow receiver advances clock past subscription TTL during first delivery
+      clock.advance(5000)
+      return new Response(null, { status: 204 })
+    })
+    const ev = event({
+      name: 'mem.mid_flush_expiry',
+      payloadSchema: z.object({ n: z.number() }),
+      delivery: {
+        webhook: {
+          onUnsubscribe: ({ reason }) => {
+            unsubReasons.push(reason)
+          }
+        }
+      }
+    })
+    const runtime = memoryEventRuntime({ now: clock.now, fetch: echo.handler })
+    const server = createServer({
+      name: 'mid-flush',
+      version: '1',
+      events: [ev],
+      eventRuntime: runtime
+    })
+    const sub = await subscribeWebhook(
+      server,
+      'mem.mid_flush_expiry',
+      'https://hooks.example.com/slow',
+      SECRET_A,
+      { user: 'alice', ttlMs: 1000 }
+    )
+    expect(sub.error).toBeUndefined()
+    await server.events.publish(ev, { eventId: 'evt_1', data: { n: 1 } })
+    await server.events.publish(ev, { eventId: 'evt_2', data: { n: 2 } })
+    await runtime.flush()
+    expect(deliveredIds).toEqual(['evt_1'])
+    expect(unsubReasons).toEqual(['expired'])
+  })
+
+  it.each(['memory', 'workers'] as const)(
+    'fences push authorize/revoke race so revoke during authorize rejects openStream (%s)',
+    async (kind) => {
+      let authCount = 0
+      let releaseAuthEntered!: () => void
+      const authEntered = new Promise<void>((resolve) => {
+        releaseAuthEntered = resolve
+      })
+      let allowAuthFinish!: () => void
+      const authGate = new Promise<void>((resolve) => {
+        allowAuthFinish = resolve
+      })
+      const guarded = event({
+        name: 'push.revoke_race',
+        payloadSchema: z.object({ ok: z.boolean() }),
+        delivery: {
+          push: {
+            authorize: async () => {
+              authCount += 1
+              if (authCount === 1) {
+                releaseAuthEntered()
+                await authGate
+              }
+              return true
+            }
+          }
+        }
+      })
+      const clock = stubClock()
+      const workers =
+        kind === 'workers'
+          ? createWorkersFixture({ name: 'push-race-do', events: [guarded] })
+          : undefined
+      const server =
+        workers?.server ??
+        createServer({
+          name: 'push-race-mem',
+          version: '1',
+          events: [guarded],
+          eventRuntime: memoryEventRuntime({ now: clock.now })
+        })
+      const advance = (ms: number) => {
+        if (workers) {
+          workers.clock.advance(ms)
+        } else {
+          clock.advance(ms)
+        }
+      }
+
+      const streamPromise = server.fetch(
+        modernRequest('events/stream', { name: 'push.revoke_race' }),
+        userContext('alice')
+      )
+      await authEntered
+      await server.events.revoke({ principal: 'alice', event: guarded })
+      allowAuthFinish()
+
+      const res = await streamPromise
+      expect(await res.json()).toMatchObject({ error: { code: EventErrorCode.Forbidden } })
+
+      // A subsequent fresh stream after time advances succeeds cleanly
+      advance(10)
+      const controller = new AbortController()
+      const freshRes = await server.fetch(
+        modernRequest('events/stream', { name: 'push.revoke_race' }, { signal: controller.signal }),
+        userContext('alice')
+      )
+      const reader = openSseReader(freshRes)
+      try {
+        const active = await reader.next()
+        expect(active?.method).toBe('notifications/events/active')
+      } finally {
+        controller.abort()
+        await reader.cancel()
+      }
+    }
+  )
 })

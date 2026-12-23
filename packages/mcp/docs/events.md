@@ -48,10 +48,7 @@ export function createOrdersServer(eventRuntime?: EventRuntime) {
     name: 'orders',
     version: '1.0.0',
     events: [OrderUpdated],
-    ...(eventRuntime !== undefined && { eventRuntime }),
-    onEventCall: ({ method, eventName, outcome, errorCode, durationMs }) => {
-      console.info('events rpc', { method, eventName, outcome, errorCode, durationMs })
-    }
+    ...(eventRuntime !== undefined && { eventRuntime })
   })
 }
 
@@ -62,7 +59,7 @@ await server.events.publish(OrderUpdated, {
 })
 ```
 
-`onEventCall` on `createServer` (and `onCall` on `createEventsExtension`) receives safe RPC telemetry metadata (`method`, `eventName`, `outcome`, `errorCode`, `callbackErrorReason`, `durationMs`) without request arguments, callback URLs, or secrets. The runtime isolates observer errors so telemetry failures never break RPC responses.
+`onCall` on `createEventsExtension` receives safe RPC telemetry metadata (`method`, `eventName`, `outcome`, `errorCode`, `callbackErrorReason`, `durationMs`) without request arguments, callback URLs, or secrets. The runtime isolates observer errors so telemetry failures never break RPC responses.
 
 > **Tip:** Inside a `tool` handler, call `await eventsOf(ctx).publish(...)` instead of referencing `server`. Import `eventsOf` from `@cloudflare/mcp/beta/events`.
 
@@ -123,14 +120,13 @@ Share an authorization helper across delivery modes. Call `stepUp` for missing O
 When `authOf(ctx)?.expiresAt` is a finite timestamp (Unix epoch seconds), the runtime clamps `push` stream and `webhook` subscription lifetimes to `auth.expiresAt * 1000` by default and fails closed with `-32024 Forbidden` if the token has already expired. You can tighten lifetimes further from `authorize`:
 
 - On `delivery.push.authorize`, return `{ allow: true, maxDurationMs?, expiresAtMs? }` to cap an open SSE stream's lifetime. When the deadline elapses, the server emits `notifications/events/terminated` (`-32024 Forbidden`, reason `'Authorization expired'`) and closes the stream.
-- On `delivery.webhook.authorize`, inspect `{ args, action, subscriptionId, url }` (`action` is `'subscribe' | 'refresh' | 'unsubscribe'`) and return `{ allow: true, maxTtlMs?, expiresAtMs? }` to cap the granted webhook TTL (`Math.min` applies across `maxTtlMs`, `expiresAtMs`, and `authOf(ctx)?.expiresAt`). Both `push` and `webhook` fail closed with `-32024 Forbidden` if a returned `expiresAtMs` is non-finite or already expired (`< 1` ms remaining).
+- On `delivery.webhook.authorize`, inspect `{ args, url, isRefresh }` on `events/subscribe` (including refreshes, where `isRefresh` is `true`) and return `{ allow: true, maxTtlMs?, expiresAtMs? }` to cap the granted webhook TTL (`Math.min` applies across `maxTtlMs`, `expiresAtMs`, and `authOf(ctx)?.expiresAt`). `events/unsubscribe` is protected by principal ownership and does not invoke `authorize`, so authenticated callers can always unsubscribe even after losing scopes. Both `push` and `webhook` fail closed with `-32024 Forbidden` if a returned `expiresAtMs` is non-finite or already expired (`< 1` ms remaining).
 
 ```ts
 import type { HandleContext } from '@cloudflare/mcp'
 import type {
   EventAuthorizeResult,
   PushAuthorizeResult,
-  WebhookAuthorizeAction,
   WebhookAuthorizeResult
 } from '@cloudflare/mcp/beta/events'
 import { authOf, stepUp } from '@cloudflare/mcp/oauth'
@@ -156,14 +152,10 @@ function authorizeAlertPush(accountId: string, ctx: HandleContext): PushAuthoriz
 
 function authorizeAlertWebhook(
   accountId: string,
-  action: WebhookAuthorizeAction,
-  _subscriptionId: string,
   _url: string,
+  _isRefresh: boolean,
   ctx: HandleContext
 ): WebhookAuthorizeResult {
-  if (action === 'unsubscribe') {
-    return true
-  }
   const base = checkAlertAccess(accountId, 'alerts.write', ctx)
   if (base !== true) {
     return base
@@ -177,7 +169,7 @@ function authorizeAlertWebhook(
 
 Set an explicit, stable owner with `withPrincipal` from `@cloudflare/mcp` after verifying the caller. Events uses `principalOf(ctx)` for ownership and revocation. Missing or blank principals fail webhook requests with `-32024 Forbidden`; OAuth user IDs, client IDs, and SDK claims never become principals automatically. SDK `authInfo.expiresAt` still limits the lifetime independently.
 
-On Workers, return `principal` alongside `userId` in `createOAuth({ resolveGrant })` from `@cloudflare/mcp/oauth/workers` and pass `{ context: auth.context }` to `server.fetch`.
+On Workers, return `principal` from `createOAuth({ resolveGrant })` or `createResourceAuth({ validateToken })` (`@cloudflare/mcp/oauth/workers`) and pass `{ context: auth.context }` to `server.fetch`. For non-OAuth auth (Cloudflare Access, Better Auth, custom sessions), `withPrincipal` intentionally stays a plain string so core stays auth-agnostic: attach your verified session via `createContextKey` and return `{ allow: true, expiresAtMs }` from `delivery.push.authorize` / `delivery.webhook.authorize` to bound stream and webhook lifetimes to that credential.
 
 Revoke active streams and webhooks for a user at any time:
 
@@ -386,7 +378,7 @@ Call `eventsExt.events.publish(...)` and `eventsExt.events.revoke(...)` the same
 - **Bounded retries, retry-safe eviction, and gap signaling:** Failed webhook deliveries retry with bounded `Retry-After` delays and jitter. Journal eviction retains occurrences referenced by unsettled webhook deliveries until they settle (or hit the 1-hour orphan cleanup window). When retry exhaustion or orphan expiry drops a webhook delivery, the runtime delivers a gap notice and reports `truncated: true` on the next refresh. When poll or replay cursors fall behind `maxJournalSize` or `retentionMs`, the response reports `truncated: true` (no gap webhook is sent for poll or stream cursors).
 - **Dynamic webhook capability advertisement:** With a lazy `workersEventRuntime(() => ({ ... }))`, `events/list` advertises `webhook` only when the runtime has a `queue`, a nonempty `secretKey` (after trimming strings), and `strictlyPublicFetch: true`. Otherwise it omits the `webhook` delivery mode and hides webhook-only events.
 - **Unbuffered SSE delivery:** `createServer` and `eventsExt.handleRequest` apply `Content-Encoding: identity` to `text/event-stream` responses so Cloudflare edge compression does not buffer live SSE frames.
-- **Isolated observers:** The runtime catches and ignores errors thrown by `onDelivery`, `onEventCall`, and `onCall` so telemetry failures never fail or retry a webhook delivery or RPC call.
+- **Isolated observers:** The runtime catches and ignores errors thrown by `onDelivery` and `onCall` so telemetry failures never fail or retry a webhook delivery or RPC call.
 
 Intentional Beta scope boundaries and operational limits apply in this release:
 
@@ -401,5 +393,4 @@ Intentional Beta scope boundaries and operational limits apply in this release:
 - **Independently fed `events/stream` journal:** `events/stream` assumes an independent publisher feeds the journal instead of starting and stopping upstream subscriptions per SSE connection.
 - **Credentialless `alarm()` teardown:** Background DO `alarm()` TTL expirations run `delivery.webhook.onUnsubscribe` without user OAuth credentials, and Beta does not retry or dead-letter failed `onUnsubscribe` hooks. Apps without service tokens or needing teardown retries should track pending cleanup in their own store or queue and reconcile it later.
 - **Deterministic subscription IDs across incarnations:** `subscriptionId` is derived deterministically from `(principal, canonicalUrl, event, canonicalArgs)`. Re-subscribing with the same key after an unsubscribe or expiry reuses the same `subscriptionId`; per-incarnation lifecycle IDs are a deferred Beta follow-up.
-- **Push `authorize` vs. `revoke()` race window:** If `events.revoke({ principal })` executes after `delivery.push.authorize` resolves and before `openStream` registers the stream listener, the newly opening stream is not retroactively terminated by that `revoke()` call (re-issuing `revoke()` after registration terminates it). Fencing across Workers isolates would require persistent revocation tombstones and is deferred for Beta.
 - **In-memory runtime is for trusted tests only:** `memoryEventRuntime()` keeps all state in process memory, has no background delivery timer, and disables webhooks unless you explicitly pass a `fetch` handler. Use `workersEventRuntime` (with `strictlyPublicFetch: true` and `global_fetch_strictly_public`) for untrusted clients or production workloads.

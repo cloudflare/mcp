@@ -12,7 +12,10 @@ export interface ConnectOptions {
 }
 
 /** Connects an MCP client to `server` over Streamable HTTP. The client closes when the test finishes. */
-export async function connect(server: Server, options: ConnectOptions = {}): Promise<Client> {
+export async function connect(
+  server: Pick<Server, 'fetch'>,
+  options: ConnectOptions = {}
+): Promise<Client> {
   const transport = new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), {
     fetch: async (input, init) => {
       const request = new Request(input, init)
