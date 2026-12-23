@@ -16,8 +16,9 @@ The package isn't on npmjs.com yet. Install the latest build of `main` from
 npm install https://pkg.pr.new/cloudflare/mcp/@cloudflare/mcp@main
 ```
 
-To install another build, replace `main` with a pull request number or a commit
-SHA.
+To install another build, replace `main` with a commit SHA or the number of a
+pull request that changes this package. Pull requests from forks aren't
+published.
 
 ## Usage
 
