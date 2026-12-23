@@ -542,6 +542,10 @@ describe('B1-B6 & Reconciliation Regression Tests', () => {
     const firstGate = new Promise<void>((resolve) => {
       allowFirstToContinue = resolve
     })
+    let releaseSecondEntered!: () => void
+    const secondEntered = new Promise<void>((resolve) => {
+      releaseSecondEntered = resolve
+    })
     const unsubCalls: Array<{ subscriptionId: string; reason: string }> = []
 
     const retryEvent = event({
@@ -554,6 +558,8 @@ describe('B1-B6 & Reconciliation Regression Tests', () => {
             if (subscribeCalls === 1) {
               releaseFirst()
               await firstGate
+            } else if (subscribeCalls === 2) {
+              releaseSecondEntered()
             }
           },
           onUnsubscribe: ({ subscriptionId, reason }) => {
@@ -576,7 +582,6 @@ describe('B1-B6 & Reconciliation Regression Tests', () => {
     await firstEntered
 
     // Second subscribe (retry) takes over pending_subscribes while first is paused in onSubscribe
-    let releaseSecond!: () => void
     const secondPromise = subscribeWebhook(
       fixture.server,
       'concurrent.retry',
@@ -584,11 +589,8 @@ describe('B1-B6 & Reconciliation Regression Tests', () => {
       SECRET_A,
       { user: 'alice' }
     )
-    // Wait a tick for second subscribe to register its pending op, then release first
-    await new Promise<void>((resolve) => {
-      releaseSecond = resolve
-      setTimeout(releaseSecond, 20)
-    })
+    // Wait deterministically until the retry enters onSubscribe (after taking over pending_subscribes)
+    await secondEntered
     allowFirstToContinue()
 
     const [firstRes, secondRes] = await Promise.all([firstPromise, secondPromise])

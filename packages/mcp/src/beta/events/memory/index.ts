@@ -1127,10 +1127,10 @@ export function memoryEventRuntime(options: MemoryEventRuntimeOptions = {}): Mem
         currentMs,
         ...(maxAgeMs !== undefined && { maxAgeMs }),
         ...(matches !== undefined && { matches }),
-        onMatchError: (error) => {
+        onMatchError: () => {
           replayErrors.push({
             code: ProtocolErrorCode.InternalError,
-            message: error instanceof Error ? error.message : String(error)
+            message: 'Event filter failed'
           })
         }
       })

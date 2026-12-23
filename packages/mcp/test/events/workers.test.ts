@@ -109,7 +109,7 @@ describe('Cloudflare Workers EventRuntime (@cloudflare/mcp/beta/events/workers)'
       'createEventHub',
       'workersPublicEgress',
       'workersSecretCipher',
-      'defineEvent'
+      'event'
     ]) {
       expect(Object.keys(rootExports)).not.toContain(sym)
     }

@@ -42,7 +42,7 @@ import {
 
 describe('MCP Events Beta — capabilities & events/list', () => {
   it('never re-exports beta event symbols from the stable package root', () => {
-    expect('defineEvent' in rootExports).toBe(false)
+    expect('event' in rootExports).toBe(false)
     expect('createEventsExtension' in rootExports).toBe(false)
     expect('memoryEventRuntime' in rootExports).toBe(false)
     expect('EVENTS_EXTENSION_ID' in rootExports).toBe(false)

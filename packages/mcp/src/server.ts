@@ -27,11 +27,9 @@ import { withServerEvents } from './beta/events/context.js'
 import { buildEventsExtension, safeCancel } from './beta/events/extension.js'
 import type {
   EventCallObserver,
-  EventDeliveryMode,
   EventRuntime,
   EventSpec,
-  ServerEvents,
-  WebhookUrlPolicy
+  ServerEvents
 } from './beta/events/index.js'
 import { memoryEventRuntime } from './beta/events/memory/index.js'
 import {
@@ -80,10 +78,6 @@ export interface ServerOptions extends Source {
    * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
    */
   readonly onEventCall?: EventCallObserver
-  /** Optional allowlist of event delivery modes enabled for this server. @beta */
-  readonly eventModes?: ReadonlyArray<EventDeliveryMode>
-  /** Optional server-level webhook callback URL policy. @beta */
-  readonly webhookUrlPolicy?: WebhookUrlPolicy
 }
 
 /** Options for one call to `server.fetch`. */
@@ -432,16 +426,10 @@ export function createServer(options: ServerOptions): EventServer {
   }
 
   const eventRuntime = options.eventRuntime ?? memoryEventRuntime()
-  const allowedEventModes = options.eventModes ? new Set(options.eventModes) : undefined
   const eventRegistry = buildEventRegistry(eventList, {
-    supportsPoll: allowedEventModes ? allowedEventModes.has('poll') : true,
-    supportsPush:
-      typeof eventRuntime.openStream === 'function' &&
-      (allowedEventModes ? allowedEventModes.has('push') : true),
+    supportsPush: typeof eventRuntime.openStream === 'function',
     supportsWebhook:
-      typeof eventRuntime.subscribe === 'function' &&
-      typeof eventRuntime.unsubscribe === 'function' &&
-      (allowedEventModes ? allowedEventModes.has('webhook') : true)
+      typeof eventRuntime.subscribe === 'function' && typeof eventRuntime.unsubscribe === 'function'
   })
   bindRuntimeEvents(eventRuntime, eventRegistry, options.name)
   const serverEvents = createServerEvents(eventRegistry, eventRuntime)
@@ -587,14 +575,7 @@ export function createServer(options: ServerOptions): EventServer {
     }
     if (era === 'modern' && eventRegistry.entries.size > 0) {
       mcpServerOptions.extensions = [
-        buildEventsExtension(
-          eventRegistry,
-          eventRuntime,
-          run,
-          options.name,
-          options.onEventCall,
-          options.webhookUrlPolicy
-        )
+        buildEventsExtension(eventRegistry, eventRuntime, run, options.name, options.onEventCall)
       ]
     }
     const server = new McpServer(identity, mcpServerOptions)

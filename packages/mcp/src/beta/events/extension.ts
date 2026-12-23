@@ -84,14 +84,6 @@ export interface EventCallInfo {
 }
 
 /**
- * Server-level callback URL policy evaluated on `events/subscribe` after built-in
- * HTTPS/SSRF validation (never blocks `events/unsubscribe`).
- *
- * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
- */
-export type WebhookUrlPolicy = (url: URL, context: HandleContext) => boolean | Promise<boolean>
-
-/**
  * Observer callback invoked after each `events/*` RPC completes or fails.
  * Thrown errors and rejected promises are isolated so observer failures never
  * fail or delay RPC responses.
@@ -356,8 +348,7 @@ async function handleSubscribe(
   serverName: string | undefined,
   params: SubscribeEventsParams,
   ctx: ServerContext,
-  callCtx: HandleContext,
-  webhookUrlPolicy?: WebhookUrlPolicy
+  callCtx: HandleContext
 ) {
   const webhookSupported =
     typeof runtime.subscribe === 'function' && (runtime.supportsWebhook?.() ?? true)
@@ -378,15 +369,6 @@ async function handleSubscribe(
     callCtx,
     { requireMode: true, validateSecret: true }
   )
-  if (webhookUrlPolicy) {
-    const allowed = await webhookUrlPolicy(new URL(url), callCtx)
-    if (!allowed) {
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        'Callback URL rejected by server policy'
-      )
-    }
-  }
 
   const guard: RefreshGuard = { [refreshGuard]: {} }
   try {
@@ -536,8 +518,7 @@ export function buildEventsExtension(
   runtime: EventRuntime,
   run: RunWithContext,
   serverName?: string,
-  onCall?: EventCallObserver,
-  webhookUrlPolicy?: WebhookUrlPolicy
+  onCall?: EventCallObserver
 ): ServerExtension {
   return {
     id: EVENTS_EXTENSION_ID,
@@ -609,15 +590,7 @@ export function buildEventsExtension(
             ctx.mcpReq.signal,
             (callCtx) =>
               observeEventCall(onCall, runtime, 'events/subscribe', params.name, callCtx, () =>
-                handleSubscribe(
-                  registry,
-                  runtime,
-                  serverName,
-                  params,
-                  ctx,
-                  callCtx,
-                  webhookUrlPolicy
-                )
+                handleSubscribe(registry, runtime, serverName, params, ctx, callCtx)
               ),
             ctx
           )
@@ -701,10 +674,6 @@ export interface CreateEventsExtensionOptions extends EventsExtensionRequestOpti
   readonly serverName?: string
   /** Optional observer invoked after every `events/*` RPC call with safe telemetry metadata. */
   readonly onCall?: EventCallObserver
-  /** Optional allowlist of delivery modes enabled for this server. */
-  readonly eventModes?: ReadonlyArray<'poll' | 'push' | 'webhook'>
-  /** Optional server-level callback URL policy evaluated after built-in HTTPS/SSRF validation. */
-  readonly webhookUrlPolicy?: WebhookUrlPolicy
 }
 
 /**
@@ -745,15 +714,10 @@ export interface EventsExtension {
 export function createEventsExtension(options: CreateEventsExtensionOptions): EventsExtension {
   const runtime = options.eventRuntime ?? memoryEventRuntime()
   const serverName = options.serverName ?? runtime.serverName
-  const allowedModes = options.eventModes ? new Set(options.eventModes) : undefined
   const registry = buildEventRegistry(options.events, {
-    supportsPoll: allowedModes ? allowedModes.has('poll') : true,
-    supportsPush:
-      typeof runtime.openStream === 'function' && (allowedModes ? allowedModes.has('push') : true),
+    supportsPush: typeof runtime.openStream === 'function',
     supportsWebhook:
-      typeof runtime.subscribe === 'function' &&
-      typeof runtime.unsubscribe === 'function' &&
-      (allowedModes ? allowedModes.has('webhook') : true)
+      typeof runtime.subscribe === 'function' && typeof runtime.unsubscribe === 'function'
   })
   bindRuntimeEvents(runtime, registry, serverName)
   const events = createServerEvents(registry, runtime)
@@ -858,8 +822,7 @@ export function createEventsExtension(options: CreateEventsExtensionOptions): Ev
         runtime,
         makeRun(requestOptions, state),
         serverName,
-        options.onCall,
-        options.webhookUrlPolicy
+        options.onCall
       )
       let response: Response
       try {

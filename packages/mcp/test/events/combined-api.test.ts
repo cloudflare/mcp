@@ -1,5 +1,4 @@
 /* oxlint-disable typescript/no-unsafe-call */
-import { ProtocolErrorCode } from '@modelcontextprotocol/server'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { EventError, EventErrorCode, event, eventsOf } from '../../src/beta/events/index.js'
@@ -15,7 +14,7 @@ import {
   subscribeWebhook
 } from './helpers.js'
 
-describe('Combined Events API (E1 Option A + E2 + E5)', () => {
+describe('Combined Events API (E1 Option A + E2)', () => {
   const orderUpdated = event({
     name: 'order.updated',
     inputSchema: z.object({ orderId: z.string() }),
@@ -53,7 +52,7 @@ describe('Combined Events API (E1 Option A + E2 + E5)', () => {
     }
   })
 
-  it('composes Source.events alongside tools + top-level events, enforces eventModes & webhookUrlPolicy, and supports tool-like poll.handle + EventError', async () => {
+  it('composes Source.events alongside tools + top-level events and supports tool-like poll.handle + EventError', async () => {
     const updateOrder = tool({
       name: 'update_order',
       inputSchema: z.object({ orderId: z.string(), status: z.string() }),
@@ -67,14 +66,11 @@ describe('Combined Events API (E1 Option A + E2 + E5)', () => {
     })
 
     const ordersSource: Source = { tools: [updateOrder], events: [orderUpdated] }
-    const echo = createEchoWebhookHandler()
     const server = createServer({
       name: 'combined',
       version: '1.0.0',
       events: [feedItems],
-      sources: [ordersSource],
-      eventRuntime: memoryEventRuntime({ fetch: echo.handler }),
-      webhookUrlPolicy: (url) => url.hostname.endsWith('.allowed.example.com')
+      sources: [ordersSource]
     })
 
     const list = await rpc(server, 'events/list', {}, 'user:a')
@@ -125,21 +121,6 @@ describe('Combined Events API (E1 Option A + E2 + E5)', () => {
       ).error
     ).toMatchObject({ code: -32_603 })
 
-    // Server webhookUrlPolicy blocks disallowed host
-    const blocked = await rpc(
-      server,
-      'events/subscribe',
-      {
-        name: 'order.updated',
-        arguments: { orderId: 'o1' },
-        delivery: { mode: 'webhook', url: 'https://evil.example.com/cb', secret: SECRET_A }
-      },
-      'user:a'
-    )
-    expect(blocked.error).toMatchObject({
-      code: ProtocolErrorCode.InvalidParams
-    })
-
     // Duplicate across top-level events and source throws synchronously
     expect(() =>
       createServer({
@@ -175,16 +156,7 @@ describe('Combined Events API (E1 Option A + E2 + E5)', () => {
     })
   })
 
-  it('supports server eventModes allowlist and exact principal revocation across memory + Workers DO', async () => {
-    const pollOnly = createServer({
-      name: 'poll-only',
-      version: '1.0.0',
-      events: [orderUpdated],
-      eventModes: ['poll']
-    })
-    const list = await rpc(pollOnly, 'events/list', {}, 'user:a')
-    expect(list.result?.events[0]?.delivery).toEqual(['poll'])
-
+  it('supports exact principal revocation across memory + Workers DO', async () => {
     // Exact opaque principal revocation across memory + Workers DO
     const memEcho = createEchoWebhookHandler()
     const memServer = createServer({

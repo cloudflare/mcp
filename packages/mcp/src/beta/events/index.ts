@@ -53,8 +53,7 @@ export type {
   EventCallInfo,
   EventCallObserver,
   EventsExtension,
-  EventsExtensionRequestOptions,
-  WebhookUrlPolicy
+  EventsExtensionRequestOptions
 } from './extension.js'
 export { EVENTS_EXTENSION_ID, EventError, EventErrorCode } from './runtime.js'
 export type { EventErrorKind } from './runtime.js'

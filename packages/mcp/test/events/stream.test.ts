@@ -693,7 +693,7 @@ describe('MCP Events Beta — live SSE push delivery (events/stream)', () => {
         params: {
           error: {
             code: ProtocolErrorCode.InternalError,
-            message: 'boom on bad_2'
+            message: 'Event filter failed'
           },
           _meta: { [SUBSCRIPTION_ID_META_KEY]: requestId }
         }
