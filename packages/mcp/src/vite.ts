@@ -60,6 +60,7 @@ export interface McpViteOptions {
 
 const OPENAPI_VIRTUAL_PREFIX = '\0cloudflare-mcp:openapi:'
 const APP_VIRTUAL_PREFIX = '\0cloudflare-mcp:app:'
+const APP_HTML_VIRTUAL_PREFIX = '\0cloudflare-mcp:app-html:'
 const VIRTUAL_SUFFIX = '.js'
 const RUNTIME_PACKAGE_SPECIFIER = '@cloudflare/mcp/internal/openapi-runtime'
 const OPENAPI_QUERY_PARAM = 'source=openapi'
@@ -86,6 +87,17 @@ function fromAppVirtualId(id: string): string | undefined {
     return undefined
   }
   return id.slice(APP_VIRTUAL_PREFIX.length, -VIRTUAL_SUFFIX.length)
+}
+
+function toAppHtmlVirtualId(folderPath: string): string {
+  return `${APP_HTML_VIRTUAL_PREFIX}${folderPath}${VIRTUAL_SUFFIX}`
+}
+
+function fromAppHtmlVirtualId(id: string): string | undefined {
+  if (!id.startsWith(APP_HTML_VIRTUAL_PREFIX) || !id.endsWith(VIRTUAL_SUFFIX)) {
+    return undefined
+  }
+  return id.slice(APP_HTML_VIRTUAL_PREFIX.length, -VIRTUAL_SUFFIX.length)
 }
 
 function stripQueryParam(source: string, param: string): string | undefined {
@@ -163,7 +175,8 @@ async function loadViteSingleFile(): Promise<() => PluginOption> {
  *   out of the Worker bundle.
  * - Bundles MCP App HTML entries imported with `?mcp-app` (either a directory
  *   containing `index.html` or the `index.html` file itself) into a
- *   self-contained single-file {@link AppResource} using `vite-plugin-singlefile`.
+ *   self-contained single-file {@link AppResource} using `vite-plugin-singlefile`,
+ *   loaded lazily in a separate chunk so the HTML is not parsed at cold start.
  */
 export function mcp(options: McpViteOptions = {}): Plugin {
   const runtimePath = runtimeModulePath()
@@ -205,7 +218,11 @@ export function mcp(options: McpViteOptions = {}): Plugin {
           )
           return runtimePath
         }
-        if (fromOpenApiVirtualId(source) !== undefined || fromAppVirtualId(source) !== undefined) {
+        if (
+          fromOpenApiVirtualId(source) !== undefined ||
+          fromAppVirtualId(source) !== undefined ||
+          fromAppHtmlVirtualId(source) !== undefined
+        ) {
           return source
         }
         const strippedApp = stripQueryParam(source, APP_QUERY_PARAM)
@@ -231,7 +248,12 @@ export function mcp(options: McpViteOptions = {}): Plugin {
                 `Could not resolve MCP app "${rawTarget}": expected a project subdirectory containing index.html`
               )
             }
-            candidatePath = stripQueryAndHash(resolved.id)
+            const resolvedId = stripQueryAndHash(resolved.id)
+            // Support aliases that map to root-relative paths such as `'@': '/src'`.
+            candidatePath =
+              resolvedId.startsWith('/') && !existsSync(resolvedId)
+                ? resolve(projectRoot, `.${resolvedId}`)
+                : resolvedId
           }
           // Both `./apps/calc?mcp-app` and `./apps/calc/index.html?mcp-app`
           // resolve to the same canonical virtual ID and object identity.
@@ -288,10 +310,43 @@ export function mcp(options: McpViteOptions = {}): Plugin {
         const appFolder = fromAppVirtualId(id)
         if (appFolder !== undefined) {
           const name = basename(appFolder)
-          const indexHtmlPath = normalizePath(join(appFolder, 'index.html'))
+          const uri = `ui://apps/${encodeURIComponent(name)}/index.html`
+          const htmlModuleId = toAppHtmlVirtualId(appFolder)
+          const code = [
+            `const defaultUri = ${JSON.stringify(uri)}`,
+            `const defaultMimeType = ${JSON.stringify(MCP_APP_MIME_TYPE)}`,
+            'export default {',
+            `  name: ${JSON.stringify(name)},`,
+            '  uri: defaultUri,',
+            '  mimeType: defaultMimeType,',
+            '  async handle() {',
+            `    const { default: html } = await import(${JSON.stringify(htmlModuleId)})`,
+            '    const uri = this?.uri ?? defaultUri',
+            '    const mimeType = this?.mimeType ?? defaultMimeType',
+            '    const meta = this?._meta',
+            '    return {',
+            '      contents: [',
+            '        {',
+            '          uri,',
+            '          mimeType,',
+            '          text: html,',
+            '          ...(meta !== undefined && { _meta: meta })',
+            '        }',
+            '      ]',
+            '    }',
+            '  }',
+            '}',
+            ''
+          ].join('\n')
+          return { code, map: { mappings: '' }, moduleType: 'js' }
+        }
+        const htmlFolder = fromAppHtmlVirtualId(id)
+        if (htmlFolder !== undefined) {
+          const name = basename(htmlFolder)
+          const indexHtmlPath = normalizePath(join(htmlFolder, 'index.html'))
           const files = new Set<string>([indexHtmlPath])
           // Record index.html before building so fixing an initial dev error triggers hotUpdate.
-          appDependencies.set(id, files)
+          appDependencies.set(htmlFolder, files)
           this.addWatchFile(indexHtmlPath)
           const recordFile = (rawId: string): void => {
             if (rawId.startsWith('\0')) {
@@ -311,7 +366,7 @@ export function mcp(options: McpViteOptions = {}): Plugin {
           let result: Awaited<ReturnType<typeof build>>
           try {
             result = await build({
-              root: appFolder,
+              root: htmlFolder,
               configFile: false,
               publicDir: false,
               envFile: false,
@@ -364,33 +419,7 @@ export function mcp(options: McpViteOptions = {}): Plugin {
               `Expected a self-contained index.html bundle for ${name}, but got: ${emitted}`
             )
           }
-          const uri = `ui://apps/${encodeURIComponent(name)}/index.html`
-          const code = [
-            `const html = ${JSON.stringify(htmlAsset.source)}`,
-            `const defaultUri = ${JSON.stringify(uri)}`,
-            `const defaultMimeType = ${JSON.stringify(MCP_APP_MIME_TYPE)}`,
-            'export default {',
-            `  name: ${JSON.stringify(name)},`,
-            '  uri: defaultUri,',
-            '  mimeType: defaultMimeType,',
-            '  handle() {',
-            '    const uri = this?.uri ?? defaultUri',
-            '    const mimeType = this?.mimeType ?? defaultMimeType',
-            '    const meta = this?._meta',
-            '    return {',
-            '      contents: [',
-            '        {',
-            '          uri,',
-            '          mimeType,',
-            '          text: html,',
-            '          ...(meta !== undefined && { _meta: meta })',
-            '        }',
-            '      ]',
-            '    }',
-            '  }',
-            '}',
-            ''
-          ].join('\n')
+          const code = `export default ${JSON.stringify(htmlAsset.source)}\n`
           return { code, map: { mappings: '' }, moduleType: 'js' }
         }
         const filePath = fromOpenApiVirtualId(id)
@@ -426,14 +455,16 @@ export function mcp(options: McpViteOptions = {}): Plugin {
           // Ignore symlink resolution errors during hotUpdate.
         }
       }
-      for (const [id, files] of appDependencies) {
+      for (const [folder, files] of appDependencies) {
         if (!files.has(normalizedFile) && (!realNormalizedFile || !files.has(realNormalizedFile))) {
           continue
         }
-        const appMod = graph.getModuleById(id)
-        if (appMod) {
-          graph.invalidateModule(appMod)
-          invalidated.push(appMod)
+        for (const id of [toAppHtmlVirtualId(folder), toAppVirtualId(folder)]) {
+          const mod = graph.getModuleById(id)
+          if (mod) {
+            graph.invalidateModule(mod)
+            invalidated.push(mod)
+          }
         }
       }
       if (invalidated.length === 0) {

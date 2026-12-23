@@ -645,6 +645,17 @@ describe('mcp Vite plugin (vite dev)', () => {
   })
 })
 
+async function readResource(app: AppResource | undefined): Promise<string> {
+  if (!app) {
+    throw new Error('Expected AppResource')
+  }
+  const client = await connect(
+    createServer({ name: 'dev-app', version: '1.0.0', resources: [app] })
+  )
+  const read = await client.readResource({ uri: app.uri })
+  return read.contents[0] && 'text' in read.contents[0] ? read.contents[0].text : ''
+}
+
 describe('mcp Vite plugin (?mcp-app)', () => {
   const APP_HTML = [
     '<!doctype html>',
@@ -678,7 +689,10 @@ describe('mcp Vite plugin (?mcp-app)', () => {
       ].join('\n')
     })
 
-    const { exports: mod } = await buildEntry(root, 'entry.ts')
+    const { code, exports: mod } = await buildEntry(root, 'entry.ts')
+    // Bundled HTML is split into a lazy chunk rather than inlined in the main Worker entry.
+    expect(code).not.toContain('coffee-calculator:')
+    expect(code).not.toContain('Coffee · 1:16')
     expect(mod.calculator).toBeDefined()
     expect(mod.calculator).toBe(mod.calculatorEntry)
     expect(mod.calculator).toBe(mod.calculatorExtraQuery)
@@ -802,11 +816,16 @@ describe('mcp Vite plugin (?mcp-app)', () => {
     expect(text).toContain('PLUGIN_MARKER_INJECTED')
   })
 
-  it('bundles ?mcp-app in dev mode and reloads when app HTML or TS files change on hotUpdate', async () => {
+  it('bundles ?mcp-app in dev mode, reloads on HTML/TS hotUpdate, and ignores unrelated sibling apps', async () => {
     const root = makeProject({
       'apps/calculator/index.html': APP_HTML,
       'apps/calculator/main.ts': APP_MAIN_TS,
-      'entry.ts': "import calculator from './apps/calculator?mcp-app'\nexport { calculator }\n"
+      'apps/other/index.html': '<!doctype html><html><body>OTHER_APP</body></html>',
+      'entry.ts': [
+        "import calculator from './apps/calculator?mcp-app'",
+        "import calculatorEntry from './apps/other?mcp-app'",
+        'export { calculator, calculatorEntry }'
+      ].join('\n')
     })
 
     const server = await createViteServer({
@@ -817,96 +836,71 @@ describe('mcp Vite plugin (?mcp-app)', () => {
       plugins: [mcp()]
     })
     try {
-      const readFromMod = async (mod: BuiltModule): Promise<string> => {
-        const calc = mod.calculator
-        if (!calc) {
-          throw new Error('Expected calculator')
-        }
-        const client = await connect(
-          createServer({ name: 'dev-app', version: '1.0.0', resources: [calc] })
-        )
-        const read = await client.readResource({ uri: calc.uri })
-        return read.contents[0] && 'text' in read.contents[0] ? read.contents[0].text : ''
-      }
-
       const initial = asBuiltModule(await server.ssrLoadModule('/entry.ts'))
-      const initialHtml = await readFromMod(initial)
+      const initialHtml = await readResource(initial.calculator)
       expect(initialHtml).toContain('Coffee · 1:16')
       expect(initialHtml).toContain('coffee-calculator:')
+      expect(await readResource(initial.calculatorEntry)).toContain('OTHER_APP')
 
       const ssrEnv = server.environments.ssr
       if (!ssrEnv) {
         throw new Error('Expected Vite SSR environment')
       }
-      const appFolder = join(root, 'apps', 'calculator')
-      const virtualMod = ssrEnv.moduleGraph.getModuleById(`\0cloudflare-mcp:app:${appFolder}.js`)
-      expect(virtualMod).toBeDefined()
       const plugin = server.config.plugins.find((p) => p.name === 'cloudflare-mcp')
       const hotUpdate =
         plugin && typeof plugin.hotUpdate === 'function' ? plugin.hotUpdate : undefined
       expect(hotUpdate).toBeDefined()
 
-      // Edit imported TypeScript file inside the app and trigger hotUpdate.
+      const triggerHotUpdate = (file: string) =>
+        hotUpdate?.call(
+          {
+            environment: ssrEnv,
+            meta: { rollupVersion: '', rolldownVersion: '', viteVersion: '', watchMode: true },
+            debug: () => {},
+            info: () => {},
+            warn: () => {},
+            error: (err) => {
+              throw new Error(typeof err === 'string' ? err : err.message)
+            }
+          },
+          {
+            type: 'update',
+            file,
+            timestamp: Date.now(),
+            modules: [],
+            read: () => Promise.resolve(''),
+            server
+          }
+        )
+
+      const appFolder = join(root, 'apps', 'calculator')
+
+      // Unrelated file change should not invalidate any app modules.
+      expect(await triggerHotUpdate(join(root, 'unrelated.ts'))).toBeUndefined()
+
+      // Edit imported TypeScript file inside calculator; other app must not be invalidated.
       const mainTsFile = join(appFolder, 'main.ts')
       writeFileSync(
         mainTsFile,
         'const el = document.getElementById("app")\nif (el) el.textContent = "UPDATED_TS_MARKER"\n',
         'utf8'
       )
-      const updated = await hotUpdate?.call(
-        {
-          environment: ssrEnv,
-          meta: { rollupVersion: '', rolldownVersion: '', viteVersion: '', watchMode: true },
-          debug: () => {},
-          info: () => {},
-          warn: () => {},
-          error: (err) => {
-            throw new Error(typeof err === 'string' ? err : err.message)
-          }
-        },
-        {
-          type: 'update',
-          file: mainTsFile,
-          timestamp: Date.now(),
-          modules: [],
-          read: () => Promise.resolve(''),
-          server
-        }
-      )
-      expect(updated).toEqual(virtualMod ? [virtualMod] : [])
+      const updatedTs = await triggerHotUpdate(mainTsFile)
+      expect(updatedTs?.length).toBeGreaterThan(0)
+      expect(updatedTs?.every((m) => !m.id?.includes('/other'))).toBe(true)
 
       const reloaded = asBuiltModule(await server.ssrLoadModule('/entry.ts'))
-      const reloadedHtml = await readFromMod(reloaded)
-      expect(reloadedHtml).toContain('UPDATED_TS_MARKER')
+      expect(await readResource(reloaded.calculator)).toContain('UPDATED_TS_MARKER')
 
       // Also edit index.html and verify hotUpdate invalidates and rebuilds.
       const indexHtmlFile = join(appFolder, 'index.html')
       writeFileSync(indexHtmlFile, APP_HTML.replace('Coffee · 1:16', 'UPDATED_HTML_MARKER'), 'utf8')
-      const updatedHtml = await hotUpdate?.call(
-        {
-          environment: ssrEnv,
-          meta: { rollupVersion: '', rolldownVersion: '', viteVersion: '', watchMode: true },
-          debug: () => {},
-          info: () => {},
-          warn: () => {},
-          error: (err) => {
-            throw new Error(typeof err === 'string' ? err : err.message)
-          }
-        },
-        {
-          type: 'update',
-          file: indexHtmlFile,
-          timestamp: Date.now(),
-          modules: [],
-          read: () => Promise.resolve(''),
-          server
-        }
-      )
-      expect(updatedHtml).toEqual(virtualMod ? [virtualMod] : [])
+      const updatedHtml = await triggerHotUpdate(indexHtmlFile)
+      expect(updatedHtml?.length).toBeGreaterThan(0)
+      expect(updatedHtml?.every((m) => !m.id?.includes('/other'))).toBe(true)
 
       const reloadedAfterHtml = asBuiltModule(await server.ssrLoadModule('/entry.ts'))
-      const htmlAfterEdit = await readFromMod(reloadedAfterHtml)
-      expect(htmlAfterEdit).toContain('UPDATED_HTML_MARKER')
+      expect(await readResource(reloadedAfterHtml.calculator)).toContain('UPDATED_HTML_MARKER')
     } finally {
       await server.close()
     }
@@ -936,7 +930,7 @@ describe('mcp Vite plugin (?mcp-app)', () => {
       logLevel: 'silent',
       resolve: {
         alias: {
-          '@': join(projectRoot, 'apps')
+          '@': '/apps'
         }
       },
       plugins: [mcp()],

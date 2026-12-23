@@ -215,7 +215,8 @@ export default createServer({ name: 'coffee', version: '1.0.0', tools: [coffee] 
 Each `?mcp-app` import runs an in-memory Vite single-file build using
 `vite-plugin-singlefile` (install `vite-plugin-singlefile` as a devDependency)
 and exports an `AppResource` with `name`, a `ui://apps/<name>/index.html` URI,
-`mimeType: 'text/html;profile=mcp-app'`, and `handle()`. Both
+`mimeType: 'text/html;profile=mcp-app'`, and a lazy `handle()` that loads the
+bundled HTML from a separate chunk on demand (so it is not parsed at cold start). Both
 `./apps/calculator?mcp-app` and `./apps/calculator/index.html?mcp-app`
 resolve to the same module and object reference. Because the default URI uses
 the app folder's basename, spread and override `uri` if two apps in different
