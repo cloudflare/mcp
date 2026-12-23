@@ -4,7 +4,10 @@ import type { Env } from '../src/index.ts'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { EventErrorCode } from '@cloudflare/mcp/beta/events'
+import { createServer } from '@cloudflare/mcp'
+import { EventErrorCode, event } from '@cloudflare/mcp/beta/events'
+import type { DirectPushItem } from '@cloudflare/mcp/beta/events'
+import { z } from 'zod'
 import {
   buildMcpRequestInit,
   createSseReader,
@@ -707,4 +710,79 @@ describe('example-events in workerd', () => {
     expect(unsubRes.status).toBe(200)
     expect(await unsubRes.json()).toMatchObject({ error: { code: EventErrorCode.NotFound } })
   }, 20_000)
+
+  it('streams delivery.push: { handle } in workerd without DO/Queue and awaits async ReadableStream.cancel() on expiry', async () => {
+    let cleanupFinished = false
+    const tailEvent = event({
+      name: 'workers.tail.direct',
+      inputSchema: z.object({ script: z.string().min(1) }),
+      payloadSchema: z.object({ seq: z.number().int(), message: z.string() }),
+      delivery: {
+        push: {
+          handle: async ({ args }) => ({
+            cursor: `${args.script}:0`,
+            maxDurationMs: 60,
+            events: new ReadableStream<DirectPushItem<{ seq: number; message: string }>>({
+              start(controller) {
+                controller.enqueue({
+                  eventId: `${args.script}:1`,
+                  cursor: `${args.script}:1`,
+                  data: { seq: 1, message: `live from ${args.script}` }
+                })
+              },
+              async cancel() {
+                await new Promise<void>((resolve) => {
+                  setTimeout(resolve, 30)
+                })
+                cleanupFinished = true
+              }
+            })
+          })
+        }
+      }
+    })
+
+    const directServer = createServer({
+      name: 'direct-push-workerd',
+      version: '1.0.0',
+      events: [tailEvent]
+    })
+
+    const res = await directServer.fetch(
+      new Request(
+        'https://example.com/mcp',
+        buildMcpRequestInit('events/stream', {
+          name: 'workers.tail.direct',
+          arguments: { script: 'api-worker' }
+        })
+      )
+    )
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toContain('text/event-stream')
+
+    const reader = createSseReader(res.body!)
+    const frames: Array<Record<string, unknown>> = []
+    for (let i = 0; i < 4; i++) {
+      const ev = await reader.nextEvent(5_000)
+      frames.push(JSON.parse(ev.data) as Record<string, unknown>)
+    }
+    await reader.cancel()
+
+    expect(frames.map((f) => f.method ?? 'result')).toEqual([
+      'notifications/events/active',
+      'notifications/events/event',
+      'notifications/events/terminated',
+      'result'
+    ])
+    expect(frames[0]?.params).toMatchObject({ cursor: 'api-worker:0', truncated: false })
+    expect(frames[1]?.params).toMatchObject({
+      eventId: 'api-worker:1',
+      cursor: 'api-worker:1',
+      data: { seq: 1, message: 'live from api-worker' }
+    })
+    expect((frames[2]?.params as { error?: { code?: number } })?.error?.code).toBe(
+      EventErrorCode.Forbidden
+    )
+    expect(cleanupFinished).toBe(true)
+  })
 })

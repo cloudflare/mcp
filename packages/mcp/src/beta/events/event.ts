@@ -360,6 +360,106 @@ export interface PushDeliveryOptions<Args = EventFields> {
 export type PushDelivery<Args = EventFields> = true | PushDeliveryOptions<Args>
 
 /**
+ * Request parameters passed to a direct-push `delivery.push.handle` handler.
+ *
+ * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
+ */
+export interface DirectPushRequest<Args = object> {
+  readonly args: Args
+  readonly cursor: string | null
+  readonly maxAgeMs?: number
+  readonly heartbeatMs?: number
+}
+
+/**
+ * An event occurrence yielded by a direct-push `delivery.push.handle` stream.
+ * The framework stamps `name`, validates `data` against `payloadSchema`, and frames SSE notifications.
+ *
+ * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
+ */
+export interface DirectPushEventItem<Data = object> {
+  readonly type?: 'event'
+  readonly eventId?: string
+  readonly timestamp?: string
+  readonly data: Data
+  readonly cursor?: string | null
+  readonly _meta?: Readonly<EventFields>
+}
+
+/**
+ * Cursor advancement item yielded by a direct-push stream without emitting an event frame.
+ * Updates the cursor reported in subsequent `notifications/events/heartbeat` frames.
+ *
+ * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
+ */
+export interface DirectPushProgressItem {
+  readonly type: 'progress'
+  readonly cursor: string | null
+}
+
+/**
+ * Item yielded by a direct-push `AsyncIterable` or `ReadableStream`.
+ *
+ * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
+ */
+export type DirectPushItem<Data = object> = DirectPushEventItem<Data> | DirectPushProgressItem
+
+/**
+ * Result returned by a direct-push `delivery.push.handle` handler before SSE upgrade.
+ *
+ * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
+ */
+export interface DirectPushResult<Data = object> {
+  readonly cursor: string | null
+  readonly truncated?: boolean
+  readonly heartbeatMs?: number
+  readonly maxDurationMs?: number
+  readonly expiresAtMs?: number
+  readonly events: AsyncIterable<DirectPushItem<Data>> | ReadableStream<DirectPushItem<Data>>
+}
+
+/**
+ * Request-scoped direct push stream handler for `events/stream`.
+ * Runs before the SSE upgrade so you can enforce authorization with `principalOf`, `authOf`,
+ * `stepUp`, or `EventError`.
+ * Return a `ReadableStream` when wrapping an upstream `fetch().body` or WebSocket. The runtime
+ * awaits `ReadableStream.cancel()` (for up to 5 seconds) on client disconnect, expiration, or
+ * framework validation errors so you can await upstream cleanup (for example, `ws.close()` and
+ * `DELETE /tails/:id`) directly in `cancel()`. Under the Streams specification, `cancel()` does
+ * not run if your source calls `controller.error()` or `controller.close()` itself, so invoke the
+ * same idempotent cleanup before or alongside those calls.
+ * Direct-push streams are not registered with `EventRuntime`, so `server.events.revoke()` does not
+ * close them; bound their lifetime with `expiresAtMs` or `maxDurationMs`, or throw
+ * `new EventError('forbidden')` mid-stream.
+ *
+ * @beta Both the MCP Events wire specification and this API are Beta and may change with breaking updates.
+ */
+export type DirectPushHandler<Args = EventFields, Data = object> = (
+  request: DirectPushRequest<Args>,
+  context: HandleContext
+) => DirectPushResult<Data> | Promise<DirectPushResult<Data>>
+
+/**
+ * Object form of `delivery.push` for direct-stream events.
+ *
+ * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
+ */
+export interface DirectPushDeliveryOptions<Args = EventFields, Data = object> {
+  readonly handle: DirectPushHandler<Args, Data>
+  readonly authorize?: never
+}
+
+/**
+ * Direct-push delivery configuration (`{ handle }`).
+ *
+ * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
+ */
+export type DirectPushDelivery<Args = EventFields, Data = object> = DirectPushDeliveryOptions<
+  Args,
+  Data
+>
+
+/**
  * Reason a webhook subscription was torn down and `onUnsubscribe` was invoked.
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
@@ -435,8 +535,8 @@ export type PublishDeliveryOptions<Args = EventFields, Data = object> =
   | {
       /** Serve `events/poll` from the runtime journal. */
       readonly poll: PublishPollDelivery<Args>
-      /** Serve `events/stream` live SSE push from the runtime journal. */
-      readonly push?: PushDelivery<Args> | false
+      /** Serve `events/stream` live SSE push from the runtime journal or a direct push handler. */
+      readonly push?: PushDelivery<Args> | DirectPushDelivery<Args, Data> | false
       /** Serve `events/subscribe` / `events/unsubscribe` signed webhooks from the runtime journal. */
       readonly webhook?: WebhookDelivery<Args> | false
     }
@@ -451,8 +551,8 @@ export type PublishDeliveryOptions<Args = EventFields, Data = object> =
   | {
       /** Serve `events/poll` from the runtime journal or via a custom direct-pull handler. */
       readonly poll?: PublishPollDelivery<Args> | DirectPollDelivery<Args, Data> | false
-      /** Serve `events/stream` live SSE push from the runtime journal. */
-      readonly push?: PushDelivery<Args> | false
+      /** Serve `events/stream` live SSE push from the runtime journal or a direct push handler. */
+      readonly push?: PushDelivery<Args> | DirectPushDelivery<Args, Data> | false
       /** Serve `events/subscribe` / `events/unsubscribe` signed webhooks from the runtime journal. */
       readonly webhook: WebhookDelivery<Args>
     }
@@ -486,11 +586,17 @@ export type DirectPollDelivery<Args = EventFields, Data = object> = DirectPollDe
  *
  * @beta Both the MCP Events wire spec and this API are Beta and may change with breaking updates.
  */
-export interface DirectPullDeliveryOptions<Args = EventFields, Data = object> {
-  readonly poll: DirectPollDelivery<Args, Data>
-  readonly push?: false
-  readonly webhook?: false
-}
+export type DirectPullDeliveryOptions<Args = EventFields, Data = object> =
+  | {
+      readonly poll: DirectPollDelivery<Args, Data>
+      readonly push?: DirectPushDelivery<Args, Data> | false
+      readonly webhook?: false
+    }
+  | {
+      readonly poll?: DirectPollDelivery<Args, Data> | false
+      readonly push: DirectPushDelivery<Args, Data>
+      readonly webhook?: false
+    }
 
 /**
  * Shared display and protocol metadata for an event definition.
@@ -606,9 +712,16 @@ export function isDirectPullEvent(spec: EventSpec): spec is DirectPullEventSpec 
     typeof delivery.poll === 'object' &&
     delivery.poll !== null &&
     typeof (delivery.poll as { readonly handle?: unknown }).handle === 'function'
+  const hasPushHandler =
+    typeof delivery.push === 'object' &&
+    delivery.push !== null &&
+    typeof (delivery.push as { readonly handle?: unknown }).handle === 'function'
+  const hasPublishPoll = delivery.poll !== undefined && delivery.poll !== false && !hasPollHandler
+  const hasPublishPush = delivery.push !== undefined && delivery.push !== false && !hasPushHandler
   return (
-    hasPollHandler &&
-    (delivery.push === undefined || delivery.push === false) &&
+    (hasPollHandler || hasPushHandler) &&
+    !hasPublishPoll &&
+    !hasPublishPush &&
     (delivery.webhook === undefined || delivery.webhook === false)
   )
 }

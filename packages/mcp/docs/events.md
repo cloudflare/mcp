@@ -70,6 +70,13 @@ Choose the option that matches how your application produces data:
 - **Option A: Your app produces the events.** Use this option for tool calls, database changes, or inbound webhooks. Enable any combination of `poll`, `push`, and `webhook`. Call `events.publish(...)` once to serve every enabled delivery mode.
 - **Option B: Clients poll an existing API.** Pass `{ handle }` to `delivery.poll` to query your API on demand and enforce permissions inside `handle` (using `principalOf`, `authOf`, `stepUp`, or `EventError`). Omit `matches` when you only provide a `poll` handler. You do not need Durable Objects (DOs) or Queues.
 - **Option C: You provision webhooks in an external service.** Add `onSubscribe` and `onUnsubscribe` under `delivery.webhook` to manage upstream rules. Pass `{ subscriptionId }` to `events.publish(...)` when the external service calls your Worker. Only that subscriber receives the occurrence. Add `delivery.poll` on the same event to let polling clients query your API directly.
+- **Option D: Clients stream a short-lived live feed directly.** Pass `{ handle }` to `delivery.push` to return a `ReadableStream` or `AsyncIterable` from an upstream WebSocket or SSE source without a Durable Object, Queue, or `matches` predicate. Authorize the caller inside `handle` before the SSE upgrade (using `principalOf`, `authOf`, `stepUp`, or `EventError`).
+
+### Choosing between webhooks and direct SSE
+
+- **Use webhooks (`delivery.webhook`) for background and long-lived subscriptions** (for example, agents waiting hours or days for issues, orders, or alerts). Webhooks deliver instantly without holding open a persistent connection, survive client restarts and hibernation, and scale cleanly on Cloudflare Workers through `McpEventHub` and Cloudflare Queues.
+- **Use direct SSE (`delivery.push: { handle }`) for short-lived, interactive streams** (for example, tailing a Worker with Workers Tail or watching a live deployment), where the client is actively watching and a callback URL plus Durable Object journal would be unnecessary overhead.
+- **Bridge a WebSocket-only or poll-only upstream to webhooks** by using `delivery.webhook` with `onSubscribe` and `onUnsubscribe` to start and stop a hibernating WebSocket Durable Object (or `alarm()` poller) that calls `server.events.publish(...)` as upstream events arrive. This keeps `McpEventHub` as the durable signing and retry layer and survives Durable Object hibernation.
 
 ```ts
 export const AlertIssue = event({
@@ -84,7 +91,9 @@ export const AlertIssue = event({
       handle: async ({ args, cursor, maxEvents }, ctx) => {
         const auth = checkAlertAccess(args.accountId, 'alerts.read', ctx)
         if (auth !== true) {
-          throw new EventError('forbidden', { message: typeof auth === 'object' ? auth.reason : undefined })
+          throw new EventError('forbidden', {
+            message: typeof auth === 'object' ? auth.reason : undefined
+          })
         }
         return fetchAlerts(args.accountId, cursor, maxEvents, ctx)
       }
@@ -92,8 +101,10 @@ export const AlertIssue = event({
     webhook: {
       authorize: ({ args, url, isRefresh }, ctx) =>
         authorizeAlertWebhook(args.accountId, url, isRefresh, ctx),
-      onSubscribe: async ({ subscriptionId, args }, ctx) => createUpstreamRule(subscriptionId, args, ctx),
-      onUnsubscribe: async ({ subscriptionId, reason }, ctx) => deleteUpstreamRule(subscriptionId, reason, ctx)
+      onSubscribe: async ({ subscriptionId, args }, ctx) =>
+        createUpstreamRule(subscriptionId, args, ctx),
+      onUnsubscribe: async ({ subscriptionId, reason }, ctx) =>
+        deleteUpstreamRule(subscriptionId, reason, ctx)
     }
   }
 })
@@ -131,7 +142,11 @@ import type {
 } from '@cloudflare/mcp/beta/events'
 import { authOf, stepUp } from '@cloudflare/mcp/oauth'
 
-function checkAlertAccess(accountId: string, scope: string, ctx: HandleContext): EventAuthorizeResult {
+function checkAlertAccess(
+  accountId: string,
+  scope: string,
+  ctx: HandleContext
+): EventAuthorizeResult {
   if (!hasScope(ctx, scope)) {
     stepUp(ctx, [scope], `Event alert.issue requires ${scope}.`)
   }
@@ -177,7 +192,7 @@ Revoke active streams and webhooks for a user at any time:
 await server.events.revoke({ principal: 'user_123', event: AlertIssue, reason: 'Access removed' })
 ```
 
-`events.revoke` closes active streams, deletes matching webhooks, and sends a signed termination webhook. `@cloudflare/mcp` never stores user OAuth tokens. Background webhook delivery and expiration callbacks run without user credentials.
+`events.revoke` closes active managed streams, deletes matching webhooks, and sends a signed termination webhook. Stateless `delivery.push: { handle }` streams are not tracked by `EventRuntime`; bound their lifetime with `expiresAtMs` or `maxDurationMs`, or throw `new EventError('forbidden')` mid-stream. `@cloudflare/mcp` never stores user OAuth tokens. Background webhook delivery and expiration callbacks run without user credentials.
 
 ## Design events for agents and clients
 
@@ -240,7 +255,12 @@ Follow these practices so agents and MCP clients handle your events safely and e
 
    const oauth = createOAuth<Env>({
      resource: 'https://orders-mcp.example.com/mcp',
-     upstream: (e) => ({ authorizationUrl, tokenUrl, clientId: e.CLIENT_ID, clientSecret: e.CLIENT_SECRET }),
+     upstream: (e) => ({
+       authorizationUrl,
+       tokenUrl,
+       clientId: e.CLIENT_ID,
+       clientSecret: e.CLIENT_SECRET
+     }),
      scopes: ['orders.read', 'alerts.write'],
      resolveGrant: ({ token }) => {
        const userId = decodeStableUserId(token)
@@ -337,13 +357,17 @@ const eventsExt = createEventsExtension({
 // Use an ID established by your own authentication middleware.
 const context = withPrincipal(verifiedAccountId)
 const response = await eventsExt.handleRequest(request, { context }, (extension) => {
-  const handler = createMcpHandler(() => new McpServer(info, { extensions: [extension] }), { responseMode: 'auto' })
+  const handler = createMcpHandler(() => new McpServer(info, { extensions: [extension] }), {
+    responseMode: 'auto'
+  })
   return handler.fetch(request)
 })
 
 // Without a principal (no webhook subscriptions):
 const simpleResponse = await eventsExt.handleRequest(request, (extension) => {
-  const handler = createMcpHandler(() => new McpServer(info, { extensions: [extension] }), { responseMode: 'auto' })
+  const handler = createMcpHandler(() => new McpServer(info, { extensions: [extension] }), {
+    responseMode: 'auto'
+  })
   return handler.fetch(request)
 })
 ```
@@ -352,19 +376,19 @@ Call `eventsExt.events.publish(...)` and `eventsExt.events.revoke(...)` the same
 
 ## Workers runtime options
 
-| Option | Required | Default | Description |
-| --- | --- | --- | --- |
-| `hub` | Yes | None | DO namespace binding for `McpEventHub`. |
-| `queue` | Webhooks | None | Queue producer binding for webhook delivery and retries. |
-| `secretKey` | Webhooks | None | 32-byte key (`Uint8Array` or Base64 string, whitespace-trimmed) to encrypt client secrets. Blank or unset `secretKey` disables webhooks cleanly in a lazy runtime. |
-| `strictlyPublicFetch` | Webhooks | None | Set to `true` to confirm `global_fetch_strictly_public` is enabled. |
-| `userAgent` | No | Default | Custom `User-Agent` header for outbound webhook requests. |
-| `serverName` | No (required for unbound `queue()`) | Server name or `'default'` | Server name bound into encrypted webhook secret Additional Authenticated Data (AAD). Must match `createServer` or `createEventsExtension` when set in both places. |
-| `maxJournalSize` | No | `1000` | Maximum stored occurrences per event before evicting the oldest entries. |
-| `retentionMs` | No | None | Maximum retention age in milliseconds before pruning older entries. |
-| `maxPayloadBytes` | No | `262144` | Maximum serialized webhook body size in bytes (256 KiB). |
-| `maxRetryAttempts` | No | `4` | Maximum delivery attempts per occurrence (at or below `maxRetries + 1`). |
-| `onDelivery` | No | None | Observer callback invoked on each Queue webhook delivery with `kind`, `event`, `subscriptionId`, `webhookId`, `attempt`, `outcome`, `status`, and `reason`. The runtime isolates thrown errors. |
+| Option                | Required                            | Default                    | Description                                                                                                                                                                                     |
+| --------------------- | ----------------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hub`                 | Yes                                 | None                       | DO namespace binding for `McpEventHub`.                                                                                                                                                         |
+| `queue`               | Webhooks                            | None                       | Queue producer binding for webhook delivery and retries.                                                                                                                                        |
+| `secretKey`           | Webhooks                            | None                       | 32-byte key (`Uint8Array` or Base64 string, whitespace-trimmed) to encrypt client secrets. Blank or unset `secretKey` disables webhooks cleanly in a lazy runtime.                              |
+| `strictlyPublicFetch` | Webhooks                            | None                       | Set to `true` to confirm `global_fetch_strictly_public` is enabled.                                                                                                                             |
+| `userAgent`           | No                                  | Default                    | Custom `User-Agent` header for outbound webhook requests.                                                                                                                                       |
+| `serverName`          | No (required for unbound `queue()`) | Server name or `'default'` | Server name bound into encrypted webhook secret Additional Authenticated Data (AAD). Must match `createServer` or `createEventsExtension` when set in both places.                              |
+| `maxJournalSize`      | No                                  | `1000`                     | Maximum stored occurrences per event before evicting the oldest entries.                                                                                                                        |
+| `retentionMs`         | No                                  | None                       | Maximum retention age in milliseconds before pruning older entries.                                                                                                                             |
+| `maxPayloadBytes`     | No                                  | `262144`                   | Maximum serialized webhook body size in bytes (256 KiB).                                                                                                                                        |
+| `maxRetryAttempts`    | No                                  | `4`                        | Maximum delivery attempts per occurrence (at or below `maxRetries + 1`).                                                                                                                        |
+| `onDelivery`          | No                                  | None                       | Observer callback invoked on each Queue webhook delivery with `kind`, `event`, `subscriptionId`, `webhookId`, `attempt`, `outcome`, `status`, and `reason`. The runtime isolates thrown errors. |
 
 ## Reliability, security, and Beta limits
 
