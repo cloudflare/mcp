@@ -118,34 +118,38 @@ describe('toolset catalog contract', () => {
     const byName = new Set(allTools.map((tool) => tool.name))
     const appsByName = new Map(MCP_APPS.map((app) => [app.tool.name, app]))
 
+    const maxToolsPerToolset = 100
     for (const id of TOOLSET_IDS) {
       const def = TOOLSETS[id]
       for (const exact of def.exact ?? []) {
-        expect(byName.has(exact), `${id}: missing exact tool ${exact}`).toBe(true)
+        expect(
+          byName.has(exact),
+          `toolset "${id}" references missing exact tool "${exact}" (renamed or removed in generated catalog); update src/tools/toolsets.ts`
+        ).toBe(true)
       }
       for (const prefix of def.prefixes ?? []) {
         expect(
           allTools.some((tool) => tool.name.startsWith(prefix)),
-          `${id}: prefix ${prefix} matched no tools`
+          `toolset "${id}" prefix "${prefix}" matched 0 tools in generated catalog; update src/tools/toolsets.ts`
         ).toBe(true)
       }
       for (const appName of def.apps ?? []) {
         const app = appsByName.get(appName)
-        expect(app, `${id}: unknown MCP App ${appName}`).toBeDefined()
+        expect(app, `toolset "${id}" references unknown MCP App "${appName}"`).toBeDefined()
         for (const appTool of app?.appTools ?? []) {
           expect(
             toolsetIncludesTool([id], appTool.name),
-            `${id}: includes app ${appName} without its appTool ${appTool.name}`
+            `toolset "${id}" includes app "${appName}" without its appTool "${appTool.name}"`
           ).toBe(true)
         }
       }
 
       const selected = filterToolsForToolsets(allTools, [id])
-      expect(selected.length, `${id}: must not be empty`).toBeGreaterThan(0)
+      expect(selected.length, `toolset "${id}" matched 0 tools`).toBeGreaterThan(0)
       expect(
         selected.length,
-        `${id}: exceeds 100-tool budget (${selected.length})`
-      ).toBeLessThanOrEqual(100)
+        `toolset "${id}" has ${selected.length} tools (+${selected.length - maxToolsPerToolset} over ${maxToolsPerToolset}-tool budget); tighten prefixes/exact list in src/tools/toolsets.ts`
+      ).toBeLessThanOrEqual(maxToolsPerToolset)
     }
 
     for (const app of MCP_APPS) {

@@ -76,6 +76,8 @@ When code mode is disabled:
 
 > **Note:** Disabling code mode significantly increases the token cost (~244k tokens vs ~1k tokens). Only disable it when necessary for composition with other code mode systems.
 
+To load a smaller direct-tool surface instead of the full catalog, pass `?toolset=` with one or more curated pack names (comma-separated or repeated, e.g. `?toolset=core` or `?toolset=workers,storage`): `core`, `workers`, `storage`, `pages`, `workflows`, `dns`, `security`, `zero-trust`, `observability`, and `ai`. Setting `?toolset=` implies direct tools mode (`codemode=false`) and filters `tools/list`, `tools/call`, and listed App `ui://` resources to the selected pack(s) alongside `docs` and `whoami`. Requests with an empty or unknown toolset name, or that combine `?toolset=` with `?codemode=true`, return `400 Bad Request`.
+
 ### Tool Result Truncation
 
 In code mode, the server caps each `search` and `execute` result at ~6,000 tokens, to avoid context overload. Oversized JSON stays valid JSON: long lists keep their first items whole, long strings are clipped, and every cut is marked with `--- TRUNCATED ---`. An agent that writes a result straight to a file or pipe, rather than reading it into the conversation, can pass `truncate: false` to that call to get the whole result.

@@ -104,8 +104,51 @@ describe('slimForgeTool', () => {
     const legacyUpdate = listedTools.find((tool) => tool.name === 'workers_legacy_scripts_update')!
     const slimLegacy = slimForgeTool(legacyUpdate)
     expect(slimLegacy.description).toContain('module-based Workers, use')
+    expect(slimLegacy.description).toContain('This method is deprecated.')
     expect(slimLegacy.description).toMatch(
-      /… \(PUT \/accounts\/\{account_id\}\/workers\/scripts\/\{script_name\}\)$/
+      /\(PUT \/accounts\/\{account_id\}\/workers\/scripts\/\{script_name\}\)$/
+    )
+  })
+
+  it('preserves user confirmation and deprecation notices on every generated tool', () => {
+    let confirmChecked = 0
+    let deprecatedChecked = 0
+    for (const tool of listedTools) {
+      const rawDescription = String(tool.description ?? '')
+      const slim = slimForgeTool(tool)
+      const slimDescription = String(slim.description ?? '')
+      if (rawDescription.includes('Confirm with the user')) {
+        confirmChecked++
+        expect(slimDescription, `${tool.name}: dropped "Confirm with the user" notice`).toContain(
+          'Confirm with the user'
+        )
+      }
+      if (rawDescription.includes('This method is deprecated')) {
+        deprecatedChecked++
+        expect(
+          slimDescription,
+          `${tool.name}: dropped "This method is deprecated" notice`
+        ).toContain('This method is deprecated')
+      }
+      expect(
+        slimDescription,
+        `${tool.name}: duplicate spaces or periods in "${slimDescription}"`
+      ).not.toMatch(/\s{2,}|\.\.(?!\.)/)
+    }
+    expect(confirmChecked).toBeGreaterThan(200)
+    expect(deprecatedChecked).toBeGreaterThan(30)
+
+    const d1Delete = slimForgeTool(listedTools.find((tool) => tool.name === 'd1_delete')!)
+    expect(d1Delete.description).toContain('Confirm with the user before calling this tool.')
+    expect(d1Delete.description).toContain('permanently deletes the D1 database')
+
+    const syntheticNoPeriod = slimForgeTool({
+      ...syntheticTool({ type: 'object', properties: {} }),
+      description:
+        'Delete a test resource\n\nConfirm with the user before calling this tool. Cannot be undone.\n\nThis method is deprecated.\n\nDELETE /accounts/{account_id}/test'
+    })
+    expect(syntheticNoPeriod.description).toBe(
+      'Delete a test resource. Confirm with the user before calling this tool. Cannot be undone. This method is deprecated. (DELETE /accounts/{account_id}/test)'
     )
   })
 
@@ -430,16 +473,29 @@ describe('slimForgeTool', () => {
     }
     const rawTotal = JSON.stringify(listedTools).length
     const slimTotal = JSON.stringify(slimmed).length
-    expect(slimTotal).toBeLessThan(rawTotal * 0.55)
+    const fullBudget = Math.floor(rawTotal * 0.55)
+    expect(
+      slimTotal,
+      `full catalog slim payload is ${slimTotal} bytes (+${slimTotal - fullBudget} over ${fullBudget}-byte budget / 55% of ${rawTotal} raw bytes)`
+    ).toBeLessThan(fullBudget)
 
     const byToolset = new Map<string, number>()
     for (const id of TOOLSET_IDS) {
       const subset = filterToolsForToolsets(slimmed, [id])
       byToolset.set(id, JSON.stringify(subset).length)
     }
-    expect(byToolset.get('core')!).toBeLessThan(105_000)
-    expect(byToolset.get('security')!).toBeLessThan(140_000)
-    expect(byToolset.get('dns')!).toBeLessThan(75_000)
-    expect(byToolset.get('workers')!).toBeLessThan(140_000)
+    const packBudgets: ReadonlyArray<readonly [string, number]> = [
+      ['core', 105_000],
+      ['security', 140_000],
+      ['dns', 75_000],
+      ['workers', 140_000]
+    ]
+    for (const [id, budget] of packBudgets) {
+      const actual = byToolset.get(id)!
+      expect(
+        actual,
+        `toolset "${id}" slim payload is ${actual} bytes (+${actual - budget} bytes over ${budget}-byte budget)`
+      ).toBeLessThan(budget)
+    }
   })
 })

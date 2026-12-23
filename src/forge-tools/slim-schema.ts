@@ -615,6 +615,30 @@ function slimInputSchema(schema: Tool['inputSchema']): Tool['inputSchema'] {
 }
 
 const METHOD_LINE_RE = /^(?:GET|POST|PUT|PATCH|DELETE)\s+\//
+const PRESERVED_NOTICE_RE = /^(?:Confirm with the user|This method is deprecated)/
+
+function collapseWhitespace(text: string): string {
+  return text.replaceAll(/\s+/g, ' ').trim()
+}
+
+function joinDescriptionParts(summary: string, notices: ReadonlyArray<string>): string {
+  const parts: Array<string> = []
+  if (summary.length > 0) {
+    parts.push(summary)
+  }
+  for (const notice of notices) {
+    if (parts.some((existing) => existing.includes(notice))) {
+      continue
+    }
+    const last = parts.at(-1)
+    if (last !== undefined && !/[.!?…]$/.test(last)) {
+      parts.pop()
+      parts.push(`${last}.`)
+    }
+    parts.push(notice)
+  }
+  return parts.join(' ')
+}
 
 function slimDescription(description: string | undefined, title: string | undefined): string {
   const raw = String(description ?? '').replaceAll('\r\n', '\n')
@@ -623,24 +647,42 @@ function slimDescription(description: string | undefined, title: string | undefi
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
   const methodLine = lines.find((line) => METHOD_LINE_RE.test(line))
-  const paragraphs = raw
-    .split(/\n\s*\n/)
-    .map((paragraph) =>
-      paragraph
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0 && !METHOD_LINE_RE.test(line))
-        .join(' ')
-        .trim()
-    )
-    .filter((paragraph) => paragraph.length > 0)
-  const first = paragraphs[0] ?? title ?? methodLine ?? ''
+  const proseParagraphs: Array<string> = []
+  const notices: Array<string> = []
+  for (const block of raw.split(/\n\s*\n/)) {
+    const blockLines = block
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !METHOD_LINE_RE.test(line))
+    if (blockLines.length === 0) {
+      continue
+    }
+    const collapsed = collapseWhitespace(blockLines.join(' '))
+    if (PRESERVED_NOTICE_RE.test(collapsed)) {
+      notices.push(collapsed)
+      continue
+    }
+    const proseLines: Array<string> = []
+    for (const line of blockLines) {
+      if (PRESERVED_NOTICE_RE.test(line)) {
+        notices.push(collapseWhitespace(line))
+      } else {
+        proseLines.push(line)
+      }
+    }
+    const prose = collapseWhitespace(proseLines.join(' '))
+    if (prose.length > 0) {
+      proseParagraphs.push(prose)
+    }
+  }
+  const first = proseParagraphs[0] ?? title ?? methodLine ?? ''
   const summary =
     first.length > MAX_SUMMARY_CHARS ? `${first.slice(0, MAX_SUMMARY_CHARS - 1).trimEnd()}…` : first
-  if (methodLine && !summary.includes(methodLine)) {
-    return `${summary} (${methodLine})`
+  const combined = joinDescriptionParts(summary, notices)
+  if (methodLine && !combined.includes(methodLine)) {
+    return combined.length > 0 ? `${combined} (${methodLine})` : methodLine
   }
-  return summary
+  return combined
 }
 
 export function slimForgeTool<T extends Omit<Tool, 'outputSchema'> | Tool>(tool: T): T {
