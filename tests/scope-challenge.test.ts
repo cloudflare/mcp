@@ -252,18 +252,18 @@ describe('execute', () => {
   })
 })
 
-describe('step-up loop protection', () => {
-  async function registerClient(redirectUri = 'https://app.example.com/cb'): Promise<string> {
-    const response = await exports.default.fetch(
-      new Request('https://mcp.cloudflare.com/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' })
-      })
-    )
-    return ((await response.json()) as { client_id: string }).client_id
-  }
+async function registerClient(redirectUri = 'https://app.example.com/cb'): Promise<string> {
+  const response = await exports.default.fetch(
+    new Request('https://mcp.cloudflare.com/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' })
+    })
+  )
+  return ((await response.json()) as { client_id: string }).client_id
+}
 
+describe('step-up loop protection', () => {
   it('stops re-challenging after a step-up token still lacks the scope', async () => {
     const clientId = await registerClient()
     const firstToken = await connectWithOAuth(BASELINE, undefined, undefined, undefined, clientId)
@@ -382,6 +382,31 @@ describe('direct tools', () => {
       )
     )
     expectChallenge(response, 'dns.read')
+  })
+
+  it('stops re-challenging after a step-up did not grant the scope', async () => {
+    const clientId = await registerClient()
+    const firstToken = await connectWithOAuth(BASELINE, undefined, undefined, undefined, clientId)
+    const call = (token: string) =>
+      exports.default.fetch(
+        modernMcpRequest(
+          token,
+          'tools/call',
+          { name: 'dns_records_list', arguments: { path: { zone_id: ZONE_ID } } },
+          { url: `${MCP_URL}?codemode=false` }
+        )
+      )
+    expectChallenge(await call(firstToken), 'dns.read')
+
+    const secondToken = await connectWithOAuth(BASELINE, undefined, undefined, undefined, clientId)
+    const retry = await call(secondToken)
+    const retryBody = await parseMcpResult(retry)
+
+    expect(retry.status).toBe(200)
+    expect(retry.headers.has('WWW-Authenticate')).toBe(false)
+    expect(retryBody.result?._meta).not.toHaveProperty('mcp/www_authenticate')
+    expect(retryBody.result?.isError).toBe(true)
+    expect(toolText(retryBody)).toContain('Re-authorizing again will not help')
   })
 })
 
