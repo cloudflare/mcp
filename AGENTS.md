@@ -15,7 +15,7 @@ When modifying MCP or OAuth functionality, **always check the latest published M
 
 ## Repository structure
 
-List the files with `git ls-files src tests scripts packages`; a module's opening comment says what it is for. Entry points: `src/index.ts` (Worker entry, OAuth routing), `src/mcp-handler.ts` (stateless MCP HTTP handler), `src/server.ts` (server setup, tool registration) and `src/forge-tools/worker.ts` (the forge tools service). Tests are in `tests/`, mirroring `src/`, and `tests/setup/msw.ts` starts the one MSW server. `packages/*` are npm workspaces, each with its own `check` script. `.github/workflows/` has CI (`ci.yml`), the six-hourly regeneration PR (`forge-tools.yml`) and AI review (`bonk.yml`).
+List the files with `git ls-files src tests scripts packages`; a module's opening comment says what it is for. Entry points: `src/index.ts` (Worker entry, OAuth routing), `src/mcp-handler.ts` (stateless MCP HTTP handler), `src/server.ts` (server setup, tool registration) and `src/forge-tools/worker.ts` (the forge tools service). Tests are in `tests/`, mirroring `src/`, and `tests/setup/msw.ts` starts the one MSW server. `packages/*` are npm workspaces, each with its own `check` script. `.github/workflows/` has CI (`ci.yml`), the six-hourly regeneration PR (`forge-tools.yml`), `@cloudflare/mcp` preview builds (`publish-preview.yml`) and AI review (`bonk.yml`).
 
 ## Setup
 

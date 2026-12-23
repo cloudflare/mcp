@@ -7,6 +7,18 @@ The library uses only web-standard APIs (`fetch`, `Request`, `Response`), so
 it also runs on Node.js 20+, Deno and Bun. It is built on
 `@modelcontextprotocol/server`.
 
+## Installation
+
+The package isn't on npmjs.com yet. Install the latest build of `main` from
+[pkg.pr.new](https://pkg.pr.new):
+
+```sh
+npm install https://pkg.pr.new/cloudflare/mcp/@cloudflare/mcp@main
+```
+
+To install another build, replace `main` with a pull request number or a commit
+SHA.
+
 ## Usage
 
 ```ts
