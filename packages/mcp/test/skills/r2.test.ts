@@ -229,7 +229,7 @@ describe('syncSkillsToR2', () => {
     expect(v2.filesDeleted).toBe(4)
   })
 
-  it('refuses empty manifests by default and never deletes manifestKey if under blobsPrefix', async () => {
+  it('refuses empty manifests by default, allows rejectEmpty: false, and never deletes unrelated keys', async () => {
     const bucket = createFakeR2Bucket()
     await expect(
       syncSkillsToR2(bucket, memorySkillFiles({}), {
@@ -237,6 +237,18 @@ describe('syncSkillsToR2', () => {
         blobsPrefix: 'skills/'
       })
     ).rejects.toThrow(/empty skills manifest/)
+
+    const empty = await syncSkillsToR2(bucket, memorySkillFiles({}), {
+      manifestKey: 'skills/manifest.json',
+      blobsPrefix: 'skills/',
+      rejectEmpty: false
+    })
+    expect(empty.changed).toBe(true)
+    expect(empty.manifest.skills).toEqual([])
+
+    // Unrelated objects under blobsPrefix (including bucket root '') must never be deleted.
+    await bucket.put('skills/notes.txt', 'keep me')
+    await bucket.put('other-app/data.json', '{"keep":true}')
 
     await syncSkillsToR2(bucket, sampleFiles(), {
       manifestKey: 'skills/manifest.json',
@@ -255,12 +267,57 @@ describe('syncSkillsToR2', () => {
       }
     )
     expect(bucket.store.has('skills/manifest.json')).toBe(true)
+    expect(bucket.store.has('skills/notes.txt')).toBe(true)
+    expect(bucket.store.has('other-app/data.json')).toBe(true)
+
+    // Even with blobsPrefix: '', unrelated root keys are preserved.
+    await syncSkillsToR2(
+      bucket,
+      memorySkillFiles({
+        'triage/SKILL.md': '---\nname: triage\ndescription: Root prefix\n---\n# Root\n'
+      }),
+      {
+        manifestKey: 'root-manifest.json',
+        blobsPrefix: '',
+        retainPrevious: false
+      }
+    )
+    expect(bucket.store.has('skills/notes.txt')).toBe(true)
+    expect(bucket.store.has('other-app/data.json')).toBe(true)
   })
 
-  it('handles paginated bucket.list() and rejects stalled cursors', async () => {
+  it('handles paginated bucket.list() across multiple pages and rejects stalled cursors', async () => {
     const base = createFakeR2Bucket()
-    const opts = { manifestKey: 'm.json', blobsPrefix: 'b/' }
+    const opts = { manifestKey: 'm.json', blobsPrefix: 'b/', retainPrevious: false }
     await syncSkillsToR2(base, sampleFiles(), opts)
+
+    // Multi-page list() returning 2 keys per page.
+    let listCalls = 0
+    const pagedBucket: R2SkillsWritableBucket = {
+      ...base,
+      list(options?: { readonly prefix?: string; readonly cursor?: string }) {
+        listCalls += 1
+        const prefix = options?.prefix ?? ''
+        const all = [...base.store.keys()].filter((key) => key.startsWith(prefix)).toSorted()
+        const start = options?.cursor === undefined ? 0 : Number.parseInt(options.cursor, 10)
+        const page = all.slice(start, start + 2)
+        const next = start + page.length
+        return Promise.resolve(
+          next < all.length
+            ? { objects: page.map((key) => ({ key })), truncated: true, cursor: String(next) }
+            : { objects: page.map((key) => ({ key })), truncated: false }
+        )
+      }
+    }
+    const synced = await syncSkillsToR2(
+      pagedBucket,
+      memorySkillFiles({
+        'triage/SKILL.md': '---\nname: triage\ndescription: Paged update\n---\n# Paged\n'
+      }),
+      opts
+    )
+    expect(listCalls).toBeGreaterThanOrEqual(2)
+    expect(synced.filesDeleted).toBe(4)
 
     const stalledBucket: R2SkillsWritableBucket = {
       ...base,
@@ -275,6 +332,47 @@ describe('syncSkillsToR2', () => {
         opts
       )
     ).rejects.toThrow(/truncated without advancing cursor/)
+  })
+
+  it('aborts on R2 I/O errors reading the previous manifest, but recovers from corrupt JSON', async () => {
+    const bucket = createFakeR2Bucket()
+    const opts = { manifestKey: 'skills/manifest.json', blobsPrefix: 'skills/files/' }
+    await syncSkillsToR2(bucket, sampleFiles(), opts)
+
+    // Transient R2 body read error must abort instead of dropping retainPrevious.
+    const flakyBucket: R2SkillsWritableBucket = {
+      ...bucket,
+      get(key: string) {
+        if (key === opts.manifestKey) {
+          return Promise.resolve({
+            json: () => Promise.reject(new Error('transient R2 read failure')),
+            arrayBuffer: () => Promise.reject(new Error('transient R2 read failure'))
+          })
+        }
+        return bucket.get(key)
+      }
+    }
+    await expect(
+      syncSkillsToR2(
+        flakyBucket,
+        memorySkillFiles({
+          'triage/SKILL.md': '---\nname: triage\ndescription: V2\n---\n# V2\n'
+        }),
+        opts
+      )
+    ).rejects.toThrow(/transient R2 read failure/)
+
+    // Corrupt previous manifest JSON recovers cleanly.
+    await bucket.put(opts.manifestKey, '{not-json')
+    const recovered = await syncSkillsToR2(
+      bucket,
+      memorySkillFiles({
+        'triage/SKILL.md': '---\nname: triage\ndescription: Recovered\n---\n# Recovered\n'
+      }),
+      opts
+    )
+    expect(recovered.changed).toBe(true)
+    expect(recovered.manifest.skills).toHaveLength(1)
   })
 })
 
@@ -313,6 +411,9 @@ describe('r2Skills', () => {
 
     const badCursor = await post2026(server, 'skills/list', { cursor: '99' })
     expect(asRecord(asRecord(badCursor.body).error).code).toBe(-32_602)
+
+    const zeroCursor = await post2026(server, 'skills/list', { cursor: '0' })
+    expect(asRecord(asRecord(zeroCursor.body).error).code).toBe(-32_602)
 
     const getRes = await post2026(server, 'skills/get', { uri: 'skill://triage/SKILL.md' })
     expect(asRecord(asRecord(getRes.body).result).skill).toBeDefined()
@@ -610,5 +711,122 @@ describe('r2Skills', () => {
     await bucket.put('skills/manifest.json', JSON.stringify(valid))
     const ok = await post2026(server, 'skills/list')
     expect(asRecord(asRecord(ok.body).result).skills).toEqual([])
+  })
+
+  it('preserves UTF-8 BOM on text files so served bytes match the published digest and size', async () => {
+    const bucket = createFakeR2Bucket()
+    const bomBytes = new Uint8Array([
+      0xef,
+      0xbb,
+      0xbf,
+      ...new TextEncoder().encode('# Notes with BOM\n')
+    ])
+    const files = memorySkillFiles({
+      'bom-skill/SKILL.md':
+        '---\nname: bom-skill\ndescription: Skill with BOM text file\n---\n# BOM\n',
+      'bom-skill/notes.md': bomBytes
+    })
+    const { manifest } = await syncSkillsToR2(bucket, files, {
+      manifestKey: 'skills/manifest.json',
+      blobsPrefix: 'skills/files/'
+    })
+
+    const server = createServer({
+      name: 'r2-bom',
+      version: '1.0.0',
+      skills: r2Skills({
+        bucket,
+        manifestKey: 'skills/manifest.json',
+        blobsPrefix: 'skills/files/'
+      })
+    })
+
+    const readRes = await post2026(server, 'resources/read', { uri: 'skill://bom-skill/notes.md' })
+    const content = asRecord(asArray(asRecord(asRecord(readRes.body).result).contents)[0])
+    const reencoded = new TextEncoder().encode(asString(content.text))
+    expect(reencoded).toEqual(bomBytes)
+
+    const digestBuf = new Uint8Array(await crypto.subtle.digest('SHA-256', reencoded))
+    const actualDigest = `sha256:${Array.from(digestBuf, (b) => b.toString(16).padStart(2, '0')).join('')}`
+    const published = manifest.skills[0]?.skill.resources
+    expect(Array.isArray(published)).toBe(true)
+    const notesEntry = Array.isArray(published)
+      ? published.find((r) => r.uri === 'skill://bom-skill/notes.md')
+      : undefined
+    expect(notesEntry?.size).toBe(bomBytes.byteLength)
+    expect(notesEntry?.digest).toBe(actualDigest)
+  })
+
+  it('rejects manifests with duplicate skill or file URIs', async () => {
+    const bucket = createFakeR2Bucket()
+    const { manifest } = await buildSkillsManifest(
+      memorySkillFiles({
+        'triage/SKILL.md': '---\nname: triage\ndescription: Triage\n---\n# Triage\n'
+      })
+    )
+    const entry = manifest.skills[0]
+    if (!entry) {
+      throw new Error('Expected manifest entry')
+    }
+    const dupSkill: R2SkillsManifest = {
+      ...manifest,
+      skills: [entry, entry]
+    }
+    await bucket.put('skills/manifest.json', JSON.stringify(dupSkill))
+
+    const server = createServer({
+      name: 'r2-dup',
+      version: '1.0.0',
+      skills: r2Skills({
+        bucket,
+        manifestKey: 'skills/manifest.json',
+        blobsPrefix: 'skills/files/'
+      })
+    })
+    const res = await post2026(server, 'skills/list')
+    expect(asRecord(res.body).error).toBeDefined()
+  })
+
+  it('supports baseUri, ttlMs: 0, custom cacheHint, and returns errors for unknown URIs', async () => {
+    const bucket = createFakeR2Bucket()
+    await syncSkillsToR2(bucket, sampleFiles(), {
+      manifestKey: 'skills/manifest.json',
+      blobsPrefix: 'skills/files/',
+      prefix: 'acme'
+    })
+    bucket.getCalls.length = 0
+
+    const server = createServer({
+      name: 'r2-custom',
+      version: '1.0.0',
+      skills: r2Skills({
+        bucket,
+        manifestKey: 'skills/manifest.json',
+        blobsPrefix: 'skills/files/',
+        baseUri: 'skill://acme/',
+        ttlMs: 0,
+        cacheHint: { ttlMs: 12_345, cacheScope: 'private' }
+      })
+    })
+
+    const list1 = await post2026(server, 'skills/list')
+    const result1 = asRecord(asRecord(list1.body).result)
+    expect(result1.ttlMs).toBe(12_345)
+    expect(result1.cacheScope).toBe('private')
+
+    // ttlMs: 0 reloads manifest on every call.
+    await post2026(server, 'skills/list')
+    expect(bucket.getCalls).toEqual(['skills/manifest.json', 'skills/manifest.json'])
+
+    // Unknown skill and unknown resource return JSON-RPC errors.
+    const missingSkill = await post2026(server, 'skills/get', {
+      uri: 'skill://acme/nope/SKILL.md'
+    })
+    expect(asRecord(asRecord(missingSkill.body).error).code).toBe(-32_602)
+
+    const missingFile = await post2026(server, 'resources/read', {
+      uri: 'skill://acme/triage/nope.md'
+    })
+    expect(asRecord(missingFile.body).error).toBeDefined()
   })
 })

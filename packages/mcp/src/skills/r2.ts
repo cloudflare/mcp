@@ -13,7 +13,8 @@ import type {
 } from '@modelcontextprotocol/server/ext/skills'
 
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/
-const CURSOR_PATTERN = /^(?:0|[1-9]\d*)$/
+const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/
+const CURSOR_PATTERN = /^[1-9]\d*$/
 const DEFAULT_TTL_MS = 5 * 60 * 1000
 const DEFAULT_MAX_MEMORY_BYTES = 16 * 1024 * 1024
 const DEFAULT_PAGE_SIZE = 100
@@ -46,8 +47,8 @@ const MIME_TYPES = new Map<string, string>([
   ['pdf', 'application/pdf']
 ])
 
-const strictUtf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false })
-const utf8 = new TextDecoder('utf-8', { ignoreBOM: false })
+const strictUtf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+const utf8 = new TextDecoder('utf-8', { ignoreBOM: true })
 
 /** Minimal R2 object body shape needed to read manifests and skill blobs. */
 export interface R2SkillsObjectBody {
@@ -64,7 +65,7 @@ export interface R2SkillsBucket {
 export interface R2SkillsListResult {
   readonly objects: ReadonlyArray<{ readonly key: string }>
   readonly truncated: boolean
-  readonly cursor?: string
+  readonly cursor?: string | undefined
 }
 
 /** Minimal read-write R2 bucket shape accepted by {@link syncSkillsToR2}. */
@@ -154,7 +155,7 @@ export interface SyncSkillsToR2Result {
 
 /** Options for {@link r2Skills}. */
 export interface R2SkillsOptions {
-  /** R2 bucket binding, or a getter returning it (useful with `fetch(request, env)`). */
+  /** R2 bucket binding, or a getter returning it (e.g. `() => env.SKILLS_BUCKET` via `cloudflare:workers`). */
   readonly bucket: R2SkillsBucket | (() => R2SkillsBucket)
   /** R2 object key of the precomputed manifest JSON (e.g. `'skills/manifest.json'`). */
   readonly manifestKey: string
@@ -314,6 +315,8 @@ function parseManifest(raw: unknown): R2SkillsManifest {
   }
 
   const skills: Array<R2SkillManifestEntry> = []
+  const seenSkillUris = new Set<string>()
+  const seenFileUris = new Set<string>()
   for (const entry of raw.skills) {
     if (!isRecord(entry) || !isRecord(entry.skill) || !Array.isArray(entry.files)) {
       throw new Error('Invalid R2 skills manifest: malformed skill entry')
@@ -328,6 +331,10 @@ function parseManifest(raw: unknown): R2SkillsManifest {
     ) {
       throw new Error('Invalid R2 skills manifest: malformed skill metadata')
     }
+    if (seenSkillUris.has(rawSkill.uri)) {
+      throw new Error(`Invalid R2 skills manifest: duplicate skill URI ${rawSkill.uri}`)
+    }
+    seenSkillUris.add(rawSkill.uri)
 
     const resources: Array<SkillResourceEntry> = []
     for (const res of rawSkill.resources) {
@@ -357,6 +364,10 @@ function parseManifest(raw: unknown): R2SkillsManifest {
       ) {
         throw new Error('Invalid R2 skills manifest: malformed skill file entry')
       }
+      if (seenFileUris.has(file.uri)) {
+        throw new Error(`Invalid R2 skills manifest: duplicate file URI ${file.uri}`)
+      }
+      seenFileUris.add(file.uri)
       files.push({
         uri: file.uri,
         mimeType: file.mimeType,
@@ -463,11 +474,21 @@ async function readStoredManifest(
   if (!object) {
     return undefined
   }
+  // Read body outside try/catch so transient R2 I/O failures abort the sync
+  // rather than silently disabling previous-manifest blob retention.
+  const rawBytes = new Uint8Array(await object.arrayBuffer())
   try {
-    return parseManifest(await object.json())
+    return parseManifest(JSON.parse(utf8.decode(rawBytes)))
   } catch {
     return undefined
   }
+}
+
+function isManagedBlobKey(normalizedPrefix: string, key: string): boolean {
+  if (!key.startsWith(normalizedPrefix)) {
+    return false
+  }
+  return SHA256_HEX_PATTERN.test(key.slice(normalizedPrefix.length))
 }
 
 async function listStoredKeys(
@@ -502,26 +523,38 @@ async function listStoredKeys(
  * 2. Skips writes when no skill entry changed.
  * 3. Uploads only blobs R2 does not already hold.
  * 4. Writes `manifestKey` after all referenced blobs exist.
- * 5. Deletes unreferenced blobs under `blobsPrefix`, retaining the previous
- *    manifest's blobs by default so warm isolates finish in-flight reads.
+ * 5. Deletes unreferenced content-addressed blobs (`<blobsPrefix><sha256 hex>`),
+ *    retaining the previous manifest's blobs by default so warm isolates finish
+ *    in-flight reads. Unrelated keys under `blobsPrefix` are never deleted.
+ *
+ * Callers should serialize concurrent syncs and space updates further apart
+ * than `r2Skills`'s `ttlMs` so warm isolates do not outlive the 1-generation
+ * retention window.
  */
 export async function syncSkillsToR2(
   bucket: R2SkillsWritableBucket,
   files: SkillFiles,
   options: SyncSkillsToR2Options
 ): Promise<SyncSkillsToR2Result> {
-  assertNonEmptyKey('manifestKey', options.manifestKey)
-  const normalizedPrefix = normalizeBlobsPrefix(options.blobsPrefix)
-  const concurrency = assertValidConcurrency(options.concurrency)
-  const retainPrevious = options.retainPrevious ?? true
-  const rejectEmpty = options.rejectEmpty ?? true
+  const {
+    manifestKey,
+    blobsPrefix,
+    concurrency: rawConcurrency,
+    retainPrevious = true,
+    rejectEmpty = true,
+    ...buildOptions
+  } = options
 
-  const { manifest, blobs } = await buildSkillsManifest(files, options)
+  assertNonEmptyKey('manifestKey', manifestKey)
+  const normalizedPrefix = normalizeBlobsPrefix(blobsPrefix)
+  const concurrency = assertValidConcurrency(rawConcurrency)
+
+  const { manifest, blobs } = await buildSkillsManifest(files, buildOptions)
   if (rejectEmpty && manifest.skills.length === 0) {
     throw new Error('Refusing to sync an empty skills manifest (pass rejectEmpty: false to allow)')
   }
 
-  const previous = await readStoredManifest(bucket, options.manifestKey)
+  const previous = await readStoredManifest(bucket, manifestKey)
   const changedSkills = diffSkills(previous?.skills ?? [], manifest.skills)
   if (previous !== undefined && changedSkills.length === 0) {
     return {
@@ -544,7 +577,7 @@ export async function syncSkillsToR2(
     )
   }
 
-  await bucket.put(options.manifestKey, JSON.stringify(manifest), {
+  await bucket.put(manifestKey, JSON.stringify(manifest), {
     httpMetadata: { contentType: 'application/json' }
   })
 
@@ -559,7 +592,7 @@ export async function syncSkillsToR2(
   }
 
   const unreferenced = [...stored].filter(
-    (key) => key !== options.manifestKey && !referenced.has(key)
+    (key) => key !== manifestKey && isManagedBlobKey(normalizedPrefix, key) && !referenced.has(key)
   )
   for (let index = 0; index < unreferenced.length; index += MAX_DELETE_BATCH) {
     await bucket.delete(unreferenced.slice(index, index + MAX_DELETE_BATCH))
@@ -717,7 +750,8 @@ export function r2Skills(options: R2SkillsOptions): SkillsExtension {
     },
 
     async read(uri): Promise<SkillReadResult | undefined> {
-      const file = (await loadManifest()).filesByUri.get(uri)
+      const index = await loadManifest()
+      const file = index.filesByUri.get(uri)
       if (file === undefined) {
         return undefined
       }
@@ -727,7 +761,9 @@ export function r2Skills(options: R2SkillsOptions): SkillsExtension {
       if (bytes === undefined) {
         const object = await getBucket().get(key)
         if (!object) {
-          cached = undefined
+          if (cached?.index === index) {
+            cached = undefined
+          }
           throw new Error(`Skill file ${uri} is missing from R2; reload the skill entry`)
         }
         bytes = blobCache.set(key, new Uint8Array(await object.arrayBuffer()))
