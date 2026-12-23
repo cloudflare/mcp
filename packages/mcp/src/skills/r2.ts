@@ -535,7 +535,7 @@ async function listStoredKeys(
  * Sync skills into R2 using content-addressed blobs and a precomputed manifest:
  *
  * 1. Builds and validates the manifest from `files`.
- * 2. Skips writes when no skill entry changed.
+ * 2. Skips writes when no skill entry changed and every referenced blob exists.
  * 3. Uploads only blobs R2 does not already hold.
  * 4. Writes `manifestKey` after all referenced blobs exist.
  * 5. Deletes unreferenced content-addressed blobs (`<blobsPrefix><sha256 hex>`),

@@ -270,11 +270,11 @@ describe('syncSkillsToR2', () => {
     expect(bucket.store.has('skills/notes.txt')).toBe(true)
     expect(bucket.store.has('other-app/data.json')).toBe(true)
 
-    // Even with blobsPrefix: '', unrelated root keys are preserved.
+    // Even with blobsPrefix: '', pruning on subsequent syncs preserves unrelated root keys.
     await syncSkillsToR2(
       bucket,
       memorySkillFiles({
-        'triage/SKILL.md': '---\nname: triage\ndescription: Root prefix\n---\n# Root\n'
+        'triage/SKILL.md': '---\nname: triage\ndescription: Root prefix v1\n---\n# Root v1\n'
       }),
       {
         manifestKey: 'root-manifest.json',
@@ -282,6 +282,18 @@ describe('syncSkillsToR2', () => {
         retainPrevious: false
       }
     )
+    const rootPruned = await syncSkillsToR2(
+      bucket,
+      memorySkillFiles({
+        'triage/SKILL.md': '---\nname: triage\ndescription: Root prefix v2\n---\n# Root v2\n'
+      }),
+      {
+        manifestKey: 'root-manifest.json',
+        blobsPrefix: '',
+        retainPrevious: false
+      }
+    )
+    expect(rootPruned.filesDeleted).toBe(1)
     expect(bucket.store.has('skills/notes.txt')).toBe(true)
     expect(bucket.store.has('other-app/data.json')).toBe(true)
   })
