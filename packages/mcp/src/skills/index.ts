@@ -1,3 +1,4 @@
+export { packedSkillFiles, type PackedSkillSpan, type PackedSkillTree } from './packed.js'
 export {
   r2SkillFiles,
   type R2BucketLike,

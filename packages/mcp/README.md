@@ -75,7 +75,7 @@ HTTP request itself by throwing a `Response`; see
 
 ## Sources
 
-A source is a plain object with any of the four lists the server takes:
+A source is a plain object with any of the primitives the server takes:
 
 ```ts
 interface Source {
@@ -83,6 +83,7 @@ interface Source {
   readonly resources?: ReadonlyArray<Resource>
   readonly resourceTemplates?: ReadonlyArray<ResourceTemplate>
   readonly prompts?: ReadonlyArray<Prompt>
+  readonly skills?: SkillsOption
 }
 ```
 
@@ -179,7 +180,7 @@ Node types into the Worker project.
 
 ## Skills
 
-Pass `skills` to `createServer` to advertise and serve Agent Skills alongside your tools, resources, and prompts. `skills` accepts:
+Pass `skills` directly to `createServer` or attach it to any `Source` in `sources` (multiple sources with `skills` are composed together, rejecting duplicate skill URIs). `skills` accepts:
 
 - A `SkillFiles` adapter (from a Vite `?mcp-skills` / `?mcp-skill` import, `r2SkillFiles(bucket)`, or `memorySkillFiles(...)`),
 - A `{ files, pageSize?, prefix?, cacheHint?, limits?, strict?, onWarning? }` catalog configuration (defaults to `strict: true`),
@@ -188,7 +189,7 @@ Pass `skills` to `createServer` to advertise and serve Agent Skills alongside yo
 
 ### Vite imports (`?mcp-skills` / `?mcp-skill`)
 
-With `mcp()` from `@cloudflare/mcp/vite` in `vite.config.ts`, import a directory of skills with `?mcp-skills` or a single skill directory / `SKILL.md` with `?mcp-skill`. Skills are validated at build time (`strict: true`) and bundled deterministically:
+With `mcp()` from `@cloudflare/mcp/vite` in `vite.config.ts`, import a directory of skills with `?mcp-skills` or a single skill directory / `SKILL.md` with `?mcp-skill`. Skills are validated at build time (`strict: true`) and packed into a single `ArrayBuffer` with a zero-copy `packedSkillFiles` lookup tree:
 
 ```ts
 import skills from './skills?mcp-skills'
@@ -202,6 +203,14 @@ export default createServer({
     pageSize: 50,
     cacheHint: { ttlMs: 3_600_000, cacheScope: 'public' }
   }
+})
+
+// Or bundle skills inside a reusable Source:
+const docsSource = { skills }
+export const withSources = createServer({
+  name: 'example',
+  version: '1.0.0',
+  sources: [docsSource]
 })
 ```
 

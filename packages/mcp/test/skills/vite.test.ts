@@ -1,5 +1,13 @@
 /// <reference types="node" />
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -116,7 +124,7 @@ const TRIAGE_SKILL = [
 const BINARY_BYTES = new Uint8Array([0, 1, 2, 128, 255])
 
 describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
-  it('bundles ?mcp-skills directories and ?mcp-skill single entries with UTF-8 strings and binary base64', async () => {
+  it('packs ?mcp-skills directories and ?mcp-skill single entries into a single ArrayBuffer with zero-copy views', async () => {
     const root = makeProject({
       'skills/.DS_Store': 'hidden',
       'skills/release-notes/SKILL.md': RELEASE_SKILL,
@@ -133,8 +141,8 @@ describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
     })
 
     const { code, exports: mod } = await buildEntry(root, 'entry.ts')
-    expect(code).toContain('# Release Notes')
-    expect(code).toContain('atob(')
+    expect(code).not.toContain('atob(')
+    expect(code).toContain('packedSkillFiles')
 
     expect(isSkillFiles(mod.all)).toBe(true)
     expect(isSkillFiles(mod.one)).toBe(true)
@@ -156,6 +164,12 @@ describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
       throw new Error('Expected release-notes skill')
     }
     expect((await allSkills.read(release, 'sample.bin')).bytes).toEqual(BINARY_BYTES)
+
+    // Zero-copy views share the same underlying packed ArrayBuffer.
+    const skillView = await mod.all.read('release-notes/SKILL.md')
+    const binView = await mod.all.read('release-notes/sample.bin')
+    expect(skillView.buffer).toBe(binView.buffer)
+    expect(binView.byteOffset).toBeGreaterThan(0)
 
     const oneServer = createServer({ name: 'vite-one', version: '1.0.0', skills: mod.one })
     expect(
@@ -298,7 +312,7 @@ describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
       // Updating a file inside skills/ invalidates and reloads the virtual module.
       const skillPath = join(root, 'skills/triage/SKILL.md')
       writeFileSync(skillPath, TRIAGE_SKILL.replace('Triage issues', 'Updated triage'), 'utf8')
-      expect(await update(skillPath)).toEqual([virtualMod])
+      expect(await update(skillPath)).toContain(virtualMod)
       const secondMod = asBuiltSkillsModule(await server.ssrLoadModule('/entry.ts'))
       if (!isSkillFiles(secondMod.default)) {
         throw new Error('Expected SkillFiles default export')
@@ -413,5 +427,75 @@ describe('mcp Vite plugin (?mcp-skills and ?mcp-skill)', () => {
     })
     const built = await buildEntry(root, 'entry.ts', undefined, { '@': '/src' })
     expect(await built.exports.default?.list('')).toEqual([{ name: 'triage', kind: 'directory' }])
+  })
+
+  it('escapes non-ASCII filenames in emitted JS and round-trips reads', async () => {
+    const nonAsciiName = 'caf\u00e9-\u65e5\u672c\u8a9e.md'
+    const root = makeProject({
+      'skills/triage/SKILL.md': TRIAGE_SKILL,
+      [`skills/triage/references/${nonAsciiName}`]: '# International\n',
+      'entry.ts': "export { default } from './skills?mcp-skills'\n"
+    })
+
+    const { code, exports: mod } = await buildEntry(root, 'entry.ts')
+    expect(code).not.toContain('atob(')
+    expect(code).toContain(String.raw`caf\\u00e9-\\u65e5\\u672c\\u8a9e.md`)
+    expect(code).not.toContain(nonAsciiName)
+
+    if (!isSkillFiles(mod.default)) {
+      throw new Error('Expected SkillFiles default export')
+    }
+    const bytes = await mod.default.read(`triage/references/${nonAsciiName}`)
+    expect(new TextDecoder().decode(bytes)).toBe('# International\n')
+
+    const server = createServer({ name: 'vite-unicode', version: '1.0.0', skills: mod.default })
+    const skillsClient = new SkillsClient(await connect(server, { protocolVersion: '2026-07-28' }))
+    const { skills } = await skillsClient.list()
+    const triage = skills[0]
+    if (!triage) {
+      throw new Error('Expected triage skill')
+    }
+    expect((await skillsClient.read(triage, `references/${nonAsciiName}`)).text).toBe(
+      '# International\n'
+    )
+  })
+
+  it('emits a raw .bin asset import when building for workerd', async () => {
+    const root = makeProject({
+      'skills/triage/SKILL.md': TRIAGE_SKILL,
+      'skills/triage/sample.bin': BINARY_BYTES,
+      'entry.ts': "export { default } from './skills?mcp-skills'\n"
+    })
+    const outDir = join(root, 'dist')
+    await build({
+      root,
+      logLevel: 'silent',
+      plugins: [mcp()],
+      resolve: { conditions: ['workerd', 'import'] },
+      build: {
+        outDir,
+        minify: false,
+        target: 'es2023',
+        lib: {
+          entry: join(root, 'entry.ts'),
+          formats: ['es'],
+          fileName: () => 'out.js'
+        }
+      }
+    })
+    const code = await readFile(join(outDir, 'out.js'), 'utf8')
+    const binFiles = readdirSync(outDir).filter((name) => name.endsWith('.bin'))
+    expect(binFiles).toHaveLength(1)
+    expect(code).toContain(`./${binFiles[0]}`)
+    expect(code).not.toContain('atob(')
+    expect(code).not.toContain('new Uint8Array([')
+    const binFile = binFiles[0]
+    if (!binFile) {
+      throw new Error('Expected .bin asset')
+    }
+    const binBytes = await readFile(join(outDir, binFile))
+    expect(binBytes.byteLength).toBe(
+      Buffer.byteLength(TRIAGE_SKILL, 'utf8') + BINARY_BYTES.byteLength
+    )
   })
 })

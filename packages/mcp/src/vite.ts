@@ -1,4 +1,5 @@
 /// <reference types="node" />
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { lstat, readdir, readFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -61,9 +62,10 @@ export interface McpViteOptions {
 
 const VIRTUAL_OPENAPI_PREFIX = '\0cloudflare-mcp:openapi:'
 const VIRTUAL_SKILLS_PREFIX = '\0cloudflare-mcp:skills:'
+const VIRTUAL_SKILLS_DATA_PREFIX = '\0cloudflare-mcp:skills-data:'
 const VIRTUAL_SUFFIX = '.js'
 const RUNTIME_PACKAGE_SPECIFIER = '@cloudflare/mcp/internal/openapi-runtime'
-const SKILLS_PACKAGE_SPECIFIER = '@cloudflare/mcp/skills'
+const SKILLS_PACKAGE_SPECIFIER = '@cloudflare/mcp/internal/skills-packed'
 const OPENAPI_QUERY_PARAM = 'source=openapi'
 const SKILLS_QUERY_PARAM = 'mcp-skills'
 const SKILL_QUERY_PARAM = 'mcp-skill'
@@ -74,10 +76,77 @@ interface SkillsVirtualTarget {
   readonly importer: string
 }
 
-const utf8Decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+interface MutablePackedTree {
+  [name: string]: readonly [number, number] | MutablePackedTree
+}
 
 function compareCodeUnits(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0
+}
+
+/**
+ * JSON-stringifies a string while escaping all non-ASCII code units as
+ * `\uXXXX` so V8 keeps the emitted module source as a one-byte string.
+ */
+function stringifyAscii(value: string): string {
+  return JSON.stringify(value).replaceAll(/[\u0080-\uffff]/g, (ch) => {
+    return String.raw`\u` + ch.charCodeAt(0).toString(16).padStart(4, '0')
+  })
+}
+
+function isPackedSpan(
+  value: readonly [number, number] | MutablePackedTree
+): value is readonly [number, number] {
+  return Array.isArray(value)
+}
+
+function serializePackedTree(tree: MutablePackedTree): string {
+  const entries = Object.entries(tree)
+    .toSorted(([a], [b]) => compareCodeUnits(a, b))
+    .map(([name, value]) =>
+      isPackedSpan(value)
+        ? `${stringifyAscii(name)}:[${value[0]},${value[1]}]`
+        : `${stringifyAscii(name)}:${serializePackedTree(value)}`
+    )
+  return `{${entries.join(',')}}`
+}
+
+interface PackedSkillsOutput {
+  readonly buffer: Buffer
+  readonly treeCode: string
+}
+
+function packSkillFiles(files: ReadonlyMap<string, Buffer>): PackedSkillsOutput {
+  const sorted = [...files.entries()].toSorted(([a], [b]) => compareCodeUnits(a, b))
+  const rootTree: MutablePackedTree = {}
+  const chunks: Array<Buffer> = []
+  let offset = 0
+
+  for (const [filePath, data] of sorted) {
+    const segments = filePath.split('/')
+    let node = rootTree
+    for (const segment of segments.slice(0, -1)) {
+      const existing = Object.hasOwn(node, segment) ? node[segment] : undefined
+      if (existing === undefined || isPackedSpan(existing)) {
+        const child: MutablePackedTree = {}
+        node[segment] = child
+        node = child
+      } else {
+        node = existing
+      }
+    }
+    const leaf = segments.at(-1)
+    if (leaf !== undefined) {
+      node[leaf] = [offset, data.byteLength]
+    }
+    chunks.push(data)
+    offset += data.byteLength
+  }
+
+  return {
+    buffer: Buffer.concat(chunks, offset),
+    treeCode: serializePackedTree(rootTree)
+  }
 }
 
 function toOpenApiVirtualId(filePath: string): string {
@@ -89,6 +158,10 @@ function fromOpenApiVirtualId(id: string): string | undefined {
     return undefined
   }
   return id.slice(VIRTUAL_OPENAPI_PREFIX.length, -VIRTUAL_SUFFIX.length)
+}
+
+function toSkillsDataVirtualId(skillsId: string): string {
+  return VIRTUAL_SKILLS_DATA_PREFIX + skillsId.slice(VIRTUAL_SKILLS_PREFIX.length)
 }
 
 function stripQueryParam(source: string, param: string): string | undefined {
@@ -130,18 +203,6 @@ function localModulePath(relativeBase: string): string {
 function isWithinRoot(folder: string, root: string): boolean {
   const rel = relative(resolve(root), resolve(folder))
   return rel !== '' && rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel)
-}
-
-function encodeSkillValue(data: Buffer): string {
-  try {
-    const text = utf8Decoder.decode(data)
-    if (!text.includes('\0')) {
-      return JSON.stringify(text)
-    }
-  } catch {
-    // Non-UTF-8 binary payload; fall through to base64.
-  }
-  return `/* @__PURE__ */ Uint8Array.from(atob(${JSON.stringify(data.toString('base64'))}), (c) => c.charCodeAt(0))`
 }
 
 function formatCatalogError(error: unknown): string {
@@ -189,7 +250,7 @@ async function compileSkills(
   root: string,
   options: SkillsPluginOptions | undefined,
   watch: (path: string) => void
-): Promise<string> {
+): Promise<{ readonly buffer: Buffer; readonly treeCode: string }> {
   let parent = root
   for (const part of relative(root, folder).split(sep)) {
     parent = join(parent, part)
@@ -260,16 +321,7 @@ async function compileSkills(
     throw new Error(`Expected 1 skill in ${folder}, found ${catalog.entries.length}`)
   }
 
-  const entriesCode = [...files.entries()]
-    .toSorted(([a], [b]) => compareCodeUnits(a, b))
-    .map(([path, data]) => `  ${JSON.stringify(path)}: ${encodeSkillValue(data)}`)
-    .join(',\n')
-  const code = [
-    `import { memorySkillFiles } from ${JSON.stringify(SKILLS_PACKAGE_SPECIFIER)}`,
-    `export default /* @__PURE__ */ memorySkillFiles({\n${entriesCode}\n})`,
-    ''
-  ].join('\n')
-  return code
+  return packSkillFiles(files)
 }
 
 /**
@@ -280,23 +332,30 @@ async function compileSkills(
  *   time into an {@link OpenApiSourceFactory} backed by a minimal runtime —
  *   keeping `@scalar/openapi-parser` and the OpenAPI compiler out of the Worker
  *   bundle and eliminating cold-start compilation work.
- * - Validates and bundles Agent Skills directories imported with `?mcp-skills`
- *   (or a single skill directory / `SKILL.md` with `?mcp-skill`) into a
- *   `SkillFiles` adapter backed by `memorySkillFiles`.
+ * - Validates and packs Agent Skills directories imported with `?mcp-skills`
+ *   (or a single skill directory / `SKILL.md` with `?mcp-skill`) into a single
+ *   `ArrayBuffer` with a zero-copy {@link packedSkillFiles} lookup tree.
  */
 export function mcp(options: McpViteOptions = {}): Plugin {
   const runtimePath = localModulePath('./openapi/runtime')
-  const skillsRuntimePath = localModulePath('./skills/index')
+  const skillsRuntimePath = localModulePath('./skills/packed')
   const importersBySpec = new Map<string, string>()
   const skills = new Map<string, SkillsVirtualTarget>()
+  const packedData = new Map<string, Buffer>()
   let projectRoot: string | undefined
   let aliases: ReadonlyArray<Alias> = []
+  let isBuild = false
+  let hasCloudflarePlugin = false
 
   return {
     name: 'cloudflare-mcp',
     configResolved(config) {
       projectRoot = resolve(config.root)
       aliases = config.resolve.alias
+      isBuild = config.command === 'build'
+      hasCloudflarePlugin = config.plugins.some((plugin) =>
+        plugin.name.startsWith('vite-plugin-cloudflare')
+      )
     },
     resolveId: {
       order: 'pre',
@@ -352,7 +411,20 @@ export function mcp(options: McpViteOptions = {}): Plugin {
           )
         }
 
-        if (fromOpenApiVirtualId(source) !== undefined || skills.has(source)) {
+        if (
+          importer &&
+          skills.has(importer) &&
+          source.startsWith('./mcp-skills-') &&
+          source.endsWith('.bin')
+        ) {
+          return { id: source, external: true }
+        }
+
+        if (
+          fromOpenApiVirtualId(source) !== undefined ||
+          skills.has(source) ||
+          source.startsWith(VIRTUAL_SKILLS_DATA_PREFIX)
+        ) {
           return source
         }
 
@@ -395,14 +467,49 @@ export function mcp(options: McpViteOptions = {}): Plugin {
     load: {
       order: 'pre',
       async handler(id) {
+        if (id.startsWith(VIRTUAL_SKILLS_DATA_PREFIX)) {
+          const bytes = packedData.get(id)
+          if (bytes === undefined) {
+            this.error(`Missing packed skills buffer for ${id}`)
+          }
+          const code = `export default /* @__PURE__ */ new Uint8Array([${Array.from(bytes).join(',')}]).buffer\n`
+          return { code, map: { mappings: '' }, moduleType: 'js' }
+        }
+
         const target = skills.get(id)
         if (target) {
           if (!projectRoot || !isWithinRoot(target.folder, projectRoot)) {
             this.error('Only project subdirectories are supported for skills imports')
           }
-          const code = await compileSkills(target, projectRoot, options.skills, (path) =>
-            this.addWatchFile(path)
+          const { buffer, treeCode } = await compileSkills(
+            target,
+            projectRoot,
+            options.skills,
+            (path) => this.addWatchFile(path)
           )
+          const workerdBuild =
+            isBuild &&
+            (hasCloudflarePlugin ||
+              Boolean(this.environment?.config?.resolve?.conditions?.includes('workerd')))
+
+          let dataSpecifier: string
+          if (workerdBuild) {
+            const hash = createHash('sha256').update(buffer).digest('hex').slice(0, 12)
+            const fileName = `mcp-skills-${hash}.bin`
+            this.emitFile({ type: 'asset', fileName, source: buffer })
+            dataSpecifier = `./${fileName}`
+          } else {
+            const dataId = toSkillsDataVirtualId(id)
+            packedData.set(dataId, buffer)
+            dataSpecifier = dataId
+          }
+
+          const code = [
+            `import data from ${JSON.stringify(dataSpecifier)}`,
+            `import { packedSkillFiles } from ${JSON.stringify(SKILLS_PACKAGE_SPECIFIER)}`,
+            `export default /* @__PURE__ */ packedSkillFiles(data, /* @__PURE__ */ JSON.parse(${JSON.stringify(treeCode)}))`,
+            ''
+          ].join('\n')
           return { code, map: { mappings: '' }, moduleType: 'js' }
         }
 
@@ -436,6 +543,11 @@ export function mcp(options: McpViteOptions = {}): Plugin {
           if (skillMod) {
             this.environment.moduleGraph.invalidateModule(skillMod)
             changed.add(skillMod)
+          }
+          const dataMod = this.environment.moduleGraph.getModuleById(toSkillsDataVirtualId(id))
+          if (dataMod) {
+            this.environment.moduleGraph.invalidateModule(dataMod)
+            changed.add(dataMod)
           }
         }
       }

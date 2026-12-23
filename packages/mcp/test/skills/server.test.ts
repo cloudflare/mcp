@@ -11,12 +11,12 @@ import {
 } from '../../src/index.js'
 import {
   SKILLS_EXTENSION_ID,
+  SkillCatalog,
   SkillsExtension,
   memorySkillFiles,
   r2SkillFiles
 } from '../../src/skills/index.js'
 import type { R2BucketLike, SkillFiles, SkillWarning } from '../../src/skills/index.js'
-import { gateLegacySkillsCapability } from '../../src/skills/protocol.js'
 import { connect } from '../helpers.js'
 import {
   ENVELOPE_2026,
@@ -84,6 +84,19 @@ function customServer() {
 
   const ctx = createContext().set(kTenant, 'acme')
   return { server, ctx }
+}
+
+function alphaFiles(): SkillFiles {
+  return memorySkillFiles({
+    'alpha/SKILL.md': '---\nname: alpha\ndescription: Alpha skill\n---\n# Alpha\n',
+    'alpha/ref.md': '# Alpha Ref\n'
+  })
+}
+
+function betaFiles(): SkillFiles {
+  return memorySkillFiles({
+    'beta/SKILL.md': '---\nname: beta\ndescription: Beta skill\n---\n# Beta\n'
+  })
 }
 
 describe('createServer with skills', () => {
@@ -182,25 +195,6 @@ describe('createServer with skills', () => {
     expect(init202503.body).not.toHaveProperty('result.capabilities.extensions')
   })
 
-  it('preserves unrelated extensions when gating legacy initialize', async () => {
-    const other = { 'example/other': { enabled: true } }
-    const response = await gateLegacySkillsCapability(
-      Response.json({
-        jsonrpc: '2.0',
-        id: 1,
-        result: {
-          protocolVersion: '2025-03-26',
-          capabilities: { extensions: { [SKILLS_EXTENSION_ID]: { directoryRead: true }, ...other } }
-        }
-      })
-    )
-    expect(await response.json()).toEqual({
-      jsonrpc: '2.0',
-      id: 1,
-      result: { protocolVersion: '2025-03-26', capabilities: { extensions: other } }
-    })
-  })
-
   it('lists custom resources and templates together with skills', async () => {
     const { server, ctx } = customServer()
     const listed = await post2026(server, 'resources/list', {}, { context: ctx })
@@ -275,41 +269,40 @@ describe('createServer with skills', () => {
     expect(stepUp.status).toBe(403)
   })
 
-  it('rejects duplicate or reserved resourceTemplate names eagerly when skills are enabled', () => {
-    expect(() =>
-      createServer({
-        name: 'dup-template-name',
-        version: '1.0.0',
-        resourceTemplates: [
-          resourceTemplate({
-            uriTemplate: 'a://{id}',
-            name: 'shared',
-            handle: (uri) => ({ contents: [{ uri, text: 'a' }] })
-          }),
-          resourceTemplate({
-            uriTemplate: 'b://{id}',
-            name: 'shared',
-            handle: (uri) => ({ contents: [{ uri, text: 'b' }] })
-          })
-        ],
-        skills: sampleFiles()
-      })
-    ).toThrow(/Duplicate resource template name: shared/)
-
-    expect(() =>
-      createServer({
-        name: 'reserved-template-name',
-        version: '1.0.0',
-        resourceTemplates: [
-          resourceTemplate({
-            uriTemplate: 'custom://{id}',
-            name: SKILLS_EXTENSION_ID,
-            handle: (uri) => ({ contents: [{ uri, text: 'x' }] })
-          })
-        ],
-        skills: sampleFiles()
-      })
-    ).toThrow(/reserved when skills are enabled/)
+  it('allows arbitrary resourceTemplate names alongside skills without dual registration', async () => {
+    const server = createServer({
+      name: 'template-names',
+      version: '1.0.0',
+      resourceTemplates: [
+        resourceTemplate({
+          uriTemplate: 'a://{id}',
+          name: 'shared',
+          handle: (uri) => ({ contents: [{ uri, text: 'a' }] })
+        }),
+        resourceTemplate({
+          uriTemplate: 'b://{id}',
+          name: 'shared',
+          handle: (uri) => ({ contents: [{ uri, text: 'b' }] })
+        }),
+        resourceTemplate({
+          uriTemplate: 'custom://{id}',
+          name: SKILLS_EXTENSION_ID,
+          handle: (uri) => ({ contents: [{ uri, text: 'x' }] })
+        })
+      ],
+      skills: sampleFiles()
+    })
+    expect((await post2026(server, 'resources/read', { uri: 'a://1' })).body).toMatchObject({
+      result: { contents: [{ uri: 'a://1', text: 'a' }] }
+    })
+    expect((await post2026(server, 'resources/read', { uri: 'custom://2' })).body).toMatchObject({
+      result: { contents: [{ uri: 'custom://2', text: 'x' }] }
+    })
+    expect(
+      (await post2026(server, 'resources/read', { uri: 'skill://triage/SKILL.md' })).body
+    ).toMatchObject({
+      result: { contents: [{ uri: 'skill://triage/SKILL.md' }] }
+    })
   })
 
   it('paginates skills/list with cache hints', async () => {
@@ -880,5 +873,125 @@ describe('createServer with skills', () => {
         }
       }
     }
+  })
+
+  describe('Source.skills composition', () => {
+    it('serves skills provided through sources: [{ skills }]', async () => {
+      const server = createServer({
+        name: 'source-skills',
+        version: '1.0.0',
+        sources: [{ skills: sampleFiles() }]
+      })
+      const client = await connect(server, { protocolVersion: '2026-07-28' })
+      const skillsClient = new SkillsClient(client)
+      const { skills } = await skillsClient.list()
+      expect(skills.map((s) => s.uri)).toEqual([
+        'skill://release-notes/SKILL.md',
+        'skill://triage/SKILL.md'
+      ])
+    })
+
+    it('composes options.skills and sources[i].skills across list, get, read, and directoryRead', async () => {
+      const server = createServer({
+        name: 'composed-skills',
+        version: '1.0.0',
+        skills: { files: alphaFiles(), cacheHint: { ttlMs: 60_000, cacheScope: 'public' } },
+        sources: [
+          { skills: { files: betaFiles(), cacheHint: { ttlMs: 30_000, cacheScope: 'private' } } }
+        ]
+      })
+      const client = await connect(server, { protocolVersion: '2026-07-28' })
+      const skillsClient = new SkillsClient(client)
+
+      const { skills } = await skillsClient.list()
+      expect(skills.map((s) => s.uri)).toEqual(['skill://alpha/SKILL.md', 'skill://beta/SKILL.md'])
+
+      const { skill: alpha } = await skillsClient.get('skill://alpha/SKILL.md')
+      expect(alpha.frontmatter.name).toBe('alpha')
+      expect((await skillsClient.read(alpha, 'ref.md')).text).toBe('# Alpha Ref\n')
+
+      const { skill: beta } = await skillsClient.get('skill://beta/SKILL.md')
+      expect(beta.frontmatter.name).toBe('beta')
+      expect((await skillsClient.read(beta)).text).toContain('# Beta')
+
+      const listed = await post2026(server, 'resources/list')
+      expect(listed.body).toMatchObject({
+        result: {
+          resources: expect.arrayContaining([
+            expect.objectContaining({ uri: 'skill://alpha/SKILL.md' }),
+            expect.objectContaining({ uri: 'skill://beta/SKILL.md' })
+          ])
+        }
+      })
+
+      const alphaDir = await skillsClient.readDirectory('skill://alpha')
+      expect(alphaDir.resources.map((r) => r.uri)).toEqual([
+        'skill://alpha/SKILL.md',
+        'skill://alpha/ref.md'
+      ])
+      const betaDir = await skillsClient.readDirectory('skill://beta')
+      expect(betaDir.resources.map((r) => r.uri)).toEqual(['skill://beta/SKILL.md'])
+
+      // Combined cache hint uses the conservative minimum TTL and private scope.
+      const listRes = await post2026(server, 'skills/list')
+      expect(listRes.body).toMatchObject({
+        result: { ttlMs: 30_000, cacheScope: 'private' }
+      })
+    })
+
+    it('rejects duplicate skill URIs across preloaded and loaded sources', async () => {
+      const catA = await SkillCatalog.load(alphaFiles(), { strict: true })
+      const catB = await SkillCatalog.load(alphaFiles(), { strict: true })
+      expect(() =>
+        createServer({
+          name: 'dup-preloaded',
+          version: '1.0.0',
+          skills: catA,
+          sources: [{ skills: catB }]
+        })
+      ).toThrow(/Duplicate skill URI: skill:\/\/alpha\/SKILL\.md/)
+
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        const dupServer = createServer({
+          name: 'dup-lazy',
+          version: '1.0.0',
+          skills: alphaFiles(),
+          sources: [{ skills: alphaFiles() }]
+        })
+        expect((await post2026(dupServer, 'skills/list')).body).toMatchObject({
+          error: { code: -32_603, message: 'Skills catalog unavailable' }
+        })
+        expect(warn).toHaveBeenCalledWith(
+          'Skills catalog unavailable; serving without skills',
+          expect.objectContaining({ message: 'Duplicate skill URI: skill://alpha/SKILL.md' })
+        )
+      } finally {
+        warn.mockRestore()
+      }
+    })
+
+    it('returns MethodNotFound on resources/directory/read when extension omits readDirectory', async () => {
+      const noDir = new SkillsExtension({
+        source: {
+          async list() {
+            return { skills: [] }
+          },
+          async get() {
+            return undefined
+          },
+          async read() {
+            return undefined
+          }
+        }
+      })
+      const server = createServer({ name: 'no-dir', version: '1.0.0', skills: noDir })
+      const discover = await post2026(server, 'server/discover')
+      expect(discover.body).toMatchObject({
+        result: { capabilities: { extensions: { [SKILLS_EXTENSION_ID]: {} } } }
+      })
+      const dirRes = await post2026(server, 'resources/directory/read', { uri: 'skill://' })
+      expect(dirRes.body).toMatchObject({ error: { code: -32_601 } })
+    })
   })
 })
