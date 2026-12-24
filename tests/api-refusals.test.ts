@@ -129,6 +129,38 @@ describe('execute explains a refused request', () => {
     expect(text).toContain('reconnecting will not help')
   })
 
+  it('limits the successful JSON list probe and passes through the original body', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read'])
+    const prefix = '{"success":true,"result":[{"id":"record"}],"padding":"'
+    const upstream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(prefix + 'x'.repeat(8192)))
+      }
+    })
+    server.use(
+      http.get(
+        `${API_BASE}${DNS_PATH}`,
+        () => new HttpResponse(upstream, { headers: { 'Content-Type': 'application/json' } })
+      )
+    )
+
+    const text = await execute(
+      token,
+      `async () => {
+        const response = await cloudflare.request({ method: "GET", path: "${DNS_PATH}", as: "response" });
+        const reader = response.body.getReader();
+        try {
+          const { value } = await reader.read();
+          return new TextDecoder().decode(value.subarray(0, ${prefix.length}));
+        } finally {
+          await reader.cancel();
+        }
+      }`
+    )
+
+    expect(text).toBe(prefix)
+  })
+
   it('points to an API token for an endpoint OAuth cannot reach', async () => {
     const token = await connectWithOAuth(['user:read', 'account:read'], {
       id: ACCOUNT_ID,
@@ -572,6 +604,7 @@ describe('execute explains a GraphQL query refused for a missing analytics permi
   }
   const ACCOUNT_DENIED = { data: null, errors: [{ message: 'authorization denied' }] }
   const QUERY = `async () => cloudflare.request({ method: "POST", path: "/graphql", body: { query: "{ viewer { zones { zoneTag } } }" } })`
+  const NATIVE_QUERY = `async () => cloudflare.request({ method: "POST", path: "/graphql", body: { query: "{ viewer { zones { zoneTag } } }" }, as: "response" }).then(response => response.json())`
 
   function answerGraphql(body: object): void {
     server.use(http.post(`${API_BASE}/graphql`, () => HttpResponse.json(body)))
@@ -635,6 +668,65 @@ describe('execute explains a GraphQL query refused for a missing analytics permi
 
     expect(text).toContain('GraphQL error: unknown field "zonez"')
     expect(text).not.toContain('permission')
+  })
+
+  it('names the zone analytics scope and steps up with as: "response"', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read'])
+    answerGraphql(ZONE_DENIED)
+
+    const { text, meta } = await executeResult(token, NATIVE_QUERY)
+
+    expect(text).toContain(
+      "does not have permission 'com.cloudflare.api.account.zone.analytics.read'"
+    )
+    expect(text).toContain('`analytics.read` (Analytics Read)')
+    const challenges = meta?.['mcp/www_authenticate'] as string[]
+    expect(challenges).toHaveLength(1)
+    expect(challenges[0]).toContain('analytics.read')
+  })
+
+  it('lets callers read a GraphQL stream that exceeds the permission probe before EOF', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read'])
+    const prefix = '{"data":{"viewer":{"padding":"'
+    const upstream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(prefix + 'x'.repeat(128 * 1024)))
+      }
+    })
+    server.use(
+      http.post(
+        `${API_BASE}/graphql`,
+        () => new HttpResponse(upstream, { headers: { 'Content-Type': 'application/json' } })
+      )
+    )
+
+    const { text, meta } = await executeResult(
+      token,
+      `async () => {
+        const response = await cloudflare.request({ method: "POST", path: "/graphql", body: { query: "{ viewer { zones { zoneTag } } }" }, as: "response" });
+        const reader = response.body.getReader();
+        try {
+          const { value } = await reader.read();
+          return new TextDecoder().decode(value.subarray(0, ${prefix.length}));
+        } finally {
+          await reader.cancel();
+        }
+      }`
+    )
+
+    expect(text).toBe(prefix)
+    expect(meta).not.toHaveProperty('mcp/www_authenticate')
+  })
+
+  it('leaves non-permission GraphQL errors on the native response', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    const body = { data: null, errors: [{ message: 'unknown field "zonez"' }] }
+    answerGraphql(body)
+
+    const result = await callTool('cfat_refused', 'execute', { code: NATIVE_QUERY })
+
+    expect(result.result?.isError).toBeFalsy()
+    expect(JSON.parse(toolText(result))).toEqual(body)
   })
 })
 

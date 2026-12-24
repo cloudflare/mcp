@@ -109,20 +109,22 @@ interface CloudflareRequestOptions {
   body?: unknown;
 }
 
-// The response body as the API sends it. Most APIs wrap it in this envelope; a few send their JSON
-// bare (the spec's response schema shows which). Non-JSON responses are text, or a Uint8Array for
-// binary content (images, PDFs, archives). Bytes in the value your code returns appear as
-// { base64, byteLength }. A failed request throws.
+// By default, cloudflare.request() returns the response body as the API sends it. Most APIs wrap
+// it in this envelope; a few send their JSON bare (the spec's response schema shows which).
+// Non-JSON responses are text, or a Uint8Array for binary content (images, PDFs, archives). Bytes
+// in the value your code returns appear as { base64, byteLength }. A failed request throws. With
+// as: "response", it returns the native HTTP Response without buffering the body.
 interface CloudflareEnvelope<T = unknown> {
   success: boolean;
   errors: Array<{ code: number; message: string }>;
   messages: Array<{ code: number; message: string }>;
   result: T;
-  result_info?: { page: number; per_page: number; total_pages: number; count: number; total_count: number };
+  result_info?: { page: number; per_page: number; total_pages: number; count: number; total_count: number; cursor?: string };
 }
 
 declare const cloudflare: {
-  request<T = CloudflareEnvelope>(options: CloudflareRequestOptions): Promise<T>;
+  request(options: CloudflareRequestOptions & { as: "response" }): Promise<Response>;
+  request<T = CloudflareEnvelope>(options: CloudflareRequestOptions & { as?: never }): Promise<T>;
 };
 
 declare const accountId: string;
