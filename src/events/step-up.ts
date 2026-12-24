@@ -101,17 +101,20 @@ function decide(
  * @param scopeChallenge - Where the request's challenge is recorded.
  * @returns The `WWW-Authenticate` value, or `undefined` when there is nothing to ask for.
  */
-export function eventsStepUp(
+export async function eventsStepUp(
   method: EventsMethod,
   status: number,
   refused: RefusedRequest,
   connection: Connection,
   scopeChallenge: ScopeChallenge
-): string | undefined {
+): Promise<string | undefined> {
   const { askFor, requests } = EVENTS_METHOD_NEEDS[method]
   const { authorization, permissions } = decide(connection, refused.method, refused.path, askFor)
   const scope = refusalFor(status, refused.body, refused.method, authorization, permissions)?.scope
   if (!scope) {
+    return undefined
+  }
+  if (!(await scopeChallenge.claim(scope))) {
     return undefined
   }
   const others = requests.flatMap(([verb, template]) => {

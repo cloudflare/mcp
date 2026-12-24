@@ -287,7 +287,11 @@ export async function handleAuthenticatedMcpRequest(
   const connection = connectionFromAuth(auth)
   // Only tokens this server issued can step up; their tools can ask for a scope.
   const issued = connection.kind === 'oauth' ? auth : undefined
-  const scopeChallenge = new ScopeChallenge(issued)
+  const tracker =
+    env?.OAUTH_KV && issued?.clientId && props.type === 'user_token'
+      ? { kv: env.OAUTH_KV, clientId: issued.clientId, userId: props.user.id }
+      : undefined
+  const scopeChallenge = new ScopeChallenge(issued, tracker)
   // Both serving paths build their server from this one context, so neither drops MCP Events.
   const context: RequestContext = {
     connection,
