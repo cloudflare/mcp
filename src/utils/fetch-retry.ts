@@ -112,14 +112,18 @@ export async function fetchWithRetry(
   const caller = options?.caller ? ` caller=${options.caller}` : ''
   // An aborted request is never retried, and a wait between attempts ends when it aborts: the
   // caller's deadline or cancel holds, rather than a backoff that every retry fails at once.
-  const signal = init?.signal ?? undefined
+  const signal =
+    init?.signal ??
+    // oxlint-disable-next-line @nkzw/no-instanceof -- Workers' fetch uses branded Request objects.
+    (input instanceof Request ? input.signal : undefined)
 
   let lastResponse: Response | undefined
   let lastError: unknown
 
   // Inject User-Agent so Cloudflare can identify traffic from this server.
   // When input is a Request, clone it to preserve its headers alongside the new header.
-  // When input is a string/URL, merge into init.headers as a plain object.
+  // When input is a string/URL, normalize headers through Headers so tuple-array HeadersInit
+  // and case-insensitive User-Agent overrides are handled properly.
   let fetchInput: RequestInfo
   let fetchInit: RequestInit | undefined
   // oxlint-disable-next-line @nkzw/no-instanceof -- Workers' fetch uses branded request, header, and error objects.
@@ -130,18 +134,9 @@ export async function fetchWithRetry(
     fetchInit = init
   } else {
     fetchInput = input
-    // Spread existing headers as a plain object to preserve casing, then set User-Agent last
-    // so it always takes precedence over any caller-supplied value.
-    const existingHeaders =
-      // oxlint-disable-next-line @nkzw/no-instanceof -- Workers' fetch uses branded request, header, and error objects.
-      init?.headers instanceof Headers
-        ? Object.fromEntries(init.headers)
-        : // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The non-Headers case copies the caller's existing header properties.
-          ((init?.headers as Record<string, string> | undefined) ?? {})
-    fetchInit = {
-      ...init,
-      headers: { ...existingHeaders, 'User-Agent': USER_AGENT }
-    }
+    const headers = new Headers(init?.headers)
+    headers.set('User-Agent', USER_AGENT)
+    fetchInit = { ...init, headers }
   }
 
   for (let attempt = 0; attempt <= opts.maxRetries; attempt++) {
@@ -188,6 +183,7 @@ export async function fetchWithRetry(
           // the caller can say how long the server asked to wait.
           return response
         }
+        await response.body?.cancel().catch(() => {})
       }
     } catch (error) {
       if (signal?.aborted) {
