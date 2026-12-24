@@ -5,6 +5,7 @@ import { endpointPermissions } from '../endpoint-permissions'
 import { getPermissionPaths } from '../isolate-cache'
 import type { EventsMethod } from '../metrics'
 import type { ScopeChallenge } from '../scope-challenge'
+import { ISSUE_EVENT } from './ans-bridge'
 import { AUTOMATIONS, POLICIES, WEBHOOKS } from './api'
 import type { RefusedRequest } from './api'
 
@@ -99,6 +100,7 @@ function decide(
  * @param refused - The request Cloudflare refused.
  * @param connection - The credential that made it.
  * @param scopeChallenge - Where the request's challenge is recorded.
+ * @param eventName - Only Workers issues need an automation.
  * @returns The `WWW-Authenticate` value, or `undefined` when there is nothing to ask for.
  */
 export function eventsStepUp(
@@ -106,7 +108,8 @@ export function eventsStepUp(
   status: number,
   refused: RefusedRequest,
   connection: Connection,
-  scopeChallenge: ScopeChallenge
+  scopeChallenge: ScopeChallenge,
+  eventName: string | undefined
 ): string | undefined {
   const { askFor, requests } = EVENTS_METHOD_NEEDS[method]
   const { authorization, permissions } = decide(connection, refused.method, refused.path, askFor)
@@ -115,6 +118,9 @@ export function eventsStepUp(
     return undefined
   }
   const others = requests.flatMap(([verb, template]) => {
+    if (eventName && eventName !== ISSUE_EVENT && template.startsWith(`${ACCOUNT}${AUTOMATIONS}`)) {
+      return []
+    }
     const other = decide(connection, verb, template, askFor).authorization
     return other.kind === 'missing' && other.scope && other.scope !== scope ? [other.scope] : []
   })
