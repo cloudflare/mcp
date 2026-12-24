@@ -1,8 +1,10 @@
 import {
+  LATEST_PROTOCOL_VERSION,
   McpServer,
   ProtocolError,
   ProtocolErrorCode,
   ResourceNotFoundError,
+  SUPPORTED_PROTOCOL_VERSIONS,
   UriTemplate,
   WebStandardStreamableHTTPServerTransport,
   createMcpHandler,
@@ -15,13 +17,26 @@ import type {
   Implementation,
   Prompt as SdkPrompt,
   PromptArgument,
-  ReadResourceResult,
   Resource as SdkResource,
+  ResourceMetadata as SdkResourceMetadata,
   ResourceTemplateType,
   ServerCapabilities,
   ServerOptions as SdkServerOptions,
   Tool as SdkTool
 } from '@modelcontextprotocol/server'
+import {
+  RESOURCES_DIRECTORY_READ_METHOD,
+  SKILLS_EXTENSION_ID,
+  SKILLS_GET_METHOD,
+  SKILLS_LIST_METHOD
+} from '@modelcontextprotocol/server/ext/skills'
+import {
+  GetSkillParamsSchema,
+  ListSkillsParamsSchema,
+  ReadResourceDirectoryParamsSchema,
+  createSkillsResolver
+} from './skills/loader.js'
+import type { SkillsHandle, SkillsOption } from './skills/loader.js'
 import { handleContext, createContext } from './context.js'
 import type { HandleContext, Context } from './context.js'
 import type { Prompt } from './prompt.js'
@@ -34,7 +49,7 @@ import type { Tool } from './tool.js'
 
 /**
  * Options for {@link createServer}. They set what the server tells clients
- * about itself and the tools, resources and prompts it serves. Those in
+ * about itself and the tools, resources, prompts and skills it serves. Those in
  * `sources` come after the options' own.
  */
 export interface ServerOptions extends Source {
@@ -46,7 +61,7 @@ export interface ServerOptions extends Source {
   readonly title?: string
   /** How to use the server. Clients may add it to the model's context. */
   readonly instructions?: string
-  /** Further tools, resources and prompts, grouped in sources. */
+  /** Further tools, resources, prompts and skills, grouped in sources. */
   readonly sources?: ReadonlyArray<Source>
 }
 
@@ -96,10 +111,19 @@ interface PromptEntry {
 }
 
 const ANY_OBJECT: JsonSchema = { type: 'object' }
+const SKILLS_UNAVAILABLE_WARNING = 'Skills catalog unavailable; serving without skills'
 
 // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- A type guard for any non-array object; callers narrow its fields.
 function isObject(value: unknown): value is { [key: string]: unknown } {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isModernVersion(version: string | undefined): boolean {
+  return version !== undefined && version >= '2026-07-28'
+}
+
+function normalizeUriScheme(uri: string): string {
+  return uri.replace(/^[a-z][a-z\d+.-]*:/i, (scheme) => scheme.toLowerCase())
 }
 
 /** Adds `item` to `index` under `key`, throwing when an earlier item has the key. */
@@ -200,36 +224,31 @@ function promptEntry(definition: Prompt): PromptEntry {
   return { definition, prompt, validate: lazyValidator(definition.arguments ?? ANY_OBJECT) }
 }
 
-/** Copies the resource metadata `resources/list` and `resources/templates/list` send onto `target`. */
-function copyResourceMetadata(
-  target: SdkResource | ResourceTemplateType,
-  definition: Resource | ResourceTemplate
-): void {
-  copyMetadata(target, definition)
+function resourceMetadata(definition: Resource | ResourceTemplate): SdkResourceMetadata {
+  const metadata: SdkResourceMetadata = {}
+  copyMetadata(metadata, definition)
   if (definition.mimeType !== undefined) {
-    target.mimeType = definition.mimeType
+    metadata.mimeType = definition.mimeType
   }
   if (definition.annotations) {
-    target.annotations = definition.annotations
+    metadata.annotations = definition.annotations
   }
+  if ('size' in definition && definition.size !== undefined) {
+    metadata.size = definition.size
+  }
+  return metadata
 }
 
 function resourceListing(resource: Resource): SdkResource {
-  const listing: SdkResource = { uri: resource.uri, name: resource.name }
-  copyResourceMetadata(listing, resource)
-  if (resource.size !== undefined) {
-    listing.size = resource.size
-  }
-  return listing
+  return { uri: resource.uri, name: resource.name, ...resourceMetadata(resource) }
 }
 
 function templateListing(definition: ResourceTemplate): ResourceTemplateType {
-  const listing: ResourceTemplateType = {
+  return {
     uriTemplate: definition.uriTemplate,
-    name: definition.name
+    name: definition.name,
+    ...resourceMetadata(definition)
   }
-  copyResourceMetadata(listing, definition)
-  return listing
 }
 
 /**
@@ -330,8 +349,8 @@ function misplacedHints(schema: JsonSchema, args: unknown): Array<string> {
 }
 
 /**
- * Creates an MCP server for the tools, resources and prompts in the options
- * and their sources.
+ * Creates an MCP server for the tools, resources, prompts and skills in the
+ * options and their sources.
  *
  * Create it once, at module scope, not per request. It prepares every
  * definition when it's created, and all requests share the result.
@@ -354,6 +373,7 @@ export function createServer(options: ServerOptions): Server {
   const promptList: Array<SdkPrompt> = []
   const resourceList: Array<SdkResource> = []
   const templateList: Array<ResourceTemplateType> = []
+  const skillsOptions: Array<SkillsOption> = []
 
   // The options' own primitives first, then each source's.
   const sources: ReadonlyArray<Source> = [options, ...(options.sources ?? [])]
@@ -378,6 +398,22 @@ export function createServer(options: ServerOptions): Server {
         matcher: new UriTemplate(definition.uriTemplate)
       })
       templateList.push(templateListing(definition))
+    }
+    if (source.skills !== undefined) {
+      skillsOptions.push(source.skills)
+    }
+  }
+
+  const resolver = skillsOptions.length === 0 ? undefined : createSkillsResolver(skillsOptions)
+  if (resolver) {
+    for (const root of resolver.roots) {
+      for (const uri of [...resources.keys(), ...templates.keys()]) {
+        const normalized = normalizeUriScheme(uri)
+        const literal = normalized.split('{')[0] ?? ''
+        if (normalized.startsWith(root) || (normalized.includes('{') && root.startsWith(literal))) {
+          throw new Error('Resource URI overlaps the skills namespace: ' + uri)
+        }
+      }
     }
   }
 
@@ -433,18 +469,18 @@ export function createServer(options: ServerOptions): Server {
     }
   }
 
-  async function readResource(uri: string, context: HandleContext): Promise<ReadResourceResult> {
+  function matchResource(uri: string) {
     const resource = resources.get(uri)
     if (resource) {
-      return resource.handle(context)
+      return (context: HandleContext) => resource.handle(context)
     }
     for (const { definition, matcher } of templates.values()) {
       const variables = matcher.match(uri)
       if (variables) {
-        return definition.handle(uri, variables, context)
+        return (context: HandleContext) => definition.handle(uri, variables, context)
       }
     }
-    throw new ResourceNotFoundError(uri)
+    return undefined
   }
 
   async function getPrompt(
@@ -481,16 +517,73 @@ export function createServer(options: ServerOptions): Server {
     return all
   }
 
+  async function tryLoadSkills(context: HandleContext): Promise<SkillsHandle | undefined> {
+    if (!resolver) {
+      return undefined
+    }
+    try {
+      return await resolver.load(context)
+    } catch (error) {
+      // oxlint-disable-next-line @nkzw/no-instanceof -- A deliberate HTTP response takes precedence over JSON-RPC.
+      if (error instanceof Response) {
+        throw error
+      }
+      console.warn(SKILLS_UNAVAILABLE_WARNING, error)
+      return undefined
+    }
+  }
+
+  async function loadSkillsOrThrow(context: HandleContext): Promise<SkillsHandle> {
+    const loaded = await tryLoadSkills(context)
+    if (!loaded) {
+      throw new ProtocolError(ProtocolErrorCode.InternalError, 'Skills catalog unavailable')
+    }
+    return loaded
+  }
+
+  /**
+   * Computes capabilities for `server/discover` (2026-07-28), where the SDK's
+   * built-in discover handler reads `server.getCapabilities()` synchronously.
+   */
+  async function loadDiscoverCapabilities(
+    signal: AbortSignal,
+    values: Context,
+    state: RequestState
+  ): Promise<ServerCapabilities> {
+    try {
+      const loaded = await tryLoadSkills(handleContext(signal, values))
+      if (!loaded) {
+        return { ...capabilities }
+      }
+      return {
+        ...capabilities,
+        resources: { listChanged: false },
+        extensions: { [SKILLS_EXTENSION_ID]: loaded.capability }
+      }
+    } catch (error) {
+      // oxlint-disable-next-line @nkzw/no-instanceof -- A thrown Response answers the HTTP request.
+      if (error instanceof Response) {
+        state.answer = error
+        return { ...capabilities }
+      }
+      throw error
+    }
+  }
+
   /**
    * A fresh SDK server for one HTTP request. Its calls get `values`, and the
    * SDK's signal, which aborts when the client cancels the call or the
    * request is aborted. The first `Response` a call throws is kept in `state`.
    */
-  function createSdkServer(values: Context, state: RequestState): McpServer {
+  function createSdkServer(
+    values: Context,
+    state: RequestState,
+    discoverCapabilities?: ServerCapabilities
+  ): McpServer {
     /** Runs a call with its context. */
     const run = async <T>(
       signal: AbortSignal,
-      call: (context: HandleContext) => Promise<T>
+      call: (context: HandleContext) => T | Promise<T>
     ): Promise<T> => {
       try {
         return await call(handleContext(signal, values))
@@ -511,8 +604,17 @@ export function createServer(options: ServerOptions): Server {
         )
       }
     }
-    const server = new McpServer(identity, serverOptions)
+
+    const effectiveCapabilities: ServerCapabilities =
+      discoverCapabilities ??
+      (resolver ? { ...capabilities, resources: { listChanged: false } } : { ...capabilities })
+
+    const server = new McpServer(identity, {
+      ...serverOptions,
+      capabilities: effectiveCapabilities
+    })
     const sdk = server.server
+
     if (tools.size > 0) {
       sdk.setRequestHandler('tools/list', () => ({ tools: toolList }))
       sdk.setRequestHandler('tools/call', (message, ctx) =>
@@ -521,15 +623,122 @@ export function createServer(options: ServerOptions): Server {
         )
       )
     }
-    if (resources.size > 0 || templates.size > 0) {
+
+    if (effectiveCapabilities.resources) {
       sdk.setRequestHandler('resources/list', async (_message, ctx) => ({
-        resources: await run(ctx.mcpReq.signal, listResources)
+        resources: await run(ctx.mcpReq.signal, async (context) => {
+          const custom = await listResources(context)
+          const skills = await tryLoadSkills(context)
+          if (!skills) {
+            return custom
+          }
+          try {
+            return [...custom, ...(await skills.listResources(ctx))]
+          } catch (error) {
+            // oxlint-disable-next-line @nkzw/no-instanceof -- A deliberate HTTP response takes precedence over JSON-RPC.
+            if (error instanceof Response) {
+              throw error
+            }
+            console.warn(SKILLS_UNAVAILABLE_WARNING, error)
+            return custom
+          }
+        })
       }))
-      sdk.setRequestHandler('resources/templates/list', () => ({ resourceTemplates: templateList }))
-      sdk.setRequestHandler('resources/read', (message, ctx) =>
-        run(ctx.mcpReq.signal, (context) => readResource(message.params.uri, context))
+      sdk.setRequestHandler('resources/templates/list', async (_message, ctx) => ({
+        resourceTemplates: await run(ctx.mcpReq.signal, async (context) => {
+          const skills = await tryLoadSkills(context)
+          return skills ? [...templateList, ...skills.resourceTemplates] : templateList
+        })
+      }))
+      sdk.setRequestHandler('resources/read', (message, ctx) => {
+        const uri = message.params.uri
+        const customHandle = matchResource(uri)
+        if (customHandle) {
+          return run(ctx.mcpReq.signal, customHandle)
+        }
+        if (!resolver) {
+          throw new ResourceNotFoundError(uri)
+        }
+        return run(ctx.mcpReq.signal, async (context) => {
+          const skills = await loadSkillsOrThrow(context)
+          return skills.readResource(uri, isModernVersion(sdk.getNegotiatedProtocolVersion()), ctx)
+        })
+      })
+    }
+
+    if (resolver) {
+      sdk.setRequestHandler('initialize', (message, ctx) =>
+        run(ctx.mcpReq.signal, async (context) => {
+          const requestedVersion = message.params.protocolVersion
+          const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(requestedVersion)
+            ? requestedVersion
+            : (SUPPORTED_PROTOCOL_VERSIONS[0] ?? LATEST_PROTOCOL_VERSION)
+          const skills = await tryLoadSkills(context)
+          const initCapabilities: ServerCapabilities = { ...capabilities }
+          if (skills) {
+            initCapabilities.resources = { listChanged: false }
+            if (protocolVersion >= '2025-11-25') {
+              initCapabilities.extensions = { [SKILLS_EXTENSION_ID]: skills.capability }
+            }
+          }
+          if (options.instructions !== undefined) {
+            return {
+              protocolVersion,
+              capabilities: initCapabilities,
+              serverInfo: identity,
+              instructions: options.instructions
+            }
+          }
+          return {
+            protocolVersion,
+            capabilities: initCapabilities,
+            serverInfo: identity
+          }
+        })
+      )
+      sdk.setRequestHandler(SKILLS_LIST_METHOD, { params: ListSkillsParamsSchema }, (params, ctx) =>
+        run(ctx.mcpReq.signal, async (context) => {
+          const skills = await loadSkillsOrThrow(context)
+          try {
+            return await skills.listSkills(
+              params,
+              isModernVersion(sdk.getNegotiatedProtocolVersion()),
+              ctx
+            )
+          } catch (error) {
+            // oxlint-disable-next-line @nkzw/no-instanceof -- Preserve protocol errors and deliberate HTTP responses.
+            if (ProtocolError.isInstance(error) || error instanceof Response) {
+              throw error
+            }
+            console.warn(SKILLS_UNAVAILABLE_WARNING, error)
+            throw new ProtocolError(ProtocolErrorCode.InternalError, 'Skills catalog unavailable')
+          }
+        })
+      )
+      sdk.setRequestHandler(SKILLS_GET_METHOD, { params: GetSkillParamsSchema }, (params, ctx) =>
+        run(ctx.mcpReq.signal, async (context) => {
+          const skills = await loadSkillsOrThrow(context)
+          return skills.getSkill(params, isModernVersion(sdk.getNegotiatedProtocolVersion()), ctx)
+        })
+      )
+      sdk.setRequestHandler(
+        RESOURCES_DIRECTORY_READ_METHOD,
+        { params: ReadResourceDirectoryParamsSchema },
+        (params, ctx) =>
+          run(ctx.mcpReq.signal, async (context) => {
+            const skills = await loadSkillsOrThrow(context)
+            if (!skills.readDirectory) {
+              throw new ProtocolError(ProtocolErrorCode.MethodNotFound, 'Method not found')
+            }
+            return skills.readDirectory(
+              params,
+              isModernVersion(sdk.getNegotiatedProtocolVersion()),
+              ctx
+            )
+          })
       )
     }
+
     if (prompts.size > 0) {
       sdk.setRequestHandler('prompts/list', () => ({ prompts: promptList }))
       sdk.setRequestHandler('prompts/get', (message, ctx) =>
@@ -538,24 +747,31 @@ export function createServer(options: ServerOptions): Server {
         )
       )
     }
+
     return server
   }
 
   return {
     async fetch(request, { context = createContext() } = {}) {
       const state: RequestState = {}
-      const factory = () => createSdkServer(context, state)
-      // Always one JSON response, so a thrown `Response` can still replace it.
-      // A handler for each request, so its calls get the request's values.
-      const response =
-        request.method === 'POST' && (await isLegacyRequest(request))
-          ? await serveLegacyAsJson(request, factory())
-          : await createMcpHandler(factory, { responseMode: 'json' }).fetch(request)
-      if (!state.answer) {
-        return response
+      const legacy = request.method === 'POST' && (await isLegacyRequest(request))
+      const response = legacy
+        ? await serveLegacyAsJson(request, createSdkServer(context, state))
+        : await createMcpHandler(
+            async ({ requestInfo }) => {
+              const discoverCapabilities =
+                resolver && requestInfo?.headers.get('mcp-method') === 'server/discover'
+                  ? await loadDiscoverCapabilities(request.signal, context, state)
+                  : undefined
+              return createSdkServer(context, state, discoverCapabilities)
+            },
+            { responseMode: 'json' }
+          ).fetch(request)
+      if (state.answer) {
+        await response.body?.cancel()
+        return state.answer
       }
-      await response.body?.cancel()
-      return state.answer
+      return response
     }
   }
 }
