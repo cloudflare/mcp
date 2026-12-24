@@ -2,6 +2,9 @@ import { z } from 'zod'
 import { withCachedJsonSchema } from '../lib/isolate-json-schema'
 import { env } from 'cloudflare:workers'
 import type { McpServer, Tool } from '@modelcontextprotocol/server'
+import type { AuthProps } from '../auth/types'
+import { recordDocsSearch, toolCallClient } from '../metrics'
+import type { DocsSearchError, RequestClient, ToolCallClient } from '../metrics'
 import { formatError } from '../utils/errors'
 
 const AiSearchResponseSchema = z.object({
@@ -93,14 +96,40 @@ export const DOCS_TOOL: Tool = {
   }
 }
 
-export async function runDocsTool(query: string) {
+/** Who made a docs search, for its `docs_search` event. */
+export interface DocsSearchCaller {
+  readonly props?: AuthProps
+  readonly client?: ToolCallClient
+}
+
+export async function runDocsTool(query: string, caller: DocsSearchCaller = {}) {
+  const started = Date.now()
+  const record = (results: Array<DocsSearchResult>, error?: DocsSearchError) =>
+    recordDocsSearch(caller.props, {
+      client: caller.client,
+      resultCount: results.length,
+      topUrl: results[0]?.url,
+      latencyMs: Date.now() - started,
+      queryLength: query.length,
+      error
+    })
+
   if (!env.AI) {
+    record([], 'not_configured')
     return formatError('Cloudflare docs search is not configured in this environment.', 'internal')
   }
 
-  const structuredContent: DocsSearchOutput = {
-    results: await queryCloudflareDocs(env.AI, query)
+  let results: Array<DocsSearchResult>
+  try {
+    results = await queryCloudflareDocs(env.AI, query)
+  } catch (error) {
+    // oxlint-disable-next-line @nkzw/no-instanceof -- zod reports a response that doesn't parse through its error class.
+    record([], error instanceof z.ZodError ? 'invalid_response' : 'search_failed')
+    throw error
   }
+  record(results)
+
+  const structuredContent: DocsSearchOutput = { results }
   return {
     content: [{ type: 'text' as const, text: formatDocsResults(structuredContent.results) }],
     structuredContent
@@ -128,7 +157,7 @@ const DocsOutputSchema = withCachedJsonSchema(
   })
 )
 
-export function registerDocsTool(server: McpServer) {
+export function registerDocsTool(server: McpServer, props?: AuthProps, request?: RequestClient) {
   server.registerTool(
     'docs',
     {
@@ -143,7 +172,8 @@ export function registerDocsTool(server: McpServer) {
         destructiveHint: false
       }
     },
-    ({ query }) => runDocsTool(query)
+    ({ query }, ctx) =>
+      runDocsTool(query, { props, client: request && toolCallClient(request, ctx) })
   )
 }
 
