@@ -6,6 +6,7 @@ const ASSET_UPLOAD_PATHS = new Set([
   '/pages/assets/upsert-hashes'
 ])
 
+// Keep WORKERS_ASSET_UPLOAD_PATH in sync with WORKERS_ASSET_UPLOAD_TOOL.template below.
 const WORKERS_ASSET_UPLOAD_PATH = /^\/accounts\/[0-9a-f]{32}\/workers\/assets\/upload$/
 
 const JWT_SEGMENT = /^[A-Za-z0-9_-]+$/
@@ -47,6 +48,25 @@ function isUnexpiredJwt(token: string, nowSeconds: number): boolean {
   }
 }
 
+/** The generated direct tool that uploads Workers assets, and the argument that carries its upload JWT. */
+export const WORKERS_ASSET_UPLOAD_TOOL = {
+  method: 'POST',
+  template: '/accounts/{account_id}/workers/assets/upload',
+  argument: 'upload_token'
+} as const
+
+/**
+ * The upload JWT a direct tool call passed in `upload_token`, when it is one
+ * the endpoint can take: not the session's own token, and unexpired.
+ */
+export function usableUploadToken(
+  token: string,
+  sessionToken: string,
+  nowSeconds: number = Date.now() / 1000
+): string | undefined {
+  return token !== sessionToken && isUnexpiredJwt(token, nowSeconds) ? token : undefined
+}
+
 export function assetUploadAuthorization(
   request: Request,
   path: string,
@@ -58,5 +78,6 @@ export function assetUploadAuthorization(
   }
   const match = /^Bearer (\S+)$/.exec(request.headers.get('authorization') ?? '')
   const token = match?.[1]
-  return token && token !== sessionToken && isUnexpiredJwt(token, nowSeconds) ? { token } : {}
+  const usable = token && usableUploadToken(token, sessionToken, nowSeconds)
+  return usable ? { token: usable } : {}
 }

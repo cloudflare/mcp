@@ -1,6 +1,6 @@
 import { env, exports } from 'cloudflare:workers'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { operation, tools as generatedTools } from '../src/generated/forge-mcp'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
@@ -660,5 +660,173 @@ describe('generated direct tools (?codemode=false)', () => {
         expect(result.result).not.toHaveProperty('structuredContent')
       })
     })
+  })
+})
+
+describe('workers_assets_upload_create', () => {
+  const UPLOAD_URL = `${API_BASE}/accounts/${ACCOUNT_ID}/workers/assets/upload`
+  const upload = {
+    path: { account_id: ACCOUNT_ID },
+    query: { base64: true },
+    body: { '0123456789abcdef0123456789abcdef': 'aGVsbG8=' }
+  }
+
+  function base64Url(value: object): string {
+    return btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  }
+
+  function uploadJwt(exp: number): string {
+    return `${base64Url({ alg: 'HS256', typ: 'JWT' })}.${base64Url({ exp })}.${base64Url({ test: true })}`
+  }
+
+  /** Answers the upload and keeps the Authorization header of each request that reached it. */
+  function captureUploads(): { auth: Array<string | null> } {
+    const seen: { auth: Array<string | null> } = { auth: [] }
+    server.use(
+      http.post(UPLOAD_URL, ({ request }) => {
+        seen.auth.push(request.headers.get('Authorization'))
+        return HttpResponse.json(cfSuccess({ jwt: 'completion' }), { status: 202 })
+      })
+    )
+    return seen
+  }
+
+  const now = () => Math.floor(Date.now() / 1000)
+
+  it('lists upload_token as optional in the schema, since the call is planned without it', async () => {
+    const tools = await listForgeTools(ACCOUNT_TOKEN)
+    const tool = tools.find((t) => t.name === 'workers_assets_upload_create')!
+    const others = tools.filter(
+      (t) =>
+        t.name !== 'workers_assets_upload_create' &&
+        'upload_token' in (t.inputSchema.properties ?? {})
+    )
+
+    expect(tool.inputSchema.properties).toHaveProperty('upload_token')
+    expect(tool.inputSchema.required ?? []).not.toContain('upload_token')
+    expect(others).toEqual([])
+  })
+
+  it('sends the upload token as the bearer, not the session token', async () => {
+    const seen = captureUploads()
+    const token = `cfwau_${uploadJwt(now() + 300)}`
+
+    const result = await callForgeTool(ACCOUNT_TOKEN, 'workers_assets_upload_create', {
+      ...upload,
+      upload_token: token
+    })
+
+    expect(result.result?.isError).toBeFalsy()
+    expect(seen.auth).toEqual([`Bearer ${token}`])
+    expect(toolText(result)).not.toContain(token)
+  })
+
+  it.each([
+    ['an expired token', () => uploadJwt(now() - 3600)],
+    ['a value that is not a JWT', () => 'not-a-jwt'],
+    ['a number', () => 123],
+    ['null', () => null],
+    ['the session token', () => ACCOUNT_TOKEN]
+  ])('refuses %s without sending anything', async (_case, token) => {
+    const seen = captureUploads()
+
+    const result = await callForgeTool(ACCOUNT_TOKEN, 'workers_assets_upload_create', {
+      ...upload,
+      upload_token: token()
+    })
+
+    expect(result.result?.isError).toBe(true)
+    expect(toolText(result)).toContain('upload_token')
+    expect(seen.auth).toEqual([])
+  })
+
+  it('keeps the upload token out of the call sent to the forge tools service', async () => {
+    captureUploads()
+    const plan = vi.spyOn(env.FORGE_TOOLS, 'plan')
+    const token = uploadJwt(now() + 300)
+    try {
+      await callForgeTool(ACCOUNT_TOKEN, 'workers_assets_upload_create', {
+        ...upload,
+        upload_token: token
+      })
+
+      expect(plan).toHaveBeenCalledTimes(1)
+      const [, planned] = plan.mock.calls[0]!
+      expect(planned).toEqual(upload)
+      expect(JSON.stringify(plan.mock.calls)).not.toContain(token)
+    } finally {
+      plan.mockRestore()
+    }
+  })
+
+  it('explains how to get a missing upload token without sending anything', async () => {
+    const seen = captureUploads()
+
+    const result = await callForgeTool(ACCOUNT_TOKEN, 'workers_assets_upload_create', upload)
+
+    expect(result.result?.isError).toBe(true)
+    expect(result.result?._meta?.['cloudflare.com/notSent']).toBe(true)
+    const text = toolText(result)
+    expect(text).toContain('upload_token')
+    expect(text).toContain('workers_assets_upload_createSession')
+    expect(text).toContain('result.jwt')
+    expect(text).not.toContain('Reconnect')
+    expect(seen.auth).toEqual([])
+  })
+
+  it.each([401, 403])(
+    'says a refused upload token (%i) needs a fresh one, not a reconnect',
+    async (status) => {
+      server.use(
+        http.post(UPLOAD_URL, () =>
+          HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+            status
+          })
+        )
+      )
+
+      const result = await callForgeTool(ACCOUNT_TOKEN, 'workers_assets_upload_create', {
+        ...upload,
+        upload_token: uploadJwt(now() + 300)
+      })
+
+      expect(result.result?.isError).toBe(true)
+      const text = toolText(result)
+      expect(text).toContain(`HTTP ${status}`)
+      expect(text).toContain('Authentication error')
+      expect(text).toContain('10000')
+      expect(text).toContain('get a fresh one')
+      expect(text).toContain('workers_assets_upload_createSession')
+      expect(text).not.toContain('Reconnect')
+    }
+  )
+
+  // A 429 is the case maxRetries: 0 turns off; a 5xx is never retried.
+  it.each([429, 503])('does not retry an upload with upload_token after a %i', async (status) => {
+    let calls = 0
+    server.use(
+      http.post(UPLOAD_URL, () => {
+        calls++
+        return new HttpResponse(null, { status })
+      })
+    )
+
+    const result = await callForgeTool(ACCOUNT_TOKEN, 'workers_assets_upload_create', {
+      ...upload,
+      upload_token: uploadJwt(now() + 300)
+    })
+
+    expect(calls).toBe(1)
+    expect(result.result?.isError).toBe(true)
+    expect(toolText(result)).toContain(`HTTP ${status}`)
+  })
+
+  it('does not take upload_token on other tools', async () => {
+    const result = await callForgeTool(ACCOUNT_TOKEN, 'd1_list', {
+      upload_token: uploadJwt(now() + 300)
+    })
+
+    expect(result.result?.isError).toBe(true)
+    expect(toolText(result)).toContain('Invalid arguments for tool d1_list')
   })
 })
