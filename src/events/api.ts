@@ -18,19 +18,37 @@ export class EventApiError extends Error {
   /**
    * @param status - Cloudflare's HTTP status, or the one this server answers with.
    * @param refused - The request Cloudflare refused, for a step-up challenge.
+   * @param rejection - Cloudflare's error messages for a 400, which name what it rejected.
    */
   constructor(
     readonly status: number,
-    readonly refused?: RefusedRequest
+    readonly refused?: RefusedRequest,
+    readonly rejection?: string
   ) {
     super(
       status === 401 || status === 403
-        ? 'Cloudflare permission required: allow Notifications Edit and Workers Observability Edit for the selected account.'
+        ? 'Cloudflare permission required: allow Notifications Edit for the selected account. Workers issues also require Workers Observability Edit.'
         : status === 404
-          ? 'Issue automations are unavailable for this account.'
-          : 'Cloudflare could not complete the subscription operation. Retry the request.'
+          ? 'The requested notification resource or issue automation is unavailable for this account.'
+          : status === 400
+            ? `Cloudflare rejected the subscription${rejection ? `: ${rejection}` : '.'}`
+            : 'Cloudflare could not complete the subscription operation. Retry the request.'
     )
   }
+}
+
+const MAX_REJECTION_BYTES = 16 * 1024
+const Rejection = z.object({
+  errors: z.array(z.object({ message: z.string() })).default([])
+})
+
+/** Cloudflare's own words for a 400, such as a filter value ANS doesn't accept, cut to 500 characters. */
+async function rejectionOf(response: Response) {
+  const body = Rejection.safeParse(
+    await readJson(response, MAX_REJECTION_BYTES).catch(() => undefined)
+  )
+  const messages = body.success ? body.data.errors.map(({ message }) => message).join('; ') : ''
+  return messages ? messages.slice(0, 500) : undefined
 }
 
 const Envelope = z.object({
@@ -65,6 +83,9 @@ export class EventApi {
       caller: 'mcp_events_api'
     })
     if (!response.ok) {
+      if (response.status === 400) {
+        throw new EventApiError(400, undefined, await rejectionOf(response))
+      }
       if (!isRefusal(response.status)) {
         await response.body?.cancel()
         throw new EventApiError(response.status)

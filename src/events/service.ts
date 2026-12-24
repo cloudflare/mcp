@@ -15,6 +15,10 @@ import {
 } from './api'
 import {
   CallbackUrl,
+  AlertArguments,
+  ISSUE_EVENT,
+  ISSUE_TYPE,
+  catalogEvents,
   SubscribeParams,
   UnsubscribeParams,
   alertEventDefinitions,
@@ -44,6 +48,11 @@ export const ManagedPolicy = z.object({
   description: z.string().default(''),
   enabled: z.boolean(),
   alert_type: z.string(),
+  // Sent back on the disable PUT: a null or empty value is left out rather than echoed.
+  filters: z
+    .record(z.string(), z.unknown())
+    .nullish()
+    .transform((filters) => (filters && Object.keys(filters).length ? filters : undefined)),
   mechanisms: z.object({ webhooks: z.array(z.object({ id: z.string() })).default([]) })
 })
 export type ManagedPolicy = z.infer<typeof ManagedPolicy>
@@ -57,17 +66,52 @@ const MANAGED_SUBSCRIPTION_NAME = /^MCP Events (sub_[a-f0-9]{64})$/
 const mutations = new Map<string, Promise<unknown>>()
 const lastSweepAt = isolate.map<string, number>({ maxEntries: MOST_SWEEP_COOLDOWNS })
 
-/** The ids of an account's issue automations and webhook destinations, by name. */
-interface ManagedResources {
-  readonly automations: Map<string, Array<string>>
-  readonly webhooks: Map<string, Array<string>>
+/** One listing per sweep. A failed Vega listing must not prevent ANS-only teardown. */
+async function listManagedResources(api: EventApi) {
+  let automations: ReturnType<EventApi['idsByName']> | undefined
+  return {
+    webhooks: await api.idsByName(WEBHOOKS),
+    automations: () => (automations ??= api.idsByName(AUTOMATIONS, AUTOMATIONS_LISTING))
+  }
+}
+type ManagedResources = Awaited<ReturnType<typeof listManagedResources>>
+
+const CATALOG = '/alerting/v3/available_alerts?destination_type=generic'
+/** events/list reads this many accounts' catalogs at once. */
+const ACCOUNTS_LISTED_AT_ONCE = 5
+
+function inaccessible(error: unknown) {
+  return error instanceof EventApiError && [401, 403, 404].includes(error.status)
 }
 
-async function listManagedResources(api: EventApi): Promise<ManagedResources> {
-  return {
-    automations: await api.idsByName(AUTOMATIONS, AUTOMATIONS_LISTING),
-    webhooks: await api.idsByName(WEBHOOKS)
+export class InvalidEventArguments extends Error {}
+
+async function subscriptionPlan(api: EventApi, params: z.infer<typeof SubscribeParams>) {
+  const entry = catalogEvents(await api.result(CATALOG)).find(
+    ({ alert }) => `cloudflare.alert.${alert.type}` === params.name
+  )
+  if (!entry) {
+    throw new EventNotFound(params.name)
   }
+  const parsed = entry.argumentsSchema.safeParse(params.arguments)
+  if (!parsed.success) {
+    throw new InvalidEventArguments(
+      'Arguments do not match the event inputSchema. Check events/list for supported filters.'
+    )
+  }
+  if (entry.alert.type !== ISSUE_TYPE) {
+    return {
+      kind: 'policy' as const,
+      filters: 'filters' in parsed.data ? parsed.data.filters : undefined
+    }
+  }
+  await api.result(AUTOMATIONS)
+  const { account_id: _accountId, ...options } = AlertArguments.parse(parsed.data)
+  const trigger =
+    options.afterInactivitySeconds === undefined
+      ? { ...options, afterOccurrences: options.afterOccurrences ?? 1 }
+      : options
+  return { kind: 'issue' as const, trigger }
 }
 
 async function serialized<T>(id: string, operation: () => Promise<T>): Promise<T> {
@@ -198,30 +242,72 @@ export class EventService {
         nextCursor = String(page + 1)
       }
     }
-    for (const account of accounts) {
-      try {
-        const events = await this.available(account.id)
-        if (events.length) {
-          return { events }
+    const events: ReturnType<typeof alertEventDefinitions> = []
+    const seen = new Set<string>()
+    const failures: Array<unknown> = []
+    for (let start = 0; start < accounts.length; start += ACCOUNTS_LISTED_AT_ONCE) {
+      const batch = accounts.slice(start, start + ACCOUNTS_LISTED_AT_ONCE)
+      const settled = await Promise.allSettled(
+        batch.map((account) => this.accessibleEvents(account.id, seen))
+      )
+      for (const outcome of settled) {
+        if (outcome.status === 'rejected') {
+          failures.push(outcome.reason)
+          continue
         }
-      } catch (error) {
-        if (!(error instanceof EventApiError && [401, 403, 404].includes(error.status))) {
-          throw error
+        for (const event of outcome.value) {
+          const type = event.name.slice('cloudflare.alert.'.length)
+          if (!seen.has(type)) {
+            events.push(event)
+            seen.add(type)
+          }
         }
       }
     }
-    return nextCursor ? { events: [], nextCursor } : { events: [] }
+    // One account's 5xx or timeout leaves out only the types no other account offers.
+    if (failures.length && !events.length) {
+      throw failures[0]
+    }
+    if (failures.length) {
+      console.warn(
+        JSON.stringify({
+          event: 'mcp_events_list_partial',
+          accounts: accounts.length,
+          failed: failures.length,
+          error: errorWithoutMessage(failures[0])
+        })
+      )
+    }
+    // The first page of accounts that offers anything ends the listing, so no type is listed twice.
+    return events.length || !nextCursor ? { events } : { events, nextCursor }
   }
 
-  private async available(accountId: string) {
+  /** The account's events not yet in `seen` that this credential can subscribe to there. */
+  private async accessibleEvents(accountId: string, seen: ReadonlySet<string>) {
     const api = this.api(accountId)
-    const events = alertEventDefinitions(
-      await api.result('/alerting/v3/available_alerts?destination_type=generic')
-    )
-    if (events.length) {
-      await api.result(AUTOMATIONS)
+    let available: ReturnType<typeof alertEventDefinitions>
+    try {
+      available = alertEventDefinitions(await api.result(CATALOG)).filter(
+        (event) => !seen.has(event.name.slice('cloudflare.alert.'.length))
+      )
+    } catch (error) {
+      if (inaccessible(error)) {
+        return []
+      }
+      throw error
     }
-    return events
+    if (!available.some((event) => event.name === ISSUE_EVENT)) {
+      return available
+    }
+    try {
+      await api.result(AUTOMATIONS)
+      return available
+    } catch (error) {
+      if (inaccessible(error)) {
+        return available.filter((event) => event.name !== ISSUE_EVENT)
+      }
+      throw error
+    }
   }
 
   async subscribe(input: unknown) {
@@ -231,14 +317,8 @@ export class EventService {
     }
     const id = await subscriptionId(`${this.env.MCP_RESOURCE}:${this.principal}`, params)
     const result = await serialized(id, async () => {
-      if (
-        !(await this.available(params.arguments.account_id)).some(
-          (event) => event.name === params.name
-        )
-      ) {
-        throw new EventNotFound(params.name)
-      }
       const api = this.api(params.arguments.account_id)
+      const plan = await subscriptionPlan(api, params)
       const name = managedName(id)
       const policyId = await api.find(POLICIES, name)
       const previousPolicy = policyId
@@ -280,9 +360,7 @@ export class EventService {
             policyId: '',
             alertType: params.name.slice('cloudflare.alert.'.length),
             callbackUrl: params.delivery.url,
-            signingSecret,
-            ingressSecret: '',
-            expiresAt
+            signingSecret
           },
           publicWebhookFetch,
           now
@@ -298,17 +376,18 @@ export class EventService {
       // with the callback URL. ANS can't change a destination's secret, so a
       // new signing secret (or a half-finished subscribe) gets a new
       // destination; the old ones are
-      // deleted once the policy points at the new one. ANS probes a new
-      // destination on creation; the callback acknowledges the probe as
-      // `no_subscription` or `stale_destination` while the KV record doesn't
-      // match it yet, else as `destination_check`.
-      const record = await readSubscriptionRecord(this.env, id)
+      // deleted once the policy points at the new one. ANS checks a new
+      // destination on creation, and the callback answers the check without
+      // reading KV. A new subscription doesn't read its record either: KV
+      // would cache the miss where it was read, for a minute or more.
+      const record = previous ? await readSubscriptionRecord(this.env, id) : null
       const destinations = await api.findAll(WEBHOOKS, name)
       const reusable =
         !secretChanged &&
         record?.signingSecretHash === signingSecretHash &&
         record.webhookId === state.webhookId &&
         destinations.includes(state.webhookId)
+      const sealedAt = reusable ? record.sealedAt : now
       if (!reusable) {
         state.webhookId = await api.create(WEBHOOKS, {
           name,
@@ -316,53 +395,57 @@ export class EventService {
           secret: await sealDeliverySecret(this.env, {
             id,
             callbackUrl: params.delivery.url,
-            signingSecret
+            signingSecret,
+            sealedAt
           })
         })
       }
       const policyBody = {
         name,
+        filters: plan.kind === 'policy' ? plan.filters : undefined,
         enabled: false,
         alert_type: params.name.slice('cloudflare.alert.'.length),
         description: await encryptState(this.env, `policy:${id}`, state),
         mechanisms: { webhooks: [{ id: state.webhookId }] }
       }
       const resolvedPolicyId = policyId ?? (await api.create(POLICIES, policyBody))
-      const { account_id: _accountId, ...options } = params.arguments
-      // With no trigger given, notify on new issues (first occurrence).
-      const trigger =
-        options.afterInactivitySeconds === undefined
-          ? { ...options, afterOccurrences: options.afterOccurrences ?? 1 }
-          : options
-      const automationBody = { ...trigger, name, policyId: resolvedPolicyId, enabled: false }
-      const automationId =
-        (await api.find(AUTOMATIONS, name, AUTOMATIONS_LISTING)) ??
-        (await api.create(AUTOMATIONS, automationBody, 'automation'))
-      await api.result(`${POLICIES}/${encodeURIComponent(resolvedPolicyId)}`, 'PUT', {
-        ...policyBody,
-        enabled: true
-      })
-      // Write the record only once Cloudflare accepts the policy change. A
-      // refresh that reuses every resource changes nothing in Cloudflare before
-      // this, so a caller that may only read could otherwise extend delivery.
-      // Write it before enabling the automation, so the first alert finds it.
-      await writeSubscriptionRecord(
-        this.env,
-        {
-          id,
-          accountId: params.arguments.account_id,
-          policyId: resolvedPolicyId,
-          alertType: params.name.slice('cloudflare.alert.'.length),
-          webhookId: state.webhookId,
-          signingSecretHash,
-          expiresAt
-        },
-        now
-      )
-      await api.result(`${AUTOMATIONS}/${encodeURIComponent(automationId)}`, 'PUT', {
-        ...automationBody,
-        enabled: true
-      })
+      const policyPath = `${POLICIES}/${encodeURIComponent(resolvedPolicyId)}`
+      const saveRecord = () =>
+        writeSubscriptionRecord(
+          this.env,
+          {
+            id,
+            accountId: params.arguments.account_id,
+            policyId: resolvedPolicyId,
+            alertType: policyBody.alert_type,
+            webhookId: state.webhookId,
+            signingSecretHash,
+            sealedAt,
+            expiresAt
+          },
+          now
+        )
+      const enablePolicy = () => api.result(policyPath, 'PUT', { ...policyBody, enabled: true })
+      if (plan.kind === 'issue') {
+        const automationBody = { ...plan.trigger, name, policyId: resolvedPolicyId, enabled: false }
+        const automationId =
+          (await api.find(AUTOMATIONS, name, AUTOMATIONS_LISTING)) ??
+          (await api.create(AUTOMATIONS, automationBody, 'automation'))
+        await enablePolicy()
+        await saveRecord()
+        await api.result(`${AUTOMATIONS}/${encodeURIComponent(automationId)}`, 'PUT', {
+          ...automationBody,
+          enabled: true
+        })
+      } else if (!policyId) {
+        // The disabled create proved write access. There is no automation to hold back the first delivery.
+        await saveRecord()
+        await enablePolicy()
+      } else {
+        // Never extend an existing lease until ANS accepts this caller's write.
+        await enablePolicy()
+        await saveRecord()
+      }
       for (const stale of destinations.filter((destination) => destination !== state.webhookId)) {
         await api.remove(`${WEBHOOKS}/${encodeURIComponent(stale)}`)
       }
@@ -379,9 +462,8 @@ export class EventService {
 
   async unsubscribe(input: unknown) {
     const params = UnsubscribeParams.parse(input)
-    if (!isSupportedEventName(params.name)) {
-      throw new EventNotFound(params.name)
-    }
+    // No isSupportedEventName check: teardown works from the stored policy, so a type
+    // withheld after it was subscribed can still be removed.
     const id = await subscriptionId(`${this.env.MCP_RESOURCE}:${this.principal}`, params)
     const result = await serialized(id, async () => {
       const api = this.api(params.arguments.account_id)
@@ -396,7 +478,7 @@ export class EventService {
           throw new SubscriptionForbidden()
         }
       }
-      await this.teardown(api, id, policy, await listManagedResources(api))
+      await this.teardown(api, id, policy, await listManagedResources(api), params.name)
       return {}
     })
     this.sweepInBackground(params.arguments.account_id, id)
@@ -489,7 +571,7 @@ export class EventService {
     if (state.principal !== this.principal || state.expiresAt > Date.now() - SWEEP_GRACE_MS) {
       return false
     }
-    await this.teardown(api, id, policy, managed)
+    await this.teardown(api, id, policy, managed, state.params.name)
     return true
   }
 
@@ -497,9 +579,12 @@ export class EventService {
     api: EventApi,
     id: string,
     policy: ManagedPolicy | undefined,
-    managed: ManagedResources
+    managed: ManagedResources,
+    eventName: string
   ) {
     const name = managedName(id)
+    const automationIds =
+      eventName === ISSUE_EVENT ? (await managed.automations()).get(name) : undefined
     if (policy) {
       const { id: policyId, ...body } = policy
       await api.result(`${POLICIES}/${encodeURIComponent(policyId)}`, 'PUT', {
@@ -513,7 +598,7 @@ export class EventService {
       // record, and it expires on its own.
       await deleteSubscriptionRecord(this.env, id)
     }
-    for (const automationId of managed.automations.get(name) ?? []) {
+    for (const automationId of automationIds ?? []) {
       await api.remove(`${AUTOMATIONS}/${encodeURIComponent(automationId)}`)
     }
     for (const webhookId of managed.webhooks.get(name) ?? []) {

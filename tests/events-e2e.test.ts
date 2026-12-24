@@ -16,6 +16,7 @@ import { findOperation } from '../src/api-permissions'
 import { EVENTS_METHOD_NEEDS } from '../src/events/step-up'
 import type { EventsMethod } from '../src/metrics'
 import { decryptState, encryptState } from '../src/events/state'
+import { subscriptionId } from '../src/events/ans-bridge'
 import { API_BASE, cfError, cfSuccess, mockIdentityProbe } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, modernMcpRequest } from './helpers/mcp'
@@ -52,6 +53,7 @@ interface RpcResponse {
     refreshBefore?: string
     capabilities?: { events?: object; extensions?: Record<string, unknown> }
     events?: unknown[]
+    nextCursor?: string
   }
   error?: { code: number; data?: Record<string, unknown> }
 }
@@ -500,7 +502,17 @@ describe('MCP Events through the real Worker', () => {
     })
     expect(capabilities?.events).toEqual({ listChanged: false })
     const list = await rpc('events/list')
-    expect(list.result?.events).toHaveLength(1)
+    // The fixture's one supported type has our own schema, which wins over the catalog's.
+    const [issueEntry] = genericCatalog.result['Workers Observability']
+    expect(list.result?.events).toEqual([
+      expect.objectContaining({
+        name: `cloudflare.alert.${issueEntry.type}`,
+        payloadSchema: expect.objectContaining({
+          required: expect.arrayContaining(['policy_id', 'alert_type', 'data'])
+        })
+      })
+    ])
+    expect(list.result?.events?.[0]).not.toMatchObject({ payloadSchema: issueEntry.payload_schema })
     expect(catalogDestinationTypes).toEqual(['generic'])
     expect(requests.every((request) => request.method === 'GET')).toBe(true)
   })
@@ -534,7 +546,8 @@ describe('MCP Events through the real Worker', () => {
     expect((await rpc('events/unsubscribe', { ...params, delivery })).error).toBeUndefined()
     expect((await rpc('events/unsubscribe', { ...params, delivery })).error).toBeUndefined()
     expect([...resources.values()].every((collection) => collection.size === 0)).toBe(true)
-    expect((await exports.default.fetch(request.clone())).status).toBe(204)
+    // The destination is under five minutes old, so ANS retries until a missing record is believed.
+    expect((await exports.default.fetch(request.clone())).status).toBe(503)
     expect(deliveries).toHaveLength(1)
   })
 
@@ -698,6 +711,70 @@ describe('MCP Events through the real Worker', () => {
     expect(deliveries).toHaveLength(0)
   })
 
+  it("answers a new destination's check message without reading the record", async () => {
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    await rpc('events/subscribe', params)
+    expect(
+      dataPoints(write, 'mcp_events_callback').map(({ blobs, doubles }) => [
+        blobs?.[3],
+        doubles?.[0]
+      ])
+    ).toEqual([['destination_check', 204]])
+  })
+
+  it("asks ANS to retry while a new subscription's record catches up", async () => {
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    const { result } = await rpc('events/subscribe', params)
+    const key = `mcp-events:subscription:${result!.id}`
+    const saved = (await env.OAUTH_KV.get(key))!
+    // KV can answer "no record" for a minute or more where the key was read before it was written.
+    await env.OAUTH_KV.delete(key)
+    write.mockClear()
+    expect((await exports.default.fetch(ansRequest())).status).toBe(503)
+    expect(deliveries).toHaveLength(0)
+    await env.OAUTH_KV.put(key, saved)
+    expect((await exports.default.fetch(ansRequest())).status).toBe(204)
+    expect(deliveries).toHaveLength(1)
+    // Long after the destination was made, a missing record means the subscription ended.
+    await env.OAUTH_KV.delete(key)
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5 * 60_000)
+    expect((await exports.default.fetch(ansRequest())).status).toBe(204)
+    expect(deliveries).toHaveLength(1)
+    expect(
+      dataPoints(write, 'mcp_events_callback').map(({ blobs, doubles }) => [
+        blobs?.[3],
+        doubles?.[0]
+      ])
+    ).toEqual([
+      ['record_pending', 503],
+      ['delivered', 204],
+      ['no_subscription', 204]
+    ])
+  })
+
+  it('asks ANS to retry a new signing secret while the record catches up', async () => {
+    const { result } = await rpc('events/subscribe', params)
+    const key = `mcp-events:subscription:${result!.id}`
+    const before = (await env.OAUTH_KV.get(key))!
+    const old = { ...[...records(WEBHOOKS).values()][0] }
+    const replacement = `whsec_${btoa('b'.repeat(32))}`
+    validKeys = [replacement]
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000)
+    await rpc('events/subscribe', {
+      ...params,
+      delivery: { ...params.delivery, secret: replacement }
+    })
+    const after = (await env.OAUTH_KV.get(key))!
+    // A location that read the record before the refresh still has the old one.
+    await env.OAUTH_KV.put(key, before)
+    expect((await exports.default.fetch(ansRequest())).status).toBe(503)
+    expect(deliveries).toHaveLength(0)
+    await env.OAUTH_KV.put(key, after)
+    expect((await exports.default.fetch(ansRequest())).status).toBe(204)
+    expect((await exports.default.fetch(ansRequest(old))).status).toBe(204)
+    expect(deliveries).toHaveLength(1)
+  })
+
   it('reuses the destination when a refresh keeps the same signing secret', async () => {
     await rpc('events/subscribe', params)
     const [before] = [...records(WEBHOOKS).values()]
@@ -801,7 +878,7 @@ describe('MCP Events through the real Worker', () => {
     const { secret: _secret, ...delivery } = params.delivery
     expect((await rpc('events/unsubscribe', { ...params, delivery })).error).toBeDefined()
     expect([...records(POLICIES).values()][0].enabled).toBe(false)
-    expect((await exports.default.fetch(ansRequest(destination))).status).toBe(204)
+    expect((await exports.default.fetch(ansRequest(destination))).status).toBe(503)
     expect(deliveries).toHaveLength(0)
   })
 
@@ -1345,5 +1422,572 @@ describe('stepping up OAuth scopes', () => {
     const { error } = (await response.json()) as RpcResponse
     expect(error?.code).toBe(-32024)
     expect(error?.data).not.toHaveProperty('mcp/www_authenticate')
+  })
+})
+
+const vegaRequests = () => requests.filter(({ path }) => path.startsWith(AUTOMATIONS))
+const nothingProvisioned = () =>
+  [...resources.values()].every((collection) => collection.size === 0)
+
+describe('Tunnel event subscriptions', () => {
+  const updateName = 'cloudflare.alert.tunnel_update_event'
+  const healthName = 'cloudflare.alert.tunnel_health_event'
+  const tunnelId = '11111111-2222-4333-8444-555555555555'
+  const down = 'TUNNEL_STATUS_TYPE_DOWN'
+  const filters = { tunnel_id: [tunnelId], new_status: [down] }
+  const tunnelParams = {
+    name: healthName,
+    arguments: { account_id: accountId, filters },
+    delivery: params.delivery
+  }
+  const stringArray = { type: 'array', items: { type: 'string' } }
+  const tunnelEntries = [
+    {
+      display_name: 'Tunnel update',
+      type: 'tunnel_update_event',
+      description: 'A tunnel was created, changed or deleted',
+      filter_options: [],
+      filters_schema: { type: 'object', properties: {}, additionalProperties: false }
+    },
+    {
+      display_name: 'Tunnel health',
+      type: 'tunnel_health_event',
+      description: 'A tunnel changed health status',
+      filter_options: [],
+      filters_schema: {
+        type: 'object',
+        properties: { tunnel_id: stringArray, new_status: stringArray },
+        additionalProperties: false
+      }
+    }
+  ]
+  const catalogPath = `${API_BASE}/accounts/${accountId}/alerting/v3/available_alerts`
+  const automationsPath = `${API_BASE}/accounts/${accountId}${AUTOMATIONS}`
+
+  function useCatalog(entries: Array<object> = tunnelEntries) {
+    server.use(
+      http.get(catalogPath, () =>
+        HttpResponse.json({
+          ...genericCatalog,
+          result: { ...genericCatalog.result, 'Cloudflare Tunnel': entries }
+        })
+      )
+    )
+  }
+  function forbidVega() {
+    server.use(http.all(automationsPath, () => HttpResponse.json(cfError([]), { status: 403 })))
+  }
+  function tunnelAlert(overrides: Record<string, string | undefined> = {}) {
+    return ansRequest(undefined, {
+      text: 'Tunnel is down',
+      alert_type: 'tunnel_health_event',
+      account_id: accountId,
+      data: { tunnel_id: tunnelId, new_status: down },
+      ...overrides
+    })
+  }
+
+  beforeEach(() => useCatalog())
+
+  it('lists both types when Vega is forbidden, without the Workers one', async () => {
+    forbidVega()
+    const { result } = await rpc('events/list')
+    const payloadSchema = expect.objectContaining({
+      required: expect.arrayContaining(['policy_id', 'alert_type'])
+    })
+    expect(result?.events).toHaveLength(2)
+    expect(result?.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: updateName, payloadSchema }),
+        expect.objectContaining({
+          name: healthName,
+          payloadSchema,
+          inputSchema: expect.objectContaining({
+            properties: expect.objectContaining({
+              filters: expect.objectContaining({
+                properties: {
+                  tunnel_id: expect.objectContaining({
+                    description: expect.stringContaining('UUID')
+                  }),
+                  new_status: expect.objectContaining({
+                    description: expect.stringContaining(down)
+                  })
+                }
+              })
+            })
+          })
+        })
+      ])
+    )
+  })
+
+  it('moves to the next page of accounts only while a page offers nothing', async () => {
+    const bearer = await connectWithOAuth(['user:read', 'account:read', 'notifications.write'], {
+      id: accountId,
+      name: 'First'
+    })
+    const second = 'b'.repeat(32)
+    forbidVega()
+    server.use(
+      http.get(`${API_BASE}/accounts`, ({ request }) => {
+        const page = new URL(request.url).searchParams.get('page')
+        return HttpResponse.json({
+          ...cfSuccess([{ id: page === '1' ? accountId : second }]),
+          result_info: { total_pages: 3 }
+        })
+      }),
+      http.get(catalogPath, () => HttpResponse.json(cfError([]), { status: 403 })),
+      http.get(`${API_BASE}/accounts/${second}/alerting/v3/available_alerts`, () =>
+        HttpResponse.json(cfSuccess({ Tunnel: tunnelEntries }))
+      )
+    )
+    const first = await rpc('events/list', {}, bearer)
+    expect(first.result?.events).toEqual([])
+    expect(first.result?.nextCursor).toBe('2')
+    const last = await rpc('events/list', { cursor: first.result?.nextCursor }, bearer)
+    expect(last.result?.events).toEqual([
+      expect.objectContaining({ name: updateName }),
+      expect.objectContaining({ name: healthName })
+    ])
+    expect(last.result?.nextCursor).toBeUndefined()
+  })
+
+  it("lists the union of a page's accounts once each, reading five catalogs at a time", async () => {
+    const bearer = await connectWithOAuth(['user:read', 'account:read', 'notifications.write'], {
+      id: accountId,
+      name: 'First'
+    })
+    const ids = [accountId, ...[...'bcdef0'].map((letter) => letter.repeat(32))]
+    const last = ids.at(-1)
+    const catalogReads: Array<string> = []
+    let inFlight = 0
+    let mostInFlight = 0
+    server.use(
+      http.get(`${API_BASE}/accounts`, () =>
+        HttpResponse.json({
+          ...cfSuccess(ids.map((id) => ({ id }))),
+          result_info: { total_pages: 2 }
+        })
+      ),
+      http.get(`${API_BASE}/accounts/:account/alerting/v3/available_alerts`, async ({ params }) => {
+        catalogReads.push(String(params.account))
+        mostInFlight = Math.max(mostInFlight, ++inFlight)
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        inFlight--
+        const health = params.account === last ? [tunnelEntries[1]] : []
+        return HttpResponse.json(cfSuccess({ Tunnel: [tunnelEntries[0], ...health] }))
+      })
+    )
+    const listed = await rpc('events/list', {}, bearer)
+    expect(listed.error).toBeUndefined()
+    expect(listed.result?.events).toEqual([
+      expect.objectContaining({ name: updateName }),
+      expect.objectContaining({ name: healthName })
+    ])
+    expect(listed.result?.nextCursor).toBeUndefined()
+    expect(catalogReads.sort()).toEqual([...ids].sort())
+    expect(mostInFlight).toBe(5)
+  })
+
+  it("lists other accounts' types when one account's catalog fails, and fails when none is left", async () => {
+    const bearer = await connectWithOAuth(['user:read', 'account:read', 'notifications.write'], {
+      id: accountId,
+      name: 'First'
+    })
+    const second = 'b'.repeat(32)
+    const warn = vi.spyOn(console, 'warn')
+    let secondOffers = true
+    forbidVega()
+    server.use(
+      http.get(`${API_BASE}/accounts`, () =>
+        HttpResponse.json({
+          ...cfSuccess([{ id: accountId }, { id: second }]),
+          result_info: { total_pages: 1 }
+        })
+      ),
+      http.get(catalogPath, () => HttpResponse.json(cfError([]), { status: 500 })),
+      http.get(`${API_BASE}/accounts/${second}/alerting/v3/available_alerts`, () =>
+        HttpResponse.json(cfSuccess(secondOffers ? { Tunnel: tunnelEntries } : {}))
+      )
+    )
+    const partial = await rpc('events/list', {}, bearer)
+    expect(partial.error).toBeUndefined()
+    expect(partial.result?.events).toEqual([
+      expect.objectContaining({ name: updateName }),
+      expect.objectContaining({ name: healthName })
+    ])
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"event":"mcp_events_list_partial"'))
+    secondOffers = false
+    const failed = await rpc('events/list', {}, bearer)
+    expect(failed.error).toBeDefined()
+    expect(failed.result).toBeUndefined()
+  })
+
+  it('lists newly offered catalog types, without monitors', async () => {
+    useCatalog([
+      ...tunnelEntries,
+      {
+        display_name: 'Health check status',
+        type: 'health_check_status_notification',
+        description: 'A health check changed status',
+        filter_options: [],
+        filters_schema: {
+          type: 'object',
+          properties: { status: stringArray },
+          required: ['status'],
+          additionalProperties: false
+        }
+      },
+      { ...tunnelEntries[0], type: 'http_alert_origin_error' }
+    ])
+    const names = (await rpc('events/list')).result?.events?.map(
+      (event) => (event as { name: string }).name
+    )
+    expect(names).toContain('cloudflare.alert.health_check_status_notification')
+    expect(names).not.toContain('cloudflare.alert.http_alert_origin_error')
+    const subscribed = await rpc('events/subscribe', {
+      name: 'cloudflare.alert.health_check_status_notification',
+      arguments: { account_id: accountId, filters: { status: ['Unhealthy'] } },
+      delivery: params.delivery
+    })
+    expect(subscribed.error).toBeUndefined()
+    expect([...records(POLICIES).values()]).toMatchObject([
+      { alert_type: 'health_check_status_notification', filters: { status: ['Unhealthy'] } }
+    ])
+  })
+
+  it("answers -32602 with Cloudflare's words when ANS rejects the policy", async () => {
+    server.use(
+      http.post(`${API_BASE}/accounts/${accountId}${POLICIES}`, () =>
+        HttpResponse.json(
+          cfError([{ code: 17_101, message: 'filters.tunnel_id: invalid value' }]),
+          {
+            status: 400
+          }
+        )
+      )
+    )
+    const refused = await rpc('events/subscribe', tunnelParams)
+    expect(refused.error).toEqual({
+      code: -32_602,
+      message: 'Cloudflare rejected the subscription: filters.tunnel_id: invalid value'
+    })
+  })
+
+  it('keeps one subscription when filter values are reordered, repeated or upper-cased', async () => {
+    const other = '66666666-7777-4888-9999-aaaaaaaaaaaa'
+    const first = await rpc('events/subscribe', {
+      ...tunnelParams,
+      arguments: {
+        account_id: accountId,
+        filters: { tunnel_id: [tunnelId, other], new_status: [down] }
+      }
+    })
+    const again = await rpc('events/subscribe', {
+      ...tunnelParams,
+      arguments: {
+        account_id: accountId,
+        filters: { new_status: [down, down], tunnel_id: [other.toUpperCase(), tunnelId, tunnelId] }
+      }
+    })
+    expect(again.result?.id).toBe(first.result?.id)
+    expect([records(POLICIES).size, records(WEBHOOKS).size]).toEqual([1, 1])
+    expect([...records(POLICIES).values()]).toMatchObject([
+      { filters: { tunnel_id: [tunnelId, other].sort(), new_status: [down] } }
+    ])
+  })
+
+  it('leaves out null filters when it disables a policy on unsubscribe', async () => {
+    const subscribed = await rpc('events/subscribe', params)
+    expect(subscribed.error).toBeUndefined()
+    const [policy] = records(POLICIES).values()
+    policy.filters = null
+    const disables: Array<Record<string, unknown>> = []
+    server.use(
+      http.put(`${API_BASE}/accounts/${accountId}${POLICIES}/:id`, async ({ request }) => {
+        disables.push((await request.clone().json()) as Record<string, unknown>)
+      })
+    )
+    const removed = await rpc('events/unsubscribe', {
+      ...params,
+      delivery: { url: params.delivery.url }
+    })
+    expect(removed.error).toBeUndefined()
+    expect(disables).toHaveLength(1)
+    expect(disables[0]).toMatchObject({ enabled: false })
+    expect(disables[0]).not.toHaveProperty('filters')
+  })
+
+  it('creates a policy with nested filters and makes no Vega call', async () => {
+    forbidVega()
+    const subscribed = await rpc('events/subscribe', tunnelParams)
+    expect(subscribed.error).toBeUndefined()
+    expect(subscribed.result?.id).toMatch(/^sub_[a-f0-9]{64}$/)
+    expect(records(AUTOMATIONS).size).toBe(0)
+    expect(vegaRequests()).toEqual([])
+    expect([...records(POLICIES).values()]).toEqual([
+      expect.objectContaining({
+        enabled: true,
+        alert_type: 'tunnel_health_event',
+        filters
+      })
+    ])
+    expect(records(WEBHOOKS).size).toBe(1)
+  })
+
+  it('has a callback record before activation and reuses the disabled policy on retry', async () => {
+    failNext = `PUT ${POLICIES}`
+    expect((await rpc('events/subscribe', tunnelParams)).error).toBeDefined()
+    const [policy] = records(POLICIES).values()
+    expect(policy.enabled).toBe(false)
+    expect(
+      await env.OAUTH_KV.get(
+        `mcp-events:subscription:${policy.name.slice('MCP Events '.length)}`,
+        'json'
+      )
+    ).toMatchObject({ policyId: policy.id })
+    expect((await rpc('events/subscribe', tunnelParams)).error).toBeUndefined()
+    expect([...records(POLICIES).values()]).toMatchObject([
+      { id: policy.id, enabled: true, filters }
+    ])
+    expect(records(WEBHOOKS).size).toBe(1)
+  })
+
+  it('does not extend a Tunnel lease when the policy write is denied', async () => {
+    const first = await rpc('events/subscribe', tunnelParams)
+    expect(first.result?.id).toBeTruthy()
+    const before = await storedByServer()
+    const refused = await rpc(
+      'events/subscribe',
+      { ...tunnelParams, ttlMs: 600_000 },
+      readOnlyToken
+    )
+    expect(refused.error?.code).toBe(-32_024)
+    expect(await storedByServer()).toBe(before)
+  })
+
+  it('refreshes the same subscription without duplicates', async () => {
+    const first = await rpc('events/subscribe', tunnelParams)
+    expect((await rpc('events/subscribe', tunnelParams)).result?.id).toBe(first.result?.id)
+    expect([records(POLICIES).size, records(WEBHOOKS).size]).toEqual([1, 1])
+    expect(verificationCount).toBe(1)
+    expect(vegaRequests()).toEqual([])
+  })
+
+  it('delivers a signed event that carries account_id', async () => {
+    await rpc('events/subscribe', tunnelParams)
+    expect((await exports.default.fetch(tunnelAlert())).status).toBe(204)
+    expect(deliveries).toHaveLength(1)
+    expect(deliveries[0].headers.get('webhook-signature')).toBeTruthy()
+    expect(JSON.parse(deliveries[0].body)).toMatchObject({
+      name: healthName,
+      data: {
+        account_id: accountId,
+        alert_type: 'tunnel_health_event',
+        data: { tunnel_id: tunnelId, new_status: down }
+      },
+      cursor: null
+    })
+  })
+
+  it('refuses a callback for another account or alert type, and accepts one without account_id', async () => {
+    const write = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    await rpc('events/subscribe', tunnelParams)
+    write.mockClear()
+    for (const override of [
+      { account_id: 'b'.repeat(32) },
+      { alert_type: 'tunnel_update_event' }
+    ]) {
+      expect((await exports.default.fetch(tunnelAlert(override))).status).toBe(403)
+    }
+    expect(deliveries).toEqual([])
+    expect((await exports.default.fetch(tunnelAlert({ account_id: undefined }))).status).toBe(204)
+    expect(deliveries).toHaveLength(1)
+    expect(
+      dataPoints(write, 'mcp_events_callback').map(({ blobs }) => [blobs?.[3], blobs?.[4]])
+    ).toEqual([
+      ['mismatch', 'account_id'],
+      ['mismatch', 'alert_type'],
+      ['delivered', null]
+    ])
+  })
+
+  it('rejects an invalid filter with -32602 before provisioning', async () => {
+    const invalid = [
+      { name: updateName, filters: {} },
+      { name: updateName, filters: { tunnel_id: [tunnelId] } },
+      { name: healthName, filters: { tunnel_id: [] } },
+      { name: healthName, filters: { new_status: [' '] } },
+      { name: healthName, filters: { zone_id: ['zone-1'] } },
+      { name: healthName, filters: { tunnel_id: [5] } },
+      { name: healthName, filters: { new_status: down } }
+    ]
+    for (const { name, filters } of invalid) {
+      const result = await rpc('events/subscribe', {
+        ...tunnelParams,
+        name,
+        arguments: { account_id: accountId, filters }
+      })
+      expect(result.error?.code).toBe(-32_602)
+    }
+    expect(nothingProvisioned()).toBe(true)
+    expect(requests.filter(({ method }) => method !== 'GET')).toEqual([])
+    expect(verificationCount).toBe(0)
+  })
+
+  it('enforces required filters, enum values and array bounds from the account catalog', async () => {
+    useCatalog([
+      {
+        ...tunnelEntries[1],
+        filters_schema: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['new_status'],
+          properties: {
+            new_status: {
+              type: 'array',
+              items: { type: 'string', enum: ['DOWN', 'HEALTHY'] },
+              minItems: 2,
+              maxItems: 2
+            }
+          }
+        }
+      }
+    ])
+    for (const args of [
+      {},
+      { filters: {} },
+      ...[['DOWN'], ['DOWN', 'OTHER'], ['DOWN', 'DOWN']].map((new_status) => ({
+        filters: { new_status }
+      }))
+    ]) {
+      const result = await rpc('events/subscribe', {
+        ...tunnelParams,
+        arguments: { account_id: accountId, ...args }
+      })
+      expect(result.error?.code).toBe(-32_602)
+    }
+    expect(verificationCount).toBe(0)
+    const valid = await rpc('events/subscribe', {
+      ...tunnelParams,
+      arguments: { account_id: accountId, filters: { new_status: ['DOWN', 'HEALTHY'] } }
+    })
+    expect(valid.result?.id).toBeTruthy()
+  })
+
+  it('accepts a subscription with no filters', async () => {
+    const { arguments: _filters, ...rest } = tunnelParams
+    const subscribed = await rpc('events/subscribe', {
+      ...rest,
+      name: updateName,
+      arguments: { account_id: accountId }
+    })
+    expect(subscribed.error).toBeUndefined()
+    expect([...records(POLICIES).values()][0]).toMatchObject({ alert_type: 'tunnel_update_event' })
+  })
+
+  it('answers NotFound once a type leaves the catalog, yet unsubscribes by stored identity', async () => {
+    await rpc('events/subscribe', tunnelParams)
+    useCatalog([tunnelEntries[0]])
+    forbidVega()
+    expect((await rpc('events/list')).result?.events).toEqual([
+      expect.objectContaining({ name: updateName })
+    ])
+    const refreshed = await rpc('events/subscribe', tunnelParams)
+    expect(refreshed.error?.code).toBe(-32_023)
+    expect(refreshed.error?.data).toEqual({ kind: 'event' })
+    const removed = await rpc('events/unsubscribe', {
+      ...tunnelParams,
+      delivery: { url: callbackUrl }
+    })
+    expect(removed.error).toBeUndefined()
+    expect(nothingProvisioned()).toBe(true)
+    expect(vegaRequests().filter(({ method }) => method !== 'GET')).toEqual([])
+  })
+
+  it('unsubscribes a type withheld after it was subscribed', async () => {
+    const withheld = {
+      name: 'cloudflare.alert.http_alert_origin_error',
+      arguments: { account_id: accountId },
+      delivery: { url: callbackUrl }
+    }
+    const id = await subscriptionId(`${env.MCP_RESOURCE}:account:${accountId}`, withheld)
+    const state = {
+      version: 2,
+      id,
+      principal: `account:${accountId}`,
+      params: withheld,
+      signingSecretHash: '0'.repeat(64),
+      webhookId: 'webhook-withheld',
+      expiresAt: Date.now() + 600_000,
+      verifiedUntil: 0
+    }
+    records(POLICIES).set('policy-withheld', {
+      id: 'policy-withheld',
+      name: managedName(id),
+      description: await encryptState(env, `policy:${id}`, state),
+      enabled: true,
+      alert_type: 'http_alert_origin_error',
+      mechanisms: { webhooks: [{ id: 'webhook-withheld' }] }
+    })
+    records(WEBHOOKS).set('webhook-withheld', {
+      id: 'webhook-withheld',
+      name: managedName(id),
+      url: 'x',
+      secret: 'x'
+    })
+    const removed = await rpc('events/unsubscribe', withheld)
+    expect(removed.error).toBeUndefined()
+    expect(nothingProvisioned()).toBe(true)
+  })
+
+  it('sweeps an expired subscription whose type left the catalog', async () => {
+    const log = vi.spyOn(console, 'log')
+    const first = await rpc('events/subscribe', tunnelParams)
+    useCatalog([])
+    moveClockTo(Date.parse(first.result!.refreshBefore!) + SWEEP_GRACE_MS)
+    const workers = await rpc('events/subscribe', {
+      ...params,
+      delivery: { ...params.delivery, url: otherCallbackUrl }
+    })
+    expect(workers.error).toBeUndefined()
+    expect(await awaitSweepLog(log)).toMatchObject({ candidates: 1, expired: 1, removed: 1 })
+    expect([...records(POLICIES).values()].map(({ name }) => name)).toEqual([
+      managedName(workers.result!.id!)
+    ])
+  })
+
+  it('asks a tunnel subscription for notifications.write only', async () => {
+    const BASELINE = ['user:read', 'account:read']
+    const readScopes = ['notifications.read', 'workers-observability.read']
+    setSpecArtifacts()
+    const bearer = await connectWithOAuth([...BASELINE, ...readScopes], {
+      id: accountId,
+      name: 'Events test'
+    })
+    server.use(
+      http.all(`${API_BASE}/accounts/${accountId}/*`, ({ request }) => {
+        if (
+          request.headers.get('Authorization') !== `Bearer ${oauthUpstreamToken}` ||
+          request.method === 'GET'
+        ) {
+          return
+        }
+        return HttpResponse.json(cfError([{ code: 10_000, message: 'Authentication error' }]), {
+          status: 403
+        })
+      })
+    )
+    const response = await exports.default.fetch(
+      modernMcpRequest(bearer, 'events/subscribe', tunnelParams)
+    )
+    expect(response.status).toBe(403)
+    const challenge = response.headers.get('WWW-Authenticate') ?? ''
+    expect(challenge).toContain('error="insufficient_scope"')
+    expect(challenge).toContain(
+      `scope="${[...BASELINE, ...readScopes, 'notifications.write'].join(' ')}"`
+    )
+    expect(challenge).not.toContain('workers-observability.write')
+    expect(nothingProvisioned()).toBe(true)
   })
 })
