@@ -2,6 +2,8 @@ import { isLegacyRequest, SUPPORTED_PROTOCOL_VERSIONS } from '@modelcontextproto
 import type { Tool } from '@modelcontextprotocol/server'
 import { localDirectTools } from './forge-tools'
 import { isolate } from '../lib/isolate'
+import { filterToolsForToolsets, toolsetCacheKey } from './toolsets'
+import type { ToolsetId } from './toolsets'
 
 /**
  * A plain `tools/list` request body is a few hundred bytes. Anything larger is
@@ -19,6 +21,35 @@ const MAX_BODY_BYTES = 4096
 const toolsJson = isolate.derived((tools: ReadonlyArray<Tool>) =>
   new TextEncoder().encode(JSON.stringify([...localDirectTools(), ...tools]))
 )
+
+const MAX_CACHED_TOOLSET_LISTINGS = 64
+const MAX_CACHED_TOOLSET_BYTES = 8 * 1024 * 1024
+
+const toolsetListings = isolate.map<string, Uint8Array>({
+  maxEntries: MAX_CACHED_TOOLSET_LISTINGS,
+  maxSize: MAX_CACHED_TOOLSET_BYTES,
+  sizeOf: (bytes) => bytes.byteLength
+})
+
+const toolsetListingId = isolate.derived((_tools: ReadonlyArray<Tool>) => {
+  toolsetListings.reset()
+  return crypto.randomUUID()
+})
+
+function encodedToolsetListing(
+  tools: ReadonlyArray<Tool>,
+  toolsets: ReadonlyArray<ToolsetId>
+): Uint8Array {
+  const key = `${toolsetListingId(tools)}:${toolsetCacheKey(toolsets)}`
+  return toolsetListings.getOrSet(key, () =>
+    new TextEncoder().encode(
+      JSON.stringify([
+        ...localDirectTools({ toolsets }),
+        ...filterToolsForToolsets(tools, toolsets)
+      ])
+    )
+  )
+}
 
 /** A lone 2025-era `tools/list` request for the first page, or `undefined` for anything else. */
 async function plainToolListRequestId(request: Request): Promise<string | number | undefined> {
@@ -98,13 +129,15 @@ async function plainToolListRequestId(request: Request): Promise<string | number
  */
 export async function cachedToolListResponse(
   request: Request,
-  listTools: () => Promise<ReadonlyArray<Tool>>
+  listTools: () => Promise<ReadonlyArray<Tool>>,
+  toolsets?: ReadonlyArray<ToolsetId>
 ): Promise<Response | undefined> {
   const id = await plainToolListRequestId(request)
   if (id === undefined) {
     return undefined
   }
-  const tools = toolsJson(await listTools())
+  const listed = await listTools()
+  const tools = toolsets ? encodedToolsetListing(listed, toolsets) : toolsJson(listed)
   const body = new Blob([
     '{"result":{"tools":',
     tools,
