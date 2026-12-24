@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { withCachedJsonSchema } from '../lib/isolate-json-schema'
 import { env, exports, WorkerEntrypoint } from 'cloudflare:workers'
 import type { McpServer } from '@modelcontextprotocol/server'
-import { CLOUDFLARE_TYPES } from '../constants'
+import { CLOUDFLARE_TYPES, MAX_REQUEST_BODY_SIZE } from '../constants'
 import { formatterFor, TRUNCATE_ARGUMENT_DESCRIPTION } from '../truncate'
 import { fetchWithRetry } from '../utils/fetch-retry'
 import { formatError } from '../utils/errors'
@@ -799,6 +799,8 @@ account_id selects the account when the session has access to more than one. ${A
 An account subscription turns on a product for an account, such as R2: POST /accounts/{account_id}/subscriptions with body { rate_plan: { id } }. Rate plan IDs include r2_paid (R2 Storage) and teams_free (Zero Trust). Plans with a base charge can't be created this way.
 
 A failed request throws an Error with the method, path, HTTP status and Cloudflare's errors. For HTTP 401/403 on a request using the MCP connection, it also names the permission the endpoint needs. Requests are paced near a rate limit. After HTTP 429 the error gives how long Cloudflare asks to wait, and until then requests under the same limit throw without being sent. fetch() reaches only the Cloudflare API. A request to any other URL gets HTTP 403 and is not sent.
+
+The whole tools/call request is limited to ${MAX_REQUEST_BODY_SIZE / (1024 * 1024)} MiB as sent: the code and arguments together, after JSON escaping. A larger one gets HTTP 413. Larger content can be split across calls only where the API accepts it in parts, such as static assets uploaded in batches.
 
 Static asset uploads use an upload JWT from the Pages project's GET upload-token or the Worker's POST assets-upload-session endpoint. The Pages asset POSTs (check-missing, upload, upsert-hashes) and the Workers assets/upload POST (multipart FormData with query: { base64: true }) take it in headers: { Authorization: "Bearer <upload JWT>" }. Deployments and Worker versions use the session's authorization, and the Workers upload completion JWT goes in version metadata at assets.jwt.
 
