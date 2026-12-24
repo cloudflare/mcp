@@ -48,6 +48,7 @@
     "msw": "^2.14.6",
     "oxfmt": "^0.74.0",
     "oxlint": "1.94.0",
+    "pkg-pr-new": "0.0.91",
     "tsrs": "7.1.0-beta.tsrs4",
     "tsx": "^4.22.4",
     "typescript": "^5.7.0",

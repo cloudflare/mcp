@@ -1,0 +1,88 @@
+name: Publish preview
+
+# Publishes @cloudflare/mcp to pkg.pr.new, not npmjs.com. Install a build with
+#
+#   npm install https://pkg.pr.new/cloudflare/mcp/@cloudflare/mcp@<ref>
+#
+# where <ref> is main, a pull request number or a commit SHA. Uploads need the
+# pkg.pr.new GitHub App on this repository, but no token.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/mcp/**'
+      - '!packages/mcp/test/**'
+      - 'package-lock.json'
+      - '.github/workflows/publish-preview.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'packages/mcp/**'
+      - '!packages/mcp/test/**'
+      - 'package-lock.json'
+      - '.github/workflows/publish-preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-preview-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  publish:
+    name: Pack and publish to pkg.pr.new
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # pkg-pr-new skips private packages. package.json keeps the flag to
+      # prevent an accidental publish to npmjs.com.
+      - name: Allow publishing
+        run: npm pkg delete private --workspace @cloudflare/mcp
+
+      - name: Pack
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          npm pack --workspace @cloudflare/mcp --pack-destination "$RUNNER_TEMP/pack"
+
+      # Pull requests from forks are packed but not published.
+      - name: Publish
+        id: publish
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        run: npx --no-install pkg-pr-new publish --no-compact --no-template "$RUNNER_TEMP"/pack/cloudflare-mcp-*.tgz
+
+      - name: Summary
+        if: steps.publish.outcome == 'success'
+        env:
+          URL: ${{ steps.publish.outputs.urls }}
+          REF: ${{ github.event.pull_request.number || github.ref_name }}
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ### @cloudflare/mcp
+
+          Install this build:
+
+          \`\`\`sh
+          npm install $URL
+          \`\`\`
+
+          Install the newest build of $REF:
+
+          \`\`\`sh
+          npm install https://pkg.pr.new/$GITHUB_REPOSITORY/@cloudflare/mcp@$REF
+          \`\`\`
+          EOF
