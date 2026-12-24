@@ -166,6 +166,46 @@ describe('execute explains a refused request', () => {
 
     expect(text).toContain('was not granted a scope this endpoint accepts')
     expect(text).toContain('`billing:read` (Billing Read)')
+    expect(text).toContain('Billing scopes are not included in Read only or Full access')
+    expect(text).toContain('open Advanced')
+  })
+
+  it('gives ChatGPT web and Claude per-client grant steps in execute', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read'])
+    refuseDnsRecords()
+
+    const chatgptBody = await parseMcpResult(
+      await exports.default.fetch(
+        modernMcpRequest(
+          token,
+          'tools/call',
+          { name: 'execute', arguments: { code: GET_DNS } },
+          { url: `${MCP_URL}?scopeChallenge=tool`, clientInfo: { name: 'openai-mcp' } }
+        )
+      )
+    )
+    const chatgptText = chatgptBody.result?.content?.[0]?.text ?? ''
+    expect(chatgptText).toContain('In ChatGPT, remove and re-add the Cloudflare connector')
+    expect(chatgptText).toContain('choose Read only or Full access')
+
+    const claudeCaughtBody = await parseMcpResult(
+      await exports.default.fetch(
+        modernMcpRequest(
+          token,
+          'tools/call',
+          {
+            name: 'execute',
+            arguments: {
+              code: `async () => { try { await cloudflare.request({ method: "GET", path: "${DNS_PATH}" }) } catch (e) { return e.message } }`
+            }
+          },
+          { url: `${MCP_URL}?scopeChallenge=tool`, clientInfo: { name: 'claude-code' } }
+        )
+      )
+    )
+    const claudeCaughtText = claudeCaughtBody.result?.content?.[0]?.text ?? ''
+    expect(claudeCaughtText).toContain('In Claude or Claude Code, approve the permission prompt')
+    expect(claudeCaughtText).toContain('if execute code caught this error')
   })
 
   it('lists the permissions an API token needs', async () => {

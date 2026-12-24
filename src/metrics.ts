@@ -621,6 +621,24 @@ export function toolCallClient(request: RequestClient, ctx?: ServerContext): Too
   }
 }
 
+export function requestClientName(
+  body: unknown,
+  userAgent: string | null | undefined
+): string | undefined {
+  const params =
+    body !== null && typeof body === 'object' && 'params' in body ? body.params : undefined
+  const meta =
+    params !== null && typeof params === 'object' && '_meta' in params ? params._meta : undefined
+  const rawInfo =
+    meta !== null && typeof meta === 'object' && CLIENT_INFO_META_KEY in meta
+      ? // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Narrowed to a non-null object containing the key.
+        (meta as Record<string, unknown>)[CLIENT_INFO_META_KEY]
+      : undefined
+  const parsedInfo = ClientInfo.safeParse(rawInfo)
+  const name = parsedInfo.success ? clientField(parsedInfo.data.name) : undefined
+  return name ?? userAgentNameAndVersion(userAgentProduct(userAgent)).name
+}
+
 /** Record one tool call, and why its result failed, from a low-level protocol handler. */
 export function recordToolCall(
   props: AuthProps,

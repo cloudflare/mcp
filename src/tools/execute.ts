@@ -925,7 +925,10 @@ export function registerExecuteTool(
           ? authorize(connection, GRAPHQL_REQUEST, GRAPHQL_PERMISSIONS[execution.graphqlRefusal])
           : undefined
         if (graphql) {
-          failure.content[0].text += `\n\n${explainRefusal(403, graphql)}`
+          failure.content[0].text += `\n\n${explainRefusal(403, graphql, {
+            client: connection.kind === 'oauth' ? connection.client : undefined,
+            inExecute: true
+          })}`
         }
         const scope = challengeableScope(
           execution.missingScope ?? (graphql?.kind === 'missing' ? graphql.scope : undefined),
