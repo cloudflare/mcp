@@ -1,0 +1,701 @@
+@import '../../mcp-apps/app-shell/base.css';
+@source './workers-trace.tsx';
+@source './inspector.tsx';
+
+#root {
+  padding: var(--safe-top, 0px) var(--safe-right, 0px) var(--safe-bottom, 0px) var(--safe-left, 0px);
+}
+.waterfall {
+  --line: var(--color-border-tertiary, var(--color-kumo-line));
+  --base: var(--color-background-primary, var(--color-kumo-base));
+  /* The LayerCard's layer, as DNS records': a step above the band's fill in dark too. */
+  --solid: var(--color-background-primary, light-dark(#fff, oklch(25% 0.003 85)));
+  --soft: var(--color-background-secondary, var(--color-kumo-tint));
+  --ink: var(--color-text-primary, var(--text-color-kumo-default));
+  --muted: var(--color-text-secondary, var(--text-color-kumo-subtle));
+  --danger: var(--color-text-danger, var(--text-color-kumo-danger));
+  --accent: var(--text-color-kumo-link);
+  --ok: var(--color-text-success, var(--text-color-kumo-success));
+  --warn: var(--color-text-warning, var(--text-color-kumo-warning));
+  /* A picked row, as DNS records marks one: a neutral tint the host's theme decides. */
+  --picked: light-dark(oklch(14.5% 0 0 / 0.085), oklch(100% 0 0 / 0.13));
+  --ring: var(--color-ring-primary, light-dark(#0169cc, #0285ff));
+  --pad: 16px;
+  --indent: 15px;
+  --marker: 8px;
+  color: var(--ink);
+  background: var(--base);
+  font: 14px/1.45 var(--font-sans, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+  min-height: var(--mcp-app-min-height);
+  /* Kumo's line in every state, as D1 Studio's and DNS records' frames: the host's border colour read differently. */
+  border: 1px solid var(--color-kumo-line);
+  border-radius: 12px;
+  overflow: clip;
+}
+/* Inline, the card is at least ChatGPT's 200 px frame: the layer grows into it, so the footer stays the last line. */
+:root:not([data-display='fullscreen']) .waterfall {
+  display: flex;
+  flex-direction: column;
+}
+:root:not([data-display='fullscreen']) .waterfall > .trace-layer {
+  flex: 1 0 auto;
+}
+/* Focus: one ring in every App (D1 Studio, the Worker diagram, DNS records, Workers trace), 2 px of the host's ring
+   colour (--ring). Claude sends --color-ring-primary; the fallback is @openai/apps-sdk-ui's own --color-ring-primary
+   (blue-500 / blue-400), so in ChatGPT it is ChatGPT's ring. Controls (rows, the footer's buttons, the inspector's)
+   ring on :focus-visible only, so a click draws none; the search field rings on any :focus, on its own box. Rings
+   sit just inside the edge, so the card and the scrolling timeline don't clip them. */
+.waterfall :focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+/* Claude desktop can carry keyboard modality into a click, so after a pointer press in the view (data-pointer), no
+   ring: a clicked row or button isn't keyboard focus. The next key press takes the attribute off. */
+.waterfall[data-pointer] :focus-visible {
+  outline: none;
+}
+.waterfall button,
+.summary,
+.tools,
+.search,
+.details-name,
+.pick,
+.trace-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.waterfall button {
+  min-height: 36px;
+  cursor: pointer;
+  justify-content: center;
+  border-radius: 6px;
+}
+.waterfall button:hover {
+  color: var(--accent);
+}
+.waterfall svg {
+  flex: none;
+}
+.summary {
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 6px var(--pad);
+  flex-wrap: wrap;
+}
+.stats,
+.trace-id,
+.waterfall dt,
+.relations h3 {
+  color: var(--muted);
+}
+.stats strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.errors {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--danger);
+  vertical-align: bottom;
+}
+.trace-id {
+  order: -1;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.limits,
+.empty,
+.zoom-label {
+  padding: 10px var(--pad);
+  font-size: 13px;
+  background: var(--soft);
+  overflow-wrap: anywhere;
+}
+.empty {
+  text-align: center;
+}
+.timeline {
+  min-width: 0;
+  container-type: inline-size;
+}
+.tools {
+  margin-bottom: 12px;
+}
+.tools button {
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.search {
+  flex: 1;
+  min-width: 0;
+  padding-left: 10px;
+  gap: 0;
+  border-radius: 8px;
+  background: var(--base);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.search input {
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+  padding: 8px;
+  border-radius: 6px;
+}
+.search:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.search input:focus {
+  outline: 0;
+}
+.axis,
+.span {
+  display: grid;
+  grid-template-columns: minmax(0, 54%) minmax(0, 1fr);
+  align-items: center;
+  position: relative;
+  min-height: 40px;
+  padding: 0 var(--pad);
+  font-size: 13px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+.axis {
+  background: color-mix(in srgb, var(--soft) 55%, var(--base));
+  font-weight: 500;
+}
+.axis div {
+  position: relative;
+  height: 20px;
+  font-size: 13px;
+}
+.axis div span {
+  position: absolute;
+  white-space: nowrap;
+}
+[data-display='fullscreen'] .span:hover,
+.waterfall:not([data-pointer]) .span:has(button.pick:focus-visible) {
+  background: var(--soft);
+}
+.span[data-selected='true'] {
+  background: var(--picked);
+}
+.operation {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-right: 10px;
+}
+.operation:not([data-flat]):not(:has(.fold))::before {
+  content: '';
+  flex: 0 0 24px;
+}
+.pick {
+  min-width: 0;
+}
+.pick code,
+.relations code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.pick::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.pick svg,
+.fold {
+  color: var(--muted);
+}
+.pick .document-icon {
+  border: 1.3px solid currentColor;
+  border-radius: 3px;
+  padding: 1px;
+  color: color-mix(in srgb, var(--ink) 75%, transparent);
+}
+/* Icons are monochrome (docs/mcp-apps.md): colour is the bars', which are the chart. */
+.http {
+  font-size: 10px;
+  font-weight: 650;
+  color: var(--muted);
+}
+.pick .span-warning,
+[data-status='error'] .pick code,
+.relations svg[aria-label='error'],
+.status[data-status='error'] {
+  color: var(--danger);
+}
+.fold {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 24px;
+}
+.track {
+  height: 20px;
+  position: relative;
+  pointer-events: none;
+}
+.bar {
+  position: absolute;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--bar);
+  font: 500 12px/20px var(--font-mono, ui-monospace, monospace);
+  white-space: nowrap;
+}
+.bar span {
+  position: absolute;
+}
+.bar[data-label='inside'] span {
+  left: 6px;
+  color: var(--bar-ink, var(--color-black));
+}
+.bar[data-label='before'] span {
+  right: calc(100% + 5px);
+}
+.bar[data-label='after'] span {
+  left: calc(100% + 5px);
+}
+.bar[data-start='true'] {
+  border-left: 3px double var(--ink);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.bar[data-end='true'] {
+  border-right: 3px double var(--ink);
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.track small {
+  color: var(--muted);
+}
+.trace-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 10px var(--pad);
+  border-top: 1px solid var(--line);
+}
+/* Kumo's LayerCard, as the Worker diagram's, D1 Studio's and DNS records' cards: with a footer, the card's surface is
+   the footer's recessed fill, and everything above it is a primary layer flush with the frame's top and sides. Its top
+   corners follow the frame's (12 px less its 1 px border), its bottom ones are Kumo's 8 px over the footer, and it
+   draws only the line that parts it from the footer, in the frame's colour, so the card has one ring all round. The
+   layer is opaque, so the footer's fill never tints it. Without a footer the layer is the whole card. Full screen has
+   no frame and keeps one surface. */
+:root:not([data-display='fullscreen']) .waterfall:has(> .trace-actions) {
+  --tray: light-dark(var(--color-kumo-recessed), oklch(0% 0 0 / 0.2));
+  background: linear-gradient(var(--tray), var(--tray)), var(--base);
+}
+:root:not([data-display='fullscreen']) .waterfall:has(> .trace-actions) > .trace-layer {
+  position: relative;
+  overflow: clip;
+  background: var(--solid);
+  border-radius: 11px 11px var(--border-radius-md, 8px) var(--border-radius-md, 8px);
+}
+:root:not([data-display='fullscreen']) .waterfall:has(> .trace-actions) > .trace-layer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  box-shadow: inset 0 -1px 0 var(--color-kumo-line);
+  pointer-events: none;
+}
+:root:not([data-display='fullscreen']) .waterfall:has(> .trace-actions) > .trace-actions {
+  border-top: 0;
+}
+.trace-actions button {
+  background: var(--base);
+  border: 1px solid var(--line);
+  padding: 0 12px;
+  white-space: nowrap;
+}
+.trace-actions button:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+.trace-actions .cloud-mark {
+  width: 25px;
+  height: 12px;
+  color: inherit;
+}
+.trace-actions [role='alert'] {
+  width: 100%;
+  color: var(--danger);
+}
+.waterfall aside {
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.details-name {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  justify-content: flex-start;
+  gap: 2px;
+  flex-wrap: wrap;
+  padding: 4px 6px 4px var(--pad);
+  background: var(--soft);
+  border-bottom: 1px solid var(--line);
+}
+.details-title {
+  margin: 0;
+  font: inherit;
+}
+.details-title::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 8px;
+  background: var(--bar);
+}
+.details-name code {
+  font-size: 12px;
+}
+.details-name > .copy-value {
+  margin-right: auto;
+}
+.details-name button,
+.copy-value {
+  width: 32px;
+  flex: none;
+}
+.waterfall .inspector-action {
+  font-size: 12px;
+  font-weight: 500;
+  padding: 0 8px;
+  min-height: 30px;
+  white-space: nowrap;
+  border: 1px solid var(--line);
+  background: var(--base);
+  gap: 5px;
+}
+.inspector-action:hover,
+.copy-value:hover {
+  background: var(--soft);
+}
+.copy-failed,
+.worker-name [role='alert'] {
+  width: 100%;
+  color: var(--danger);
+  font-size: 12px;
+}
+.identity,
+.timing,
+.invocation,
+.relations,
+.trace-identifiers {
+  padding: 14px var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+.identity p,
+.identity > code {
+  color: var(--muted);
+}
+.identity p {
+  font-size: 12px;
+}
+.worker-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block: 4px;
+  flex-wrap: wrap;
+}
+.worker-name strong {
+  font-size: 15px;
+  font-weight: 600;
+  flex: 1;
+  min-width: min(130px, 100%);
+}
+.status[data-status='ok'] {
+  color: var(--ok);
+}
+.status[data-status='warning'] {
+  color: var(--warn);
+}
+.facts {
+  display: flex;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.facts dt {
+  font-size: 12px;
+}
+.facts dd {
+  font: 14px/1.6 var(--font-mono, monospace);
+}
+.facts:not(:empty) + .identifiers:not(:empty) {
+  margin-top: 8px;
+}
+.timing dl {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.timing dt,
+.relations h3 {
+  font-size: 12px;
+}
+.timing dd {
+  font-weight: 500;
+  margin-top: 3px;
+}
+.timing button {
+  margin: 6px 0 0 auto;
+  font-size: 12px;
+  color: var(--accent);
+  font-weight: 500;
+  gap: 4px;
+}
+.relations {
+  padding-block: 8px;
+}
+.relations h3 {
+  padding-top: 6px;
+}
+.relations button {
+  width: 100%;
+  justify-content: flex-start;
+}
+.relations button:hover {
+  background: var(--soft);
+}
+.relations button span {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.identifiers,
+.attributes {
+  font-size: 12px;
+}
+.identifiers > div,
+.attributes dd,
+.identifiers dd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.identifiers dt {
+  width: 85px;
+  flex: none;
+}
+.identifiers dd,
+.attributes dd {
+  min-width: 0;
+  flex: 1;
+  gap: 3px;
+}
+.identifiers code,
+.attributes code {
+  user-select: all;
+  min-width: 0;
+}
+.attributes .copy-value {
+  margin-left: auto;
+}
+.field-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+  background: var(--soft);
+  padding: 8px var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+.attributes dl > div,
+.attributes > output {
+  display: block;
+  padding: 9px var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+@container inspector (max-width:340px) {
+  .identifiers code,
+  .details-name code {
+    font-size: 11px;
+  }
+  .worker-name strong {
+    font-size: 14px;
+  }
+  .identity,
+  .invocation {
+    padding-block: 9px;
+  }
+}
+@container inspector (max-width:390px) {
+  .field-search .inspector-action svg {
+    display: none;
+  }
+  .identifiers > div {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .identifiers dd {
+    flex-basis: auto;
+    max-width: 100%;
+  }
+}
+[data-display='fullscreen'] .waterfall {
+  border: 0;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--soft) 52%, var(--base));
+  --available-height: calc(100dvh - var(--safe-top, 0px) - var(--safe-bottom, 0px));
+  height: var(--available-height);
+  min-height: 0;
+  overflow: auto;
+}
+[data-display='fullscreen'] .workspace {
+  padding: 0 var(--pad) var(--pad);
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-display='fullscreen'] .axis,
+[data-display='fullscreen'] .span,
+[data-display='fullscreen'] .empty {
+  border-inline: 1px solid var(--line);
+}
+[data-display='fullscreen'] .axis {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border-radius: 10px 10px 0 0;
+  background: var(--base);
+  min-height: 44px;
+}
+.time-readout {
+  --label-width: min(28ch, 100%);
+  left: clamp(0px, var(--cursor-x) - var(--label-width) / 2, 100% - var(--label-width));
+  width: var(--label-width);
+  top: 50%;
+  transform: translateY(-50%);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--base);
+  box-shadow: var(--shadow-sm);
+  color: var(--ink);
+  font: 500 12px/24px var(--font-mono, ui-monospace, monospace);
+  text-align: center;
+  pointer-events: none;
+}
+.axis div:has(.time-readout:not([hidden])) span:not(.time-readout) {
+  visibility: hidden;
+}
+.timeline:has(.time-readout:not([hidden])) .track::after {
+  content: '';
+  position: absolute;
+  inset: -12px auto -11px var(--cursor-x);
+  width: 1px;
+  background: color-mix(in oklch, var(--ink) 60%, transparent);
+}
+[data-display='fullscreen'] .span {
+  min-height: 44px;
+}
+[data-display='fullscreen'] .span:not(:hover, [data-selected='true']) {
+  background: var(--base);
+}
+[data-display='fullscreen'] .timeline > :last-child {
+  border-bottom: 1px solid var(--line);
+  border-radius: 0 0 10px 10px;
+}
+[data-display='fullscreen'] aside {
+  container: inspector / inline-size;
+  border: 1px solid var(--line);
+  background: var(--base);
+  border-radius: 10px;
+  overflow: auto;
+}
+@media (min-width: 900px) {
+  [data-display='fullscreen'] .workspace:has(aside) {
+    grid-template-columns: minmax(0, 1fr) clamp(340px, 35%, 540px);
+    align-items: start;
+  }
+  [data-display='fullscreen'] aside {
+    position: sticky;
+    top: 12px;
+    max-height: calc(var(--available-height) - 24px);
+  }
+}
+@media (max-width: 899px) {
+  [data-display='fullscreen'] aside {
+    grid-row: 1;
+    max-height: calc(var(--available-height) * 0.42);
+  }
+}
+@container (min-width: 825px) {
+  .operation {
+    --indent: 24px;
+  }
+  .axis,
+  .span {
+    grid-template-columns: minmax(0, 51%) minmax(0, 1fr);
+    font-size: 14px;
+  }
+}
+@container (max-width: 580px) {
+  .axis,
+  .span {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .axis > span {
+    display: none;
+  }
+  .span {
+    padding-bottom: 10px;
+  }
+  .operation {
+    --indent: 12px;
+  }
+  .track {
+    height: 17px;
+  }
+  .timeline:has(.time-readout:not([hidden])) .track::after {
+    inset-block: -4px;
+  }
+  .bar {
+    line-height: 17px;
+  }
+}
+@media (max-width: 520px), (pointer: coarse) {
+  .waterfall {
+    --pad: 10px;
+  }
+  .waterfall button {
+    min-height: 44px;
+  }
+  .search input {
+    font-size: 16px;
+  }
+  .summary {
+    font-size: 12px;
+  }
+  .trace-actions button {
+    flex: auto;
+    gap: 5px;
+    padding-inline: 6px;
+  }
+  .details-name button,
+  .waterfall .inspector-action,
+  .copy-value {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  /* The caret stays 24 px wide, so rows keep their indent, and reaches 44 px across with an invisible margin: a
+     near miss folds the branch instead of opening the span. */
+  .fold::before {
+    content: '';
+    position: absolute;
+    inset: 0 -10px;
+  }
+}
