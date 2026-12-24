@@ -19,6 +19,7 @@ import { AuthProps as AuthPropsSchema, AUTH_PROPS_VERSION } from './types'
 import type { AuthProps } from './types'
 import {
   parseRedirectApproval,
+  rememberedTemplateCookie,
   renderApprovalDialog,
   renderErrorPage,
   OAuthError
@@ -334,6 +335,15 @@ export function createAuthHandlers() {
       )
       for (const cookie of upstream.headers.getSetCookie()) {
         redirectResponse.headers.append('Set-Cookie', cookie)
+      }
+      const rememberedCookie = rememberedTemplateCookie(
+        c.req.raw,
+        SCOPE_TEMPLATES,
+        scopesToRequest,
+        REQUIRED_SCOPES
+      )
+      if (rememberedCookie) {
+        redirectResponse.headers.append('Set-Cookie', rememberedCookie)
       }
 
       return redirectResponse
