@@ -80,11 +80,12 @@ function value<T>(load: () => Promise<T>, options: IsolateValueOptions = {}): Is
     sharedLoadWaitMs = DEFAULT_SHARED_LOAD_WAIT_MS,
     now = Date.now
   } = options
-  let entry: { promise: Promise<T>; expiresAt: number; settled: boolean } | undefined
+  type Entry = { promise: Promise<T>; expiresAt: number; settled: boolean }
+  let entry: Entry | undefined
 
   const start = (at: number): Promise<T> => {
     const promise = load()
-    const current = { promise, expiresAt: at + ttlMs, settled: false }
+    const current: Entry = { promise, expiresAt: at + ttlMs, settled: false }
     entry = current
     promise.then(
       () => {
@@ -99,6 +100,40 @@ function value<T>(load: () => Promise<T>, options: IsolateValueOptions = {}): Is
     return promise
   }
 
+  const waitOn = (waitedOn: Entry): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      let handedOff = false
+      const handOff = () => {
+        if (handedOff) {
+          return
+        }
+        handedOff = true
+        clearTimeout(timer)
+        const next =
+          entry && entry !== waitedOn
+            ? entry.settled
+              ? entry.promise
+              : waitOn(entry)
+            : start(now())
+        void next.then(resolve, reject)
+      }
+      const timer = setTimeout(handOff, sharedLoadWaitMs)
+      // Awaited here, in this request: workerd rejects the await itself when the load's
+      // request has ended, and the load's own promise never settles.
+      void (async () => {
+        try {
+          const loaded = await waitedOn.promise
+          if (!handedOff) {
+            handedOff = true
+            clearTimeout(timer)
+            resolve(loaded)
+          }
+        } catch {
+          handOff()
+        }
+      })()
+    })
+
   return register({
     get(): Promise<T> {
       const at = now()
@@ -110,29 +145,7 @@ function value<T>(load: () => Promise<T>, options: IsolateValueOptions = {}): Is
       }
       // Another request is loading. Wait for it, but take the load over if the
       // wait fails or goes on too long. If a third request already has, share its load.
-      const waitedOn = entry
-      const takeOver = (): Promise<T> =>
-        entry && entry !== waitedOn ? entry.promise : start(now())
-      let timer: ReturnType<typeof setTimeout> | undefined
-      const tooLong = new Promise<T>((resolve, reject) => {
-        timer = setTimeout(() => {
-          void takeOver().then(resolve, reject)
-        }, sharedLoadWaitMs)
-      })
-      // Awaited here, in this request: workerd rejects the await itself when the load's
-      // request has ended, and the load's own promise never settles.
-      const shared = (async () => {
-        try {
-          return await waitedOn.promise
-        } catch {
-          return takeOver()
-        }
-      })()
-      return Promise.race([shared, tooLong]).finally(() => {
-        if (timer !== undefined) {
-          clearTimeout(timer)
-        }
-      })
+      return waitOn(entry)
     },
     reset() {
       entry = undefined
