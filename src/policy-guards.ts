@@ -1,7 +1,13 @@
 import { z } from 'zod'
 
 const CHARGEABLE_WRITE =
-  /\/(accounts\/[^/]+\/(registrar\/registrations|ai-gateway\/billing\/topup|payment-methods|billing\/profile\/payment-method|subscriptions|bulk\/subscriptions|pay-invoice)|user\/subscriptions|zones\/[^/]+\/subscriptions?)(\/|$)/i
+  /\/(accounts\/[^/]+\/(registrar\/registrations|ai-gateway\/billing\/topup|payment-methods|billing\/profile\/payment-method|subscriptions|bulk\/subscriptions|pay-invoice|pay-per-use\/(agreements|proposals))|user\/subscriptions|zones\/[^/]+\/subscriptions?)(\/|$)/i
+
+const LOAD_BALANCER_CREATE = /\/(accounts|zones)\/[^/]+\/load_balancers\/?$/i
+
+const ZONE_EDIT = /\/zones\/[^/]+\/?$/i
+
+const ARGO_SMART_ROUTING = /\/zones\/[^/]+\/argo\/smart_routing\/?$/i
 
 const ACCOUNT_SUBSCRIPTIONS_PATH = /^\/client\/v4\/accounts\/([0-9a-f]{32})\/subscriptions\/?$/i
 
@@ -18,7 +24,7 @@ const MEDIA_MODEL =
 
 /** Why a request that spends money was not sent (Software Directory Policy §4.A). */
 export const CHARGEABLE_HINT =
-  'This server does not send requests that spend money (domain registration or transfer, credit top-ups, subscriptions, invoice payments, payment methods). Ask the user to do it in the Cloudflare dashboard.'
+  'This server does not send requests that spend money (domain registration or transfer, credit top-ups, subscriptions and plan changes, paid add-ons such as load balancers and Argo, invoice payments, payment methods). Ask the user to do it in the Cloudflare dashboard.'
 
 /** Why a run of a model that is not a Workers AI model was not sent: it is paid from Unified Billing credits and may generate media. */
 export const THIRD_PARTY_MODEL_HINT =
@@ -44,13 +50,40 @@ function isModelParameter(value: string): boolean {
   return value !== '' && !value.includes('/')
 }
 
-async function modelInBody(request: Request): Promise<string> {
+async function jsonBody(request: Request): Promise<object | undefined> {
   try {
     const body: unknown = await request.clone().json()
-    return body !== null && typeof body === 'object' && 'model' in body ? String(body.model) : ''
+    return body !== null && typeof body === 'object' ? body : undefined
   } catch {
-    return ''
+    return undefined
   }
+}
+
+async function modelInBody(request: Request): Promise<string> {
+  const body = await jsonBody(request)
+  return body && 'model' in body ? String(body.model) : ''
+}
+
+/**
+ * Whether `request` starts something billed through an endpoint that also
+ * makes free changes: a load balancer, a zone plan change (it creates or
+ * cancels the zone's subscription) or turning Argo Smart Routing on.
+ */
+async function chargeableEdit(request: Request, path: string): Promise<boolean> {
+  if (request.method === 'POST') {
+    return LOAD_BALANCER_CREATE.test(path)
+  }
+  if (request.method !== 'PATCH') {
+    return false
+  }
+  if (ZONE_EDIT.test(path)) {
+    return 'plan' in ((await jsonBody(request)) ?? {})
+  }
+  if (ARGO_SMART_ROUTING.test(path)) {
+    const body = await jsonBody(request)
+    return body !== undefined && 'value' in body && body.value === 'on'
+  }
+  return false
 }
 
 /** An account subscription a request would create: the one chargeable write a user can confirm. */
@@ -161,6 +194,9 @@ export async function policyRefusalHint(
   if (CHARGEABLE_WRITE.test(path)) {
     const subscription = confirmed && (await subscriptionCreate(request))
     return subscription && sameSubscription(subscription, confirmed) ? undefined : CHARGEABLE_HINT
+  }
+  if (await chargeableEdit(request, path)) {
+    return CHARGEABLE_HINT
   }
   if (!ACCOUNT_AI_PATH.test(path)) {
     return undefined
