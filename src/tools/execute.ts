@@ -448,9 +448,12 @@ const outboundFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = async (input, init) => {
   const request = new Request(input, init);
   const method = request.method.toUpperCase();
-  const path = new URL(request.url).pathname.slice(apiBasePath.length);
+  const requestPathname = new URL(request.url).pathname;
+  const path = requestPathname.startsWith(apiBasePath)
+    ? requestPathname.slice(apiBasePath.length)
+    : requestPathname;
   // The GraphQL Analytics API has no mutations, so its POSTs are reads too.
-  const read = method === "GET" || method === "HEAD" || /\\/graphql\\/?$/.test(new URL(request.url).pathname);
+  const read = method === "GET" || method === "HEAD" || (method === "POST" && /^\\/graphql\\/?$/.test(path));
   let sent;
   for (let attempt = 0; ; attempt++) {
     // Wait out the holds, then wait for a slot. A hold that arrived while the
@@ -666,8 +669,10 @@ export default class CodeExecutor extends WorkerEntrypoint {
 
         // A GraphQL query that returned no data failed; partial data is
         // returned with its errors, as the API sends it.
-        const cleanPath = path.split('?')[0].replace(/\\/+$/, '');
-        if (cleanPath === '/graphql' || cleanPath.endsWith('/graphql')) {
+        const cleanPath = url.pathname.startsWith(apiBasePath)
+          ? url.pathname.slice(apiBasePath.length).replace(/\\/+$/, '')
+          : '';
+        if (cleanPath === '/graphql') {
           const graphqlErrors = Array.isArray(data?.errors) ? data.errors : [];
           if (graphqlErrors.length > 0 && (data.data === null || data.data === undefined)) {
             const error = new Error("GraphQL error: " + graphqlErrors.map(e => e.message).join(", "));
