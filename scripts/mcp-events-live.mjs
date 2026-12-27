@@ -8,16 +8,19 @@
 //   npm run events:live -- list
 //   npm run events:live -- run [--types a,b] [--filters '{...}'] [--arguments '{...}']
 //   npm run events:live -- watch [--types a] [--filters '{...}'] [--arguments '{...}'] [--status 503]
-//   npm run events:live -- cleanup
+//   npm run events:live -- cleanup --subscription sub_<64 hex>
 //
 // list     server/discover's events capability and every event events/list offers.
 // run      for each type: subscribe → policy test → signed delivery → refresh →
 //          refresh with a new key → policy test → unsubscribe → ANS holds nothing.
-//          Exits 1 on the first failed check.
+//          Prints each subscription ID as soon as it has one. Exits 1 on the first
+//          failed check.
 // watch    subscribes to one type, prints each delivery, refreshes before refreshBefore
 //          and unsubscribes on Ctrl-C. For real alerts (policy tests skip filters), and
 //          with --status 503 to watch ANS retry with the same event ID.
-// cleanup  deletes every "MCP Events sub_…" policy and webhook in the account.
+// cleanup  deletes the "MCP Events <id>" policies, then webhooks, of the one
+//          subscription run or watch printed, and checks ANS holds nothing for it.
+//          Exits 1 if a delete is refused, and 0 if nothing was there.
 //
 // --filters is shorthand for --arguments '{"filters":{...}}'; account_id is always set.
 //
@@ -50,13 +53,19 @@ const { values: options, positionals } = parseArgs({
     arguments: { type: 'string' },
     receiver: { type: 'string', default: 'local' },
     port: { type: 'string', default: '8788' },
-    status: { type: 'string' }
+    status: { type: 'string' },
+    subscription: { type: 'string' }
   }
 })
 const COMMANDS = ['list', 'run', 'watch', 'cleanup']
 const command = positionals[0] ?? 'run'
 if (!COMMANDS.includes(command)) {
   throw new Error(`Command must be one of ${COMMANDS.join(', ')}`)
+}
+if (command === 'cleanup' && !/^sub_[a-f0-9]{64}$/.test(options.subscription ?? '')) {
+  throw new Error(
+    'cleanup needs --subscription sub_<64 lowercase hex>, the ID run or watch printed'
+  )
 }
 if (!['local', 'remote'].includes(options.receiver)) {
   throw new Error('--receiver must be local or remote')
@@ -178,19 +187,22 @@ async function ans(path, init = {}) {
   return { status: response.status, body: await response.json() }
 }
 
+const MOST_PAGES = 20
+
+/** Every item, or an error: a partial list could hide what a check or cleanup looks for. */
 async function listAll(path) {
   const items = []
-  for (let page = 1; page <= 20; page++) {
+  for (let page = 1; page <= MOST_PAGES; page++) {
     const { body } = await ans(`${path}?page=${page}&per_page=100`)
     if (!body.success) {
       throw new Error(`${path}: ${JSON.stringify(body.errors)}`)
     }
     items.push(...body.result)
     if (page >= (body.result_info?.total_pages ?? 1)) {
-      break
+      return items
     }
   }
-  return items
+  throw new Error(`${path}: more than ${MOST_PAGES} pages, not all listed`)
 }
 
 async function managed(subscriptionId) {
@@ -236,6 +248,9 @@ function signedWith({ headers, body }, secret) {
 }
 
 const isVerification = (delivery) => JSON.parse(delivery.body).type === 'verification'
+
+const logSubscription = (id) =>
+  log('subscription', `${id} (if interrupted: npm run events:live -- cleanup --subscription ${id})`)
 
 // --- Receivers: { url, trust(secret), deliveriesOf(id), close() } -------------------
 // A delivery is { receivedAt, headers, body }, as the preview's test receiver keeps it.
@@ -455,6 +470,7 @@ async function runType(receiver, type) {
   const subscribed = await rpc('events/subscribe', paramsFor(name, receiver, secret))
   const id = subscribed.result?.id
   check(id, 'subscribe returned an id', subscribed.error)
+  logSubscription(id)
   // The ID is deterministic, so a remote receiver can still hold an earlier run's
   // deliveries: only those signed with this run's key count.
   const seen = new Set()
@@ -531,8 +547,8 @@ async function runType(receiver, type) {
       'verification challenge signed with the new key'
     )
     log('ok   the new webhook was verified with the new key')
-    // The callback reads the KV record, cached for up to a minute, so alerts in the first
-    // minute after a key change are dropped as stale_destination (docs/mcp-events.md).
+    // Until KV shows the record with the new key, the callback answers record_pending and
+    // an alert sent sooner waits for ANS's retry (docs/mcp-events.md).
     log('wait 65 s for the KV record of the new key')
     await sleep(65_000)
     await expectEvent(secret, 'event after rotation')
@@ -574,6 +590,7 @@ async function watch(receiver, type) {
     }, delay)
   }
   await subscribe('subscribed')
+  logSubscription(id)
   log(
     `watching ${name}${answerStatus ? `, answering events ${answerStatus}` : ''}. Ctrl-C unsubscribes.`
   )
@@ -628,17 +645,30 @@ async function watch(receiver, type) {
   }
 }
 
-async function cleanupAccount() {
-  const prefix = /^MCP Events sub_[a-f0-9]{64}$/
-  for (const [path, label] of [
-    ['/policies', 'policy'],
-    ['/destinations/webhooks', 'webhook']
+/** Policies first: a webhook is deleted only once no policy of the subscription uses it. */
+async function cleanup(id) {
+  const found = await managed(id)
+  log(`found ${found.policies.length} policies and ${found.webhooks.length} webhooks for ${id}`)
+  for (const { path, label, items } of [
+    { path: '/policies', label: 'policy', items: found.policies },
+    { path: '/destinations/webhooks', label: 'webhook', items: found.webhooks }
   ]) {
-    for (const item of (await listAll(path)).filter((candidate) => prefix.test(candidate.name))) {
-      const { status } = await ans(`${path}/${item.id}`, { method: 'DELETE' })
-      log(`deleted ${label} ${item.name}`, String(status))
+    for (const item of items) {
+      const { status, body } = await ans(`${path}/${encodeURIComponent(item.id)}`, {
+        method: 'DELETE'
+      })
+      check(
+        status >= 200 && status < 300 && body?.success === true,
+        `delete ${label} ${item.id} (HTTP ${status})`,
+        body?.errors
+      )
     }
   }
+  const left = await managed(id)
+  check(left.policies.length === 0 && left.webhooks.length === 0, `ANS holds nothing for ${id}`, {
+    policies: left.policies.length,
+    webhooks: left.webhooks.length
+  })
 }
 
 const startedAt = Date.now()
@@ -647,7 +677,7 @@ try {
   if (command === 'list') {
     await list()
   } else if (command === 'cleanup') {
-    await cleanupAccount()
+    await cleanup(options.subscription)
   } else {
     const types = options.types.split(',').map((type) => type.trim())
     if (command === 'watch' && types.length !== 1) {
