@@ -15,6 +15,7 @@ import {
 } from './api'
 import {
   CallbackUrl,
+  ISSUE_EVENT,
   SubscribeParams,
   UnsubscribeParams,
   alertEventDefinitions,
@@ -25,6 +26,8 @@ import {
   verifyCallback
 } from './ans-bridge'
 import type { CallbackFailureReason } from './ans-bridge'
+import { DeliveryModeUnsupported, ISSUE_CREATED, issuePoll, pollIssues } from './poll'
+import type { PollParams } from './poll'
 import {
   credentialInfo,
   decryptState,
@@ -222,6 +225,18 @@ export class EventService {
       await api.result(AUTOMATIONS)
     }
     return events
+  }
+
+  /** Answer an `events/poll`. Reads only, and never needs a webhook subscription. */
+  async poll(params: PollParams) {
+    const now = Date.now()
+    if (params.name !== ISSUE_CREATED) {
+      throw params.name === ISSUE_EVENT
+        ? new DeliveryModeUnsupported('poll')
+        : new EventNotFound(params.name)
+    }
+    const poll = issuePoll(params)
+    return pollIssues(this.api(poll.accountId), poll, now)
   }
 
   async subscribe(input: unknown) {

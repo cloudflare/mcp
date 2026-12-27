@@ -6,6 +6,7 @@ import { getPermissionPaths } from '../isolate-cache'
 import type { EventsMethod } from '../metrics'
 import type { ScopeChallenge } from '../scope-challenge'
 import { AUTOMATIONS, POLICIES, WEBHOOKS } from './api'
+import { ISSUES } from './poll'
 import type { RefusedRequest } from './api'
 
 const ACCOUNT = '/accounts/{account_id}'
@@ -34,6 +35,10 @@ export const EVENTS_METHOD_NEEDS: Readonly<Record<EventsMethod, MethodNeeds>> = 
       ['GET', AVAILABLE_ALERTS],
       ['GET', `${ACCOUNT}${AUTOMATIONS}`]
     ]
+  },
+  'events/poll': {
+    askFor: ['Workers Observability Read'],
+    requests: [['GET', `${ACCOUNT}${ISSUES}`]]
   },
   'events/subscribe': {
     askFor: WRITE,
