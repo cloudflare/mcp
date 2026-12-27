@@ -219,9 +219,7 @@ schema, it omits the event rather than drop a filter.
   automation, enabled once the callback record is saved after the authorized create.
   Refresh keeps the policy-write gate. Unsubscribe and the sweep use the stored
   identity, never current catalog eligibility, and a denied Workers automation list
-  doesn't block their cleanup. The disable PUT leaves `filters` out, so filters
-  Cloudflare accepted once and refuses later can't stop the cleanup; a subscribe that
-  reuses the policy sends them again. A first
+  doesn't block their cleanup. Filters survive disabling the policy. A first
   delivery that beats the record to KV is retried by ANS (`record_pending`).
 - **Delivery:** ANS's payload schemas don't require `account_id`, so a delivery
   without one is accepted; one that names another account is refused. The policy

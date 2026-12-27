@@ -3,6 +3,8 @@
 // and keeps each delivery in KV for an hour; GET ?subscription=<id> returns them, so
 // the test checks signatures itself. `?status=<code>` sets the answer to an event.
 
+import type { CallbackResult } from './callback-outcome'
+
 export const TEST_RECEIVER_PATH = '/events/test-receiver'
 const PREVIEW_HOST = /^pr-\d+\.mcp\.cloudflare\.com$/
 const SUBSCRIPTION_ID = /^sub_[a-f0-9]{64}$/
@@ -18,7 +20,7 @@ const ATTEMPTS = 'mcp-events-preview-attempt:'
 export async function recordPreviewAttempt(
   kv: KVNamespace,
   id: string,
-  outcome: 'record_pending' | 'delivered'
+  outcome: CallbackResult['outcome']
 ) {
   await kv.put(`${ATTEMPTS}${id}:${Date.now()}:${outcome}`, '1', { expirationTtl: 3600 })
 }

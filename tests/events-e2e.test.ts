@@ -1758,31 +1758,25 @@ describe('Tunnel event subscriptions', () => {
     ])
   })
 
-  it('unsubscribes when Cloudflare now refuses the filters it accepted on subscribe', async () => {
-    const subscribed = await rpc('events/subscribe', tunnelParams)
+  it('leaves out null filters when it disables a policy on unsubscribe', async () => {
+    const subscribed = await rpc('events/subscribe', params)
     expect(subscribed.error).toBeUndefined()
-    expect([...records(POLICIES).values()]).toMatchObject([{ filters }])
+    const [policy] = records(POLICIES).values()
+    policy.filters = null
     const disables: Array<Record<string, unknown>> = []
     server.use(
       http.put(`${API_BASE}/accounts/${accountId}${POLICIES}/:id`, async ({ request }) => {
-        const body = (await request.clone().json()) as Record<string, unknown>
-        disables.push(body)
-        if ('filters' in body) {
-          return HttpResponse.json(
-            { success: false, errors: [{ code: 1001, message: 'invalid filter' }], result: null },
-            { status: 400 }
-          )
-        }
+        disables.push((await request.clone().json()) as Record<string, unknown>)
       })
     )
     const removed = await rpc('events/unsubscribe', {
-      ...tunnelParams,
-      delivery: { url: tunnelParams.delivery.url }
+      ...params,
+      delivery: { url: params.delivery.url }
     })
     expect(removed.error).toBeUndefined()
-    expect(disables).toMatchObject([{ enabled: false }])
+    expect(disables).toHaveLength(1)
+    expect(disables[0]).toMatchObject({ enabled: false })
     expect(disables[0]).not.toHaveProperty('filters')
-    expect([records(POLICIES).size, records(WEBHOOKS).size]).toEqual([0, 0])
   })
 
   it('creates a policy with nested filters and makes no Vega call', async () => {

@@ -74,7 +74,7 @@ export async function handleAnsCallback(
   const { outcome } = received.result
   if (
     received.subscription &&
-    (outcome === 'record_pending' || outcome === 'delivered') &&
+    outcome !== 'unauthorized' &&
     testReceiverEnabled(env.MCP_RESOURCE)
   ) {
     waitUntil(recordPreviewAttempt(env.OAUTH_KV, received.subscription.id, outcome))
