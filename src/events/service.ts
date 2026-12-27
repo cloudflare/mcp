@@ -18,6 +18,7 @@ import {
   AlertArguments,
   ISSUE_EVENT,
   ISSUE_TYPE,
+  canonicalArguments,
   catalogEvents,
   SubscribeParams,
   UnsubscribeParams,
@@ -100,10 +101,8 @@ async function subscriptionPlan(api: EventApi, params: z.infer<typeof SubscribeP
     )
   }
   if (entry.alert.type !== ISSUE_TYPE) {
-    return {
-      kind: 'policy' as const,
-      filters: 'filters' in parsed.data ? parsed.data.filters : undefined
-    }
+    const args = canonicalArguments(params.arguments)
+    return { kind: 'policy' as const, filters: 'filters' in args ? args.filters : undefined }
   }
   await api.result(AUTOMATIONS)
   const { account_id: _accountId, ...options } = AlertArguments.parse(parsed.data)
@@ -112,6 +111,27 @@ async function subscriptionPlan(api: EventApi, params: z.infer<typeof SubscribeP
       ? { ...options, afterOccurrences: options.afterOccurrences ?? 1 }
       : options
   return { kind: 'issue' as const, trigger }
+}
+
+/** Only a definitive rejection lets us undo this attempt's webhook creation. */
+async function createPolicy(api: EventApi, body: unknown, createdWebhookId?: string) {
+  try {
+    return await api.create(POLICIES, body)
+  } catch (error) {
+    if (createdWebhookId && error instanceof EventApiError && error.status === 400) {
+      try {
+        await api.remove(`${WEBHOOKS}/${encodeURIComponent(createdWebhookId)}`)
+      } catch (error_) {
+        console.warn(
+          JSON.stringify({
+            event: 'mcp_events_webhook_rollback_failed',
+            error: errorWithoutMessage(error_)
+          })
+        )
+      }
+    }
+    throw error
+  }
 }
 
 async function serialized<T>(id: string, operation: () => Promise<T>): Promise<T> {
@@ -303,10 +323,21 @@ export class EventService {
       await api.result(AUTOMATIONS)
       return available
     } catch (error) {
+      const withoutIssues = available.filter((event) => event.name !== ISSUE_EVENT)
       if (inaccessible(error)) {
-        return available.filter((event) => event.name !== ISSUE_EVENT)
+        return withoutIssues
       }
-      throw error
+      if (!withoutIssues.length) {
+        throw error
+      }
+      console.warn(
+        JSON.stringify({
+          event: 'mcp_events_list_partial',
+          omitted: ISSUE_EVENT,
+          error: errorWithoutMessage(error)
+        })
+      )
+      return withoutIssues
     }
   }
 
@@ -345,7 +376,7 @@ export class EventService {
         version: 2,
         id,
         principal: this.principal,
-        params: { name: params.name, arguments: params.arguments, delivery },
+        params: { name: params.name, arguments: canonicalArguments(params.arguments), delivery },
         signingSecretHash,
         webhookId: previous?.webhookId ?? '',
         expiresAt,
@@ -388,18 +419,19 @@ export class EventService {
         record.webhookId === state.webhookId &&
         destinations.includes(state.webhookId)
       const sealedAt = reusable ? record.sealedAt : now
-      if (!reusable) {
-        state.webhookId = await api.create(WEBHOOKS, {
-          name,
-          url,
-          secret: await sealDeliverySecret(this.env, {
-            id,
-            callbackUrl: params.delivery.url,
-            signingSecret,
-            sealedAt
+      const createdWebhookId = reusable
+        ? undefined
+        : await api.create(WEBHOOKS, {
+            name,
+            url,
+            secret: await sealDeliverySecret(this.env, {
+              id,
+              callbackUrl: params.delivery.url,
+              signingSecret,
+              sealedAt
+            })
           })
-        })
-      }
+      state.webhookId = createdWebhookId ?? state.webhookId
       const policyBody = {
         name,
         filters: plan.kind === 'policy' ? plan.filters : undefined,
@@ -408,7 +440,7 @@ export class EventService {
         description: await encryptState(this.env, `policy:${id}`, state),
         mechanisms: { webhooks: [{ id: state.webhookId }] }
       }
-      const resolvedPolicyId = policyId ?? (await api.create(POLICIES, policyBody))
+      const resolvedPolicyId = policyId ?? (await createPolicy(api, policyBody, createdWebhookId))
       const policyPath = `${POLICIES}/${encodeURIComponent(resolvedPolicyId)}`
       const saveRecord = () =>
         writeSubscriptionRecord(

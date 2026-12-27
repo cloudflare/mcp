@@ -382,12 +382,19 @@ function canonicalJson(value: unknown): string {
   return JSON.stringify(value)
 }
 
+/** Keep the original arguments for catalog validation, but give both unfiltered forms one ID. */
+export function canonicalArguments(args: z.infer<typeof EventArguments>) {
+  if (!('filters' in args) || Object.keys(args.filters ?? {}).length) {
+    return args
+  }
+  return { account_id: args.account_id }
+}
+
 export async function subscriptionId(principal: string, input: unknown): Promise<string> {
   const subscription = SubscribeParams.safeParse(input)
   const params = subscription.success ? subscription.data : UnsubscribeParams.parse(input)
-  return `sub_${await digest(
-    canonicalJson([principal, params.delivery.url, params.name, params.arguments])
-  )}`
+  const args = canonicalArguments(params.arguments)
+  return `sub_${await digest(canonicalJson([principal, params.delivery.url, params.name, args]))}`
 }
 
 const DEFAULT_TTL_MS = 30 * 60 * 1000
