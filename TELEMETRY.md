@@ -25,7 +25,7 @@ Telemetry lets us find bugs and see how the server's tools are used across all c
   - A random ID for the tool call, so the requests of one call can be grouped
   - A keyed hash of your user or account ID, so distinct callers can be counted without recording who they are. It can't be reversed without a secret key that only the server holds.
 - When you sign in with OAuth: your Cloudflare user ID, or a description of the error when sign-in fails
-- For MCP Events (`events/list`, `events/poll`, `events/subscribe`, `events/unsubscribe`): the method, the event name (for a poll, only the one event name this server defines), the same client details as a tool call, your user ID when you use a user credential, and a fixed label and status when the call fails
+- For MCP Events (`events/list`, `events/poll`, `events/subscribe`, `events/unsubscribe`): the method, the event name (for a poll, only an event name this server defines), the same client details as a tool call, your user ID when you use a user credential, and a fixed label and status when the call fails
 - For each MCP Events delivery: the outcome, the alert type, the subscription ID (a hash), and the HTTP status and response time of your callback endpoint
 - When a direct tool's response doesn't match its OpenAPI response schema: the tool, the HTTP method and path template, the status, the number of mismatches, and the first one's location in the schema and the response (e.g. `/result/*/id`), never its value, and your user ID as for a tool call
 

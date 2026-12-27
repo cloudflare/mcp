@@ -1,4 +1,4 @@
-# MCP Events for real-time issues
+# MCP Events for Workers issues and Pages deployments
 
 The authenticated `/mcp` endpoint implements polling and webhook delivery from the
 [MCP Events extension](https://github.com/modelcontextprotocol/ext-events/blob/main/specification/beta/events/events.mdx)
@@ -8,18 +8,19 @@ The authenticated `/mcp` endpoint implements polling and webhook delivery from t
 `{ listChanged: false }`, and also as a top-level `events` capability, which is
 where ChatGPT, built on the earlier
 [draft](https://github.com/modelcontextprotocol/experimental-ext-triggers-events/blob/main/docs/design-sketch-proposal.md),
-looks for it. Push (`events/stream`) is not offered. The server offers two events:
+looks for it. Push (`events/stream`) is not offered. The server offers three events:
 
 | Event | Delivery | Source |
 | --- | --- | --- |
 | `cloudflare.alert.workers_observability_real_time_issue` | webhook | ANS policy and Vega issue automation |
 | `cloudflare.workers.issue_created` | poll | Workers Observability issues list, read-only (see [Polling for new Workers issues](#polling-for-new-workers-issues)) |
+| `cloudflare.pages.deployment` | poll | One Pages project's deployments list, read-only (see [Polling Pages deployments](#polling-pages-deployments)) |
 
 `events/list` describes event types and argument/payload schemas, not previous
 notifications. Discovery checks ANS eligibility and Vega issue automation access
 for the webhook event. User-account discovery is paginated with `nextCursor`. The
-first page also lists `cloudflare.workers.issue_created` after any webhook events,
-whatever access the credential has: it is static, and a poll checks access itself.
+first page also lists the poll events after any webhook events,
+regardless of the credential’s permissions. Each poll checks access.
 
 ## Webhook subscription mapping
 
@@ -198,6 +199,49 @@ Read: a Minimal OAuth connection refused by Cloudflare is asked for
 `workers-observability.read` alone (`EVENTS_METHOD_NEEDS["events/poll"]`). Cloudflare
 also refuses with 403 when Workers Observability is off for the account.
 
+## Polling Pages deployments
+
+To watch production failures for one project, send `events/poll` with these params:
+
+```json
+{
+  "name": "cloudflare.pages.deployment",
+  "arguments": {
+    "account_id": "<account_id>",
+    "project_name": "blog",
+    "environment": "production",
+    "event": "failed"
+  },
+  "cursor": null
+}
+```
+
+Keep the arguments the same and pass back the returned cursor. The first poll skips
+history but remembers unfinished deployments. Poll again immediately if `hasMore`
+is true, otherwise after `nextPollMs` (60 seconds). No webhook subscription is needed.
+
+- `environment` is `production` or `preview`; omit it for both. Omit `event` for all
+  three changes: `started` at creation, `failed` on failure of any stage, and
+  `succeeded` only on success of the final deploy stage. Skipped deployments
+  produce no events. Cancellation is not a failure.
+- Each occurrence carries only `{ id, project_name, environment, event }` in
+  `data`. The event ID combines account, project, deployment ID and event kind.
+  A finish uses the stage end time (UTC if no zone), falling back to creation
+  if absent. Each batch is ordered by time, deployment ID, then start before
+  finish. A finish discovered later can predate a previous batch.
+- Each poll reads the [Pages deployments list](https://developers.cloudflare.com/api/resources/pages/subresources/projects/subresources/deployments/methods/list/)
+  with Pages Metadata Read (`pages.metadata_read`), not Notifications or Workers
+  access. It reads up to two pages of 25, newest by creation. The cursor holds
+  the creation position and unfinished deployment IDs, so an older deployment
+  can finish after newer ones. A poll returns up to `maxEvents` matches (default
+  and maximum 100). On resume, creations in the current millisecond wait for
+  the next poll.
+- `truncated` signals that `maxAgeMs` skipped a match, the 50 newest deployments
+  did not reach the cursor, or a watched deployment disappeared. This list
+  is a snapshot, not a log: a deployment first visible behind the cursor,
+  deleted between polls or displaced during pagination can be missed without
+  a signal. A malformed page fails the poll; retry with the same cursor.
+
 ## Errors
 
 | Code | ChatGPT | When |
@@ -284,7 +328,7 @@ say what happens to MCP Events. Their column layout is in `src/metrics.ts`.
 
 - `mcp_events_call`: one per `events/list`, `events/poll`, `events/subscribe` and
   `events/unsubscribe`. It names the method, the client (as `tool_call` does), the
-  event (for a poll, only `cloudflare.workers.issue_created`, never a name the client
+  event (for a poll, only the poll events this server defines, never a name the client
   made up) and, for a failure, its kind (`not_found`, `invalid_params`, `unsupported`,
   `forbidden`, `callback_endpoint`, `api_error`, `internal`),
   the callback failure reason, the JSON-RPC code and the Cloudflare API status.

@@ -10,14 +10,9 @@ import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
 import type { ScopeChallenge } from '../scope-challenge'
 import { EventApiError } from './api'
 import { SubscribeParams, UnsubscribeParams } from './ans-bridge'
-import {
-  DeliveryModeUnsupported,
-  ISSUE_CREATED,
-  InvalidPollParams,
-  POLL_EVENT_DESCRIPTORS,
-  PollParams,
-  pollErrorMessage
-} from './poll'
+import { PAGES_DEPLOYMENT, PAGES_DESCRIPTOR, pagesPollErrorMessage } from './pages-poll'
+import { ISSUE_CREATED, ISSUE_DESCRIPTOR, issuePollErrorMessage } from './poll'
+import { DeliveryModeUnsupported, InvalidPollParams, PollParams } from './poll-common'
 import { CallbackError, EventNotFound, EventService, SubscriptionForbidden } from './service'
 import type { EventEnvironment } from './state'
 import { eventsStepUp } from './step-up'
@@ -34,10 +29,23 @@ const ListParams = z
     _meta: Meta
   })
   .strict()
-// The poll-only event's name passes, so subscribing to it is Unsupported rather than InvalidParams.
-const WebhookRequestName = SubscribeParams.shape.name.or(z.literal(ISSUE_CREATED))
-const SubscribeRequestParams = SubscribeParams.extend({ name: WebhookRequestName, _meta: Meta })
-const UnsubscribeRequestParams = UnsubscribeParams.extend({ name: WebhookRequestName, _meta: Meta })
+const POLL_EVENTS = {
+  [ISSUE_CREATED]: { descriptor: ISSUE_DESCRIPTOR, errorMessage: issuePollErrorMessage },
+  [PAGES_DEPLOYMENT]: { descriptor: PAGES_DESCRIPTOR, errorMessage: pagesPollErrorMessage }
+} as const
+const POLL_EVENT_NAMES = [ISSUE_CREATED, PAGES_DEPLOYMENT] as const
+const POLL_EVENT_DESCRIPTORS = POLL_EVENT_NAMES.map((name) => POLL_EVENTS[name].descriptor)
+const isPollEvent = (name: string): name is (typeof POLL_EVENT_NAMES)[number] =>
+  Object.hasOwn(POLL_EVENTS, name)
+
+// Subscribing to a poll-only event is Unsupported whatever its arguments, which are its own and
+// not the webhook's. Webhook names keep the strict webhook schemas.
+const PollEventRequest = z.looseObject({ name: z.enum(POLL_EVENT_NAMES), _meta: Meta })
+const SubscribeRequestParams = z.union([PollEventRequest, SubscribeParams.extend({ _meta: Meta })])
+const UnsubscribeRequestParams = z.union([
+  PollEventRequest,
+  UnsubscribeParams.extend({ _meta: Meta })
+])
 
 const EVENTS_EXTENSION_ID = 'io.modelcontextprotocol/events'
 
@@ -78,9 +86,14 @@ function classify(
   method: EventsMethod,
   error: unknown,
   codes: EventErrorCodes,
-  challenge: string | undefined
+  challenge: string | undefined,
+  pollEvent: string | undefined
 ): ClassifiedFailure {
   const polling = method === 'events/poll'
+  const pollMessage = (status: number | undefined) =>
+    pollEvent !== undefined && isPollEvent(pollEvent)
+      ? POLL_EVENTS[pollEvent].errorMessage(status)
+      : 'Polling failed. Poll again with the same cursor.'
   // oxlint-disable-next-line @nkzw/no-instanceof -- The poll reports these failures through its error classes.
   if (error instanceof DeliveryModeUnsupported) {
     return {
@@ -124,7 +137,7 @@ function classify(
     return {
       error: { kind: 'forbidden', status: error.status },
       protocol: new ProtocolError(codes.forbidden, 'Forbidden', {
-        reason: polling ? pollErrorMessage(error.status) : error.message,
+        reason: polling ? pollMessage(error.status) : error.message,
         ...(challenge && { [WWW_AUTHENTICATE_META_KEY]: [challenge] })
       })
     }
@@ -134,7 +147,7 @@ function classify(
       error: { kind: 'api_error', status: error.status },
       protocol: new ProtocolError(
         INTERNAL_ERROR,
-        polling ? pollErrorMessage(error.status) : error.message,
+        polling ? pollMessage(error.status) : error.message,
         { status: error.status }
       )
     }
@@ -144,7 +157,7 @@ function classify(
     protocol: new ProtocolError(
       INTERNAL_ERROR,
       polling
-        ? pollErrorMessage(undefined)
+        ? pollMessage(undefined)
         : 'Subscription operation failed. Retry with current credentials; partially created resources will be reused.'
     )
   }
@@ -163,7 +176,7 @@ export interface EventStepUp {
 
 /** Subscribing is for webhook events; the poll-only event answers Unsupported. */
 function webhookOnly<T>(name: string, run: () => Promise<T>): Promise<T> {
-  return name === ISSUE_CREATED ? Promise.reject(new DeliveryModeUnsupported('webhook')) : run()
+  return isPollEvent(name) ? Promise.reject(new DeliveryModeUnsupported('webhook')) : run()
 }
 
 /**
@@ -203,7 +216,8 @@ export function registerEventMethods(
         method,
         error,
         EVENT_ERROR_CODES[await lookupErrorCodes()],
-        challenge
+        challenge,
+        eventName
       )
       recordMcpEventsCall(props, {
         method,
@@ -243,7 +257,7 @@ export function registerEventMethods(
     return result
   })
   server.server.setRequestHandler('events/poll', { params: PollParams }, (params, ctx) =>
-    operation('events/poll', ctx, params.name === ISSUE_CREATED ? ISSUE_CREATED : undefined, () =>
+    operation('events/poll', ctx, isPollEvent(params.name) ? params.name : undefined, () =>
       service.poll(params)
     )
   )

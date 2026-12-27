@@ -18,6 +18,7 @@ const otherAccountId = 'b'.repeat(32)
 const token = 'cfat_events-poll-test-token'
 const oauthUpstreamToken = 'upstream-access-token'
 const name = 'cloudflare.workers.issue_created'
+const pagesName = 'cloudflare.pages.deployment'
 const webhookName = 'cloudflare.alert.workers_observability_real_time_issue'
 const ISSUES_PATH = `/client/v4/accounts/${accountId}/workers/observability/issues`
 const T0 = Date.parse('2026-12-01T00:00:00.000Z')
@@ -504,7 +505,7 @@ describe('events/poll errors', () => {
 describe('events/poll step-up', () => {
   const BASELINE = ['user:read', 'account:read']
 
-  it('knows the one request a poll sends', async () => {
+  it('knows the one request a poll of issues sends', async () => {
     await bootstrap()
     const sent = reads.map(
       (url) =>
@@ -512,7 +513,9 @@ describe('events/poll step-up', () => {
           ?.template
     )
     expect([...new Set(sent)].map((template) => `GET ${template}`)).toEqual(
-      EVENTS_METHOD_NEEDS['events/poll'].requests.map((request) => request.join(' '))
+      EVENTS_METHOD_NEEDS['events/poll'].requests
+        .map((request) => request.join(' '))
+        .filter((request) => request.includes('/workers/'))
     )
   })
 
@@ -568,7 +571,8 @@ describe('events/list with the poll event', () => {
     )
     expect(result?.events.map((event) => [event.name, event.delivery])).toEqual([
       [webhookName, ['webhook']],
-      [name, ['poll']]
+      [name, ['poll']],
+      [pagesName, ['poll']]
     ])
   })
 
@@ -581,6 +585,7 @@ describe('events/list with the poll event', () => {
       )
     )
     const { result } = await rpc<{ events: Array<Record<string, unknown>> }>('events/list', {})
+    expect(result?.events.map((event) => event.name)).toEqual([name, pagesName])
     expect(result?.events).toEqual([
       expect.objectContaining({
         name,
@@ -591,6 +596,18 @@ describe('events/list with the poll event', () => {
         }),
         payloadSchema: expect.objectContaining({
           required: ['id', 'service', 'title', 'created']
+        })
+      }),
+      expect.objectContaining({
+        name: pagesName,
+        delivery: ['poll'],
+        inputSchema: expect.objectContaining({
+          required: ['account_id', 'project_name'],
+          additionalProperties: false
+        }),
+        payloadSchema: expect.objectContaining({
+          required: ['id', 'project_name', 'environment', 'event'],
+          additionalProperties: false
         })
       })
     ])

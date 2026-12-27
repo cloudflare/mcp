@@ -73,7 +73,8 @@
  *             `http_5xx`, `challenge_failed`)
  *   blob13  = event name (`cloudflare.alert.…`, up to 128 characters) for
  *             subscribe and unsubscribe; for poll only
- *             `cloudflare.workers.issue_created`, else null; null for list
+ *             `cloudflare.workers.issue_created` or `cloudflare.pages.deployment`,
+ *             else null; null for list
  *   double1 = JSON-RPC error code sent (the extension's `-32023`, `-32024`,
  *             `-32026`, `-32027`, ChatGPT's `-32011`, `-32012`, `-32014`,
  *             `-32015`, `-32602` or `-32603`), 0 on success

@@ -502,7 +502,8 @@ describe('MCP Events through the real Worker', () => {
     const list = await rpc('events/list')
     expect(list.result?.events).toMatchObject([
       { name: params.name, delivery: ['webhook'] },
-      { name: 'cloudflare.workers.issue_created', delivery: ['poll'] }
+      { name: 'cloudflare.workers.issue_created', delivery: ['poll'] },
+      { name: 'cloudflare.pages.deployment', delivery: ['poll'] }
     ])
     expect(catalogDestinationTypes).toEqual(['generic'])
     expect(requests.every((request) => request.method === 'GET')).toBe(true)
@@ -928,7 +929,7 @@ describe('MCP Events through the real Worker', () => {
       inputSchema: Record<string, unknown>
       payloadSchema: Record<string, unknown>
     }>
-    expect(events).toHaveLength(2)
+    expect(events).toHaveLength(3)
     for (const schema of events.flatMap((event) => [event.inputSchema, event.payloadSchema])) {
       expect(schema.type).toBe('object')
       for (const key of ['$schema', 'oneOf', 'anyOf', 'allOf', 'not'])
