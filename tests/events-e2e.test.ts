@@ -1521,6 +1521,19 @@ describe('Tunnel event subscriptions', () => {
     )
   })
 
+  it('keeps Tunnel events when Vega fails, but reports the failure for a Workers-only catalog', async () => {
+    server.use(http.get(automationsPath, () => HttpResponse.json(cfError([]), { status: 503 })))
+    const partial = await rpc('events/list')
+    expect(partial.result?.events).toEqual([
+      expect.objectContaining({ name: updateName }),
+      expect.objectContaining({ name: healthName })
+    ])
+
+    useCatalog([])
+    const failed = await rpc('events/list')
+    expect(failed.error).toMatchObject({ code: -32_603, data: { status: 503 } })
+  })
+
   it('moves to the next page of accounts only while a page offers nothing', async () => {
     const bearer = await connectWithOAuth(['user:read', 'account:read', 'notifications.write'], {
       id: accountId,
@@ -1656,7 +1669,7 @@ describe('Tunnel event subscriptions', () => {
     ])
   })
 
-  it("answers -32602 with Cloudflare's words when ANS rejects the policy", async () => {
+  function rejectPolicyCreation() {
     server.use(
       http.post(`${API_BASE}/accounts/${accountId}${POLICIES}`, () =>
         HttpResponse.json(
@@ -1667,11 +1680,59 @@ describe('Tunnel event subscriptions', () => {
         )
       )
     )
+  }
+
+  it('removes the new webhook when ANS rejects the policy, not an existing subscription', async () => {
+    const existing = await rpc('events/subscribe', {
+      ...tunnelParams,
+      name: updateName,
+      arguments: { account_id: accountId }
+    })
+    expect(existing.error).toBeUndefined()
+    const original = [...records(WEBHOOKS).keys()]
+    rejectPolicyCreation()
     const refused = await rpc('events/subscribe', tunnelParams)
     expect(refused.error).toEqual({
       code: -32_602,
       message: 'Cloudflare rejected the subscription: filters.tunnel_id: invalid value'
     })
+    expect([...records(WEBHOOKS).keys()]).toEqual(original)
+    expect(records(POLICIES).size).toBe(1)
+  })
+
+  it('reports the filter error even if removing the new webhook fails', async () => {
+    rejectPolicyCreation()
+    failNext = `DELETE ${WEBHOOKS}`
+    const refused = await rpc('events/subscribe', tunnelParams)
+    expect(refused.error).toMatchObject({
+      code: -32_602,
+      message: expect.stringContaining('filters.tunnel_id')
+    })
+    const [webhookId] = records(WEBHOOKS).keys()
+    expect(requests).toContainEqual({ method: 'DELETE', path: `${WEBHOOKS}/${webhookId}` })
+  })
+
+  it('keeps the webhook when a policy create may have succeeded', async () => {
+    failNext = `POST ${POLICIES}`
+    const failed = await rpc('events/subscribe', tunnelParams)
+    expect(failed.error).toMatchObject({ code: -32_603, data: { status: 503 } })
+    expect(records(WEBHOOKS).size).toBe(1)
+    expect((await rpc('events/subscribe', tunnelParams)).error).toBeUndefined()
+    expect([records(POLICIES).size, records(WEBHOOKS).size]).toEqual([1, 1])
+  })
+
+  it('treats empty optional filters as omitted across subscribe, refresh and unsubscribe', async () => {
+    const unfiltered = { ...tunnelParams, arguments: { account_id: accountId } }
+    const empty = { ...tunnelParams, arguments: { account_id: accountId, filters: {} } }
+    const first = await rpc('events/subscribe', unfiltered)
+    expect(first.result?.id).toBeTruthy()
+    const refreshed = await rpc('events/subscribe', empty)
+    expect(refreshed.result?.id).toBe(first.result?.id)
+    expect([records(POLICIES).size, records(WEBHOOKS).size]).toEqual([1, 1])
+    expect([...records(POLICIES).values()][0]).not.toHaveProperty('filters')
+    const removed = await rpc('events/unsubscribe', { ...empty, delivery: { url: callbackUrl } })
+    expect(removed.error).toBeUndefined()
+    expect(nothingProvisioned()).toBe(true)
   })
 
   it('keeps one subscription when filter values are reordered, repeated or upper-cased', async () => {
@@ -1697,25 +1758,31 @@ describe('Tunnel event subscriptions', () => {
     ])
   })
 
-  it('leaves out null filters when it disables a policy on unsubscribe', async () => {
-    const subscribed = await rpc('events/subscribe', params)
+  it('unsubscribes when Cloudflare now refuses the filters it accepted on subscribe', async () => {
+    const subscribed = await rpc('events/subscribe', tunnelParams)
     expect(subscribed.error).toBeUndefined()
-    const [policy] = records(POLICIES).values()
-    policy.filters = null
+    expect([...records(POLICIES).values()]).toMatchObject([{ filters }])
     const disables: Array<Record<string, unknown>> = []
     server.use(
       http.put(`${API_BASE}/accounts/${accountId}${POLICIES}/:id`, async ({ request }) => {
-        disables.push((await request.clone().json()) as Record<string, unknown>)
+        const body = (await request.clone().json()) as Record<string, unknown>
+        disables.push(body)
+        if ('filters' in body) {
+          return HttpResponse.json(
+            { success: false, errors: [{ code: 1001, message: 'invalid filter' }], result: null },
+            { status: 400 }
+          )
+        }
       })
     )
     const removed = await rpc('events/unsubscribe', {
-      ...params,
-      delivery: { url: params.delivery.url }
+      ...tunnelParams,
+      delivery: { url: tunnelParams.delivery.url }
     })
     expect(removed.error).toBeUndefined()
-    expect(disables).toHaveLength(1)
-    expect(disables[0]).toMatchObject({ enabled: false })
+    expect(disables).toMatchObject([{ enabled: false }])
     expect(disables[0]).not.toHaveProperty('filters')
+    expect([records(POLICIES).size, records(WEBHOOKS).size]).toEqual([0, 0])
   })
 
   it('creates a policy with nested filters and makes no Vega call', async () => {

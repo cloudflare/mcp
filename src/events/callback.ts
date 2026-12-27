@@ -1,4 +1,6 @@
+import { waitUntil } from 'cloudflare:workers'
 import { recordMcpEventsCallback } from '../metrics'
+import { recordPreviewAttempt, testReceiverEnabled } from './test-receiver'
 import { forwardAnsWebhook } from './ans-bridge'
 import type { NotDelivered, Subscription } from './ans-bridge'
 import { callbackStatus } from './callback-outcome'
@@ -68,7 +70,16 @@ export async function handleAnsCallback(
   request: Request,
   env: EventEnvironment
 ): Promise<Response> {
-  return respond(await receiveCallback(request, env))
+  const received = await receiveCallback(request, env)
+  const { outcome } = received.result
+  if (
+    received.subscription &&
+    (outcome === 'record_pending' || outcome === 'delivered') &&
+    testReceiverEnabled(env.MCP_RESOURCE)
+  ) {
+    waitUntil(recordPreviewAttempt(env.OAUTH_KV, received.subscription.id, outcome))
+  }
+  return respond(received)
 }
 
 async function receiveCallback(request: Request, env: EventEnvironment): Promise<ReceivedCallback> {

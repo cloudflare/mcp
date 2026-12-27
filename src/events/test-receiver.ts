@@ -13,12 +13,32 @@ export function testReceiverEnabled(mcpResource: string): boolean {
   return PREVIEW_HOST.test(new URL(mcpResource).hostname)
 }
 
+const ATTEMPTS = 'mcp-events-preview-attempt:'
+
+export async function recordPreviewAttempt(
+  kv: KVNamespace,
+  id: string,
+  outcome: 'record_pending' | 'delivered'
+) {
+  await kv.put(`${ATTEMPTS}${id}:${Date.now()}:${outcome}`, '1', { expirationTtl: 3600 })
+}
+
 export async function handleTestReceiver(request: Request, kv: KVNamespace): Promise<Response> {
   const url = new URL(request.url)
   if (request.method === 'GET') {
     const subscription = url.searchParams.get('subscription') ?? ''
     if (!SUBSCRIPTION_ID.test(subscription)) {
       return new Response(null, { status: 400 })
+    }
+    if (url.searchParams.has('attempts')) {
+      const prefix = `${ATTEMPTS}${subscription}:`
+      const { keys } = await kv.list({ prefix })
+      return Response.json(
+        keys.map(({ name }) => name.slice(prefix.length)),
+        {
+          headers: { 'Cache-Control': 'no-store' }
+        }
+      )
     }
     const { keys } = await kv.list({ prefix: `${PREFIX}${subscription}:` })
     const deliveries = await Promise.all(keys.map(({ name }) => kv.get(name, 'json')))

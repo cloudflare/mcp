@@ -43,7 +43,8 @@ while a page offers nothing, so a type is never listed twice; a connection with
 more than 20 accounts sees the first page's types. An account whose catalog read fails
 (a 5xx, a 429 or a timeout) is skipped, with an `mcp_events_list_partial` warning, as long
 as another account on the page offers a type; otherwise the listing fails. Only Workers issues require
-access to Vega issue automations. Subscribe checks the specified account again.
+access to Vega issue automations. If that check fails, the account's other event
+types stay available. Subscribe checks the specified account again.
 
 ## Subscription mapping
 
@@ -199,9 +200,14 @@ account's ANS `filters_schema`. When the catalog gives only a string array,
 Each filter must be a nonempty array of
 nonblank strings. The server sorts each array, drops repeats and lower-cases
 UUIDs before it checks bounds, so the same set of values is one subscription.
+When all filters are optional, `filters: {}` and omitting `filters` identify the
+same subscription. An event with no filter fields doesn't accept `filters`.
 ANS checks resource IDs and status values; when it rejects the policy, subscribe
-answers `-32602` with Cloudflare's error messages. If the server can't validate
-the schema, it omits the event rather than drop a filter.
+answers `-32602` with Cloudflare's error messages. If ANS rejects policy creation
+with HTTP 400, the server tries to remove just the webhook it created for that
+attempt. After a timeout or a server error, the policy might already use the
+webhook, so the server leaves it for a retry. If the server can't validate the
+schema, it omits the event rather than drop a filter.
 
 - **Discovery:** a type is offered only if the requested account's live ANS catalog
   lists it. A type missing from the catalog is hidden, and subscribe or refresh returns
@@ -213,7 +219,9 @@ the schema, it omits the event rather than drop a filter.
   automation, enabled once the callback record is saved after the authorized create.
   Refresh keeps the policy-write gate. Unsubscribe and the sweep use the stored
   identity, never current catalog eligibility, and a denied Workers automation list
-  doesn't block their cleanup. Filters survive disabling the policy. A first
+  doesn't block their cleanup. The disable PUT leaves `filters` out, so filters
+  Cloudflare accepted once and refuses later can't stop the cleanup; a subscribe that
+  reuses the policy sends them again. A first
   delivery that beats the record to KV is retried by ANS (`record_pending`).
 - **Delivery:** ANS's payload schemas don't require `account_id`, so a delivery
   without one is accepted; one that names another account is refused. The policy
@@ -223,7 +231,7 @@ the schema, it omits the event rather than drop a filter.
 
 | Code                                     | ChatGPT  | When                                                                                                                             |
 | ---------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `-32602` InvalidParams                   | `-32602` | Arguments, callback URL or `whsec_` secret are invalid                                                                           |
+| `-32602` InvalidParams                   | `-32602` | Invalid arguments, callback URL or `whsec_` secret, or a Cloudflare API HTTP 400                                                 |
 | `-32023` NotFound (`data.kind: "event"`) | `-32011` | Unknown event, or not available on the account                                                                                   |
 | `-32024` Forbidden                       | `-32012` | Missing Cloudflare permissions, another account, or another principal's subscription                                             |
 | `-32027` CallbackEndpointError           | `-32015` | Verification failed; `data.reason` is `challenge_failed`, `timeout`, `connection_refused`, `tls_error`, `http_4xx` or `http_5xx` |
@@ -376,7 +384,8 @@ The suite runs the real Worker, authentication, MCP transport, API mapping,
 encryption and callback route under workerd. Only external Cloudflare APIs and the
 subscriber HTTP endpoint are simulated with MSW. It covers discovery, ANS's creation
 probe, provisioning, signatures, retry responses, refresh, expiry, revocation,
-partial provisioning and unsubscribe. No credentials or deployment are required.
+partial provisioning and unsubscribe. A Node test runs the live script's cleanup
+command against simulated Cloudflare APIs. No credentials or deployment are required.
 
 ## Check catalog and filter compatibility
 
@@ -436,7 +445,7 @@ Commands:
 | `list`    | Prints `server/discover`'s events capability and every event `events/list` offers                                                                                                                                                                                                                                             |
 | `run`     | For each `--types` entry: subscribe, a signed verification, a policy test delivered and checked against the event's `payloadSchema`, a refresh with the same key, a refresh with a new key (new webhook, verified again, an event after the KV wait), unsubscribe, and nothing left in ANS. Exits 1 on the first failed check |
 | `watch`   | Subscribes to one type, prints each delivery with its signature and schema checks, refreshes before `refreshBefore`, and unsubscribes on Ctrl-C                                                                                                                                                                               |
-| `cleanup` | Deletes every `MCP Events sub_…` policy and webhook in the account                                                                                                                                                                                                                                                            |
+| `cleanup` | With `--subscription <id>`, deletes only the policies and webhooks named `MCP Events <id>` and verifies their removal                                                                                                                                                                                                         |
 
 `--types` takes ANS type names (`tunnel_health_event`, without `cloudflare.alert.`).
 `--arguments '{...}'` adds subscription arguments, such as `{"service":"my-worker"}`
@@ -471,8 +480,14 @@ What the policy test can't show:
 ANS allows one policy test a minute per policy (`run` waits) and refuses a disabled
 policy. After a new signing key, `run` waits 65 seconds before the next test, so the
 test alert isn't held for ANS's retry while KV catches up (see Delivery behavior).
-If a run is interrupted, run `cleanup`: a preview redeploy rotates
-`MCP_COOKIE_ENCRYPTION_KEY`, which orphans its subscriptions.
+
+If a run is interrupted, use the command printed at subscribe time:
+`npm run events:live -- cleanup --subscription <id>`. Check the ID belongs to
+your test first. This removes the matching ANS policies and webhooks directly,
+even after a preview redeploy rotates `MCP_COOKIE_ENCRYPTION_KEY`. It doesn't
+remove Workers issue automations or KV records. Prefer normal unsubscribe while
+the preview is running. Cleanup exits nonzero if a delete is refused or resources
+remain. You can repeat it if the resources are already gone.
 
 ### A local Worker as the server
 
