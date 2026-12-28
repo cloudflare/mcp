@@ -83,6 +83,7 @@ export interface DomainRegistrationCreate {
   readonly years?: number
   readonly autoRenew: boolean
   readonly privacyMode: 'off' | 'redaction'
+  readonly hasCustomContacts: boolean
   readonly digest: string
 }
 
@@ -91,8 +92,9 @@ export interface DomainTransferCreate {
   readonly accountId: string
   readonly domainName: string
   readonly authCode?: string
-  readonly autoRenew: boolean
+  readonly autoRenew?: boolean
   readonly privacyMode?: 'off' | 'redaction'
+  readonly hasCustomContacts: boolean
   readonly digest: string
 }
 
@@ -131,18 +133,27 @@ const PrivacyMode = z.enum(['off', 'redaction'])
 
 const ValidDomainName = z.string().max(MAX_DOMAIN_LENGTH).regex(DOMAIN_NAME)
 
-const DomainRegistrationBody = z.object({
-  domain_name: ValidDomainName,
-  years: z.number().int().min(1).max(10).optional(),
-  auto_renew: z.boolean().optional(),
-  privacy_mode: PrivacyMode.optional()
-})
+const DomainRegistrationBody = z
+  .object({
+    domain_name: ValidDomainName,
+    years: z.number().int().min(1).max(10).optional(),
+    auto_renew: z.boolean().optional(),
+    privacy_mode: PrivacyMode.optional(),
+    contacts: z.record(z.string(), z.unknown()).optional(),
+    contact_extensions: z.record(z.string(), z.unknown()).optional(),
+    acknowledgements: z.record(z.string(), z.unknown()).optional()
+  })
+  .strict()
 
-const DomainTransferBody = z.object({
-  auth_code: z.string().min(1).optional(),
-  auto_renew: z.boolean().optional(),
-  privacy_mode: PrivacyMode.optional()
-})
+const DomainTransferBody = z
+  .object({
+    auth_code: z.string().min(1).optional(),
+    auto_renew: z.boolean().optional(),
+    privacy_mode: PrivacyMode.optional(),
+    contacts: z.record(z.string(), z.unknown()).optional(),
+    contact_extensions: z.record(z.string(), z.unknown()).optional()
+  })
+  .strict()
 
 const DomainAutoRenewEnableBody = z.object({ auto_renew: z.literal(true) }).strict()
 
@@ -218,7 +229,12 @@ async function isDomainAutoRenewDisable(request: Request, path: string): Promise
     return false
   }
   try {
-    return DomainAutoRenewDisableBody.safeParse(JSON.parse(await request.clone().text())).success
+    const text = await request.clone().text()
+    const keyMatches = text.match(/"auto_renew"/g)
+    if (!keyMatches || keyMatches.length !== 1) {
+      return false
+    }
+    return DomainAutoRenewDisableBody.safeParse(JSON.parse(text)).success
   } catch {
     return false
   }
@@ -265,6 +281,7 @@ export async function domainRegistrationFromBody(
       ...(body.data.years !== undefined && { years: body.data.years }),
       autoRenew: body.data.auto_renew ?? false,
       privacyMode: body.data.privacy_mode ?? 'redaction',
+      hasCustomContacts: body.data.contacts !== undefined,
       digest: await sha256(text)
     }
   } catch {
@@ -282,7 +299,8 @@ export async function domainTransferFromBody(
     return undefined
   }
   try {
-    const body = DomainTransferBody.safeParse(JSON.parse(text))
+    const parsedJson: unknown = text.trim() === '' ? {} : JSON.parse(text)
+    const body = DomainTransferBody.safeParse(parsedJson)
     if (!body.success) {
       return undefined
     }
@@ -291,8 +309,9 @@ export async function domainTransferFromBody(
       accountId: accountId.toLowerCase(),
       domainName,
       ...(body.data.auth_code !== undefined && { authCode: body.data.auth_code }),
-      autoRenew: body.data.auto_renew ?? false,
+      ...(body.data.auto_renew !== undefined && { autoRenew: body.data.auto_renew }),
       ...(body.data.privacy_mode !== undefined && { privacyMode: body.data.privacy_mode }),
+      hasCustomContacts: body.data.contacts !== undefined,
       digest: await sha256(text)
     }
   } catch {

@@ -345,8 +345,17 @@ async function callForgeTool(
       if (prepared.kind === 'ask') {
         return prepared.result
       }
-      if (prepared.kind === 'ineligible') {
-        return notSentError(prepared.message, 'policy_refused')
+      if (prepared.kind === 'ineligible' || prepared.kind === 'rate_limited') {
+        const now = Date.now()
+        const errorKind = prepared.kind === 'rate_limited' ? 'rate_limited' : 'policy_refused'
+        recordRequest(run, plan, {
+          status: prepared.kind === 'rate_limited' ? 429 : 0,
+          notSent: true,
+          errorKind,
+          arrivedAt: now,
+          answeredAt: now
+        })
+        return notSentError(prepared.message, errorKind)
       }
       const listed = acceptedPermissions(
         findOperation(getPermissionPaths(), prepared.method, prepared.path)?.operation

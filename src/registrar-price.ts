@@ -4,15 +4,15 @@ import type {
   DomainRegistrationCreate,
   DomainTransferCreate
 } from './policy-guards'
+import { rateLimitHint } from './rate-limit'
 
-const NumericCost = z.union([z.string(), z.number()]).transform((value, ctx) => {
-  const num = typeof value === 'number' ? value : Number(value)
-  if (!Number.isFinite(num) || num < 0) {
-    ctx.addIssue({ code: 'custom', message: 'Expected a non-negative finite number' })
-    return z.NEVER
-  }
-  return num
-})
+const DECIMAL_COST = /^\d+(?:\.\d+)?$/
+const PRECHECK_TIMEOUT_MS = 10_000
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000
+
+const NumericCost = z
+  .union([z.string().regex(DECIMAL_COST), z.number().finite().nonnegative()])
+  .transform((value) => (typeof value === 'number' ? value : Number(value)))
 
 const RegistrationPricing = z.object({
   currency: z.string().min(1),
@@ -25,10 +25,11 @@ const DomainCheckItem = z.object({
   registrable: z.boolean(),
   tier: z.enum(['standard', 'premium']).optional(),
   reason: z.string().optional(),
-  pricing: RegistrationPricing.optional()
+  pricing: z.unknown().optional()
 })
 
 const DomainCheckResponse = z.object({
+  success: z.literal(true),
   result: z.object({
     domains: z.array(DomainCheckItem)
   })
@@ -44,23 +45,34 @@ const TransferCheckItem = z.object({
   name: z.string().optional(),
   transferable: z.boolean(),
   reasons: z.array(z.object({ code: z.string() })).default([]),
-  pricing: TransferPricing.optional()
+  pricing: z.unknown().optional()
 })
 
 const TransferCheckResponse = z.object({
+  success: z.literal(true),
   result: z.object({
     domains: z.record(z.string(), TransferCheckItem)
   })
 })
 
 const RegistrationDetailResponse = z.object({
+  success: z.literal(true),
   result: z.object({
-    domain_name: z.string().optional(),
+    domain_name: z.string().min(1),
     auto_renew: z.boolean().optional(),
     expires_at: z.string().nullable().optional(),
     status: z.string().optional()
   })
 })
+
+const CloudflareErrorBody = z
+  .object({
+    success: z.boolean().optional(),
+    errors: z.array(z.object({ code: z.number().optional(), message: z.string().optional() }))
+  })
+  .passthrough()
+
+type AuthFailureBody = z.infer<typeof CloudflareErrorBody> | undefined
 
 export type DomainRegistrationQuote =
   | {
@@ -76,7 +88,11 @@ export type DomainRegistrationQuote =
   | {
       readonly kind: 'auth_failed'
       readonly status: 401 | 403
-      readonly body: unknown
+      readonly body: AuthFailureBody
+    }
+  | {
+      readonly kind: 'rate_limited'
+      readonly message: string
     }
   | { readonly kind: 'unknown' }
 
@@ -94,7 +110,11 @@ export type DomainTransferQuote =
   | {
       readonly kind: 'auth_failed'
       readonly status: 401 | 403
-      readonly body: unknown
+      readonly body: AuthFailureBody
+    }
+  | {
+      readonly kind: 'rate_limited'
+      readonly message: string
     }
   | { readonly kind: 'unknown' }
 
@@ -102,12 +122,17 @@ export type DomainAutoRenewQuote =
   | {
       readonly kind: 'found'
       readonly expiresAt: string | null
-      readonly status?: string
+      readonly currentAutoRenew?: boolean
     }
+  | { readonly kind: 'not_found' }
   | {
       readonly kind: 'auth_failed'
       readonly status: 401 | 403
-      readonly body: unknown
+      readonly body: AuthFailureBody
+    }
+  | {
+      readonly kind: 'rate_limited'
+      readonly message: string
     }
   | { readonly kind: 'unknown' }
 
@@ -134,15 +159,6 @@ function formatMoney(amount: number, currency: string): string {
   return currency === 'USD' ? `$${amount.toFixed(2)}` : `${amount.toFixed(2)} ${currency}`
 }
 
-const CloudflareErrorBody = z
-  .object({
-    success: z.boolean().optional(),
-    errors: z.array(z.object({ code: z.number().optional(), message: z.string().optional() }))
-  })
-  .passthrough()
-
-type AuthFailureBody = z.infer<typeof CloudflareErrorBody> | undefined
-
 async function readAuthFailureBody(response: Response): Promise<AuthFailureBody> {
   try {
     const parsed = CloudflareErrorBody.safeParse(await response.json())
@@ -152,10 +168,17 @@ async function readAuthFailureBody(response: Response): Promise<AuthFailureBody>
   }
 }
 
+function precheckRateLimitMessage(endpoint: string, headers: Headers): string {
+  const hint = rateLimitHint(429, headers)
+  return hint
+    ? `Could not verify pricing for this request because ${endpoint} returned HTTP 429. ${hint}`
+    : `Could not verify pricing for this request because ${endpoint} returned HTTP 429 (rate limited). Wait before retrying.`
+}
+
 export function registrationQuoteFromCheck(
   domainName: string,
   payload: unknown
-): Exclude<DomainRegistrationQuote, { readonly kind: 'auth_failed' }> {
+): Extract<DomainRegistrationQuote, { readonly kind: 'priced' | 'unregistrable' | 'unknown' }> {
   const parsed = DomainCheckResponse.safeParse(payload)
   if (!parsed.success) {
     return { kind: 'unknown' }
@@ -171,46 +194,54 @@ export function registrationQuoteFromCheck(
   if (item.tier === 'premium') {
     return { kind: 'unregistrable', reason: 'domain_premium' }
   }
-  if (!item.pricing) {
+  const pricing = RegistrationPricing.safeParse(item.pricing)
+  if (!pricing.success) {
     return { kind: 'unknown' }
   }
   return {
     kind: 'priced',
-    currency: item.pricing.currency,
-    registrationCost: item.pricing.registration_cost,
-    renewalCost: item.pricing.renewal_cost
+    currency: pricing.data.currency,
+    registrationCost: pricing.data.registration_cost,
+    renewalCost: pricing.data.renewal_cost
   }
 }
 
 export function transferQuoteFromCheck(
   domainName: string,
   payload: unknown
-): Exclude<DomainTransferQuote, { readonly kind: 'auth_failed' }> {
+): Extract<DomainTransferQuote, { readonly kind: 'priced' | 'untransferable' | 'unknown' }> {
   const parsed = TransferCheckResponse.safeParse(payload)
   if (!parsed.success) {
     return { kind: 'unknown' }
   }
   const target = domainName.toLowerCase()
-  const entry = Object.entries(parsed.data.result.domains).find(
-    ([key, item]) => key.toLowerCase() === target || item.name?.toLowerCase() === target
-  )?.[1]
-  if (!entry) {
+  const match = Object.entries(parsed.data.result.domains).find(([key, item]) => {
+    const keyLower = key.toLowerCase()
+    const nameLower = item.name?.toLowerCase()
+    if (nameLower !== undefined && nameLower !== keyLower) {
+      return false
+    }
+    return keyLower === target
+  })
+  if (!match) {
     return { kind: 'unknown' }
   }
+  const entry = match[1]
   if (!entry.transferable) {
     return {
       kind: 'untransferable',
       reasons: entry.reasons.map((reason) => reason.code)
     }
   }
-  if (!entry.pricing) {
+  const pricing = TransferPricing.safeParse(entry.pricing)
+  if (!pricing.success) {
     return { kind: 'unknown' }
   }
   return {
     kind: 'priced',
-    currency: entry.pricing.currency,
-    transferCost: entry.pricing.transfer_cost,
-    renewalCost: entry.pricing.renewal_cost
+    currency: pricing.data.currency,
+    transferCost: pricing.data.transfer_cost,
+    renewalCost: pricing.data.renewal_cost
   }
 }
 
@@ -228,13 +259,20 @@ export async function priceDomainRegistration(
         accept: 'application/json',
         'content-type': 'application/json'
       },
-      body: JSON.stringify({ domains: [charge.domainName] })
+      body: JSON.stringify({ domains: [charge.domainName] }),
+      signal: AbortSignal.timeout(PRECHECK_TIMEOUT_MS)
     })
     if (response.status === 401 || response.status === 403) {
       return {
         kind: 'auth_failed',
         status: response.status,
         body: await readAuthFailureBody(response)
+      }
+    }
+    if (response.status === 429) {
+      return {
+        kind: 'rate_limited',
+        message: precheckRateLimitMessage('POST /registrar/domain-check', response.headers)
       }
     }
     if (!response.ok) {
@@ -267,13 +305,20 @@ export async function priceDomainTransfer(
             ...(charge.authCode !== undefined && { auth_code: charge.authCode })
           }
         ]
-      })
+      }),
+      signal: AbortSignal.timeout(PRECHECK_TIMEOUT_MS)
     })
     if (response.status === 401 || response.status === 403) {
       return {
         kind: 'auth_failed',
         status: response.status,
         body: await readAuthFailureBody(response)
+      }
+    }
+    if (response.status === 429) {
+      return {
+        kind: 'rate_limited',
+        message: precheckRateLimitMessage('POST /registrar/domain-transfer-check', response.headers)
       }
     }
     if (!response.ok) {
@@ -297,13 +342,26 @@ export async function fetchDomainAutoRenewDetails(
       headers: {
         authorization: `Bearer ${accessToken}`,
         accept: 'application/json'
-      }
+      },
+      signal: AbortSignal.timeout(PRECHECK_TIMEOUT_MS)
     })
     if (response.status === 401 || response.status === 403) {
       return {
         kind: 'auth_failed',
         status: response.status,
         body: await readAuthFailureBody(response)
+      }
+    }
+    if (response.status === 404) {
+      return { kind: 'not_found' }
+    }
+    if (response.status === 429) {
+      return {
+        kind: 'rate_limited',
+        message: precheckRateLimitMessage(
+          `GET /registrar/registrations/${charge.domainName}`,
+          response.headers
+        )
       }
     }
     if (!response.ok) {
@@ -316,7 +374,9 @@ export async function fetchDomainAutoRenewDetails(
     return {
       kind: 'found',
       expiresAt: parsed.data.result.expires_at ?? null,
-      ...(parsed.data.result.status !== undefined && { status: parsed.data.result.status })
+      ...(parsed.data.result.auto_renew !== undefined && {
+        currentAutoRenew: parsed.data.result.auto_renew
+      })
     }
   } catch {
     return { kind: 'unknown' }
@@ -329,75 +389,108 @@ export function describeRegistrationPrice(
 ): string {
   const termLine =
     charge.years === undefined
-      ? 'Term: extension minimum (typically 1 year; some extensions such as .ai require 2 years).'
+      ? 'Term: extension minimum (1 year for most extensions; 2+ years for extensions such as .ai).'
       : `Term: ${charge.years} ${charge.years === 1 ? 'year' : 'years'}.`
   const autoRenewLine = charge.autoRenew
     ? 'Auto-renew: enabled (authorizes Cloudflare to charge the default payment method up to 30 days before expiry).'
     : 'Auto-renew: disabled.'
   const privacyLine = `WHOIS privacy: ${charge.privacyMode}.`
+  const contactsLine = charge.hasCustomContacts
+    ? 'Registrant contact: custom contact details provided in this request.'
+    : 'Registrant contact: account default address book entry.'
 
   if (quote.kind === 'unknown') {
     return [
       termLine,
       autoRenewLine,
       privacyLine,
+      contactsLine,
       'Price: Cloudflare did not return a price for this domain, so it is unknown. Check the price in the dashboard before you confirm.'
     ].join('\n')
   }
 
   const priceLines: Array<string> = []
-  if (charge.years !== undefined && charge.years > 1) {
-    const additionalYears = charge.years - 1
-    const estimatedTotal = quote.registrationCost + additionalYears * quote.renewalCost
+  if (charge.years === 1) {
     priceLines.push(
-      `Registration price: ${formatMoney(quote.registrationCost, quote.currency)} first year + ${additionalYears} additional ${additionalYears === 1 ? 'year' : 'years'} at ${formatMoney(quote.renewalCost, quote.currency)}/year = ${formatMoney(estimatedTotal, quote.currency)} estimated total.`
+      `Registration price: ${formatMoney(quote.registrationCost, quote.currency)} (1st year).`
+    )
+  } else if (charge.years !== undefined && charge.years > 1) {
+    priceLines.push(
+      `1st-year registration rate: ${formatMoney(quote.registrationCost, quote.currency)}. Cloudflare's availability check returns 1-year rates only; verify the exact ${charge.years}-year total in the dashboard before confirming.`
     )
   } else {
     priceLines.push(
-      `Registration price: ${formatMoney(quote.registrationCost, quote.currency)} (1st year).`
+      `1st-year registration rate: ${formatMoney(quote.registrationCost, quote.currency)}. Total charged depends on the extension's minimum registration term.`
     )
   }
   priceLines.push(`Renewal price: ${formatMoney(quote.renewalCost, quote.currency)}/year.`)
 
-  return [termLine, autoRenewLine, privacyLine, ...priceLines].join('\n')
+  return [termLine, autoRenewLine, privacyLine, contactsLine, ...priceLines].join('\n')
 }
 
-export function describeTransferPrice(
+export function describeTransferMessage(
   charge: DomainTransferCreate,
   quote: Extract<DomainTransferQuote, { readonly kind: 'priced' | 'unknown' }>
 ): string {
-  const autoRenewLine = charge.autoRenew
-    ? 'Auto-renew: enabled (authorizes Cloudflare to charge the default payment method up to 30 days before expiry).'
-    : 'Auto-renew: disabled.'
+  const isZeroFee = quote.kind === 'priced' && quote.transferCost === 0
+  const lead = isZeroFee
+    ? `Transfer domain "${charge.domainName}" to Cloudflare account ${charge.accountId}? Transfers typically take 1-10 days and are non-reversible once completed.`
+    : `Transfer domain "${charge.domainName}" to Cloudflare account ${charge.accountId}? This is a non-refundable purchase billed to the account's default payment method upon successful transfer completion (transfers typically take 1-10 days and typically extend expiration by 1 year).`
+  const autoRenewLine =
+    charge.autoRenew === undefined
+      ? 'Auto-renew: API default (disabled unless specified).'
+      : charge.autoRenew
+        ? 'Auto-renew: enabled (authorizes Cloudflare to charge the default payment method up to 30 days before expiry).'
+        : 'Auto-renew: disabled.'
   const lines = [autoRenewLine]
   if (charge.privacyMode !== undefined) {
     lines.push(`WHOIS privacy: ${charge.privacyMode}.`)
+  }
+  if (charge.hasCustomContacts) {
+    lines.push('Registrant contact: custom contact details provided in this request.')
   }
   if (quote.kind === 'unknown') {
     lines.push(
       'Price: Cloudflare did not return a transfer price for this domain, so it is unknown. Check the price in the dashboard before you confirm.'
     )
-    return lines.join('\n')
-  }
-  if (quote.transferCost === 0) {
+  } else if (quote.transferCost === 0) {
     lines.push(
-      `Transfer price: ${formatMoney(0, quote.currency)} (no transfer fee for this extension).`
+      `Transfer price: ${formatMoney(0, quote.currency)} (no transfer fee for this extension).`,
+      `Renewal price: ${formatMoney(quote.renewalCost, quote.currency)}/year.`
     )
   } else {
-    lines.push(`Transfer price: ${formatMoney(quote.transferCost, quote.currency)}.`)
+    lines.push(
+      `Transfer price: ${formatMoney(quote.transferCost, quote.currency)}.`,
+      `Renewal price: ${formatMoney(quote.renewalCost, quote.currency)}/year.`
+    )
   }
-  lines.push(`Renewal price: ${formatMoney(quote.renewalCost, quote.currency)}/year.`)
-  return lines.join('\n')
+  return `${lead}\n\n${lines.join('\n')}`
 }
 
 export function describeAutoRenewDetails(
-  quote: Extract<DomainAutoRenewQuote, { readonly kind: 'found' | 'unknown' }>
+  quote: Extract<DomainAutoRenewQuote, { readonly kind: 'found' | 'unknown' }>,
+  nowMs: number = Date.now()
 ): string {
-  if (quote.kind === 'found' && quote.expiresAt) {
-    const date = quote.expiresAt.slice(0, 10)
-    return `Current expiration: ${date}. Renewal pricing may change over time based on registry pricing.`
+  const lines: Array<string> = []
+  if (quote.kind === 'unknown') {
+    lines.push('Current expiration date could not be retrieved.')
+  } else {
+    if (quote.expiresAt) {
+      const date = quote.expiresAt.slice(0, 10)
+      lines.push(`Current expiration: ${date}.`)
+      const expiresMs = Date.parse(quote.expiresAt)
+      if (Number.isFinite(expiresMs) && expiresMs - nowMs <= THIRTY_DAYS_MS) {
+        lines.push(
+          'Warning: this domain expires within 30 days, so enabling auto-renew may charge the default payment method promptly.'
+        )
+      }
+    }
+    if (quote.currentAutoRenew === true) {
+      lines.push('Note: automatic renewal is already enabled on this registration.')
+    }
   }
-  return 'Renewal pricing may change over time based on registry pricing.'
+  lines.push('Renewal price is not shown here and may change over time based on registry pricing.')
+  return lines.join('\n')
 }
 
 export function unregistrableHint(charge: DomainRegistrationCreate, reason: string): string {
@@ -414,4 +507,8 @@ export function untransferableHint(
 ): string {
   const reasonText = reasons.length > 0 ? reasons.join(', ') : 'not eligible for transfer'
   return `Domain "${charge.domainName}" is not eligible for transfer (${reasonText}), so the request was not sent.`
+}
+
+export function domainNotFoundHint(charge: DomainAutoRenewEnable): string {
+  return `Domain "${charge.domainName}" was not found in Cloudflare account ${charge.accountId}, so the request was not sent.`
 }

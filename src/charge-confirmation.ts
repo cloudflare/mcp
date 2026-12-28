@@ -17,7 +17,8 @@ import type { ConfirmableCharge, ConfirmedChargeKey } from './policy-guards'
 import {
   describeAutoRenewDetails,
   describeRegistrationPrice,
-  describeTransferPrice,
+  describeTransferMessage,
+  domainNotFoundHint,
   fetchDomainAutoRenewDetails,
   priceDomainRegistration,
   priceDomainTransfer,
@@ -276,6 +277,7 @@ export async function reportedCharge(
 export type ConfirmationPreparation =
   | { readonly kind: 'ask'; readonly result: InputRequiredResult }
   | { readonly kind: 'ineligible'; readonly message: string }
+  | { readonly kind: 'rate_limited'; readonly message: string }
   | {
       readonly kind: 'auth_failed'
       readonly status: 401 | 403
@@ -316,6 +318,9 @@ export async function prepareConfirmation(
           template: '/accounts/{account_id}/registrar/domain-check'
         }
       }
+      if (quote.kind === 'rate_limited') {
+        return { kind: 'rate_limited', message: quote.message }
+      }
       if (quote.kind === 'unregistrable') {
         return { kind: 'ineligible', message: unregistrableHint(charge, quote.reason) }
       }
@@ -343,6 +348,9 @@ export async function prepareConfirmation(
           template: '/accounts/{account_id}/registrar/domain-transfer-check'
         }
       }
+      if (quote.kind === 'rate_limited') {
+        return { kind: 'rate_limited', message: quote.message }
+      }
       if (quote.kind === 'untransferable') {
         return { kind: 'ineligible', message: untransferableHint(charge, quote.reasons) }
       }
@@ -351,7 +359,7 @@ export async function prepareConfirmation(
         result: inputRequired({
           inputRequests: {
             [confirmationKey(charge)]: inputRequired.elicit({
-              message: `Transfer domain "${charge.domainName}" to Cloudflare account ${charge.accountId}? This is a non-refundable purchase billed to the account's default payment method upon successful transfer completion (transfers typically take 1-10 days and extend expiration by 1 year).\n\n${describeTransferPrice(charge, quote)}`,
+              message: describeTransferMessage(charge, quote),
               requestedSchema: DomainTransferAnswer
             })
           }
@@ -369,6 +377,12 @@ export async function prepareConfirmation(
           path: `/accounts/${charge.accountId}/registrar/registrations/${charge.domainName}`,
           template: '/accounts/{account_id}/registrar/registrations/{domain_name}'
         }
+      }
+      if (quote.kind === 'not_found') {
+        return { kind: 'ineligible', message: domainNotFoundHint(charge) }
+      }
+      if (quote.kind === 'rate_limited') {
+        return { kind: 'rate_limited', message: quote.message }
       }
       return {
         kind: 'ask',

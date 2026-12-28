@@ -453,8 +453,12 @@ globalThis.fetch = async (input, init) => {
   const request = new Request(input, init);
   const method = request.method.toUpperCase();
   const path = new URL(request.url).pathname.slice(apiBasePath.length);
-  const pathname = new URL(request.url).pathname;
-  const read = method === "GET" || method === "HEAD" || /\\/(graphql|accounts\\/[0-9a-f]{32}\\/registrar\\/domain-(?:transfer-)?check)\\/?$/i.test(pathname);
+  const read =
+    method === "GET" ||
+    method === "HEAD" ||
+    (method === "POST" &&
+      (/^\\/graphql\\/?$/.test(path) ||
+        /^\\/accounts\\/[0-9a-f]{32}\\/registrar\\/domain-(?:transfer-)?check\\/?$/i.test(path)));
   let sent;
   for (let attempt = 0; ; attempt++) {
     // Wait out the holds, then wait for a slot. A hold that arrived while the
@@ -883,14 +887,19 @@ export function registerExecuteTool(
           await startApiRun('execute', toolCallClient(requestClient, ctx), props),
           confirmed
         )
-        const handlePrepared = (prepared: ConfirmationPreparation) => {
+        const handlePrepared = (prepared: ConfirmationPreparation, chargeAccountId: string) => {
           if (prepared.kind === 'ask') {
             return prepared.result
           }
           if (prepared.kind === 'ineligible') {
             return formatError(prepared.message, 'policy_refused')
           }
-          const hint = account_id ? unknownAccountHint(props, account_id) : ''
+          if (prepared.kind === 'rate_limited') {
+            return formatError(prepared.message, 'rate_limited', 429)
+          }
+          const hint = account_id
+            ? unknownAccountHint(props, account_id)
+            : unknownPathAccountHint(props, chargeAccountId)
           const listed = acceptedPermissions(
             findOperation(getPermissionPaths(), prepared.method, prepared.path)?.operation
           )
@@ -912,7 +921,10 @@ export function registerExecuteTool(
             ? await reportedCharge(execution.needsConfirmation)
             : undefined
         if (caughtCharge && execution.replaySafe && !sameCharge(caughtCharge, confirmed)) {
-          return handlePrepared(await prepareConfirmation(caughtCharge, apiToken))
+          return handlePrepared(
+            await prepareConfirmation(caughtCharge, apiToken),
+            caughtCharge.accountId
+          )
         }
         if (execution.ok) {
           const text = formatterFor(truncate, truncateByDefault)(execution.result)
@@ -935,7 +947,7 @@ export function registerExecuteTool(
           : undefined
         if (charge && !sameCharge(charge, confirmed)) {
           if (execution.replaySafe) {
-            return handlePrepared(await prepareConfirmation(charge, apiToken))
+            return handlePrepared(await prepareConfirmation(charge, apiToken), charge.accountId)
           }
           failure.content[0].text += `\n\n${unsafeToConfirmHint(charge.kind)}`
           return failure
