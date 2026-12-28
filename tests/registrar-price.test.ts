@@ -28,6 +28,8 @@ function registrationCharge(
     autoRenew: false,
     privacyMode: 'redaction',
     hasCustomContacts: false,
+    hasContactExtensions: false,
+    acknowledgementKeys: [],
     digest: DIGEST,
     ...overrides
   }
@@ -40,6 +42,7 @@ function transferCharge(overrides: Partial<DomainTransferCreate> = {}): DomainTr
     domainName: 'example.com',
     autoRenew: false,
     hasCustomContacts: false,
+    hasContactExtensions: false,
     digest: DIGEST,
     ...overrides
   }
@@ -344,5 +347,27 @@ describe('price descriptions and hints', () => {
     const unknown = describeAutoRenewDetails({ kind: 'unknown' }, nowMs)
     expect(unknown).toContain('Current expiration date could not be retrieved.')
     expect(unknown).toContain('Renewal price is not shown here')
+  })
+
+  it('discloses acknowledgements and contact extensions when present', () => {
+    const reg = describeRegistrationPrice(
+      registrationCharge({
+        hasContactExtensions: true,
+        acknowledgementKeys: ['cira_agreement', 'premium_terms']
+      }),
+      { kind: 'unknown' }
+    )
+    expect(reg).toContain('Contact extensions: registry-specific fields provided in this request.')
+    expect(reg).toContain('Acknowledgements included: cira_agreement, premium_terms.')
+
+    const transfer = describeTransferMessage(transferCharge({ hasContactExtensions: true }), {
+      kind: 'priced',
+      currency: 'USD',
+      transferCost: 10.44,
+      renewalCost: 10.44
+    })
+    expect(transfer).toContain(
+      'Contact extensions: registry-specific fields provided in this request.'
+    )
   })
 })

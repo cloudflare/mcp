@@ -84,6 +84,8 @@ export interface DomainRegistrationCreate {
   readonly autoRenew: boolean
   readonly privacyMode: 'off' | 'redaction'
   readonly hasCustomContacts: boolean
+  readonly hasContactExtensions: boolean
+  readonly acknowledgementKeys: ReadonlyArray<string>
   readonly digest: string
 }
 
@@ -95,6 +97,7 @@ export interface DomainTransferCreate {
   readonly autoRenew?: boolean
   readonly privacyMode?: 'off' | 'redaction'
   readonly hasCustomContacts: boolean
+  readonly hasContactExtensions: boolean
   readonly digest: string
 }
 
@@ -164,6 +167,70 @@ async function sha256(text: string): Promise<string> {
   return [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
+function hasDuplicateJsonKeys(text: string): boolean {
+  const stack: Array<
+    | { readonly kind: 'array' }
+    | { readonly kind: 'object'; readonly keys: Set<string>; expectKey: boolean }
+  > = []
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (ch === '"') {
+      const start = i
+      i++
+      while (i < text.length) {
+        if (text[i] === '\\') {
+          i += 2
+          continue
+        }
+        if (text[i] === '"') {
+          break
+        }
+        i++
+      }
+      const top = stack.at(-1)
+      if (top?.kind === 'object' && top.expectKey) {
+        const key: unknown = JSON.parse(text.slice(start, i + 1))
+        if (typeof key !== 'string' || top.keys.has(key)) {
+          return true
+        }
+        top.keys.add(key)
+        top.expectKey = false
+      }
+      continue
+    }
+    if (ch === '{') {
+      stack.push({ kind: 'object', keys: new Set(), expectKey: true })
+    } else if (ch === '[') {
+      stack.push({ kind: 'array' })
+    } else if (ch === '}' || ch === ']') {
+      stack.pop()
+    } else if (ch === ':') {
+      const top = stack.at(-1)
+      if (top?.kind === 'object') {
+        top.expectKey = false
+      }
+    } else if (ch === ',') {
+      const top = stack.at(-1)
+      if (top?.kind === 'object') {
+        top.expectKey = true
+      }
+    }
+  }
+  return false
+}
+
+function parseJsonWithoutDuplicateKeys(text: string): { ok: true; value: unknown } | { ok: false } {
+  try {
+    const value: unknown = JSON.parse(text)
+    if (hasDuplicateJsonKeys(text)) {
+      return { ok: false }
+    }
+    return { ok: true, value }
+  } catch {
+    return { ok: false }
+  }
+}
+
 function normalizeDomainName(raw: string): string | undefined {
   const parsed = ValidDomainName.safeParse(raw)
   return parsed.success ? parsed.data.toLowerCase() : undefined
@@ -230,11 +297,11 @@ async function isDomainAutoRenewDisable(request: Request, path: string): Promise
   }
   try {
     const text = await request.clone().text()
-    const keyMatches = text.match(/"auto_renew"/g)
-    if (!keyMatches || keyMatches.length !== 1) {
+    const parsed = parseJsonWithoutDuplicateKeys(text)
+    if (!parsed.ok) {
       return false
     }
-    return DomainAutoRenewDisableBody.safeParse(JSON.parse(text)).success
+    return DomainAutoRenewDisableBody.safeParse(parsed.value).success
   } catch {
     return false
   }
@@ -269,23 +336,27 @@ export async function domainRegistrationFromBody(
   accountId: string,
   text: string
 ): Promise<DomainRegistrationCreate | undefined> {
-  try {
-    const body = DomainRegistrationBody.safeParse(JSON.parse(text))
-    if (!body.success) {
-      return undefined
-    }
-    return {
-      kind: 'domain_registration',
-      accountId: accountId.toLowerCase(),
-      domainName: body.data.domain_name.toLowerCase(),
-      ...(body.data.years !== undefined && { years: body.data.years }),
-      autoRenew: body.data.auto_renew ?? false,
-      privacyMode: body.data.privacy_mode ?? 'redaction',
-      hasCustomContacts: body.data.contacts !== undefined,
-      digest: await sha256(text)
-    }
-  } catch {
+  const parsed = parseJsonWithoutDuplicateKeys(text)
+  if (!parsed.ok) {
     return undefined
+  }
+  const body = DomainRegistrationBody.safeParse(parsed.value)
+  if (!body.success) {
+    return undefined
+  }
+  return {
+    kind: 'domain_registration',
+    accountId: accountId.toLowerCase(),
+    domainName: body.data.domain_name.toLowerCase(),
+    ...(body.data.years !== undefined && { years: body.data.years }),
+    autoRenew: body.data.auto_renew ?? false,
+    privacyMode: body.data.privacy_mode ?? 'redaction',
+    hasCustomContacts: body.data.contacts !== undefined,
+    hasContactExtensions:
+      body.data.contact_extensions !== undefined &&
+      Object.keys(body.data.contact_extensions).length > 0,
+    acknowledgementKeys: body.data.acknowledgements ? Object.keys(body.data.acknowledgements) : [],
+    digest: await sha256(text)
   }
 }
 
@@ -298,24 +369,27 @@ export async function domainTransferFromBody(
   if (!domainName) {
     return undefined
   }
-  try {
-    const parsedJson: unknown = text.trim() === '' ? {} : JSON.parse(text)
-    const body = DomainTransferBody.safeParse(parsedJson)
-    if (!body.success) {
-      return undefined
-    }
-    return {
-      kind: 'domain_transfer',
-      accountId: accountId.toLowerCase(),
-      domainName,
-      ...(body.data.auth_code !== undefined && { authCode: body.data.auth_code }),
-      ...(body.data.auto_renew !== undefined && { autoRenew: body.data.auto_renew }),
-      ...(body.data.privacy_mode !== undefined && { privacyMode: body.data.privacy_mode }),
-      hasCustomContacts: body.data.contacts !== undefined,
-      digest: await sha256(text)
-    }
-  } catch {
+  const parsed =
+    text.trim() === '' ? ({ ok: true, value: {} } as const) : parseJsonWithoutDuplicateKeys(text)
+  if (!parsed.ok) {
     return undefined
+  }
+  const body = DomainTransferBody.safeParse(parsed.value)
+  if (!body.success) {
+    return undefined
+  }
+  return {
+    kind: 'domain_transfer',
+    accountId: accountId.toLowerCase(),
+    domainName,
+    ...(body.data.auth_code !== undefined && { authCode: body.data.auth_code }),
+    ...(body.data.auto_renew !== undefined && { autoRenew: body.data.auto_renew }),
+    ...(body.data.privacy_mode !== undefined && { privacyMode: body.data.privacy_mode }),
+    hasCustomContacts: body.data.contacts !== undefined,
+    hasContactExtensions:
+      body.data.contact_extensions !== undefined &&
+      Object.keys(body.data.contact_extensions).length > 0,
+    digest: await sha256(text)
   }
 }
 
@@ -328,20 +402,20 @@ export async function domainAutoRenewFromBody(
   if (!domainName) {
     return undefined
   }
-  try {
-    const body = DomainAutoRenewEnableBody.safeParse(JSON.parse(text))
-    if (!body.success) {
-      return undefined
-    }
-    return {
-      kind: 'domain_auto_renew',
-      accountId: accountId.toLowerCase(),
-      domainName,
-      autoRenew: true,
-      digest: await sha256(text)
-    }
-  } catch {
+  const parsed = parseJsonWithoutDuplicateKeys(text)
+  if (!parsed.ok) {
     return undefined
+  }
+  const body = DomainAutoRenewEnableBody.safeParse(parsed.value)
+  if (!body.success) {
+    return undefined
+  }
+  return {
+    kind: 'domain_auto_renew',
+    accountId: accountId.toLowerCase(),
+    domainName,
+    autoRenew: true,
+    digest: await sha256(text)
   }
 }
 

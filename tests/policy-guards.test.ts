@@ -817,6 +817,44 @@ describe('registrar policy guards and confirmation', () => {
       const emptyBodyTransfer = await domainTransferFromBody(ACCOUNT_ID, 'example.co.uk', '')
       expect(emptyBodyTransfer?.domainName).toBe('example.co.uk')
       expect(emptyBodyTransfer?.autoRenew).toBeUndefined()
+
+      expect(
+        await domainRegistrationFromBody(
+          ACCOUNT_ID,
+          '{"domain_name":"expensive.ai","domain_name":"cheap.com","years":1}'
+        )
+      ).toBeUndefined()
+      expect(
+        await domainRegistrationFromBody(
+          ACCOUNT_ID,
+          '{"domain_name":"expensive.ai","\\u0064omain_name":"cheap.com"}'
+        )
+      ).toBeUndefined()
+      expect(
+        await domainTransferFromBody(
+          ACCOUNT_ID,
+          'example.com',
+          '{"auto_renew":true,"auto_renew":false}'
+        )
+      ).toBeUndefined()
+      expect(
+        await domainAutoRenewFromBody(
+          ACCOUNT_ID,
+          'example.com',
+          '{"auto_renew":false,"auto_renew":true}'
+        )
+      ).toBeUndefined()
+
+      const withMeta = await domainRegistrationFromBody(
+        ACCOUNT_ID,
+        JSON.stringify({
+          domain_name: 'example.ca',
+          contact_extensions: { legal_type: 'CCO' },
+          acknowledgements: { cira_agreement: true }
+        })
+      )
+      expect(withMeta?.hasContactExtensions).toBe(true)
+      expect(withMeta?.acknowledgementKeys).toEqual(['cira_agreement'])
     })
 
     it('continues to allow registrar-sandbox writes without confirmation', async () => {

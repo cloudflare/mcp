@@ -398,13 +398,17 @@ export function describeRegistrationPrice(
   const contactsLine = charge.hasCustomContacts
     ? 'Registrant contact: custom contact details provided in this request.'
     : 'Registrant contact: account default address book entry.'
+  const detailLines = [termLine, autoRenewLine, privacyLine, contactsLine]
+  if (charge.hasContactExtensions) {
+    detailLines.push('Contact extensions: registry-specific fields provided in this request.')
+  }
+  if (charge.acknowledgementKeys.length > 0) {
+    detailLines.push(`Acknowledgements included: ${charge.acknowledgementKeys.join(', ')}.`)
+  }
 
   if (quote.kind === 'unknown') {
     return [
-      termLine,
-      autoRenewLine,
-      privacyLine,
-      contactsLine,
+      ...detailLines,
       'Price: Cloudflare did not return a price for this domain, so it is unknown. Check the price in the dashboard before you confirm.'
     ].join('\n')
   }
@@ -425,7 +429,7 @@ export function describeRegistrationPrice(
   }
   priceLines.push(`Renewal price: ${formatMoney(quote.renewalCost, quote.currency)}/year.`)
 
-  return [termLine, autoRenewLine, privacyLine, contactsLine, ...priceLines].join('\n')
+  return [...detailLines, ...priceLines].join('\n')
 }
 
 export function describeTransferMessage(
@@ -448,6 +452,9 @@ export function describeTransferMessage(
   }
   if (charge.hasCustomContacts) {
     lines.push('Registrant contact: custom contact details provided in this request.')
+  }
+  if (charge.hasContactExtensions) {
+    lines.push('Contact extensions: registry-specific fields provided in this request.')
   }
   if (quote.kind === 'unknown') {
     lines.push(
