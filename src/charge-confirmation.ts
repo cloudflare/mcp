@@ -7,61 +7,120 @@ import {
 } from '@modelcontextprotocol/server'
 import type { InputRequiredResult, ServerContext } from '@modelcontextprotocol/server'
 import { env } from 'cloudflare:workers'
-import { subscriptionFromBody } from './policy-guards'
-import type { SubscriptionCreate, SubscriptionKey } from './policy-guards'
+import {
+  domainAutoRenewFromBody,
+  domainRegistrationFromBody,
+  domainTransferFromBody,
+  subscriptionFromBody
+} from './policy-guards'
+import type { ConfirmableCharge, ConfirmedChargeKey } from './policy-guards'
+import {
+  describeAutoRenewDetails,
+  describeRegistrationPrice,
+  describeTransferPrice,
+  fetchDomainAutoRenewDetails,
+  priceDomainRegistration,
+  priceDomainTransfer,
+  unregistrableHint,
+  untransferableHint
+} from './registrar-price'
 import { describePrice, priceSubscription } from './subscription-price'
 
-/**
- * Asking the user to confirm the one request that spends money and is still
- * sent: creating an account subscription (Software Directory Policy §4.A,
- * "require confirmation through MCP elicitation, or block by default").
- *
- * The question is an elicitation embedded in an `input_required` result, so it
- * needs no session: the client shows it and retries the call with the answer.
- * The question states the price the catalog gives for the request, and the
- * answer is keyed by the account, rate plan and a digest of the request body,
- * so it only ever confirms the exact subscription and price the user was shown. Clients that can't be asked keep the
- * block.
- */
+const SUBSCRIPTION_PREFIX = 'subscription:'
+const DOMAIN_REGISTRATION_PREFIX = 'domain-registration:'
+const DOMAIN_TRANSFER_PREFIX = 'domain-transfer:'
+const DOMAIN_AUTO_RENEW_PREFIX = 'domain-auto-renew:'
 
-const KEY_PREFIX = 'subscription:'
+const MAX_REPORTED_BODY = 16_384
 
-const MAX_REPORTED_BODY = 4096
+const AccountIdShape = z.string().regex(/^[0-9a-f]{32}$/)
+const DigestShape = z.string().regex(/^[0-9a-f]{64}$/)
+const RatePlanShape = z.string().regex(/^[\w.-]{1,64}$/)
+const DomainNameShape = z
+  .string()
+  .max(253)
+  .regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/)
 
-const Answer = z.object({ confirm: z.boolean().describe('Create this subscription') })
+const SubscriptionAnswer = z.object({ confirm: z.boolean().describe('Create this subscription') })
+const DomainRegistrationAnswer = z.object({
+  confirm: z.boolean().describe('Register this domain')
+})
+const DomainTransferAnswer = z.object({
+  confirm: z.boolean().describe('Transfer this domain')
+})
+const DomainAutoRenewAnswer = z.object({
+  confirm: z.boolean().describe('Enable automatic renewal')
+})
+
+const ConfirmAnswer = z.object({ confirm: z.boolean() })
 
 const SubscriptionKeyShape = z.object({
-  accountId: z.string().regex(/^[0-9a-f]{32}$/),
-  ratePlan: z.string().regex(/^[\w.-]{1,64}$/),
-  digest: z.string().regex(/^[0-9a-f]{64}$/)
+  kind: z.literal('subscription'),
+  accountId: AccountIdShape,
+  ratePlan: RatePlanShape,
+  digest: DigestShape
+})
+
+const DomainKeyShape = z.object({
+  kind: z.enum(['domain_registration', 'domain_transfer', 'domain_auto_renew']),
+  accountId: AccountIdShape,
+  domainName: DomainNameShape,
+  digest: DigestShape
 })
 
 const ElicitationCapability = z.object({
   elicitation: z.object({ form: z.unknown().optional(), url: z.unknown().optional() })
 })
 
-/** The header `GlobalOutbound` names a refused subscription in, for the sandbox to report. */
 export const NEEDS_CONFIRMATION_HEADER = 'X-Cloudflare-MCP-Needs-Confirmation'
 
-/** What the user answered when asked to confirm a subscription. */
 export type Confirmation = 'confirmed' | 'declined' | 'unasked'
 
-/** Why a subscription the user declined was not created. */
 export const DECLINED_HINT =
   'The user declined to create this subscription, so the request was not sent. Do not ask again unless they change their mind.'
 
-/** Why a program that had already changed something isn't rerun to ask for confirmation. */
 export const UNSAFE_TO_CONFIRM =
   'Creating a subscription needs the user to confirm it, which reruns this program. Earlier requests in it may already have changed resources, so it was not rerun. Send the subscription request in a call of its own.'
 
-function key({ accountId, ratePlan, digest }: SubscriptionKey): string {
-  return `${KEY_PREFIX}${accountId}:${ratePlan}:${digest}`
+export function declinedHint(kind: ConfirmableCharge['kind']): string {
+  switch (kind) {
+    case 'subscription':
+      return DECLINED_HINT
+    case 'domain_registration':
+      return 'The user declined to register this domain, so the request was not sent. Do not ask again unless they change their mind.'
+    case 'domain_transfer':
+      return 'The user declined to transfer this domain, so the request was not sent. Do not ask again unless they change their mind.'
+    case 'domain_auto_renew':
+      return 'The user declined to enable automatic renewal for this domain, so the request was not sent. Do not ask again unless they change their mind.'
+  }
 }
 
-/**
- * Whether the client can ask the user a question: a 2026-07-28 request, whose
- * envelope declares form elicitation. `elicitation: {}` counts as form support.
- */
+export function unsafeToConfirmHint(kind: ConfirmableCharge['kind']): string {
+  switch (kind) {
+    case 'subscription':
+      return UNSAFE_TO_CONFIRM
+    case 'domain_registration':
+      return 'Registering a domain needs the user to confirm it, which reruns this program. Earlier requests in it may already have changed resources, so it was not rerun. Send the domain registration request in a call of its own.'
+    case 'domain_transfer':
+      return 'Transferring a domain needs the user to confirm it, which reruns this program. Earlier requests in it may already have changed resources, so it was not rerun. Send the domain transfer request in a call of its own.'
+    case 'domain_auto_renew':
+      return 'Enabling automatic renewal needs the user to confirm it, which reruns this program. Earlier requests in it may already have changed resources, so it was not rerun. Send the renewal update request in a call of its own.'
+  }
+}
+
+export function confirmationKey(charge: ConfirmedChargeKey): string {
+  switch (charge.kind) {
+    case 'subscription':
+      return `${SUBSCRIPTION_PREFIX}${charge.accountId}:${charge.ratePlan}:${charge.digest}`
+    case 'domain_registration':
+      return `${DOMAIN_REGISTRATION_PREFIX}${charge.accountId}:${charge.domainName}:${charge.digest}`
+    case 'domain_transfer':
+      return `${DOMAIN_TRANSFER_PREFIX}${charge.accountId}:${charge.domainName}:${charge.digest}`
+    case 'domain_auto_renew':
+      return `${DOMAIN_AUTO_RENEW_PREFIX}${charge.accountId}:${charge.domainName}:${charge.digest}`
+  }
+}
+
 export function canConfirm(ctx: ServerContext): boolean {
   // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- The SDK envelope type omits the extension keys checked below.
   const envelope: Record<string, unknown> | undefined = ctx.mcpReq.envelope
@@ -76,87 +135,252 @@ export function canConfirm(ctx: ServerContext): boolean {
   return form !== undefined || url === undefined
 }
 
-/** What this call's retry says the user answered about `subscription`. */
-export function confirmationOf(ctx: ServerContext, subscription: SubscriptionKey): Confirmation {
-  const answer = inputResponse(ctx.mcpReq.inputResponses, key(subscription))
+export function confirmationOf(ctx: ServerContext, charge: ConfirmedChargeKey): Confirmation {
+  const answer = inputResponse(ctx.mcpReq.inputResponses, confirmationKey(charge))
   if (answer.kind !== 'elicit') {
     return 'unasked'
   }
   if (answer.action !== 'accept') {
     return 'declined'
   }
-  return Answer.safeParse(answer.content).data?.confirm === true ? 'confirmed' : 'declined'
+  return ConfirmAnswer.safeParse(answer.content).data?.confirm === true ? 'confirmed' : 'declined'
 }
 
-/**
- * The subscription this call's retry answers about, and the answer. A call
- * asks about one subscription at a time, so there is at most one.
- */
-export function answeredSubscription(
-  ctx: ServerContext
-): { subscription: SubscriptionKey; confirmation: Confirmation } | undefined {
-  for (const name of Object.keys(ctx.mcpReq.inputResponses ?? {})) {
-    if (!name.startsWith(KEY_PREFIX)) {
+function parseConfirmationKey(name: string): ConfirmedChargeKey | undefined {
+  if (name.startsWith(SUBSCRIPTION_PREFIX)) {
+    const [accountId, ratePlan, digest, extra] = name.slice(SUBSCRIPTION_PREFIX.length).split(':')
+    if (extra !== undefined) {
+      return undefined
+    }
+    const parsed = SubscriptionKeyShape.safeParse({
+      kind: 'subscription',
+      accountId,
+      ratePlan,
+      digest
+    })
+    return parsed.success ? parsed.data : undefined
+  }
+
+  const domainPrefixes: ReadonlyArray<
+    readonly [string, 'domain_registration' | 'domain_transfer' | 'domain_auto_renew']
+  > = [
+    [DOMAIN_REGISTRATION_PREFIX, 'domain_registration'],
+    [DOMAIN_TRANSFER_PREFIX, 'domain_transfer'],
+    [DOMAIN_AUTO_RENEW_PREFIX, 'domain_auto_renew']
+  ]
+  for (const [prefix, kind] of domainPrefixes) {
+    if (!name.startsWith(prefix)) {
       continue
     }
-    const [accountId, ratePlan, digest] = name.slice(KEY_PREFIX.length).split(':')
-    const subscription = SubscriptionKeyShape.safeParse({ accountId, ratePlan, digest })
-    if (!subscription.success) {
+    const [accountId, domainName, digest, extra] = name.slice(prefix.length).split(':')
+    if (extra !== undefined) {
+      return undefined
+    }
+    const parsed = DomainKeyShape.safeParse({ kind, accountId, domainName, digest })
+    return parsed.success ? parsed.data : undefined
+  }
+  return undefined
+}
+
+export function answeredCharge(
+  ctx: ServerContext
+): { charge: ConfirmedChargeKey; confirmation: Confirmation } | undefined {
+  for (const name of Object.keys(ctx.mcpReq.inputResponses ?? {})) {
+    const charge = parseConfirmationKey(name)
+    if (!charge) {
       continue
     }
     return {
-      subscription: subscription.data,
-      confirmation: confirmationOf(ctx, subscription.data)
+      charge,
+      confirmation: confirmationOf(ctx, charge)
     }
   }
   return undefined
 }
 
-const Reported = z.object({
-  accountId: z.string().regex(/^[0-9a-f]{32}$/),
-  body: z.string().max(MAX_REPORTED_BODY)
-})
+const ReportedCharge = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('subscription'),
+    accountId: AccountIdShape,
+    body: z.string().max(MAX_REPORTED_BODY)
+  }),
+  z.object({
+    kind: z.literal('domain_registration'),
+    accountId: AccountIdShape,
+    body: z.string().max(MAX_REPORTED_BODY)
+  }),
+  z.object({
+    kind: z.literal('domain_transfer'),
+    accountId: AccountIdShape,
+    domainName: DomainNameShape,
+    body: z.string().max(MAX_REPORTED_BODY)
+  }),
+  z.object({
+    kind: z.literal('domain_auto_renew'),
+    accountId: AccountIdShape,
+    domainName: DomainNameShape,
+    body: z.string().max(MAX_REPORTED_BODY)
+  })
+])
 
-/** The header value `GlobalOutbound` sends for a refused `subscription` with request body `body`. */
-export function reportSubscription(accountId: string, body: string): string {
-  return encodeURIComponent(JSON.stringify({ accountId, body }))
+export function reportCharge(charge: ConfirmableCharge, body: string): string {
+  if (charge.kind === 'domain_transfer' || charge.kind === 'domain_auto_renew') {
+    return encodeURIComponent(
+      JSON.stringify({
+        kind: charge.kind,
+        accountId: charge.accountId,
+        domainName: charge.domainName,
+        body
+      })
+    )
+  }
+  return encodeURIComponent(
+    JSON.stringify({ kind: charge.kind, accountId: charge.accountId, body })
+  )
 }
 
-/**
- * The subscription the sandbox says a refused request would create. The
- * sandbox is untrusted, so it reports the request body, and the price, the
- * quantities and the digest are all read from that one body: a wrong body
- * only asks the user about a request `GlobalOutbound` then holds the code to.
- */
-export async function reportedSubscription(
+export async function reportedCharge(
   header: string | undefined
-): Promise<SubscriptionCreate | undefined> {
+): Promise<ConfirmableCharge | undefined> {
   if (!header) {
     return undefined
   }
   try {
-    const reported = Reported.safeParse(JSON.parse(decodeURIComponent(header)))
+    const reported = ReportedCharge.safeParse(JSON.parse(decodeURIComponent(header)))
     if (!reported.success) {
       return undefined
     }
-    return await subscriptionFromBody(reported.data.accountId, reported.data.body)
+    switch (reported.data.kind) {
+      case 'subscription':
+        return await subscriptionFromBody(reported.data.accountId, reported.data.body)
+      case 'domain_registration':
+        return await domainRegistrationFromBody(reported.data.accountId, reported.data.body)
+      case 'domain_transfer':
+        return await domainTransferFromBody(
+          reported.data.accountId,
+          reported.data.domainName,
+          reported.data.body
+        )
+      case 'domain_auto_renew':
+        return await domainAutoRenewFromBody(
+          reported.data.accountId,
+          reported.data.domainName,
+          reported.data.body
+        )
+    }
   } catch {
     return undefined
   }
 }
 
-/**
- * The `input_required` result that asks the user to confirm `subscription`,
- * with the price Cloudflare's rate plan catalog gives for it.
- */
-export async function askToConfirm(subscription: SubscriptionCreate): Promise<InputRequiredResult> {
-  const price = await priceSubscription(subscription, env.CLOUDFLARE_API_BASE)
-  return inputRequired({
-    inputRequests: {
-      [key(subscription)]: inputRequired.elicit({
-        message: `Create the "${subscription.ratePlan}" subscription on Cloudflare account ${subscription.accountId}? This is a purchase: it can add charges to the account, billed to its default payment method.\n\n${describePrice(subscription, price)}`,
-        requestedSchema: Answer
-      })
+export type ConfirmationPreparation =
+  | { readonly kind: 'ask'; readonly result: InputRequiredResult }
+  | { readonly kind: 'ineligible'; readonly message: string }
+  | {
+      readonly kind: 'auth_failed'
+      readonly status: 401 | 403
+      readonly body: unknown
+      readonly method: 'GET' | 'POST'
+      readonly path: string
+      readonly template: string
     }
-  })
+
+export async function prepareConfirmation(
+  charge: ConfirmableCharge,
+  accessToken: string
+): Promise<ConfirmationPreparation> {
+  switch (charge.kind) {
+    case 'subscription': {
+      const price = await priceSubscription(charge, env.CLOUDFLARE_API_BASE)
+      return {
+        kind: 'ask',
+        result: inputRequired({
+          inputRequests: {
+            [confirmationKey(charge)]: inputRequired.elicit({
+              message: `Create the "${charge.ratePlan}" subscription on Cloudflare account ${charge.accountId}? This is a purchase: it can add charges to the account, billed to its default payment method.\n\n${describePrice(charge, price)}`,
+              requestedSchema: SubscriptionAnswer
+            })
+          }
+        })
+      }
+    }
+    case 'domain_registration': {
+      const quote = await priceDomainRegistration(charge, env.CLOUDFLARE_API_BASE, accessToken)
+      if (quote.kind === 'auth_failed') {
+        return {
+          kind: 'auth_failed',
+          status: quote.status,
+          body: quote.body,
+          method: 'POST',
+          path: `/accounts/${charge.accountId}/registrar/domain-check`,
+          template: '/accounts/{account_id}/registrar/domain-check'
+        }
+      }
+      if (quote.kind === 'unregistrable') {
+        return { kind: 'ineligible', message: unregistrableHint(charge, quote.reason) }
+      }
+      return {
+        kind: 'ask',
+        result: inputRequired({
+          inputRequests: {
+            [confirmationKey(charge)]: inputRequired.elicit({
+              message: `Register domain "${charge.domainName}" on Cloudflare account ${charge.accountId}? This is a non-refundable purchase billed to the account's default payment method.\n\n${describeRegistrationPrice(charge, quote)}`,
+              requestedSchema: DomainRegistrationAnswer
+            })
+          }
+        })
+      }
+    }
+    case 'domain_transfer': {
+      const quote = await priceDomainTransfer(charge, env.CLOUDFLARE_API_BASE, accessToken)
+      if (quote.kind === 'auth_failed') {
+        return {
+          kind: 'auth_failed',
+          status: quote.status,
+          body: quote.body,
+          method: 'POST',
+          path: `/accounts/${charge.accountId}/registrar/domain-transfer-check`,
+          template: '/accounts/{account_id}/registrar/domain-transfer-check'
+        }
+      }
+      if (quote.kind === 'untransferable') {
+        return { kind: 'ineligible', message: untransferableHint(charge, quote.reasons) }
+      }
+      return {
+        kind: 'ask',
+        result: inputRequired({
+          inputRequests: {
+            [confirmationKey(charge)]: inputRequired.elicit({
+              message: `Transfer domain "${charge.domainName}" to Cloudflare account ${charge.accountId}? This is a non-refundable purchase billed to the account's default payment method upon successful transfer completion (transfers typically take 1-10 days and extend expiration by 1 year).\n\n${describeTransferPrice(charge, quote)}`,
+              requestedSchema: DomainTransferAnswer
+            })
+          }
+        })
+      }
+    }
+    case 'domain_auto_renew': {
+      const quote = await fetchDomainAutoRenewDetails(charge, env.CLOUDFLARE_API_BASE, accessToken)
+      if (quote.kind === 'auth_failed') {
+        return {
+          kind: 'auth_failed',
+          status: quote.status,
+          body: quote.body,
+          method: 'GET',
+          path: `/accounts/${charge.accountId}/registrar/registrations/${charge.domainName}`,
+          template: '/accounts/{account_id}/registrar/registrations/{domain_name}'
+        }
+      }
+      return {
+        kind: 'ask',
+        result: inputRequired({
+          inputRequests: {
+            [confirmationKey(charge)]: inputRequired.elicit({
+              message: `Enable automatic renewal for "${charge.domainName}" on Cloudflare account ${charge.accountId}? This authorizes Cloudflare to charge the account's default payment method up to 30 days before expiry.\n\n${describeAutoRenewDetails(quote)}`,
+              requestedSchema: DomainAutoRenewAnswer
+            })
+          }
+        })
+      }
+    }
+  }
 }

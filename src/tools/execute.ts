@@ -3,7 +3,7 @@ import { withCachedJsonSchema } from '../lib/isolate-json-schema'
 import { env, exports, WorkerEntrypoint } from 'cloudflare:workers'
 import type { McpServer } from '@modelcontextprotocol/server'
 import { CLOUDFLARE_TYPES } from '../constants'
-import { formatterFor, TRUNCATE_ARGUMENT_DESCRIPTION } from '../truncate'
+import { formatterFor, stringifyResponse, TRUNCATE_ARGUMENT_DESCRIPTION } from '../truncate'
 import { fetchWithRetry } from '../utils/fetch-retry'
 import { formatError } from '../utils/errors'
 import {
@@ -17,31 +17,37 @@ import {
 import type { AuthProps } from '../auth/types'
 import type { Connection } from '../api-permissions'
 import {
+  acceptedPermissions,
   authorize,
   explainRefusal,
+  findOperation,
   GRAPHQL_PERMISSIONS,
   GRAPHQL_REQUEST,
   isCatalogScope
 } from '../api-permissions'
+import { getPermissionPaths } from '../isolate-cache'
 import {
   ERROR_KIND_HEADER,
   MISSING_SCOPE_HEADER,
   REFUSAL_HINT_HEADER,
   reviewResponse
 } from '../api-refusals'
-import { policyRefusalHint, sameSubscription, subscriptionCreate } from '../policy-guards'
-import type { SubscriptionKey } from '../policy-guards'
+import { confirmableCharge, policyRefusalHint, sameCharge } from '../policy-guards'
+import type { ConfirmedChargeKey } from '../policy-guards'
 import { assetUploadAuthorization } from '../asset-upload-token'
 import {
-  DECLINED_HINT,
   NEEDS_CONFIRMATION_HEADER,
-  UNSAFE_TO_CONFIRM,
-  answeredSubscription,
-  askToConfirm,
+  answeredCharge,
   canConfirm,
-  reportSubscription,
-  reportedSubscription
+  declinedHint,
+  prepareConfirmation,
+  reportCharge,
+  reportedCharge,
+  unsafeToConfirmHint
 } from '../charge-confirmation'
+import type { ConfirmationPreparation } from '../charge-confirmation'
+import { endpointPermissions } from '../endpoint-permissions'
+import { apiCallResult } from './api-call-result'
 import { apiPathOf, apiRequestRow, outcomeOf, recordApiRequest, startApiRun } from '../api-requests'
 import type { ApiRun } from '../api-requests'
 import type { RequestClient } from '../metrics'
@@ -153,8 +159,7 @@ type GlobalOutboundProps = {
   fetchWithRetryCaller: string
   connection: Connection
   run: ApiRun
-  /** The subscription the user confirmed for this run, the one chargeable write it may send. */
-  confirmedSubscription?: SubscriptionKey
+  confirmedCharge?: ConfirmedChargeKey
 }
 
 /**
@@ -193,11 +198,10 @@ export class GlobalOutbound extends WorkerEntrypoint<Env, GlobalOutboundProps> {
         { status: 403, headers: { [NOT_SENT_HEADER]: '1', [ERROR_KIND_HEADER]: 'policy_refused' } }
       )
     }
-    const policyHint = await policyRefusalHint(request, this.ctx.props.confirmedSubscription)
+    const policyHint = await policyRefusalHint(request, this.ctx.props.confirmedCharge)
     if (policyHint) {
-      // A subscription is sent once the user confirms it: name it, so the host can ask.
-      const subscription = await subscriptionCreate(request)
-      const body = subscription ? await request.clone().text() : ''
+      const charge = await confirmableCharge(request)
+      const body = charge ? await request.clone().text() : ''
       return Response.json(
         { success: false, errors: [{ message: policyHint }], messages: [], result: null },
         {
@@ -205,8 +209,8 @@ export class GlobalOutbound extends WorkerEntrypoint<Env, GlobalOutboundProps> {
           headers: {
             [NOT_SENT_HEADER]: '1',
             [ERROR_KIND_HEADER]: 'policy_refused',
-            ...(subscription && {
-              [NEEDS_CONFIRMATION_HEADER]: reportSubscription(subscription.accountId, body)
+            ...(charge && {
+              [NEEDS_CONFIRMATION_HEADER]: reportCharge(charge, body)
             })
           }
         }
@@ -274,7 +278,7 @@ async function runExecute(
   unresolvedAccountMessage: string,
   connection: Connection,
   run: ApiRun,
-  confirmedSubscription?: SubscriptionKey
+  confirmedCharge?: ConfirmedChargeKey
 ): Promise<Execution> {
   const apiBase = env.CLOUDFLARE_API_BASE
   const workerId = `cloudflare-api-${crypto.randomUUID()}`
@@ -299,7 +303,7 @@ async function runExecute(
         fetchWithRetryCaller: 'codemode_execute_tool_call',
         connection,
         run,
-        ...(confirmedSubscription && { confirmedSubscription })
+        ...(confirmedCharge && { confirmedCharge })
       }
     }),
     mainModule: 'worker.js',
@@ -449,8 +453,8 @@ globalThis.fetch = async (input, init) => {
   const request = new Request(input, init);
   const method = request.method.toUpperCase();
   const path = new URL(request.url).pathname.slice(apiBasePath.length);
-  // The GraphQL Analytics API has no mutations, so its POSTs are reads too.
-  const read = method === "GET" || method === "HEAD" || /\\/graphql\\/?$/.test(new URL(request.url).pathname);
+  const pathname = new URL(request.url).pathname;
+  const read = method === "GET" || method === "HEAD" || /\\/(graphql|accounts\\/[0-9a-f]{32}\\/registrar\\/domain-(?:transfer-)?check)\\/?$/i.test(pathname);
   let sent;
   for (let attempt = 0; ; attempt++) {
     // Wait out the holds, then wait for a slot. A hold that arrived while the
@@ -862,16 +866,12 @@ export function registerExecuteTool(
     },
     async ({ code, account_id, truncate }, ctx) => {
       try {
-        // A retry carries the user's answer about the subscription the code creates.
-        const answered = answeredSubscription(ctx)
+        const answered = answeredCharge(ctx)
         if (answered?.confirmation === 'declined') {
-          return formatError(DECLINED_HINT, 'declined')
+          return formatError(declinedHint(answered.charge.kind), 'declined')
         }
-        const confirmed = answered?.confirmation === 'confirmed' ? answered.subscription : undefined
+        const confirmed = answered?.confirmation === 'confirmed' ? answered.charge : undefined
 
-        // Undefined accountId lets account-independent requests such as
-        // GET /accounts run before the caller has selected an account; any
-        // code that reads `accountId` then fails fast with a clear message.
         const effectiveAccountId = account_id || autoResolvedAccountId(props)
 
         const execution = await runExecute(
@@ -883,16 +883,36 @@ export function registerExecuteTool(
           await startApiRun('execute', toolCallClient(requestClient, ctx), props),
           confirmed
         )
-        const caughtSubscription =
+        const handlePrepared = (prepared: ConfirmationPreparation) => {
+          if (prepared.kind === 'ask') {
+            return prepared.result
+          }
+          if (prepared.kind === 'ineligible') {
+            return formatError(prepared.message, 'policy_refused')
+          }
+          const hint = account_id ? unknownAccountHint(props, account_id) : ''
+          const listed = acceptedPermissions(
+            findOperation(getPermissionPaths(), prepared.method, prepared.path)?.operation
+          )
+          return apiCallResult(
+            {
+              method: prepared.method,
+              path: prepared.path,
+              template: prepared.template,
+              ...endpointPermissions(prepared.method, prepared.path, listed),
+              status: prepared.status,
+              body: prepared.body
+            },
+            hint ? [hint] : [],
+            { connection, scopeChallenge, formatResult: stringifyResponse }
+          )
+        }
+        const caughtCharge =
           execution.ok && canConfirm(ctx)
-            ? await reportedSubscription(execution.needsConfirmation)
+            ? await reportedCharge(execution.needsConfirmation)
             : undefined
-        if (
-          caughtSubscription &&
-          execution.replaySafe &&
-          !sameSubscription(caughtSubscription, confirmed)
-        ) {
-          return await askToConfirm(caughtSubscription)
+        if (caughtCharge && execution.replaySafe && !sameCharge(caughtCharge, confirmed)) {
+          return handlePrepared(await prepareConfirmation(caughtCharge, apiToken))
         }
         if (execution.ok) {
           const text = formatterFor(truncate, truncateByDefault)(execution.result)
@@ -910,15 +930,14 @@ export function registerExecuteTool(
         if (hint) {
           failure.content[0].text += `\n\n${hint}`
         }
-        // Creating a subscription spends money: ask the user, then rerun with their answer.
-        const subscription = canConfirm(ctx)
-          ? await reportedSubscription(execution.needsConfirmation)
+        const charge = canConfirm(ctx)
+          ? await reportedCharge(execution.needsConfirmation)
           : undefined
-        if (subscription && !sameSubscription(subscription, confirmed)) {
+        if (charge && !sameCharge(charge, confirmed)) {
           if (execution.replaySafe) {
-            return await askToConfirm(subscription)
+            return handlePrepared(await prepareConfirmation(charge, apiToken))
           }
-          failure.content[0].text += `\n\n${UNSAFE_TO_CONFIRM}`
+          failure.content[0].text += `\n\n${unsafeToConfirmHint(charge.kind)}`
           return failure
         }
         const graphql = execution.graphqlRefusal

@@ -40,7 +40,8 @@ import type { AppContext, AppToolCallCheck, ReadPost } from '../mcp-apps/define'
 import { ApiReadError, MAX_READ_BYTES, apiReader } from '../mcp-apps/api-read'
 import { stringifyResponse } from '../truncate'
 import type { AuthProps } from '../auth/types'
-import { acceptedPermissions } from '../api-permissions'
+import { acceptedPermissions, findOperation } from '../api-permissions'
+import { getPermissionPaths } from '../isolate-cache'
 import type { Connection } from '../api-permissions'
 import { apiCallResult } from './api-call-result'
 import { endpointPermissions } from '../endpoint-permissions'
@@ -51,8 +52,14 @@ import { resendsAfterNetworkError } from './network-retry'
 import type { ScopeChallenge } from '../scope-challenge'
 import type { CallPlan } from '../forge-tools/plan'
 import { FORGE_ACCOUNT_DISCOVERY_GUIDANCE, PERMISSIONS_EXTENSION } from '../forge-tools/policy'
-import { policyRefusalHint, subscriptionCreate } from '../policy-guards'
-import { DECLINED_HINT, askToConfirm, canConfirm, confirmationOf } from '../charge-confirmation'
+import { confirmableCharge, policyRefusalHint } from '../policy-guards'
+import type { ConfirmedChargeKey } from '../policy-guards'
+import {
+  canConfirm,
+  confirmationOf,
+  declinedHint,
+  prepareConfirmation
+} from '../charge-confirmation'
 
 /**
  * The tools this Worker serves itself in direct mode, listed before the
@@ -329,18 +336,42 @@ async function callForgeTool(
   }
 
   const request = new Request(plan.url, { method: plan.method, body: plan.body })
-  // Creating a subscription spends money: the user confirms it, or it isn't sent.
-  const subscription = canConfirm(ctx) ? await subscriptionCreate(request) : undefined
-  if (subscription) {
-    const confirmation = confirmationOf(ctx, subscription)
+  const charge = canConfirm(ctx) ? await confirmableCharge(request) : undefined
+  let confirmedCharge: ConfirmedChargeKey | undefined
+  if (charge) {
+    const confirmation = confirmationOf(ctx, charge)
     if (confirmation === 'unasked') {
-      return await askToConfirm(subscription)
+      const prepared = await prepareConfirmation(charge, props.accessToken)
+      if (prepared.kind === 'ask') {
+        return prepared.result
+      }
+      if (prepared.kind === 'ineligible') {
+        return notSentError(prepared.message, 'policy_refused')
+      }
+      const listed = acceptedPermissions(
+        findOperation(getPermissionPaths(), prepared.method, prepared.path)?.operation
+      )
+      return apiCallResult(
+        {
+          method: prepared.method,
+          path: prepared.path,
+          template: prepared.template,
+          ...endpointPermissions(prepared.method, prepared.path, listed),
+          status: prepared.status,
+          body: prepared.body
+        },
+        [plan.accountId ? unknownAccountHint(props, plan.accountId) : undefined].filter(
+          (note) => note !== undefined
+        ),
+        { connection, scopeChallenge, formatResult }
+      )
     }
     if (confirmation === 'declined') {
-      return notSentError(DECLINED_HINT, 'declined')
+      return notSentError(declinedHint(charge.kind), 'declined')
     }
+    confirmedCharge = charge
   }
-  const refusal = await policyRefusalHint(request, subscription)
+  const refusal = await policyRefusalHint(request, confirmedCharge)
   if (refusal) {
     const now = Date.now()
     recordRequest(run, plan, {

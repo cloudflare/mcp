@@ -1,7 +1,16 @@
 import { env, exports } from 'cloudflare:workers'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it } from 'vitest'
-import { policyRefusalHint, subscriptionCreate, subscriptionFromBody } from '../src/policy-guards'
+import {
+  confirmableCharge,
+  domainAutoRenewFromBody,
+  domainRegistrationFromBody,
+  domainTransferFromBody,
+  policyRefusalHint,
+  subscriptionCreate,
+  subscriptionFromBody
+} from '../src/policy-guards'
+import { confirmationKey as chargeConfirmationKey } from '../src/charge-confirmation'
 import { API_BASE, cfAccountsSuccess, cfSuccess } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, callTool, modernMcpRequest, parseMcpResult, toolText } from './helpers/mcp'
@@ -636,5 +645,632 @@ describe('the price in the confirmation', () => {
     expect(result?.resultType).toBe('input_required')
     expect(Object.keys(result?.inputRequests ?? {})).toEqual([await confirmationKey(sentBody)])
     expect(sent).toEqual([])
+  })
+})
+
+describe('registrar policy guards and confirmation', () => {
+  const CAN_ASK = { elicitation: {} }
+  const accept = (key: string) => ({ [key]: { action: 'accept', content: { confirm: true } } })
+
+  async function registrationKey(body: unknown): Promise<string> {
+    const charge = await domainRegistrationFromBody(ACCOUNT_ID, JSON.stringify(body))
+    if (!charge) throw new Error('not a registration body')
+    return chargeConfirmationKey(charge)
+  }
+
+  async function transferKey(domainName: string, body: unknown): Promise<string> {
+    const charge = await domainTransferFromBody(ACCOUNT_ID, domainName, JSON.stringify(body))
+    if (!charge) throw new Error('not a transfer body')
+    return chargeConfirmationKey(charge)
+  }
+
+  async function autoRenewKey(domainName: string, body: unknown): Promise<string> {
+    const charge = await domainAutoRenewFromBody(ACCOUNT_ID, domainName, JSON.stringify(body))
+    if (!charge) throw new Error('not an auto-renew body')
+    return chargeConfirmationKey(charge)
+  }
+
+  describe('policyRefusalHint for registrar writes', () => {
+    const REG_BODY = { domain_name: 'example.com', years: 1, auto_renew: false }
+    const TRANSFER_BODY = { auth_code: 'c2VjcmV0LWVwcA==', auto_renew: false }
+
+    it('allows disabling auto_renew without confirmation, and refuses invalid or extra keys', async () => {
+      expect(
+        await policyRefusalHint(
+          apiRequest('PATCH', `${ACCOUNT}/registrar/registrations/example.com`, {
+            auto_renew: false
+          })
+        )
+      ).toBeUndefined()
+      expect(
+        await policyRefusalHint(
+          apiRequest('PATCH', `${ACCOUNT}/registrar/registrations/example.com`, {
+            auto_renew: true
+          })
+        )
+      ).toBeDefined()
+      expect(
+        await policyRefusalHint(
+          apiRequest('PATCH', `${ACCOUNT}/registrar/registrations/example.com`, {
+            auto_renew: false,
+            extra: true
+          })
+        )
+      ).toBeDefined()
+      expect(
+        await policyRefusalHint(
+          apiRequest('PATCH', `${ACCOUNT}/registrar/registrations/example.com`, {})
+        )
+      ).toBeDefined()
+    })
+
+    it('unlocks only the exact confirmed domain registration', async () => {
+      const confirmed = await domainRegistrationFromBody(ACCOUNT_ID, JSON.stringify(REG_BODY))
+      if (!confirmed) throw new Error('not a registration body')
+
+      const exact = apiRequest('POST', `${ACCOUNT}/registrar/registrations`, REG_BODY)
+      expect(await confirmableCharge(exact)).toEqual(confirmed)
+      expect(await policyRefusalHint(exact, confirmed)).toBeUndefined()
+      expect(await exact.json()).toEqual(REG_BODY)
+
+      const otherDomain = apiRequest('POST', `${ACCOUNT}/registrar/registrations`, {
+        ...REG_BODY,
+        domain_name: 'other.com'
+      })
+      const moreYears = apiRequest('POST', `${ACCOUNT}/registrar/registrations`, {
+        ...REG_BODY,
+        years: 3
+      })
+      const withAutoRenew = apiRequest('POST', `${ACCOUNT}/registrar/registrations`, {
+        ...REG_BODY,
+        auto_renew: true
+      })
+      const transfer = apiRequest(
+        'POST',
+        `${ACCOUNT}/registrar/registrations/example.com/transfer-in`,
+        REG_BODY
+      )
+      const otherAccount = apiRequest(
+        'POST',
+        '/client/v4/accounts/00000000000000000000000000000002/registrar/registrations',
+        REG_BODY
+      )
+      for (const req of [otherDomain, moreYears, withAutoRenew, transfer, otherAccount]) {
+        expect(await policyRefusalHint(req, confirmed)).toBeDefined()
+      }
+    })
+
+    it('unlocks only the exact confirmed domain transfer and auto-renew enable', async () => {
+      const confirmedTransfer = await domainTransferFromBody(
+        ACCOUNT_ID,
+        'example.com',
+        JSON.stringify(TRANSFER_BODY)
+      )
+      if (!confirmedTransfer) throw new Error('not a transfer body')
+      expect(
+        await policyRefusalHint(
+          apiRequest(
+            'POST',
+            `${ACCOUNT}/registrar/registrations/example.com/transfer-in`,
+            TRANSFER_BODY
+          ),
+          confirmedTransfer
+        )
+      ).toBeUndefined()
+      expect(
+        await policyRefusalHint(
+          apiRequest(
+            'POST',
+            `${ACCOUNT}/registrar/registrations/other.com/transfer-in`,
+            TRANSFER_BODY
+          ),
+          confirmedTransfer
+        )
+      ).toBeDefined()
+      expect(
+        await policyRefusalHint(
+          apiRequest('POST', `${ACCOUNT}/registrar/registrations/example.com/transfer-in`, {
+            ...TRANSFER_BODY,
+            auto_renew: true
+          }),
+          confirmedTransfer
+        )
+      ).toBeDefined()
+
+      const confirmedAutoRenew = await domainAutoRenewFromBody(
+        ACCOUNT_ID,
+        'example.com',
+        JSON.stringify({ auto_renew: true })
+      )
+      if (!confirmedAutoRenew) throw new Error('not an auto-renew body')
+      expect(
+        await policyRefusalHint(
+          apiRequest('PATCH', `${ACCOUNT}/registrar/registrations/example.com`, {
+            auto_renew: true
+          }),
+          confirmedAutoRenew
+        )
+      ).toBeUndefined()
+      expect(
+        await policyRefusalHint(
+          apiRequest('PATCH', `${ACCOUNT}/registrar/registrations/other.com`, {
+            auto_renew: true
+          }),
+          confirmedAutoRenew
+        )
+      ).toBeDefined()
+    })
+
+    it('continues to allow registrar-sandbox writes without confirmation', async () => {
+      expect(
+        await policyRefusalHint(
+          apiRequest('POST', `${ACCOUNT}/registrar-sandbox/registrations`, {
+            domain_name: 'example.com'
+          })
+        )
+      ).toBeUndefined()
+    })
+  })
+
+  describe('registering a domain asks the user to confirm with authoritative pricing', () => {
+    const BODY = { domain_name: 'example.com', years: 2, auto_renew: false }
+
+    function mockRegistrarApi(
+      options: {
+        checkResponse?: () => Response
+      } = {}
+    ): { created: unknown[]; checks: unknown[]; writes: string[] } {
+      const state = { created: [] as unknown[], checks: [] as unknown[], writes: [] as string[] }
+      server.use(
+        http.get(`${API_BASE}/accounts`, () =>
+          HttpResponse.json(cfAccountsSuccess([{ id: ACCOUNT_ID, name: 'Policy Test Account' }]))
+        ),
+        http.post(
+          `${API_BASE}/accounts/${ACCOUNT_ID}/registrar/domain-check`,
+          async ({ request }) => {
+            state.checks.push(await request.json())
+            if (options.checkResponse) {
+              return options.checkResponse()
+            }
+            return HttpResponse.json(
+              cfSuccess({
+                domains: [
+                  {
+                    name: 'example.com',
+                    registrable: true,
+                    tier: 'standard',
+                    pricing: { currency: 'USD', registration_cost: '10.44', renewal_cost: '10.44' }
+                  }
+                ]
+              })
+            )
+          }
+        ),
+        http.post(
+          `${API_BASE}/accounts/${ACCOUNT_ID}/registrar/registrations`,
+          async ({ request }) => {
+            state.created.push(await request.json())
+            return HttpResponse.json(
+              cfSuccess({
+                completed: true,
+                state: 'succeeded',
+                links: {
+                  self: `/accounts/${ACCOUNT_ID}/registrar/registrations/example.com/registration-status`
+                }
+              }),
+              { status: 201 }
+            )
+          }
+        ),
+        http.post(`${API_BASE}/accounts/${ACCOUNT_ID}/storage/kv/namespaces`, () => {
+          state.writes.push('kv')
+          return HttpResponse.json(cfSuccess({ id: 'ns_1' }))
+        })
+      )
+      return state
+    }
+
+    describe.each([
+      [
+        'execute',
+        MCP_URL,
+        'execute',
+        {
+          code: `async () => cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/registrar/registrations", body: ${JSON.stringify(BODY)} })`
+        }
+      ],
+      [
+        'the generated tool',
+        `${MCP_URL}?codemode=false`,
+        'registrar_registrations_create',
+        { path: { account_id: ACCOUNT_ID }, body: BODY }
+      ]
+    ])('%s', (_route, url, name, args) => {
+      const call = (
+        extra: Record<string, unknown> = {},
+        clientCapabilities: Record<string, unknown> = CAN_ASK
+      ) =>
+        exports.default
+          .fetch(
+            modernMcpRequest(
+              API_TOKEN,
+              'tools/call',
+              { name, arguments: args, ...extra },
+              { url, clientCapabilities }
+            )
+          )
+          .then(parseMcpResult)
+
+      it('asks before sending anything, showing price, term, and non-refundable warning', async () => {
+        const api = mockRegistrarApi()
+        const key = await registrationKey(BODY)
+        const { result } = await call()
+        const message = result?.inputRequests?.[key]?.params.message
+        expect(result?.resultType).toBe('input_required')
+        expect(result?.inputRequests?.[key]?.method).toBe('elicitation/create')
+        expect(message).toContain('"example.com"')
+        expect(message).toContain(ACCOUNT_ID)
+        expect(message).toContain('non-refundable')
+        expect(message).toContain('Term: 2 years.')
+        expect(message).toContain('$10.44 first year + 1 additional year at $10.44/year = $20.88')
+        expect(message).toContain('Renewal price: $10.44/year.')
+        expect(api.checks).toEqual([{ domains: ['example.com'] }])
+        expect(api.created).toEqual([])
+      })
+
+      it('sends the registration once the user confirms', async () => {
+        const api = mockRegistrarApi()
+        const result = await call({ inputResponses: accept(await registrationKey(BODY)) })
+        expect(result.result?.isError).not.toBe(true)
+        expect(toolText(result)).toContain('succeeded')
+        expect(api.created).toEqual([BODY])
+      })
+
+      it('blocks when the user declines', async () => {
+        const api = mockRegistrarApi()
+        const result = await call({
+          inputResponses: { [await registrationKey(BODY)]: { action: 'decline' } }
+        })
+        expect(result.result?.isError).toBe(true)
+        expect(toolText(result)).toContain('declined')
+        expect(api.created).toEqual([])
+      })
+
+      it('rejects a confirmation for a different body or domain', async () => {
+        const api = mockRegistrarApi()
+        const other = await registrationKey({ domain_name: 'example.com', years: 1 })
+        const { result } = await call({ inputResponses: accept(other) })
+        expect(result?.resultType).toBe('input_required')
+        expect(Object.keys(result?.inputRequests ?? {})).toEqual([await registrationKey(BODY)])
+        expect(api.created).toEqual([])
+      })
+
+      it('refuses without prompting when domain-check reports the domain is unavailable or premium', async () => {
+        const api = mockRegistrarApi({
+          checkResponse: () =>
+            HttpResponse.json(
+              cfSuccess({
+                domains: [
+                  {
+                    name: 'example.com',
+                    registrable: false,
+                    reason: 'domain_premium',
+                    tier: 'premium'
+                  }
+                ]
+              })
+            )
+        })
+        const result = await call()
+        expect(result.result?.isError).toBe(true)
+        expect(toolText(result)).toContain('domain_premium')
+        expect(api.created).toEqual([])
+      })
+
+      it('surfaces a 403 from domain-check instead of prompting with an unknown price', async () => {
+        const api = mockRegistrarApi({
+          checkResponse: () =>
+            HttpResponse.json(
+              { success: false, errors: [{ code: 10000, message: 'Authentication error' }] },
+              { status: 403 }
+            )
+        })
+        const result = await call()
+        expect(result.result?.isError).toBe(true)
+        expect(toolText(result)).toContain('HTTP 403')
+        expect(api.created).toEqual([])
+      })
+
+      it('falls back to unknown-price confirmation when domain-check returns 500', async () => {
+        const api = mockRegistrarApi({
+          checkResponse: () =>
+            HttpResponse.json({ success: false, errors: [{ message: 'down' }] }, { status: 500 })
+        })
+        const { result } = await call()
+        const message = result?.inputRequests?.[await registrationKey(BODY)]?.params.message
+        expect(result?.resultType).toBe('input_required')
+        expect(message).toContain('Price: Cloudflare did not return a price for this domain')
+        expect(api.created).toEqual([])
+      })
+
+      it('keeps the hard block for clients that cannot elicit', async () => {
+        const api = mockRegistrarApi()
+        const result = await call({}, {})
+        expect(result.result?.isError).toBe(true)
+        expect(toolText(result)).toContain('spend money')
+        expect(api.created).toEqual([])
+      })
+    })
+
+    it('treats POST /registrar/domain-check before POST /registrar/registrations as replay-safe in execute', async () => {
+      const api = mockRegistrarApi()
+      const code = `async () => {
+        await cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/registrar/domain-check", body: { domains: ["example.com"] } })
+        return cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/registrar/registrations", body: ${JSON.stringify(BODY)} })
+      }`
+      const { result } = await exports.default
+        .fetch(
+          modernMcpRequest(
+            API_TOKEN,
+            'tools/call',
+            { name: 'execute', arguments: { code } },
+            { clientCapabilities: CAN_ASK }
+          )
+        )
+        .then(parseMcpResult)
+      expect(result?.resultType).toBe('input_required')
+      expect(Object.keys(result?.inputRequests ?? {})).toEqual([await registrationKey(BODY)])
+      expect(api.created).toEqual([])
+    })
+
+    it('does not rerun execute code that already made a mutating write before registering', async () => {
+      const api = mockRegistrarApi()
+      const code = `async () => {
+        await cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/storage/kv/namespaces", body: { title: "t" } })
+        return cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/registrar/registrations", body: ${JSON.stringify(BODY)} })
+      }`
+      const result = await exports.default
+        .fetch(
+          modernMcpRequest(
+            API_TOKEN,
+            'tools/call',
+            { name: 'execute', arguments: { code } },
+            { clientCapabilities: CAN_ASK }
+          )
+        )
+        .then(parseMcpResult)
+      expect(result.result?.isError).toBe(true)
+      expect(toolText(result)).toContain('a call of its own')
+      expect(api.writes).toEqual(['kv'])
+      expect(api.created).toEqual([])
+    })
+  })
+
+  describe('transferring a domain asks the user to confirm without leaking auth_code', () => {
+    const TRANSFER_BODY = { auth_code: 'c2VjcmV0LWVwcA==', auto_renew: true }
+
+    function mockTransferApi(
+      options: {
+        checkResponse?: () => Response
+      } = {}
+    ): { transferred: unknown[] } {
+      const state = { transferred: [] as unknown[] }
+      server.use(
+        http.get(`${API_BASE}/accounts`, () =>
+          HttpResponse.json(cfAccountsSuccess([{ id: ACCOUNT_ID, name: 'Policy Test Account' }]))
+        ),
+        http.post(`${API_BASE}/accounts/${ACCOUNT_ID}/registrar/domain-transfer-check`, () => {
+          if (options.checkResponse) {
+            return options.checkResponse()
+          }
+          return HttpResponse.json(
+            cfSuccess({
+              domains: {
+                'example.com': {
+                  name: 'example.com',
+                  transferable: true,
+                  reasons: [],
+                  pricing: { currency: 'USD', transfer_cost: '10.44', renewal_cost: '10.44' }
+                }
+              }
+            })
+          )
+        }),
+        http.post(
+          `${API_BASE}/accounts/${ACCOUNT_ID}/registrar/registrations/example.com/transfer-in`,
+          async ({ request }) => {
+            state.transferred.push(await request.json())
+            return HttpResponse.json(
+              cfSuccess({ completed: false, state: 'pending', links: { self: '/status' } }),
+              { status: 202 }
+            )
+          }
+        )
+      )
+      return state
+    }
+
+    describe.each([
+      [
+        'execute',
+        MCP_URL,
+        'execute',
+        {
+          code: `async () => cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/registrar/registrations/example.com/transfer-in", body: ${JSON.stringify(TRANSFER_BODY)} })`
+        }
+      ],
+      [
+        'the generated tool',
+        `${MCP_URL}?codemode=false`,
+        'registrar_registrations_transferIn',
+        { path: { account_id: ACCOUNT_ID, domain_name: 'example.com' }, body: TRANSFER_BODY }
+      ]
+    ])('%s', (_route, url, name, args) => {
+      const call = (
+        extra: Record<string, unknown> = {},
+        clientCapabilities: Record<string, unknown> = CAN_ASK
+      ) =>
+        exports.default
+          .fetch(
+            modernMcpRequest(
+              API_TOKEN,
+              'tools/call',
+              { name, arguments: args, ...extra },
+              { url, clientCapabilities }
+            )
+          )
+          .then(parseMcpResult)
+
+      it('asks with transfer price and never prints auth_code', async () => {
+        const api = mockTransferApi()
+        const key = await transferKey('example.com', TRANSFER_BODY)
+        const { result } = await call()
+        const message = result?.inputRequests?.[key]?.params.message
+        expect(result?.resultType).toBe('input_required')
+        expect(message).toContain('Transfer domain "example.com"')
+        expect(message).toContain('Transfer price: $10.44.')
+        expect(message).toContain('Renewal price: $10.44/year.')
+        expect(message).not.toContain('c2VjcmV0LWVwcA==')
+        expect(api.transferred).toEqual([])
+      })
+
+      it('sends the transfer once accepted', async () => {
+        const api = mockTransferApi()
+        const key = await transferKey('example.com', TRANSFER_BODY)
+        const result = await call({ inputResponses: accept(key) })
+        expect(result.result?.isError).not.toBe(true)
+        expect(api.transferred).toEqual([TRANSFER_BODY])
+      })
+
+      it('refuses without prompting when domain-transfer-check says untransferable', async () => {
+        const api = mockTransferApi({
+          checkResponse: () =>
+            HttpResponse.json(
+              cfSuccess({
+                domains: {
+                  'example.com': {
+                    name: 'example.com',
+                    transferable: false,
+                    reasons: [{ code: 'domain_locked' }, { code: 'zone_not_found' }]
+                  }
+                }
+              })
+            )
+        })
+        const result = await call()
+        expect(result.result?.isError).toBe(true)
+        expect(toolText(result)).toContain('domain_locked, zone_not_found')
+        expect(api.transferred).toEqual([])
+      })
+    })
+  })
+
+  describe('updating domain auto_renew', () => {
+    function mockUpdateApi(): { updates: unknown[] } {
+      const state = { updates: [] as unknown[] }
+      server.use(
+        http.get(`${API_BASE}/accounts`, () =>
+          HttpResponse.json(cfAccountsSuccess([{ id: ACCOUNT_ID, name: 'Policy Test Account' }]))
+        ),
+        http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/registrar/registrations/example.com`, () =>
+          HttpResponse.json(
+            cfSuccess({
+              domain_name: 'example.com',
+              auto_renew: false,
+              expires_at: '2028-05-12T00:00:00Z',
+              status: 'active',
+              locked: true,
+              privacy_mode: 'redaction',
+              created_at: '2026-05-12T00:00:00Z'
+            })
+          )
+        ),
+        http.patch(
+          `${API_BASE}/accounts/${ACCOUNT_ID}/registrar/registrations/example.com`,
+          async ({ request }) => {
+            state.updates.push(await request.json())
+            return HttpResponse.json(
+              cfSuccess({ completed: true, state: 'succeeded', links: { self: '/status' } })
+            )
+          }
+        )
+      )
+      return state
+    }
+
+    describe.each([
+      [
+        'execute',
+        MCP_URL,
+        'execute',
+        (body: unknown) => ({
+          code: `async () => cloudflare.request({ method: "PATCH", path: "/accounts/${ACCOUNT_ID}/registrar/registrations/example.com", body: ${JSON.stringify(body)} })`
+        })
+      ],
+      [
+        'the generated tool',
+        `${MCP_URL}?codemode=false`,
+        'registrar_registrations_update',
+        (body: unknown) => ({
+          path: { account_id: ACCOUNT_ID, domain_name: 'example.com' },
+          body
+        })
+      ]
+    ])('%s', (_route, url, name, makeArgs) => {
+      it('prompts before enabling auto_renew and sends once confirmed', async () => {
+        const api = mockUpdateApi()
+        const body = { auto_renew: true }
+        const key = await autoRenewKey('example.com', body)
+
+        const first = await exports.default
+          .fetch(
+            modernMcpRequest(
+              API_TOKEN,
+              'tools/call',
+              { name, arguments: makeArgs(body) },
+              { url, clientCapabilities: CAN_ASK }
+            )
+          )
+          .then(parseMcpResult)
+        expect(first.result?.resultType).toBe('input_required')
+        expect(first.result?.inputRequests?.[key]?.params.message).toContain(
+          'Enable automatic renewal for "example.com"'
+        )
+        expect(first.result?.inputRequests?.[key]?.params.message).toContain(
+          'Current expiration: 2028-05-12.'
+        )
+        expect(api.updates).toEqual([])
+
+        const confirmed = await exports.default
+          .fetch(
+            modernMcpRequest(
+              API_TOKEN,
+              'tools/call',
+              { name, arguments: makeArgs(body), inputResponses: accept(key) },
+              { url, clientCapabilities: CAN_ASK }
+            )
+          )
+          .then(parseMcpResult)
+        expect(confirmed.result?.isError).not.toBe(true)
+        expect(api.updates).toEqual([body])
+      })
+
+      it('allows disabling auto_renew without confirmation', async () => {
+        const api = mockUpdateApi()
+        const body = { auto_renew: false }
+        const result = await exports.default
+          .fetch(
+            modernMcpRequest(
+              API_TOKEN,
+              'tools/call',
+              { name, arguments: makeArgs(body) },
+              { url, clientCapabilities: {} }
+            )
+          )
+          .then(parseMcpResult)
+        expect(result.result?.isError).not.toBe(true)
+        expect(api.updates).toEqual([body])
+      })
+    })
   })
 })
