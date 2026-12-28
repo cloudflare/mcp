@@ -932,7 +932,7 @@ describe('registrar policy guards and confirmation', () => {
         MCP_URL,
         'execute',
         {
-          code: `async () => cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/registrar/registrations", body: ${JSON.stringify(BODY)} })`
+          code: `async () => cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/registrar/registrations", body: { domain_name: "example.com", years: 2, auto_renew: false } })`
         }
       ],
       [
@@ -1084,7 +1084,7 @@ describe('registrar policy guards and confirmation', () => {
       const api = mockRegistrarApi()
       const code = `async () => {
         await cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/registrar/domain-check", body: { domains: ["example.com"] } })
-        return cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/registrar/registrations", body: ${JSON.stringify(BODY)} })
+        return cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/registrar/registrations", body: { domain_name: "example.com", years: 2, auto_renew: false } })
       }`
       const { result } = await exports.default
         .fetch(
@@ -1115,7 +1115,7 @@ describe('registrar policy guards and confirmation', () => {
       )
       const code = `async () => {
         await cloudflare.request({ method: "PUT", path: "/accounts/${ACCOUNT_ID}/r2/buckets/b/objects/accounts/${ACCOUNT_ID}/registrar/domain-check", body: "x" })
-        return cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/registrar/registrations", body: ${JSON.stringify(BODY)} })
+        return cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/registrar/registrations", body: { domain_name: "example.com", years: 2, auto_renew: false } })
       }`
       const result = await exports.default
         .fetch(
@@ -1137,7 +1137,7 @@ describe('registrar policy guards and confirmation', () => {
       const api = mockRegistrarApi()
       const code = `async () => {
         await cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/storage/kv/namespaces", body: { title: "t" } })
-        return cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/registrar/registrations", body: ${JSON.stringify(BODY)} })
+        return cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/registrar/registrations", body: { domain_name: "example.com", years: 2, auto_renew: false } })
       }`
       const result = await exports.default
         .fetch(
@@ -1210,7 +1210,7 @@ describe('registrar policy guards and confirmation', () => {
         MCP_URL,
         'execute',
         {
-          code: `async () => cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/registrar/registrations/example.com/transfer-in", body: ${JSON.stringify(TRANSFER_BODY)} })`
+          code: `async () => cloudflare.request({ method: "POST", path: "/accounts/${ACCOUNT_ID}/registrar/registrations/example.com/transfer-in", body: { auth_code: "c2VjcmV0LWVwcA==", auto_renew: true } })`
         }
       ],
       [
@@ -1333,15 +1333,15 @@ describe('registrar policy guards and confirmation', () => {
         'execute',
         MCP_URL,
         'execute',
-        (body: unknown) => ({
-          code: `async () => cloudflare.request({ method: "PATCH", path: "/accounts/${ACCOUNT_ID}/registrar/registrations/example.com", body: ${JSON.stringify(body)} })`
+        (body: { auto_renew: boolean }) => ({
+          code: `async () => cloudflare.request({ method: "PATCH", path: "/accounts/${ACCOUNT_ID}/registrar/registrations/example.com", body: { auto_renew: ${body.auto_renew ? 'true' : 'false'} } })`
         })
       ],
       [
         'the generated tool',
         `${MCP_URL}?codemode=false`,
         'registrar_registrations_update',
-        (body: unknown) => ({
+        (body: { auto_renew: boolean }) => ({
           path: { account_id: ACCOUNT_ID, domain_name: 'example.com' },
           body
         })
