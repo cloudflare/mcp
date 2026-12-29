@@ -4,6 +4,7 @@ import {
   describeRegistrationPrice,
   describeTransferMessage,
   domainNotFoundHint,
+  registrationAcknowledgementDescriptions,
   registrationQuoteFromCheck,
   transferQuoteFromCheck,
   unregistrableHint,
@@ -27,8 +28,6 @@ function registrationCharge(
     domainName: 'example.com',
     autoRenew: false,
     privacyMode: 'redaction',
-    hasCustomContacts: false,
-    hasContactExtensions: false,
     acknowledgementKeys: [],
     digest: DIGEST,
     ...overrides
@@ -41,8 +40,6 @@ function transferCharge(overrides: Partial<DomainTransferCreate> = {}): DomainTr
     accountId: ACCOUNT_ID,
     domainName: 'example.com',
     autoRenew: false,
-    hasCustomContacts: false,
-    hasContactExtensions: false,
     digest: DIGEST,
     ...overrides
   }
@@ -254,7 +251,7 @@ describe('transferQuoteFromCheck', () => {
 })
 
 describe('price descriptions and hints', () => {
-  it('formats omitted-year, 1-year, and multi-year registration prices without inventing totals', () => {
+  it('formats omitted-year, 1-year, and exact multi-year registration totals and keeps default fields concise', () => {
     const omittedYears = describeRegistrationPrice(registrationCharge(), {
       kind: 'priced',
       currency: 'USD',
@@ -267,6 +264,9 @@ describe('price descriptions and hints', () => {
       "Total charged depends on the extension's minimum registration term."
     )
     expect(omittedYears).toContain('Renewal price: $10.44/year.')
+    expect(omittedYears).not.toContain('WHOIS privacy:')
+    expect(omittedYears).not.toContain('Auto-renew:')
+    expect(omittedYears).not.toContain('Registrant contact:')
 
     const oneYear = describeRegistrationPrice(registrationCharge({ years: 1 }), {
       kind: 'priced',
@@ -275,14 +275,14 @@ describe('price descriptions and hints', () => {
       renewalCost: 10.44
     })
     expect(oneYear).toContain('Term: 1 year.')
-    expect(oneYear).toContain('Registration price: $10.44 (1st year).')
+    expect(oneYear).toContain('Total price: $10.44.')
+    expect(oneYear).toContain('Renewal price: $10.44/year.')
 
     const threeYears = describeRegistrationPrice(
       registrationCharge({
         years: 3,
         autoRenew: true,
-        privacyMode: 'off',
-        hasCustomContacts: true
+        privacyMode: 'off'
       }),
       {
         kind: 'priced',
@@ -292,23 +292,23 @@ describe('price descriptions and hints', () => {
       }
     )
     expect(threeYears).toContain('Term: 3 years.')
-    expect(threeYears).toContain('Auto-renew: enabled')
-    expect(threeYears).toContain('WHOIS privacy: off.')
-    expect(threeYears).toContain('custom contact details provided in this request')
-    expect(threeYears).toContain('1st-year registration rate: $10.00.')
-    expect(threeYears).toContain('verify the exact 3-year total in the dashboard before confirming')
+    expect(threeYears).toContain('Total price: $35.00 ($10.00 1st year + 2 × $12.50/year).')
     expect(threeYears).toContain('Renewal price: $12.50/year.')
+    expect(threeYears).toContain('Auto-renew: enabled')
+    expect(threeYears).toContain('WHOIS privacy: off (registrant details may be publicly exposed')
   })
 
   it('uses distinct wording for zero-fee vs paid transfers and never leaks auth codes', () => {
     const free = describeTransferMessage(
-      transferCharge({ authCode: 'c2VjcmV0LWVwcA==', autoRenew: true }),
+      transferCharge({ authCode: 'c2VjcmV0LWVwcA==', autoRenew: true, privacyMode: 'off' }),
       { kind: 'priced', currency: 'USD', transferCost: 0, renewalCost: 5.5 }
     )
     expect(free).toContain('non-reversible once completed')
     expect(free).not.toContain('non-refundable purchase')
     expect(free).toContain('Transfer price: $0.00 (no transfer fee for this extension).')
     expect(free).toContain('Renewal price: $5.50/year.')
+    expect(free).toContain('Auto-renew: enabled')
+    expect(free).toContain('WHOIS privacy: off')
     expect(free).not.toContain('c2VjcmV0LWVwcA==')
 
     const paid = describeTransferMessage(transferCharge({ autoRenew: undefined }), {
@@ -318,8 +318,9 @@ describe('price descriptions and hints', () => {
       renewalCost: 10.44
     })
     expect(paid).toContain('non-refundable purchase')
-    expect(paid).toContain('Auto-renew: API default')
     expect(paid).toContain('Transfer price: $10.44.')
+    expect(paid).not.toContain('Auto-renew:')
+    expect(paid).not.toContain('WHOIS privacy:')
   })
 
   it('includes dashboard link for dashboard-only registration reasons and formats not-found hint', () => {
@@ -349,25 +350,36 @@ describe('price descriptions and hints', () => {
     expect(unknown).toContain('Renewal price is not shown here')
   })
 
-  it('discloses acknowledgements and contact extensions when present', () => {
+  it('renders extension schema acknowledgement descriptions with key fallback', () => {
+    const descriptions = registrationAcknowledgementDescriptions({
+      success: true,
+      result: {
+        registration_schema: {
+          properties: {
+            acknowledgements: {
+              properties: {
+                https_only: {
+                  description: 'I acknowledge that .new domains require HTTPS.'
+                }
+              }
+            }
+          }
+        }
+      }
+    })
+    expect(descriptions.get('https_only')).toBe('I acknowledge that .new domains require HTTPS.')
+
     const reg = describeRegistrationPrice(
       registrationCharge({
-        hasContactExtensions: true,
-        acknowledgementKeys: ['cira_agreement', 'premium_terms']
+        domainName: 'launch.new',
+        acknowledgementKeys: ['https_only', 'custom_ack']
       }),
-      { kind: 'unknown' }
+      { kind: 'unknown' },
+      descriptions
     )
-    expect(reg).toContain('Contact extensions: registry-specific fields provided in this request.')
-    expect(reg).toContain('Acknowledgements included: cira_agreement, premium_terms.')
-
-    const transfer = describeTransferMessage(transferCharge({ hasContactExtensions: true }), {
-      kind: 'priced',
-      currency: 'USD',
-      transferCost: 10.44,
-      renewalCost: 10.44
-    })
-    expect(transfer).toContain(
-      'Contact extensions: registry-specific fields provided in this request.'
+    expect(reg).toContain(
+      'Acknowledgement (https_only): I acknowledge that .new domains require HTTPS.'
     )
+    expect(reg).toContain('Acknowledgement: custom_ack.')
   })
 })

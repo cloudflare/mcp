@@ -853,7 +853,6 @@ describe('registrar policy guards and confirmation', () => {
           acknowledgements: { cira_agreement: true }
         })
       )
-      expect(withMeta?.hasContactExtensions).toBe(true)
       expect(withMeta?.acknowledgementKeys).toEqual(['cira_agreement'])
     })
 
@@ -968,8 +967,7 @@ describe('registrar policy guards and confirmation', () => {
         expect(message).toContain(ACCOUNT_ID)
         expect(message).toContain('non-refundable')
         expect(message).toContain('Term: 2 years.')
-        expect(message).toContain('1st-year registration rate: $10.44.')
-        expect(message).toContain('verify the exact 2-year total in the dashboard')
+        expect(message).toContain('Total price: $20.88 ($10.44 1st year + 1 × $10.44/year).')
         expect(message).toContain('Renewal price: $10.44/year.')
         expect(api.checks).toEqual([{ domains: ['example.com'] }])
         expect(api.created).toEqual([])
@@ -1131,6 +1129,77 @@ describe('registrar policy guards and confirmation', () => {
       expect(toolText(result)).toContain('a call of its own')
       expect(putCount).toBe(1)
       expect(api.created).toEqual([])
+    })
+
+    it('fetches extension schema acknowledgement descriptions for .new registrations', async () => {
+      server.use(
+        http.get(`${API_BASE}/accounts`, () =>
+          HttpResponse.json(cfAccountsSuccess([{ id: ACCOUNT_ID, name: 'Policy Test Account' }]))
+        ),
+        http.post(`${API_BASE}/accounts/${ACCOUNT_ID}/registrar/domain-check`, () =>
+          HttpResponse.json(
+            cfSuccess({
+              domains: [
+                {
+                  name: 'launch.new',
+                  registrable: true,
+                  tier: 'standard',
+                  pricing: { currency: 'USD', registration_cost: '400.00', renewal_cost: '400.00' }
+                }
+              ]
+            })
+          )
+        ),
+        http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/registrar/extensions/new`, () =>
+          HttpResponse.json(
+            cfSuccess({
+              metadata: { name: 'new', tld: 'new' },
+              registration_schema: {
+                properties: {
+                  acknowledgements: {
+                    properties: {
+                      https_only: {
+                        type: 'boolean',
+                        description: 'I acknowledge that .new domains require HTTPS.'
+                      }
+                    }
+                  }
+                }
+              },
+              transfer_schema: {}
+            })
+          )
+        )
+      )
+
+      const response = await exports.default.fetch(
+        modernMcpRequest(
+          API_TOKEN,
+          'tools/call',
+          {
+            name: 'registrar_registrations_create',
+            arguments: {
+              path: { account_id: ACCOUNT_ID },
+              body: {
+                domain_name: 'launch.new',
+                years: 1,
+                privacy_mode: 'off',
+                acknowledgements: { https_only: true }
+              }
+            }
+          },
+          { url: `${MCP_URL}?codemode=false`, clientCapabilities: CAN_ASK }
+        )
+      )
+      const { result } = await parseMcpResult(response)
+      const [request] = Object.values(result?.inputRequests ?? {})
+      expect(request?.params.message).toContain('Total price: $400.00.')
+      expect(request?.params.message).toContain(
+        'WHOIS privacy: off (registrant details may be publicly exposed in WHOIS/RDAP).'
+      )
+      expect(request?.params.message).toContain(
+        'Acknowledgement (https_only): I acknowledge that .new domains require HTTPS.'
+      )
     })
 
     it('does not rerun execute code that already made a mutating write before registering', async () => {

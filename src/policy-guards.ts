@@ -83,8 +83,6 @@ export interface DomainRegistrationCreate {
   readonly years?: number
   readonly autoRenew: boolean
   readonly privacyMode: 'off' | 'redaction'
-  readonly hasCustomContacts: boolean
-  readonly hasContactExtensions: boolean
   readonly acknowledgementKeys: ReadonlyArray<string>
   readonly digest: string
 }
@@ -96,8 +94,6 @@ export interface DomainTransferCreate {
   readonly authCode?: string
   readonly autoRenew?: boolean
   readonly privacyMode?: 'off' | 'redaction'
-  readonly hasCustomContacts: boolean
-  readonly hasContactExtensions: boolean
   readonly digest: string
 }
 
@@ -351,10 +347,6 @@ export async function domainRegistrationFromBody(
     ...(body.data.years !== undefined && { years: body.data.years }),
     autoRenew: body.data.auto_renew ?? false,
     privacyMode: body.data.privacy_mode ?? 'redaction',
-    hasCustomContacts: body.data.contacts !== undefined,
-    hasContactExtensions:
-      body.data.contact_extensions !== undefined &&
-      Object.keys(body.data.contact_extensions).length > 0,
     acknowledgementKeys: body.data.acknowledgements ? Object.keys(body.data.acknowledgements) : [],
     digest: await sha256(text)
   }
@@ -385,10 +377,6 @@ export async function domainTransferFromBody(
     ...(body.data.auth_code !== undefined && { authCode: body.data.auth_code }),
     ...(body.data.auto_renew !== undefined && { autoRenew: body.data.auto_renew }),
     ...(body.data.privacy_mode !== undefined && { privacyMode: body.data.privacy_mode }),
-    hasCustomContacts: body.data.contacts !== undefined,
-    hasContactExtensions:
-      body.data.contact_extensions !== undefined &&
-      Object.keys(body.data.contact_extensions).length > 0,
     digest: await sha256(text)
   }
 }

@@ -65,6 +65,30 @@ const RegistrationDetailResponse = z.object({
   })
 })
 
+const AcknowledgementProperty = z.object({
+  description: z.string().optional(),
+  title: z.string().optional()
+})
+
+const ExtensionSchemaResponse = z.object({
+  success: z.literal(true),
+  result: z.object({
+    registration_schema: z
+      .object({
+        properties: z
+          .object({
+            acknowledgements: z
+              .object({
+                properties: z.record(z.string(), AcknowledgementProperty).optional()
+              })
+              .optional()
+          })
+          .optional()
+      })
+      .optional()
+  })
+})
+
 const CloudflareErrorBody = z
   .object({
     success: z.boolean().optional(),
@@ -383,53 +407,120 @@ export async function fetchDomainAutoRenewDetails(
   }
 }
 
+export function registrationAcknowledgementDescriptions(
+  payload: unknown
+): ReadonlyMap<string, string> {
+  const descriptions = new Map<string, string>()
+  const parsed = ExtensionSchemaResponse.safeParse(payload)
+  if (!parsed.success) {
+    return descriptions
+  }
+  const props = parsed.data.result.registration_schema?.properties?.acknowledgements?.properties
+  if (!props) {
+    return descriptions
+  }
+  for (const [key, prop] of Object.entries(props)) {
+    const text = prop.description?.trim() || prop.title?.trim()
+    if (text) {
+      descriptions.set(key, text)
+    }
+  }
+  return descriptions
+}
+
+function extensionCandidates(domainName: string): ReadonlyArray<string> {
+  const labels = domainName.toLowerCase().split('.').filter(Boolean)
+  const tld = labels.at(-1)
+  if (labels.length < 2 || !tld) {
+    return []
+  }
+  if (labels.length >= 3) {
+    return [labels.slice(1).join('.'), tld]
+  }
+  return [tld]
+}
+
+export async function fetchRegistrationAcknowledgementDescriptions(
+  accountId: string,
+  domainName: string,
+  apiBase: string,
+  accessToken: string
+): Promise<ReadonlyMap<string, string>> {
+  const base = apiBase.replace(/\/$/, '')
+  for (const extension of extensionCandidates(domainName)) {
+    try {
+      const url = `${base}/accounts/${accountId}/registrar/extensions/${encodeURIComponent(extension)}`
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          accept: 'application/json'
+        },
+        signal: AbortSignal.timeout(PRECHECK_TIMEOUT_MS)
+      })
+      if (response.status === 404) {
+        continue
+      }
+      if (!response.ok) {
+        return new Map()
+      }
+      return registrationAcknowledgementDescriptions(await response.json())
+    } catch {
+      return new Map()
+    }
+  }
+  return new Map()
+}
+
 export function describeRegistrationPrice(
   charge: DomainRegistrationCreate,
-  quote: Extract<DomainRegistrationQuote, { readonly kind: 'priced' | 'unknown' }>
+  quote: Extract<DomainRegistrationQuote, { readonly kind: 'priced' | 'unknown' }>,
+  acknowledgementDescriptions: ReadonlyMap<string, string> = new Map()
 ): string {
-  const termLine =
+  const lines: Array<string> = [
     charge.years === undefined
       ? 'Term: extension minimum (1 year for most extensions; 2+ years for extensions such as .ai).'
       : `Term: ${charge.years} ${charge.years === 1 ? 'year' : 'years'}.`
-  const autoRenewLine = charge.autoRenew
-    ? 'Auto-renew: enabled (authorizes Cloudflare to charge the default payment method up to 30 days before expiry).'
-    : 'Auto-renew: disabled.'
-  const privacyLine = `WHOIS privacy: ${charge.privacyMode}.`
-  const contactsLine = charge.hasCustomContacts
-    ? 'Registrant contact: custom contact details provided in this request.'
-    : 'Registrant contact: account default address book entry.'
-  const detailLines = [termLine, autoRenewLine, privacyLine, contactsLine]
-  if (charge.hasContactExtensions) {
-    detailLines.push('Contact extensions: registry-specific fields provided in this request.')
-  }
-  if (charge.acknowledgementKeys.length > 0) {
-    detailLines.push(`Acknowledgements included: ${charge.acknowledgementKeys.join(', ')}.`)
-  }
+  ]
 
   if (quote.kind === 'unknown') {
-    return [
-      ...detailLines,
+    lines.push(
       'Price: Cloudflare did not return a price for this domain, so it is unknown. Check the price in the dashboard before you confirm.'
-    ].join('\n')
-  }
-
-  const priceLines: Array<string> = []
-  if (charge.years === 1) {
-    priceLines.push(
-      `Registration price: ${formatMoney(quote.registrationCost, quote.currency)} (1st year).`
+    )
+  } else if (charge.years === 1) {
+    lines.push(
+      `Total price: ${formatMoney(quote.registrationCost, quote.currency)}.`,
+      `Renewal price: ${formatMoney(quote.renewalCost, quote.currency)}/year.`
     )
   } else if (charge.years !== undefined && charge.years > 1) {
-    priceLines.push(
-      `1st-year registration rate: ${formatMoney(quote.registrationCost, quote.currency)}. Cloudflare's availability check returns 1-year rates only; verify the exact ${charge.years}-year total in the dashboard before confirming.`
+    const total = quote.registrationCost + quote.renewalCost * (charge.years - 1)
+    lines.push(
+      `Total price: ${formatMoney(total, quote.currency)} (${formatMoney(quote.registrationCost, quote.currency)} 1st year + ${charge.years - 1} × ${formatMoney(quote.renewalCost, quote.currency)}/year).`,
+      `Renewal price: ${formatMoney(quote.renewalCost, quote.currency)}/year.`
     )
   } else {
-    priceLines.push(
-      `1st-year registration rate: ${formatMoney(quote.registrationCost, quote.currency)}. Total charged depends on the extension's minimum registration term.`
+    lines.push(
+      `1st-year registration rate: ${formatMoney(quote.registrationCost, quote.currency)}. Total charged depends on the extension's minimum registration term.`,
+      `Renewal price: ${formatMoney(quote.renewalCost, quote.currency)}/year.`
     )
   }
-  priceLines.push(`Renewal price: ${formatMoney(quote.renewalCost, quote.currency)}/year.`)
 
-  return [...detailLines, ...priceLines].join('\n')
+  if (charge.autoRenew) {
+    lines.push(
+      'Auto-renew: enabled (authorizes Cloudflare to charge the default payment method up to 30 days before expiry).'
+    )
+  }
+  if (charge.privacyMode !== 'redaction') {
+    lines.push(
+      `WHOIS privacy: ${charge.privacyMode} (registrant details may be publicly exposed in WHOIS/RDAP).`
+    )
+  }
+  for (const key of charge.acknowledgementKeys) {
+    const desc = acknowledgementDescriptions.get(key)
+    lines.push(desc ? `Acknowledgement (${key}): ${desc}` : `Acknowledgement: ${key}.`)
+  }
+
+  return lines.join('\n')
 }
 
 export function describeTransferMessage(
@@ -440,22 +531,7 @@ export function describeTransferMessage(
   const lead = isZeroFee
     ? `Transfer domain "${charge.domainName}" to Cloudflare account ${charge.accountId}? Transfers typically take 1-10 days and are non-reversible once completed.`
     : `Transfer domain "${charge.domainName}" to Cloudflare account ${charge.accountId}? This is a non-refundable purchase billed to the account's default payment method upon successful transfer completion (transfers typically take 1-10 days and typically extend expiration by 1 year).`
-  const autoRenewLine =
-    charge.autoRenew === undefined
-      ? 'Auto-renew: API default (disabled unless specified).'
-      : charge.autoRenew
-        ? 'Auto-renew: enabled (authorizes Cloudflare to charge the default payment method up to 30 days before expiry).'
-        : 'Auto-renew: disabled.'
-  const lines = [autoRenewLine]
-  if (charge.privacyMode !== undefined) {
-    lines.push(`WHOIS privacy: ${charge.privacyMode}.`)
-  }
-  if (charge.hasCustomContacts) {
-    lines.push('Registrant contact: custom contact details provided in this request.')
-  }
-  if (charge.hasContactExtensions) {
-    lines.push('Contact extensions: registry-specific fields provided in this request.')
-  }
+  const lines: Array<string> = []
   if (quote.kind === 'unknown') {
     lines.push(
       'Price: Cloudflare did not return a transfer price for this domain, so it is unknown. Check the price in the dashboard before you confirm.'
@@ -469,6 +545,16 @@ export function describeTransferMessage(
     lines.push(
       `Transfer price: ${formatMoney(quote.transferCost, quote.currency)}.`,
       `Renewal price: ${formatMoney(quote.renewalCost, quote.currency)}/year.`
+    )
+  }
+  if (charge.autoRenew === true) {
+    lines.push(
+      'Auto-renew: enabled (authorizes Cloudflare to charge the default payment method up to 30 days before expiry).'
+    )
+  }
+  if (charge.privacyMode !== undefined && charge.privacyMode !== 'redaction') {
+    lines.push(
+      `WHOIS privacy: ${charge.privacyMode} (registrant details may be publicly exposed in WHOIS/RDAP).`
     )
   }
   return `${lead}\n\n${lines.join('\n')}`

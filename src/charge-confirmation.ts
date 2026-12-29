@@ -20,6 +20,7 @@ import {
   describeTransferMessage,
   domainNotFoundHint,
   fetchDomainAutoRenewDetails,
+  fetchRegistrationAcknowledgementDescriptions,
   priceDomainRegistration,
   priceDomainTransfer,
   unregistrableHint,
@@ -324,12 +325,21 @@ export async function prepareConfirmation(
       if (quote.kind === 'unregistrable') {
         return { kind: 'ineligible', message: unregistrableHint(charge, quote.reason) }
       }
+      const acknowledgementDescriptions =
+        charge.acknowledgementKeys.length > 0
+          ? await fetchRegistrationAcknowledgementDescriptions(
+              charge.accountId,
+              charge.domainName,
+              env.CLOUDFLARE_API_BASE,
+              accessToken
+            )
+          : new Map()
       return {
         kind: 'ask',
         result: inputRequired({
           inputRequests: {
             [confirmationKey(charge)]: inputRequired.elicit({
-              message: `Register domain "${charge.domainName}" on Cloudflare account ${charge.accountId}? This is a non-refundable purchase billed to the account's default payment method.\n\n${describeRegistrationPrice(charge, quote)}`,
+              message: `Register domain "${charge.domainName}" on Cloudflare account ${charge.accountId}? This is a non-refundable purchase billed to the account's default payment method.\n\n${describeRegistrationPrice(charge, quote, acknowledgementDescriptions)}`,
               requestedSchema: DomainRegistrationAnswer
             })
           }
