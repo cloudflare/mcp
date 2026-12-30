@@ -12,7 +12,8 @@ const JWT_SEGMENT = /^[A-Za-z0-9_-]+$/
 
 const CLOCK_SKEW_SECONDS = 60
 
-const WORKERS_UPLOAD_TOKEN_PREFIX = 'cfwau_'
+// What the API may put in front of an upload JWT: `cfwau_` for Workers assets, `cfpau_` for Pages.
+const UPLOAD_TOKEN_PREFIX = /^cf[wp]au_/
 
 export function isAssetUploadPath(path: string): boolean {
   return ASSET_UPLOAD_PATHS.has(path) || WORKERS_ASSET_UPLOAD_PATH.test(path)
@@ -28,10 +29,7 @@ function decodeSegment(segment: string): string {
 }
 
 function isUnexpiredJwt(token: string, nowSeconds: number): boolean {
-  const jwt = token.startsWith(WORKERS_UPLOAD_TOKEN_PREFIX)
-    ? token.slice(WORKERS_UPLOAD_TOKEN_PREFIX.length)
-    : token
-  const segments = jwt.split('.')
+  const segments = token.replace(UPLOAD_TOKEN_PREFIX, '').split('.')
   if (segments.length !== 3 || !segments.every((segment) => JWT_SEGMENT.test(segment))) {
     return false
   }
