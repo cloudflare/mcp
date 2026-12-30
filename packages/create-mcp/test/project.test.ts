@@ -6,7 +6,7 @@ import type { OpenApiDocument } from '../src/openapi.js'
 import { AUTH_FLOWS } from '../src/options.js'
 import type { AuthFlow, ProjectOptions } from '../src/options.js'
 import { PLACEHOLDERS, describeProject, renderProject } from '../src/project.js'
-import { AGENT_GUIDE_PATH, MCP_PACKAGE, MCP_README_PATH } from '../src/versions.js'
+import { MCP_PACKAGE, SKILL_PATH } from '../src/versions.js'
 
 const DOCUMENT = parseOpenApi(
   './openapi.yaml',
@@ -55,7 +55,9 @@ describe('renderProject', () => {
         'vitest.config.ts',
         'tsconfig.json',
         'src/index.ts',
+        'src/server.ts',
         'test/index.test.ts',
+        'test/server.test.ts',
         '.gitignore',
         'README.md',
         'SETUP.md',
@@ -64,16 +66,20 @@ describe('renderProject', () => {
         expect(files.has(path), path).toBe(true)
       }
       expect(files.has('src/openapi.yaml')).toBe(withDocument)
+      expect(files.has('src/api.ts')).toBe(withDocument)
       expect(files.has('.dev.vars.example')).toBe(auth === 'oauth')
 
       const worker = file(files, 'src/index.ts')
-      expect(worker.includes(`import openapi from './openapi.yaml?source=openapi'`)).toBe(
+      const server = file(files, 'src/server.ts')
+      expect(server.includes(`import openapi from './openapi.yaml?source=openapi'`)).toBe(
         withDocument
       )
       expect(worker.includes('createOAuth')).toBe(auth === 'oauth')
       expect(worker.includes('kApiToken')).toBe(auth === 'bearer')
       expect(worker).toContain("!== '/mcp'")
-      expect(worker).not.toMatch(/\n\n\n/)
+      for (const contents of files.values()) {
+        expect(contents).not.toMatch(/\n\n\n/)
+      }
     }
   )
 
@@ -174,25 +180,98 @@ describe('SETUP.md', () => {
     expect(setup).toContain('npx cf deploy --dry-run')
   })
 
-  it('ends with writing AGENTS.md, pointing to the guide @cloudflare/mcp ships, and deleting itself', () => {
-    expect(headings.at(-1)).toBe('## 6. Write AGENTS.md and delete SETUP.md')
-    const last = setup.slice(setup.indexOf('## 6.'))
+  // pnpm would pass `--` on to cf, which then ignores the options after it.
+  it.each(['pnpm', 'yarn', 'bun'] as const)(
+    'passes the secrets to cf with %s',
+    (packageManager) => {
+      const files = render(optionsFor('oauth', { packageManager }))
+      for (const path of ['SETUP.md', 'README.md']) {
+        expect(file(files, path)).toContain(
+          `${packageManager} run deploy --secrets-file .dev.vars.production`
+        )
+      }
+    }
+  )
+
+  it('ends with writing AGENTS.md, pointing to the skill @cloudflare/mcp ships, and deleting itself', () => {
+    expect(headings.at(-1)).toBe('## 7. Write AGENTS.md and delete SETUP.md')
+    const last = setup.slice(setup.indexOf('## 7.'))
     expect(last).toContain('2. Delete this file.')
     const template = last.slice(last.indexOf('````markdown'))
     expect(template).toContain('# AGENTS.md')
-    expect(template).toContain(`Read \`${AGENT_GUIDE_PATH}\``)
-    expect(template).toContain(MCP_README_PATH)
+    expect(template).toContain(SKILL_PATH)
     expect(setup.trimEnd().endsWith('````')).toBe(true)
   })
 })
 
-describe('the agent guide', () => {
-  const mcpPackage = new URL('../../mcp/', import.meta.url)
-  const guide = AGENT_GUIDE_PATH.replace('node_modules/@cloudflare/mcp/', '')
+type Paths = Readonly<
+  Record<string, { readonly get: { readonly operationId?: string; readonly deprecated?: boolean } }>
+>
 
-  it('exists in @cloudflare/mcp', () => {
-    expect(existsSync(fileURLToPath(new URL(guide, mcpPackage)))).toBe(true)
+function describeDocument(paths: Paths) {
+  const project = describeProject(
+    optionsFor('none', { baseUrl: 'https://api.acme.com' }),
+    parseOpenApi('spec.json', JSON.stringify({ openapi: '3.1.0', paths }))
+  )
+  const files = new Map(renderProject(project).map(({ path, contents }) => [path, contents]))
+  return { files, openItems: project.openItems.join('\n') }
+}
+
+describe('the OpenAPI document', () => {
+  it('names tools by operationId when every client takes those names', () => {
+    const { files, openItems } = describeDocument({ '/pets': { get: { operationId: 'listPets' } } })
+    expect(file(files, 'vite.config.ts')).not.toContain('toolName')
+    expect(openItems).toBe('')
   })
+
+  it.each([
+    ['is missing', {}],
+    ['has other characters', { operationId: 'pets.list' }],
+    ['is too long', { operationId: 'l'.repeat(65) }]
+  ])('names tools itself when an operationId %s', (_why, get) => {
+    const { files } = describeDocument({ '/pets': { get } })
+    expect(file(files, 'vite.config.ts')).toContain('toolName')
+  })
+
+  it('leaves deprecated operations out of the names', () => {
+    const { files } = describeDocument({ '/pets': { get: { deprecated: true } } })
+    expect(file(files, 'vite.config.ts')).not.toContain('toolName')
+  })
+
+  it('lists tools that would share a name', () => {
+    const { openItems } = describeDocument({
+      '/pets/{id}': { get: {} },
+      '/pets/id': { get: {} },
+      '/hello': { get: { operationId: 'hello' } }
+    })
+    expect(openItems).toContain('`get_pets_id` is GET /pets/{id} and GET /pets/id')
+    expect(openItems).toContain('`hello` is the sample tool and GET /hello')
+  })
+
+  it('says which files to bundle, not that there are no operations, when they are in other files', () => {
+    const { openItems } = describeProject(
+      optionsFor('none', { baseUrl: 'https://api.acme.com' }),
+      parseOpenApi('a.yaml', 'openapi: 3.1.0\npaths:\n  /a: { $ref: ./a.yaml }\n')
+    )
+    expect(openItems).toHaveLength(1)
+    expect(openItems[0]).toContain('`./a.yaml`')
+  })
+
+  it('asks to choose from a large document', () => {
+    const paths = Object.fromEntries(
+      Array.from({ length: 41 }, (_, index) => [
+        `/${index}`,
+        { get: { operationId: `op${index}` } }
+      ])
+    )
+    expect(describeDocument(paths).openItems).toContain('the document has 41')
+  })
+})
+
+describe('the skill', () => {
+  const mcpPackage = new URL('../../mcp/', import.meta.url)
+  const skill = SKILL_PATH.replace('node_modules/@cloudflare/mcp/', '')
+  const contents = readFileSync(new URL(skill, mcpPackage), 'utf8')
 
   it('is published with @cloudflare/mcp', () => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- @cloudflare/mcp's own package.json.
@@ -200,6 +279,23 @@ describe('the agent guide', () => {
       readFileSync(fileURLToPath(new URL('package.json', mcpPackage)), 'utf8')
     ) as { name: string; files: Array<string> }
     expect(manifest.name).toBe('@cloudflare/mcp')
-    expect(manifest.files).toContain(guide.split('/')[0])
+    expect(manifest.files).toContain(skill.split('/')[0])
+  })
+
+  it('has the frontmatter agents find it by', () => {
+    const frontmatter = /^---\n([^]*?)\n---\n/.exec(contents)?.[1] ?? ''
+    // The Agent Skills format: the name is the directory's, and the description at most 1024 characters.
+    expect(frontmatter).toMatch(new RegExp(`^name: ${skill.split('/').at(-2)}$`, 'm'))
+    const description = /^description: (.+)$/m.exec(frontmatter)?.[1] ?? ''
+    expect(description).not.toBe('')
+    expect(description.length).toBeLessThanOrEqual(1024)
+  })
+
+  it('links only to files that exist', () => {
+    const links = [...contents.matchAll(/\]\(([^)#:]+)\)/g)].map((match) => match[1] ?? '')
+    expect(links).toContain('references/production.md')
+    for (const link of links) {
+      expect(existsSync(new URL(link, new URL(skill, mcpPackage))), link).toBe(true)
+    }
   })
 })

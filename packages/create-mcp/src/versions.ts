@@ -1,9 +1,9 @@
 /**
  * The `@cloudflare/mcp` build new projects install. It isn't on npmjs.com yet,
- * so this is a pkg.pr.new build of a commit on `main`, published by
+ * so this is a pkg.pr.new build of one commit, published by
  * .github/workflows/publish-preview.yml.
  */
-export const MCP_PACKAGE = 'https://pkg.pr.new/cloudflare/mcp/@cloudflare/mcp@616f5db'
+export const MCP_PACKAGE = 'https://pkg.pr.new/cloudflare/mcp/@cloudflare/mcp@5119543'
 
 /**
  * Versions written into a new project. Keep them in step with what `cf init`
@@ -30,14 +30,12 @@ export const NODE_ENGINES = '^22.23.0 || ^24.22.0 || ^26.12.0'
 export const COMPATIBILITY_DATE = '2026-12-08'
 
 /**
- * The agent guide `@cloudflare/mcp` ships, relative to a project's root. A
- * project's AGENTS.md points here, so agents read the guide for the installed
- * version rather than a copy that goes stale.
+ * The agent skill `@cloudflare/mcp` ships, relative to a project's root. A
+ * project's AGENTS.md points here, so agents read the skill for the installed
+ * version rather than a copy that goes stale. {@link MCP_PACKAGE} must be a
+ * build that has it, which `npm run smoke -- --pinned` checks.
  */
-export const AGENT_GUIDE_PATH = 'node_modules/@cloudflare/mcp/docs/agent-guide.md'
-
-/** The package's reference, for builds that predate the agent guide, as {@link MCP_PACKAGE} does. */
-export const MCP_README_PATH = 'node_modules/@cloudflare/mcp/README.md'
+export const SKILL_PATH = 'node_modules/@cloudflare/mcp/skills/building-mcp-servers/SKILL.md'
 
 /** The MCP endpoint's path in a new project. */
 export const MCP_PATH = '/mcp'

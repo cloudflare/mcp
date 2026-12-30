@@ -1,11 +1,21 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { parse as parseYaml } from 'yaml'
 import { isUrl } from './options.js'
 
 type JsonValue = null | boolean | number | string | ReadonlyArray<JsonValue> | JsonObject
 
 interface JsonObject {
   readonly [key: string]: JsonValue | undefined
+}
+
+const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace', 'query']
+
+/** An operation that becomes a tool. */
+export interface Operation {
+  readonly method: string
+  readonly path: string
+  readonly operationId: string | undefined
 }
 
 /** An OpenAPI document copied into a new project. */
@@ -15,8 +25,14 @@ export interface OpenApiDocument {
   /** Its file name under `src/`: `openapi.json` or `openapi.yaml`. */
   readonly fileName: 'openapi.json' | 'openapi.yaml'
   readonly contents: string
-  /** The API's base URL from the document's first server, when it names an absolute one. */
+  /** The API's base URL, from the document's first server. */
   readonly baseUrl: string | undefined
+  /** Whether `baseUrl` comes from where the document was downloaded, as its server URL is relative or missing. */
+  readonly baseUrlInferred: boolean
+  /** Its operations, without the deprecated ones, which new projects leave out. */
+  readonly operations: ReadonlyArray<Operation>
+  /** Files and URLs its `$ref`s name, which `@cloudflare/mcp` doesn't resolve. */
+  readonly externalRefs: ReadonlyArray<string>
 }
 
 /**
@@ -60,65 +76,110 @@ async function readLocal(path: string, cwd: string): Promise<string> {
 /** Checks that `contents` is an OpenAPI or Swagger document, and reads what a project needs from it. */
 export function parseOpenApi(source: string, contents: string): OpenApiDocument {
   const text = contents.replace(/^\uFEFF/, '')
-  if (text.trimStart().startsWith('{')) {
-    let document: unknown
-    try {
-      document = JSON.parse(text)
-    } catch (error) {
-      throw new Error(`${source} is not valid JSON: ${messageOf(error)}`, { cause: error })
-    }
-    if (!isJsonObject(document) || (!('openapi' in document) && !('swagger' in document))) {
-      throw new Error(
-        `${source} is not an OpenAPI document: it has no "openapi" or "swagger" field`
-      )
-    }
-    return { source, fileName: 'openapi.json', contents: text, baseUrl: jsonBaseUrl(document) }
+  const isJson = text.trimStart().startsWith('{')
+  let document: unknown
+  try {
+    // The options @cloudflare/mcp's own parser uses.
+    document = isJson ? JSON.parse(text) : parseYaml(text, { merge: true, maxAliasCount: 10_000 })
+  } catch (error) {
+    throw new Error(`${source} is not valid ${isJson ? 'JSON' : 'YAML'}: ${messageOf(error)}`, {
+      cause: error
+    })
   }
-  if (!/^["']?(?:openapi|swagger)["']?\s*:/m.test(text)) {
+  if (!isJsonObject(document) || (!('openapi' in document) && !('swagger' in document))) {
     throw new Error(`${source} is not an OpenAPI document: it has no "openapi" or "swagger" field`)
   }
-  return { source, fileName: 'openapi.yaml', contents: text, baseUrl: yamlBaseUrl(text) }
+  return {
+    source,
+    fileName: isJson ? 'openapi.json' : 'openapi.yaml',
+    contents: text,
+    ...readBaseUrl(document, isUrl(source) ? source : undefined),
+    operations: readOperations(document),
+    externalRefs: readExternalRefs(document)
+  }
 }
 
-function jsonBaseUrl(document: JsonObject): string | undefined {
-  const { servers, host, basePath, schemes } = document
-  if (Array.isArray(servers)) {
-    const first: unknown = servers[0]
-    return isJsonObject(first) && typeof first.url === 'string' ? absolute(first.url) : undefined
-  }
-  if (typeof host === 'string') {
-    const scheme = Array.isArray(schemes) && typeof schemes[0] === 'string' ? schemes[0] : 'https'
-    return absolute(`${scheme}://${host}${typeof basePath === 'string' ? basePath : ''}`)
-  }
-  return undefined
-}
-
-// A best effort without a YAML parser: the first server's URL in block style,
-// or Swagger's top-level host and basePath.
-function yamlBaseUrl(text: string): string | undefined {
-  const server = /^servers:\s*\n(?:\s*#.*\n)*\s*-\s*url:\s*["']?([^"'\s#]+)/m.exec(text)
-  if (server?.[1]) {
-    return absolute(server[1])
-  }
-  const host = /^host:\s*["']?([^"'\s#]+)/m.exec(text)?.[1]
-  if (host) {
-    const basePath = /^basePath:\s*["']?([^"'\s#]+)/m.exec(text)?.[1] ?? ''
-    const scheme = /^schemes:\s*\n\s*-\s*["']?(https?)/m.exec(text)?.[1] ?? 'https'
-    return absolute(`${scheme}://${host}${basePath}`)
-  }
-  return undefined
-}
-
-function absolute(url: string): string | undefined {
+/**
+ * The first server's URL. One that is relative, or missing, is relative to
+ * where the document was downloaded from, as OpenAPI and Swagger define.
+ */
+function readBaseUrl(
+  document: JsonObject,
+  downloadedFrom: string | undefined
+): Pick<OpenApiDocument, 'baseUrl' | 'baseUrlInferred'> {
+  const server = 'swagger' in document ? swaggerServer(document) : openApiServer(document)
   // A server URL with {variables} needs them filled in first.
-  if (!/^https?:\/\//i.test(url) || url.includes('{')) {
-    return undefined
+  if (server === undefined || server.includes('{')) {
+    return { baseUrl: undefined, baseUrlInferred: false }
   }
-  try {
-    return new URL(url).href.replace(/\/$/, '')
-  } catch {
-    return undefined
+  const absolute = isUrl(server)
+  if (!URL.canParse(server, downloadedFrom)) {
+    return { baseUrl: undefined, baseUrlInferred: false }
   }
+  const url = new URL(server, downloadedFrom)
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    return { baseUrl: undefined, baseUrlInferred: false }
+  }
+  return { baseUrl: url.href.replace(/\/$/, ''), baseUrlInferred: !absolute }
+}
+
+function openApiServer({ servers }: JsonObject): string | undefined {
+  if (!Array.isArray(servers) || servers.length === 0) {
+    return '/'
+  }
+  const first: unknown = servers[0]
+  return isJsonObject(first) && typeof first.url === 'string' ? first.url : undefined
+}
+
+function swaggerServer({ host, basePath, schemes }: JsonObject): string {
+  const path = typeof basePath === 'string' ? basePath : '/'
+  if (typeof host !== 'string') {
+    return path
+  }
+  const scheme = Array.isArray(schemes) && typeof schemes[0] === 'string' ? schemes[0] : 'https'
+  return `${scheme}://${host}${path}`
+}
+
+function readOperations({ paths }: JsonObject): Array<Operation> {
+  const operations: Array<Operation> = []
+  for (const [path, item] of Object.entries(isJsonObject(paths) ? paths : {})) {
+    if (!isJsonObject(item)) {
+      continue
+    }
+    for (const method of METHODS) {
+      const operation = item[method]
+      if (isJsonObject(operation) && operation.deprecated !== true) {
+        const { operationId } = operation
+        operations.push({
+          method,
+          path,
+          operationId: typeof operationId === 'string' ? operationId : undefined
+        })
+      }
+    }
+  }
+  return operations
+}
+
+/** The files and URLs `$ref`s name outside the document. */
+function readExternalRefs(document: JsonObject): Array<string> {
+  const found = new Set<string>()
+  // YAML aliases can make a value appear many times, or contain itself.
+  const seen = new Set<object>()
+  const pending: Array<unknown> = [document]
+  while (pending.length > 0) {
+    const value = pending.pop()
+    if (typeof value !== 'object' || value === null || seen.has(value)) {
+      continue
+    }
+    seen.add(value)
+    if ('$ref' in value && typeof value.$ref === 'string' && !value.$ref.startsWith('#')) {
+      found.add(value.$ref.split('#', 1)[0] ?? value.$ref)
+    }
+    const children: ReadonlyArray<unknown> = Object.values(value)
+    pending.push(...children)
+  }
+  return [...found].toSorted()
 }
 
 function isJsonObject(value: unknown): value is JsonObject {

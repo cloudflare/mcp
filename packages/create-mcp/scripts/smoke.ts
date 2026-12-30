@@ -7,7 +7,7 @@
  *   npm run smoke -w @cloudflare/create-mcp [-- --pinned --keep]
  */
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -51,6 +51,15 @@ function installFrom(path: string, project: string): void {
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
 }
 
+/** Fails if the installed @cloudflare/mcp lacks the skill SETUP.md sends agents to. */
+function checkSkill(project: string): void {
+  const setup = readFileSync(join(project, 'SETUP.md'), 'utf8')
+  const skill = /node_modules\/@cloudflare\/mcp\/\S+\/SKILL\.md/.exec(setup)?.[0]
+  if (skill === undefined || !existsSync(join(project, skill))) {
+    throw new Error(`SETUP.md names ${skill ?? 'no skill'}, which isn't installed`)
+  }
+}
+
 const failures: Array<string> = []
 for (const openapi of [fixture, 'none']) {
   for (const auth of ['none', 'oauth', 'bearer']) {
@@ -79,6 +88,7 @@ for (const openapi of [fixture, 'none']) {
         installFrom(tarball, project)
       }
       run('pnpm', ['install'], project)
+      checkSkill(project)
       run('pnpm', ['run', 'typecheck'], project)
       run('pnpm', ['run', 'test'], project)
       run('pnpm', ['exec', 'cf', 'build'], project)

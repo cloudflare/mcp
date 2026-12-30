@@ -26,9 +26,12 @@ published.
 from an OpenAPI document or with hand-written tools, deployed with
 `cf deploy`. See [`@cloudflare/create-mcp`](../create-mcp/README.md).
 
-Coding agents: read [`docs/agent-guide.md`](docs/agent-guide.md), which ships
-with the package, so `node_modules/@cloudflare/mcp/docs/agent-guide.md`
-matches the installed version.
+Coding agents: read the
+[`building-mcp-servers`](skills/building-mcp-servers/SKILL.md) skill. It covers
+tool design, OpenAPI sources, authentication, testing and production, and ships
+with the package, so
+`node_modules/@cloudflare/mcp/skills/building-mcp-servers/SKILL.md` matches
+the installed version.
 
 ## Usage
 

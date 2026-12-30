@@ -27,7 +27,7 @@ export function renderReadme({ options, document }: Project): string {
     '```sh',
     'npx cf auth login',
     options.auth === 'oauth'
-      ? `${run('deploy')} -- --secrets-file .dev.vars.production   # first deploy`
+      ? `${runScript(options.packageManager, 'deploy', '--secrets-file .dev.vars.production')}   # first deploy`
       : run('deploy'),
     '```',
     '',

@@ -1,7 +1,8 @@
 import type { Project } from '../project.js'
+import { TOOL_NAME_OPTION } from '../tool-names.js'
 import { lines } from './text.js'
 
-export function renderViteConfig({ document }: Project): string {
+export function renderViteConfig({ document, naming }: Project): string {
   return lines(
     `import { mcp } from '@cloudflare/mcp/vite'`,
     document && `import type { McpViteOptions } from '@cloudflare/mcp/vite'`,
@@ -14,7 +15,9 @@ export function renderViteConfig({ document }: Project): string {
           '// operations, their names and annotations. vitest.config.ts uses it too.',
           'export const mcpOptions: McpViteOptions = {',
           '  openapi: {',
-          '    filter: (operation) => !operation.deprecated',
+          naming?.byOperationId === false
+            ? ['    filter: (operation) => !operation.deprecated,', TOOL_NAME_OPTION]
+            : '    filter: (operation) => !operation.deprecated',
           '  }',
           '}',
           '',

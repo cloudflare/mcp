@@ -2,63 +2,19 @@ import type { Project } from '../project.js'
 import { MCP_PATH } from '../versions.js'
 import { lines, quote } from './text.js'
 
-/** `src/index.ts`: the MCP server and the Worker that serves it. */
-export function renderWorker({ options, document }: Project): string {
+/** `src/index.ts`: the Worker, which checks each request and passes it to the MCP server. */
+export function renderWorker({ options }: Project): string {
   const { auth, oauth, name } = options
-  const coreImports = [
-    ...(auth === 'bearer' ? ['createContext', 'createContextKey'] : []),
-    'createServer',
-    'tool'
-  ]
   const scopes = oauth?.scopes ?? []
   return lines(
-    `import { ${coreImports.join(', ')} } from '@cloudflare/mcp'`,
-    auth === 'oauth' &&
-      `import { ${document ? 'authorizedFetch, ' : ''}createOAuth } from '@cloudflare/mcp/oauth'`,
-    document && `import { env } from 'cloudflare:workers'`,
-    `import { z } from 'zod'`,
-    document && `import openapi from './${document.fileName}?source=openapi'`,
+    auth === 'bearer' && `import { createContext } from '@cloudflare/mcp'`,
+    auth === 'oauth' && `import { createOAuth } from '@cloudflare/mcp/oauth'`,
+    `import { ${auth === 'bearer' ? 'kApiToken, ' : ''}server } from './server.ts'`,
     '',
-    auth === 'bearer' && [
-      '// The API token the MCP client sent. The Worker sets it for each request,',
-      '// and every API call forwards it.',
-      `const kApiToken = createContextKey<string | undefined>(undefined, { description: 'API token' })`,
-      ''
-    ],
-    document && [
-      `// One tool per operation in src/${document.fileName}, each calling API_BASE_URL.`,
-      'const api = openapi({',
-      auth === 'none' && '  baseUrl: env.API_BASE_URL',
-      auth === 'oauth' && [
-        '  baseUrl: env.API_BASE_URL,',
-        "  // Sends the signed-in user's token from your OAuth provider.",
-        '  fetch: authorizedFetch()'
-      ],
-      auth === 'bearer' && [
-        '  baseUrl: env.API_BASE_URL,',
-        '  fetch: (request, context) => {',
-        "    request.headers.set('authorization', `Bearer ${context.get(kApiToken)}`)",
-        '    return fetch(request)',
-        '  }'
-      ],
-      '})',
-      ''
-    ],
-    '// A hand-written tool, to show the shape. Replace it with your own, or remove it.',
-    'const hello = tool({',
-    `  name: 'hello',`,
-    `  description: 'Greets someone by name',`,
-    `  inputSchema: z.object({ name: z.string().describe('Who to greet') }),`,
-    '  annotations: { readOnlyHint: true },',
-    "  handle: ({ name }) => ({ content: [{ type: 'text', text: `Hello, ${name}!` }] })",
-    '})',
-    '',
-    '// Built once per isolate, and reused by every request it serves.',
-    'const server = createServer({',
-    `  name: ${quote(name)},`,
-    `  version: '0.1.0',`,
-    document ? ['  tools: [hello],', '  sources: [api]'] : '  tools: [hello]',
-    '})',
+    '// Hosts whose web pages may call the MCP endpoint, such as the MCP Inspector on',
+    "// localhost. Add a web client's host to let it in. MCP clients that aren't web",
+    '// pages send no Origin header.',
+    `const ALLOWED_ORIGIN_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])`,
     '',
     auth === 'oauth' && [
       '// This Worker is the MCP authorization server, and users sign in with your',
@@ -90,6 +46,9 @@ export function renderWorker({ options, document }: Project): string {
     `    if (new URL(request.url).pathname !== '${MCP_PATH}') {`,
     `      return new Response('Not found. The MCP endpoint is ${MCP_PATH}.', { status: 404 })`,
     '    }',
+    '    if (!isAllowedOrigin(request)) {',
+    `      return new Response('This origin may not call the MCP endpoint', { status: 403 })`,
+    '    }',
     auth === 'none' && '    return server.fetch(request)',
     auth === 'oauth' && [
       '    const auth = await oauth.authenticate(request, env)',
@@ -110,6 +69,15 @@ export function renderWorker({ options, document }: Project): string {
     ],
     '  }',
     '} satisfies ExportedHandler<Env>',
+    '',
+    '/** MCP requires servers to refuse web pages from origins they do not expect. */',
+    'function isAllowedOrigin(request: Request): boolean {',
+    "  const origin = request.headers.get('origin')",
+    '  return (',
+    '    origin === null ||',
+    '    (URL.canParse(origin) && ALLOWED_ORIGIN_HOSTS.has(new URL(origin).hostname))',
+    '  )',
+    '}',
     auth === 'bearer' && [
       '',
       'function bearerToken(request: Request): string | undefined {',

@@ -1,5 +1,7 @@
+import type { AuthFlow } from '../options.js'
 import type { Project } from '../project.js'
-import { AGENT_GUIDE_PATH, DEV_PORT, MCP_PATH, MCP_README_PATH } from '../versions.js'
+import { SAMPLE_TOOL } from '../tool-names.js'
+import { DEV_PORT, MCP_PATH, SKILL_PATH } from '../versions.js'
 import { lines, runScript } from './text.js'
 
 const AUTH_SUMMARY = {
@@ -29,11 +31,10 @@ export function renderSetup(project: Project): string {
     '',
     '## Reference',
     '',
-    `\`@cloudflare/mcp\` ships a guide for agents: \`${AGENT_GUIDE_PATH}\`.`,
+    '`@cloudflare/mcp` ships a skill for agents, which matches the installed version:',
+    `\`${SKILL_PATH}\`.`,
     `Read it before writing code (run \`${pm} install\` first if \`node_modules\` is`,
-    'missing). It matches the installed version, so where it and this file',
-    'disagree, follow the guide. If the installed build has no guide yet, read',
-    `\`${MCP_README_PATH}\` instead.`,
+    'missing). Where it and this file disagree, follow the skill.',
     '',
     '## Scaffold choices',
     '',
@@ -79,7 +80,7 @@ export function renderSetup(project: Project): string {
     '  before forwarding it.',
     '',
     'If the answers call for a different flow than the scaffold chose, change it',
-    'in step 3. Keep the answers: the `AGENTS.md` in step 6 records them.',
+    'in step 3. Keep the answers: the `AGENTS.md` in step 7 records them.',
     '',
     '## 2. Connect the sources',
     '',
@@ -103,17 +104,45 @@ export function renderSetup(project: Project): string {
     `2. Connect the MCP Inspector to it: \`npx @modelcontextprotocol/inspector\`,`,
     `   transport Streamable HTTP, URL \`${local}${MCP_PATH}\`${options.auth === 'bearer' ? ', with an `Authorization: Bearer <token>` header' : ''}.`,
     '   List the tools and call a few.',
-    `3. Update \`test/index.test.ts\` for the real tools, then run \`${run('test')}\` and`,
-    `   \`${run('typecheck')}\`.`,
+    '3. Test the real tools in `test/server.test.ts`: for each, one call that works and',
+    '   one the API refuses. Stand in for the API with a stubbed `fetch`, as',
+    "   `references/testing.md` in the skill shows. `test/index.test.ts` covers the Worker's",
+    `   own checks. Then run \`${run('test')}\` and \`${run('typecheck')}\`.`,
+    '4. Connect an MCP client and ask for the tasks the user described in step 1, in',
+    '   their words. When the model picks the wrong tool or arguments, fix the names,',
+    '   descriptions and schemas rather than the prompt.',
     '',
-    '## 5. Deploy with cf',
+    "## 5. Check it's ready for production",
+    '',
+    'Go through this list, and tell the user about anything left open:',
+    '',
+    '- Only the operations users need are tools, and each description says what the',
+    '  tool does and when to use it.',
+    '- Reads have `readOnlyHint: true`, and tools that delete or overwrite have',
+    '  `destructiveHint: true`: clients decide from these what to confirm with the user.',
+    '- Results are small enough for a model to read: lists have a limit and a way to',
+    '  get the next page, and hand-written tools return the fields that matter.',
+    '- A failed call says what went wrong and what to do about it. No result, error or',
+    '  log holds a credential.',
+    ...checksFor(options.auth),
+    '- Nothing about one user is kept at module scope, where the next request, from',
+    '  another user, would see it.',
+    '',
+    '`references/production.md` in the skill has the details.',
+    '',
+    '## 6. Deploy with cf',
     '',
     '1. Sign in to Cloudflare with `npx cf auth login`, or set `CLOUDFLARE_API_TOKEN`.',
-    '2. Check the build without uploading anything: `npx cf deploy --dry-run`.',
+    options.auth === 'oauth'
+      ? [
+          '2. Check the build without uploading anything:',
+          '   `npx cf deploy --dry-run --secrets-file .dev.vars.production`.'
+        ]
+      : '2. Check the build without uploading anything: `npx cf deploy --dry-run`.',
     options.auth === 'oauth'
       ? [
           '3. Deploy, uploading the production secrets on the first deploy:',
-          `   \`${run('deploy')} -- --secrets-file .dev.vars.production\`. \`cf deploy\``,
+          `   \`${runScript(pm, 'deploy', '--secrets-file .dev.vars.production')}\`. \`cf deploy\``,
           '   creates the `OAUTH_KV` namespace too. Later deploys keep the secrets, so',
           `   \`${run('deploy')}\` is enough; change one with \`npx cf workers secrets update\`.`
         ]
@@ -130,7 +159,7 @@ export function renderSetup(project: Project): string {
     '5. Connect an MCP client, such as Claude, ChatGPT or Cursor, to the endpoint',
     '   and call a tool. Fill in `README.md` with how users connect.',
     '',
-    '## 6. Write AGENTS.md and delete SETUP.md',
+    '## 7. Write AGENTS.md and delete SETUP.md',
     '',
     'Once the user confirms the server works:',
     '',
@@ -147,29 +176,33 @@ export function renderSetup(project: Project): string {
 
 function sourcesWithDocument(fileName: string, hasBaseUrl: boolean): Array<string> {
   return [
-    `\`src/index.ts\` imports \`src/${fileName}?source=openapi\`. The \`mcp()\` plugin in`,
+    `\`src/server.ts\` imports \`src/${fileName}?source=openapi\`. The \`mcp()\` plugin in`,
     '`vite.config.ts` compiles it into one tool per operation at build time, and',
-    'each tool calls `API_BASE_URL` from `cloudflare.config.ts`.',
+    'each tool calls `API_BASE_URL` from `cloudflare.config.ts` through `src/api.ts`,',
+    'which sets a time limit and logs each request.',
     '',
     '- Narrow the operations to the ones the user chose with `filter` in',
     '  `mcpOptions` (`vite.config.ts`). It gets each `(operation, endpoint)`:',
     '  `endpoint.path`, `endpoint.method`, `operation.tags`, `operation.operationId`.',
-    '- Keep tool names short and clear (`toolName`, `byOperationId()` by default),',
-    '  and set `annotations`: `readOnlyHint` for reads, `destructiveHint` for deletes.',
+    '- Keep tool names short and clear with `toolName`: letters, digits, `_` and `-`, up',
+    '  to 64 characters, which every client takes.',
+    '- `annotations` come from the HTTP method: reads for `GET`, destructive for `PUT`',
+    '  and `DELETE`. Correct the operations that differ, such as a `POST` that searches.',
     hasBaseUrl
       ? '- Confirm `API_BASE_URL` in `cloudflare.config.ts` with the user.'
       : '- Set `API_BASE_URL` in `cloudflare.config.ts`: it holds a placeholder.',
     '- If the canonical document lives elsewhere, add a package.json script that',
     `  refreshes \`src/${fileName}\` from it.`,
-    '- Remove the `hello` tool unless the user wants hand-written tools next to the',
-    "  API's."
+    `- Remove the \`${SAMPLE_TOOL}\` tool, and its test in \`test/server.test.ts\`. Add a`,
+    '  hand-written tool where a common task takes several operations, or where an',
+    "  operation's response is too large for a model."
   ]
 }
 
 function sourcesWithoutDocument(baseUrl: string | undefined): Array<string> {
   return [
-    'The server has one hand-written tool, `hello`. Replace it with tools for the',
-    'product.',
+    `The server in \`src/server.ts\` has one hand-written tool, \`${SAMPLE_TOOL}\`. Replace it, and`,
+    'its test in `test/server.test.ts`, with tools for the product.',
     '',
     '- If there is an OpenAPI document after all, save it as `src/openapi.yaml`',
     "  (or `.json`), import it with `import openapi from './openapi.yaml?source=openapi'`,",
@@ -179,9 +212,10 @@ function sourcesWithoutDocument(baseUrl: string | undefined): Array<string> {
     baseUrl === undefined
       ? "  Add the API's base URL as `API_BASE_URL: bindings.text('https://…')` in the Worker's `env` in `cloudflare.config.ts`."
       : '  `API_BASE_URL` is already in `cloudflare.config.ts`.',
-    '- Otherwise write tools with `tool()`: a zod `inputSchema`, a description',
-    '  that says when to use the tool, `annotations`, and a `handle` that returns a',
-    '  `CallToolResult`. Move them to `src/tools/` once there are several.',
+    '- Otherwise write a tool for each task users have, rather than one per API',
+    "  endpoint. The skill's example shows what a production tool handles: escaped",
+    '  URLs, a time limit, failed responses and a small result. Move the tools to',
+    '  `src/tools/` once there are several.',
     '- Add resources (`resource`, `resourceTemplate`) and prompts (`prompt`) to',
     '  `createServer` the same way.'
   ]
@@ -196,7 +230,7 @@ function authNone(): Array<string> {
     "  source's `fetch`. Every user then acts with the same credential: confirm",
     '  that with the user.',
     '- If users should sign in or bring their own tokens, switch to `createOAuth`',
-    '  or a forwarded bearer token as the guide describes.'
+    '  or a forwarded bearer token as the skill describes.'
   ]
 }
 
@@ -222,15 +256,16 @@ function authOAuth(local: string, hasEndpoints: boolean): Array<string> {
     "5. If the provider's access tokens expire, make sure it issues refresh tokens:",
     '   some need a scope such as `offline_access`, which goes in the upstream',
     "   config's `scopes`.",
-    '6. If the API needs a stable user ID or other details from the token, add',
-    '   `resolveGrant` to `createOAuth`.'
+    '6. Add `resolveGrant` to `createOAuth` to give each user a stable `userId`, from',
+    "   the provider's user info endpoint or its token response. Without it, every",
+    '   sign-in counts as a new user.'
   ]
 }
 
 function authBearer(hasDocument: boolean): Array<string> {
   return [
     "MCP clients send the user's own API token as `Authorization: Bearer <token>`.",
-    "The Worker sets it in the request's context (`kApiToken` in `src/index.ts`),",
+    "`src/index.ts` sets it in the request's context (`kApiToken` in `src/server.ts`),",
     hasDocument
       ? "and the OpenAPI source's `fetch` forwards it with every API call."
       : 'where tools read it with `context.get(kApiToken)` to call the API.',
@@ -242,7 +277,30 @@ function authBearer(hasDocument: boolean): Array<string> {
     '  instead of in every tool call.',
     '- Users add the header to their MCP client. Say how in `README.md`.',
     "- If the API's provider supports OAuth 2.0, `createOAuth` lets users sign in",
-    '  instead of copying tokens. The guide describes it.'
+    '  instead of copying tokens. The skill describes it.'
+  ]
+}
+
+/** What to check before production that depends on the authentication flow. */
+function checksFor(auth: AuthFlow): Array<string> {
+  if (auth === 'none') {
+    return [
+      '- The server is public: everything it returns may be read by anyone, and a rate',
+      "  limit keeps one caller from using up the API's."
+    ]
+  }
+  if (auth === 'bearer') {
+    return [
+      "- One user's token never serves another: it is read from the context in each call,",
+      '  and sent to the API only.'
+    ]
+  }
+  return [
+    '- `resource` in `createOAuth` is the public URL of the MCP endpoint.',
+    '- `scopes` holds only what the tools need, and `requiredScopes` only what the',
+    '  first sign-in needs. Writes ask for more with `stepUp`.',
+    '- Signing in, using the server after the access token expired, and signing in as a',
+    '  second user all work.'
   ]
 }
 
@@ -256,17 +314,18 @@ function agentsTemplate({ options }: Project): Array<string> {
     '',
     '## @cloudflare/mcp',
     '',
-    `Read \`${AGENT_GUIDE_PATH}\` before changing the server. It`,
-    'ships with the installed version of `@cloudflare/mcp`, so it is current for',
-    'this project: prefer it to memory, and to anything in this file that',
-    'disagrees with it. Read it again after upgrading the package. If the',
-    `installed build has no guide yet, read \`${MCP_README_PATH}\`.`,
+    'Before changing the server, read the skill that ships with the installed',
+    'version of `@cloudflare/mcp`:',
+    `\`${SKILL_PATH}\`.`,
+    'It is current for this project: prefer it to memory, and to anything in this',
+    'file that disagrees with it. Read it again after upgrading the package.',
     '',
     '## Sources',
     '',
     '- <The OpenAPI document: where its copy in `src/` comes from, how to refresh',
     '  it, and which operations are exposed and why.>',
-    '- <Hand-written tools, resources and prompts, and where they live.>',
+    '- <Hand-written tools, resources and prompts, where they live, and the tasks they',
+    '  are for.>',
     '',
     '## Authentication',
     '',
@@ -284,6 +343,8 @@ function agentsTemplate({ options }: Project): Array<string> {
     '',
     '## Configuration',
     '',
+    '- `src/index.ts`: the Worker, which checks origins and credentials.',
+    '- `src/server.ts`: the MCP server and its tools.',
     '- `cloudflare.config.ts`: the Worker, its bindings and secrets, read by `cf`.',
     '- `vite.config.ts`: the build, including how OpenAPI documents become tools.'
   ]

@@ -29,6 +29,64 @@ describe('parseOpenApi', () => {
       'openapi: 3.1.0\nservers:\n  # production\n  - url: "https://api.acme.com"\n'
     )
     expect(document.baseUrl).toBe('https://api.acme.com')
+    const flow = parseOpenApi(
+      'spec.yaml',
+      'openapi: 3.1.0\nservers: [{ url: https://api.acme.com }]\n'
+    )
+    expect(flow.baseUrl).toBe('https://api.acme.com')
+  })
+
+  it('takes a relative or missing server from where the document was downloaded', () => {
+    const relative = '{"openapi":"3.1.0","servers":[{"url":"/v1"}]}'
+    const downloaded = { baseUrlInferred: true }
+    expect(parseOpenApi('https://api.acme.com/docs/openapi.json', relative)).toMatchObject({
+      ...downloaded,
+      baseUrl: 'https://api.acme.com/v1'
+    })
+    expect(parseOpenApi('https://api.acme.com/openapi.json', '{"openapi":"3.1.0"}')).toMatchObject({
+      ...downloaded,
+      baseUrl: 'https://api.acme.com'
+    })
+    expect(
+      parseOpenApi('https://api.acme.com/swagger.yaml', 'swagger: "2.0"\nbasePath: /v2\n')
+    ).toMatchObject({ ...downloaded, baseUrl: 'https://api.acme.com/v2' })
+    expect(parseOpenApi('./openapi.json', relative).baseUrl).toBeUndefined()
+  })
+
+  it('lists its operations, without the deprecated ones', () => {
+    const { operations } = parseOpenApi(
+      'spec.yaml',
+      [
+        'openapi: 3.1.0',
+        'paths:',
+        '  /tickets:',
+        '    parameters: []',
+        '    get: { operationId: listTickets }',
+        '    post: {}',
+        '    delete: { deprecated: true }',
+        ''
+      ].join('\n')
+    )
+    expect(operations).toEqual([
+      { method: 'get', path: '/tickets', operationId: 'listTickets' },
+      { method: 'post', path: '/tickets', operationId: undefined }
+    ])
+  })
+
+  it('lists the files its references name', () => {
+    const { externalRefs } = parseOpenApi(
+      'spec.yaml',
+      [
+        'openapi: 3.1.0',
+        'components:',
+        '  schemas:',
+        "    A: { $ref: './schemas.yaml#/A' }",
+        "    B: { $ref: './schemas.yaml#/B' }",
+        "    C: { $ref: '#/components/schemas/A' }",
+        ''
+      ].join('\n')
+    )
+    expect(externalRefs).toEqual(['./schemas.yaml'])
   })
 
   it('leaves out a server URL that is relative or has variables', () => {
@@ -43,6 +101,7 @@ describe('parseOpenApi', () => {
     expect(() => parseOpenApi('a.json', '{"name":"x"}')).toThrow('is not an OpenAPI document')
     expect(() => parseOpenApi('a.json', '{"openapi":')).toThrow('is not valid JSON')
     expect(() => parseOpenApi('a.yaml', 'name: x\n')).toThrow('is not an OpenAPI document')
+    expect(() => parseOpenApi('a.yaml', 'openapi: [\n')).toThrow('is not valid YAML')
   })
 })
 

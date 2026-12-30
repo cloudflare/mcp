@@ -60,10 +60,11 @@ export function renderCloudflareConfig(project: Project): string {
     `    name: ${quote(project.options.name)},`,
     `    compatibilityDate: ${quote(COMPATIBILITY_DATE)},`,
     '    entrypoint,',
+    '    // Query strings can hold credentials, such as the code in an OAuth callback.',
     bindings.length === 0
-      ? '    observability: { enabled: true }'
+      ? '    observability: { enabled: true, redactQueryString: true }'
       : [
-          '    observability: { enabled: true },',
+          '    observability: { enabled: true, redactQueryString: true },',
           '    env: {',
           bindings.map(({ comment, entry }, index) => [
             comment.map((line) => `      // ${line}`),
