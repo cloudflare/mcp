@@ -46,8 +46,21 @@ export function verdictOf(sql: string): Verdict {
   }
   const code = blankLiterals(sql)
   if (c.kind === 'multiple') {
-    // The first top-level `;` (literals are blanked, so a `;` in a string doesn't count).
-    const semi = code.indexOf(';')
+    // The `;` ending the first non-empty statement (literals are blanked, so a `;` in a string doesn't count).
+    let semi = -1
+    let pos = 0
+    while (pos <= code.length) {
+      const next = code.indexOf(';', pos)
+      const end = next === -1 ? code.length : next
+      if (code.slice(pos, end).trim()) {
+        semi = next
+        break
+      }
+      if (next === -1) {
+        break
+      }
+      pos = next + 1
+    }
     const keep = sql.slice(0, semi + 1)
     const rest = sql.slice(semi + 1)
     const restStart = semi + 1 + (rest.length - rest.trimStart().length)
