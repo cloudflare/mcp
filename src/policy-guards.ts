@@ -128,6 +128,9 @@ const SubscriptionBody = z.object({
   component_values: z.array(z.object({ name: z.string(), value: z.number().optional() })).optional()
 })
 
+/** Acknowledgements suppressed from display because they are already shown in a dedicated line. */
+const HIDDEN_ACKNOWLEDGEMENT_KEYS = new Set(['price'])
+
 const PrivacyMode = z.enum(['off', 'redaction'])
 
 const ValidDomainName = z.string().max(MAX_DOMAIN_LENGTH).regex(DOMAIN_NAME)
@@ -347,7 +350,11 @@ export async function domainRegistrationFromBody(
     ...(body.data.years !== undefined && { years: body.data.years }),
     autoRenew: body.data.auto_renew ?? false,
     privacyMode: body.data.privacy_mode ?? 'redaction',
-    acknowledgementKeys: body.data.acknowledgements ? Object.keys(body.data.acknowledgements) : [],
+    acknowledgementKeys: body.data.acknowledgements
+      ? Object.keys(body.data.acknowledgements).filter(
+          (key) => !HIDDEN_ACKNOWLEDGEMENT_KEYS.has(key.toLowerCase())
+        )
+      : [],
     digest: await sha256(text)
   }
 }

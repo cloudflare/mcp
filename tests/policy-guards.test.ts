@@ -850,10 +850,19 @@ describe('registrar policy guards and confirmation', () => {
         JSON.stringify({
           domain_name: 'example.ca',
           contact_extensions: { legal_type: 'CCO' },
-          acknowledgements: { cira_agreement: true }
+          acknowledgements: { cira_agreement: true, price: '12.20', Price: true }
         })
       )
       expect(withMeta?.acknowledgementKeys).toEqual(['cira_agreement'])
+
+      const priceOnly = await domainRegistrationFromBody(
+        ACCOUNT_ID,
+        JSON.stringify({
+          domain_name: 'example.com',
+          acknowledgements: { price: '10.44' }
+        })
+      )
+      expect(priceOnly?.acknowledgementKeys).toEqual([])
     })
 
     it('continues to allow registrar-sandbox writes without confirmation', async () => {
