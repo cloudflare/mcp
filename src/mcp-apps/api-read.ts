@@ -313,6 +313,40 @@ export function apiReader(
     }
   }
 
+  /** Missing scopes from the App's other declared requests, to ask for with the refused scope. */
+  function stepUpScopes(scope: string): Array<string> {
+    const missing = new Set<string>()
+    for (const request of context.scopeRequests ?? []) {
+      const match = findOperation(getPermissionPaths(), request.method, request.template)
+      if (!match) {
+        continue
+      }
+      const { permissions, askFor } = endpointPermissions(
+        request.method,
+        match.template,
+        acceptedPermissions(match.operation)
+      )
+      const authorization = authorize(
+        context.connection,
+        {
+          method: request.method,
+          path: request.template,
+          template: match.template,
+          askFor: request.askFor ?? askFor
+        },
+        permissions
+      )
+      if (
+        authorization.kind === 'missing' &&
+        authorization.scope &&
+        authorization.scope !== scope
+      ) {
+        missing.add(authorization.scope)
+      }
+    }
+    return [...missing]
+  }
+
   /** Send one read and parse it, or throw the tool error the direct tools would give. */
   async function read<S extends z.ZodType>(
     method: 'GET' | 'POST',
@@ -342,7 +376,7 @@ export function apiReader(
         body
       },
       [...rateLimitNotes(response), ...accountNotes(context, requestPath)],
-      { ...context, formatResult: errorBody }
+      { ...context, formatResult: errorBody, moreScopes: stepUpScopes }
     )
     if (result.isError) {
       // A list emptied by permission is reported as the refusal it is.
@@ -393,7 +427,7 @@ export function apiReader(
       const result = apiCallResult(
         { ...call, template: match.template, permissions, status: response.status, body },
         [...rateLimitNotes(response), ...accountNotes(context, requestPath)],
-        { ...context, formatResult: errorBody }
+        { ...context, formatResult: errorBody, moreScopes: stepUpScopes }
       )
       if (result.isError) {
         throw new ApiReadError(result, refused?.status ?? response.status, errorCodes(body))
@@ -432,7 +466,10 @@ export function apiReader(
         .join('\n\n')
       const challenge =
         authorization?.kind === 'missing' && authorization.scope
-          ? context.scopeChallenge.require(authorization.scope)
+          ? context.scopeChallenge.require(
+              authorization.scope,
+              ...stepUpScopes(authorization.scope)
+            )
           : undefined
       const result: CallToolResult = { isError: true, content: [{ type: 'text', text }] }
       if (challenge) {

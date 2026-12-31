@@ -49,6 +49,11 @@ export const dnsRecordsApp = defineMcpApp({
     (tool) => tool.name === DNS_RECORDS_LIST_TOOL || tool.name === DNS_RECORDS_EXPORT_TOOL
   ),
   appToolCallRefusal: viewReadRefusal,
+  scopeRequests: [
+    { method: 'GET', template: '/zones' },
+    { method: 'GET', template: '/zones/{zone_id}' },
+    { method: 'GET', template: '/zones/{zone_id}/dns_records' }
+  ],
   controls: DNS_RECORDS_CONTROLS,
   modelText,
   textResult,
