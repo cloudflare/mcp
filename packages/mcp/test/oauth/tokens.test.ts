@@ -73,6 +73,53 @@ describe('refreshing', () => {
     expect(second.auth.props).toEqual({ cloudId: 'cloud-123' })
   })
 
+  it('preserves GrantResolution.principal across upstream token refreshes', async () => {
+    const deployment = await deploy(
+      (upstream) =>
+        exampleOptions(upstream, {
+          resolveGrant: () => ({
+            userId: 'user-99',
+            principal: 'org:acme:user:99',
+            props: { cloudId: 'cloud-123' }
+          })
+        }),
+      rotating({ lifetime: 600 })
+    )
+    const user = new User(deployment)
+    const first = await user.whoami()
+    expect(first.principal).toBe('org:acme:user:99')
+    expect(first.auth.userId).toBe('user-99')
+
+    later(11 * 60)
+    const second = await user.whoami()
+    expect(second.token).not.toBe(first.token)
+    expect(second.principal).toBe('org:acme:user:99')
+    expect(second.auth.userId).toBe('user-99')
+    expect(second.auth.props).toEqual({ cloudId: 'cloud-123' })
+  })
+
+  it('never promotes ephemeral or resolved userId to principal', async () => {
+    // Without resolveGrant, handleUpstream generates an ephemeral UUID userId; principal stays undefined.
+    const ephemeralDeployment = await deploy(exampleOptions, rotating({ lifetime: 600 }))
+    const ephemeralUser = new User(ephemeralDeployment)
+    const ephemeral = await ephemeralUser.whoami()
+    expect(ephemeral.auth.userId).toBeTruthy()
+    expect(ephemeral.principal).toBeUndefined()
+
+    // With resolveGrant returning only userId (no principal), principal also stays undefined.
+    const resolvedDeployment = await deploy(
+      (upstream) =>
+        exampleOptions(upstream, {
+          resolveGrant: () => ({ userId: 'stable-user-1' })
+        }),
+      rotating({ lifetime: 600 })
+    )
+    const resolvedUser = new User(resolvedDeployment)
+    const resolved = await resolvedUser.whoami()
+    expect(resolved.auth.userId).toBe('stable-user-1')
+    expect(resolved.principal).toBeUndefined()
+  })
+
   it('keeps the upstream token while it has more than five minutes left', async () => {
     const deployment = await deploy(exampleOptions, rotating({ lifetime: 7200 }))
     const user = new User(deployment)

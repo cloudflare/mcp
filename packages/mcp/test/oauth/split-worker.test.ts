@@ -1,14 +1,13 @@
 import { OAuthAuthorizationServer } from '@cloudflare/workers-oauth-provider'
 import type { AuthorizationServerBinding } from '@cloudflare/workers-oauth-provider'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { WWW_AUTHENTICATE_META_KEY, oauth2 } from '../../src/oauth/index.js'
 import {
-  WWW_AUTHENTICATE_META_KEY,
   createResourceAuth,
   handleUpstream,
-  oauth2,
   redirectToUpstream,
   refreshUpstream
-} from '../../src/oauth/index.js'
+} from '../../src/oauth/workers.js'
 import {
   ERAS,
   User,
