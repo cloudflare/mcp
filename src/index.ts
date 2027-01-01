@@ -2,7 +2,7 @@ import OAuthProvider from '@cloudflare/workers-oauth-provider'
 import { handleAnsCallback } from './events/callback'
 import { env as workerEnv } from 'cloudflare:workers'
 import { createAuthHandlers, handleTokenExchangeCallback } from './auth/oauth-handler'
-import { ALL_SCOPES, REQUIRED_SCOPES } from './auth/scopes'
+import { ALL_SCOPES, REQUIRED_SCOPES, RESOURCE_SCOPES } from './auth/scopes'
 import { resolveExternalToken } from './auth/api-token-mode'
 import { logRefusedRegistration } from './auth/registration-log'
 import { isBrowserDocumentNavigation, mcpDocsRedirectResponse } from './browser-redirect'
@@ -22,6 +22,29 @@ const MUSE_CHALLENGE_PATH =
   '/.well-known/muse-challenge/20ba9ff978f128aafaf42f89e80dea7443a4fdab46ee01e1b9e03b1bbaf3251c'
 const MUSE_CHALLENGE_CONTENTS =
   'muse-challenge=20ba9ff978f128aafaf42f89e80dea7443a4fdab46ee01e1b9e03b1bbaf3251c'
+
+const PROTECTED_RESOURCE_METADATA_PATH = '/.well-known/oauth-protected-resource'
+
+/**
+ * Publish every scope a step-up can ask for as the resource's `scopes_supported`.
+ *
+ * workers-oauth-provider publishes `requiredScopes` there, the same list the 401 names. ChatGPT
+ * refuses to request a scope the resource doesn't list, so every step-up past the baseline
+ * failed with "Requested scopes are not allowed for connector". The 401 keeps naming only the
+ * baseline, which MCP clients request first (the spec's scope selection order).
+ */
+async function withResourceScopes(response: Response): Promise<Response> {
+  if (!response.ok || !response.headers.get('Content-Type')?.includes('application/json')) {
+    return response
+  }
+  const metadata: object = await response.json()
+  const headers = new Headers(response.headers)
+  headers.delete('Content-Length')
+  return new Response(JSON.stringify({ ...metadata, scopes_supported: RESOURCE_SCOPES }), {
+    status: response.status,
+    headers
+  })
+}
 
 // GlobalOutbound lives with the execute tool (its only caller); wrangler
 // resolves the GLOBAL_OUTBOUND worker-loader entrypoint from this entry module,
@@ -56,9 +79,10 @@ const oauthProvider = new OAuthProvider<Env>({
     resource: workerEnv.MCP_RESOURCE,
     resource_name: 'Cloudflare API MCP Server'
   },
-  // The scopes any access needs: published as the resource's scopes_supported and named in the
-  // 401, so clients request them (offline_access is dropped: it isn't a resource requirement).
-  // The consent page adds the rest; Minimal, the default, adds nothing until step-up asks.
+  // The scopes any access needs, named in the 401 so clients request them first (offline_access
+  // is dropped: it isn't a resource requirement). The library also publishes them as the
+  // resource's scopes_supported; withResourceScopes() replaces that list with every scope a
+  // step-up can ask for. Minimal, the default, adds nothing until step-up asks.
   requiredScopes: [...REQUIRED_SCOPES],
   accessTokenTTL: 3600,
   refreshTokenTTL: 2_592_000 // 30 days
@@ -117,7 +141,11 @@ export default {
       return response
     }
 
-    return oauthProvider.fetch(request, env, ctx)
+    const response = await oauthProvider.fetch(request, env, ctx)
+    if (url.pathname.startsWith(PROTECTED_RESOURCE_METADATA_PATH) && request.method === 'GET') {
+      return withResourceScopes(response)
+    }
+    return response
   },
 
   async scheduled(

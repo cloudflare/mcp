@@ -12,6 +12,7 @@ import {
   DEFAULT_TEMPLATE,
   READ_SCOPES,
   REQUIRED_SCOPES,
+  RESOURCE_SCOPES,
   SCOPE_DEFINITIONS,
   SCOPE_TEMPLATES
 } from './scopes'
@@ -254,8 +255,13 @@ export function createAuthHandlers() {
       }
       // Clients request the resource's required scopes (its 401 names them), which says nothing
       // about what else they want: only a request beyond them overrides the default template.
+      // Nor does a request for every scope the resource lists: a client that copies its
+      // scopes_supported keeps the default too, rather than a grant of every scope.
       const requiredScopes: ReadonlyArray<string> = REQUIRED_SCOPES
-      const choseScopes = requestedScopes.some((scope) => !requiredScopes.includes(scope))
+      const requested = new Set(requestedScopes)
+      const choseScopes =
+        requestedScopes.some((scope) => !requiredScopes.includes(scope)) &&
+        !RESOURCE_SCOPES.every((scope) => requested.has(scope))
       const scopesToRequest = Array.from(
         new Set([...(choseScopes ? requestedScopes : defaultScopes), ...REQUIRED_SCOPES])
       )

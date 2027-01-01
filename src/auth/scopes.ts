@@ -72,10 +72,18 @@ const templateScopeNames = scopeNames.filter((scope) => !(scope in INTERNAL_OAUT
 
 /**
  * Every scope this server can grant: advertised as the authorization server's
- * `scopes_supported` and enforced at /authorize. The MCP resource advertises no
- * up-front baseline of its own; the consent page picks the scopes.
+ * `scopes_supported` and enforced at /authorize. The consent page picks the scopes.
  */
 export const ALL_SCOPES: ReadonlyArray<ScopeName> = scopeNames
+/**
+ * Every scope a token for the MCP resource may carry: published as the resource's
+ * `scopes_supported` (RFC 9728). ChatGPT refuses to request a scope the resource doesn't
+ * list ("Requested scopes are not allowed for connector"), so a step-up can only ask for
+ * scopes listed here. `offline_access` is a grant property, not a resource scope.
+ */
+export const RESOURCE_SCOPES: ReadonlyArray<ScopeName> = scopeNames.filter(
+  (scope) => scope !== 'offline_access'
+)
 /**
  * Every read scope, the internal billing ones included, plus the required bootstrap scopes: the
  * most a client's request may preselect on the consent page. A billing:read step-up is a read.

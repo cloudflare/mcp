@@ -217,9 +217,11 @@ describe('OAuth metadata policy', () => {
       authorization_response_iss_parameter_supported: true
     })
   })
-  it('advertises the scope catalogue on the authorization server, and the required scopes on the resource', async () => {
-    // Two lists with one name: the authorization server's is everything it can grant (RFC 8414);
-    // the resource's is what any access needs (RFC 9728), which clients request first.
+  it('advertises the scope catalogue on the authorization server and the resource, and the required scopes in the 401', async () => {
+    // The authorization server's list is everything it can grant (RFC 8414). The resource's is
+    // every scope a token for it may carry (RFC 9728): ChatGPT refuses to request a scope it
+    // doesn't list, so a step-up to page.read or workers-ci.read needs them there. The 401 names
+    // only what any access needs, which clients request first.
     const server = (await (
       await exports.default.fetch(
         new Request(`${MCP_ORIGIN}/.well-known/oauth-authorization-server`)
@@ -231,8 +233,21 @@ describe('OAuth metadata policy', () => {
       await exports.default.fetch(
         new Request(`${MCP_ORIGIN}/.well-known/oauth-protected-resource/mcp`)
       )
-    ).json()) as { scopes_supported?: string[] }
-    expect(resource.scopes_supported).toEqual(['user:read', 'account:read'])
+    ).json()) as { scopes_supported?: string[]; resource?: string }
+    expect(resource.resource).toBe(MCP_RESOURCE)
+    expect(resource.scopes_supported).toEqual(ALL_SCOPES.filter((s) => s !== 'offline_access'))
+    expect(resource.scopes_supported).toEqual(
+      expect.arrayContaining([
+        'user:read',
+        'account:read',
+        'page.read',
+        'page.write',
+        'pages.metadata_read',
+        'workers-ci.read',
+        'workers-ci.write',
+        'billing:read'
+      ])
+    )
 
     const challenge = await exports.default.fetch(
       new Request(MCP_RESOURCE, {
@@ -328,6 +343,60 @@ describe('GET /authorize', () => {
       'user:read'
     ])
     expect(body).toContain('const INITIAL_TEMPLATE = "minimal";')
+    expect(body).toContain('const PRESELECT = true;')
+  })
+
+  it('treats a request for every scope the resource lists as no preference: the Minimal default', async () => {
+    // A client that requests the resource's scopes_supported as published.
+    const resource = (await (
+      await exports.default.fetch(
+        new Request(`${MCP_ORIGIN}/.well-known/oauth-protected-resource/mcp`)
+      )
+    ).json()) as { scopes_supported: string[] }
+    const clientId = await registerClient()
+    const response = await exports.default.fetch(
+      new Request(
+        authorizeUrl({
+          response_type: 'code',
+          client_id: clientId,
+          redirect_uri: REDIRECT_URI,
+          scope: resource.scopes_supported.join(' ')
+        })
+      )
+    )
+
+    expect(response.status).toBe(200)
+    const body = await response.text()
+    expect([...embeddedInitialScopes(body)].sort()).toEqual([
+      'account:read',
+      'offline_access',
+      'user:read'
+    ])
+    expect(body).toContain('const INITIAL_TEMPLATE = "minimal";')
+  })
+
+  it('preselects a Pages step-up request as requested', async () => {
+    // What a Minimal connection's step-up challenge names after a refused Pages read.
+    const clientId = await registerClient()
+    const response = await exports.default.fetch(
+      new Request(
+        authorizeUrl({
+          response_type: 'code',
+          client_id: clientId,
+          redirect_uri: REDIRECT_URI,
+          scope: 'user:read account:read page.read'
+        })
+      )
+    )
+
+    expect(response.status).toBe(200)
+    const body = await response.text()
+    expect([...embeddedInitialScopes(body)].sort()).toEqual([
+      'account:read',
+      'offline_access',
+      'page.read',
+      'user:read'
+    ])
     expect(body).toContain('const PRESELECT = true;')
   })
 

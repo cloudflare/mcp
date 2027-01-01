@@ -34,6 +34,8 @@ const KV_PATH = `/accounts/${ACCOUNT_ID}/storage/kv/namespaces`
 const CREATE_KV = `async () => cloudflare.request({ method: "POST", path: "${KV_PATH}", body: { title: "t" } })`
 const WORKERS_UPLOAD_PATH = '/accounts/0123456789abcdef0123456789abcdef/workers/assets/upload'
 const CHATGPT_REDIRECT = 'https://chatgpt.com/connector_platform_oauth_redirect'
+const PAGES_PATH = `/accounts/${ACCOUNT_ID}/pages/projects`
+const TRIGGERS_PATH = `/accounts/${ACCOUNT_ID}/builds/workers/my-worker/triggers`
 
 beforeEach(async () => {
   await seedSpec(
@@ -58,6 +60,15 @@ beforeEach(async () => {
       },
       '/accounts/{account_id}/workers/assets/upload': {
         post: { summary: 'Upload Worker Assets', 'x-api-token-group': ['Workers Scripts Write'] }
+      },
+      '/accounts/{account_id}/pages/projects': {
+        get: { summary: 'Get Projects', 'x-api-token-group': ['Pages Read', 'Pages Write'] }
+      },
+      '/accounts/{account_id}/builds/workers/{external_script_id}/triggers': {
+        get: {
+          summary: 'List Triggers',
+          'x-api-token-group': ['Workers CI Read', 'Workers CI Write']
+        }
       }
     },
     ['dns']
@@ -73,6 +84,16 @@ beforeEach(async () => {
       HttpResponse.json(cfSuccess([{ id: 'ssl', value: 'full' }]))
     ),
     // Cloudflare answers some missing OAuth scopes with 401, not 403.
+    http.get(`${API_BASE}${PAGES_PATH}`, () =>
+      HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+        status: 403
+      })
+    ),
+    http.get(`${API_BASE}${TRIGGERS_PATH}`, () =>
+      HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+        status: 403
+      })
+    ),
     http.post(`${API_BASE}${KV_PATH}`, () =>
       HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
         status: 401
@@ -233,6 +254,32 @@ describe('execute', () => {
     expect(body.result?.content?.[0]?.text).toContain('`dns.read` (DNS Read)')
     const [challenge] = body.result?._meta?.['mcp/www_authenticate'] as string[]
     expect(challenge).toContain('scope="user:read account:read dns.read"')
+  })
+
+  it('asks a ChatGPT client only for scopes the resource lists, for Pages and Workers CI', async () => {
+    // ChatGPT refuses to request a scope missing from the resource's scopes_supported
+    // ("Requested scopes are not allowed for connector").
+    const metadata = (await (
+      await exports.default.fetch(new Request(RESOURCE_METADATA))
+    ).json()) as {
+      scopes_supported: string[]
+    }
+    const token = await connectWithOAuth(BASELINE, undefined, undefined, CHATGPT_REDIRECT)
+    for (const [path, scope] of [
+      [PAGES_PATH, 'page.read'],
+      [TRIGGERS_PATH, 'workers-ci.read']
+    ] as const) {
+      const body = await parseMcpResult(
+        await executeModern(
+          token,
+          `async () => cloudflare.request({ method: "GET", path: "${path}" })`
+        )
+      )
+      const [challenge] = body.result?._meta?.['mcp/www_authenticate'] as string[]
+      const requested = challenge.match(/scope="([^"]+)"/)?.[1].split(' ')
+      expect(requested).toEqual([...BASELINE, scope])
+      expect(metadata.scopes_supported).toEqual(expect.arrayContaining(requested!))
+    }
   })
 
   it('lets scopeChallenge=http override the client', async () => {
