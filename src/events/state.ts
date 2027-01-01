@@ -60,7 +60,9 @@ export function parsePolicyState(value: unknown): PolicyState {
 const DeliverySeal = z.object({
   id: SubscriptionIdSchema,
   callbackUrl: z.string().url(),
-  signingSecret: z.string().startsWith('whsec_')
+  signingSecret: z.string().startsWith('whsec_'),
+  /** When the destination was created, in Unix ms. Absent from seals made before it was added. */
+  sealedAt: z.number().optional()
 })
 export type DeliverySeal = z.infer<typeof DeliverySeal>
 
@@ -104,6 +106,8 @@ const SubscriptionRecord = z.object({
   alertType: z.string().min(1),
   webhookId: z.string().min(1),
   signingSecretHash: SecretHash,
+  /** The `sealedAt` of the destination this record names. */
+  sealedAt: z.number().optional(),
   expiresAt: z.number()
 })
 export type SubscriptionRecord = z.infer<typeof SubscriptionRecord>

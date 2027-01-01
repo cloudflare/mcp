@@ -64,7 +64,7 @@
  *   blob3   = userId (user tokens only)
  *   blob4   = method (`events/list` | `events/subscribe` | `events/unsubscribe`)
  *   blob5–blob10 = the client, exactly as `tool_call` (null where unknown)
- *   blob11  = error kind (`not_found`, `forbidden`, `callback_endpoint`,
+ *   blob11  = error kind (`not_found`, `invalid_params`, `forbidden`, `callback_endpoint`,
  *             `api_error`, `internal`, see {@link EventsCallError}), null on success
  *   blob12  = the callback failure reason, for `callback_endpoint` only
  *             (`connection_refused`, `timeout`, `tls_error`, `http_4xx`,
@@ -379,6 +379,7 @@ export class ResponseSchemaMismatch extends MetricsEvent {
 export type EventsMethod = 'events/list' | 'events/subscribe' | 'events/unsubscribe'
 
 export type EventsCallError =
+  | { readonly kind: 'invalid_params'; readonly status?: number }
   | { readonly kind: 'not_found' }
   | { readonly kind: 'forbidden'; readonly status?: number }
   | { readonly kind: 'callback_endpoint'; readonly reason: CallbackFailureReason }
