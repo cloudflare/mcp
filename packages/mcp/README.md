@@ -20,6 +20,19 @@ To install another build, replace `main` with a commit SHA or the number of a
 pull request that changes this package. Pull requests from forks aren't
 published.
 
+## New projects
+
+`pnpm create @cloudflare/mcp` scaffolds a Worker that serves an MCP server,
+from an OpenAPI document or with hand-written tools, deployed with
+`cf deploy`. See [`@cloudflare/create-mcp`](../create-mcp/README.md).
+
+Coding agents: read the
+[`building-mcp-servers`](skills/building-mcp-servers/SKILL.md) skill. It covers
+tool design, OpenAPI sources, authentication, testing and production, and ships
+with the package, so
+`node_modules/@cloudflare/mcp/skills/building-mcp-servers/SKILL.md` matches
+the installed version.
+
 ## Usage
 
 ```ts
