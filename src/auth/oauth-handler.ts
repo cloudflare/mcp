@@ -26,6 +26,7 @@ import {
 import { getCloudflareOAuthUser } from './cloudflare-identity'
 import { withRefreshAdmission } from './refresh-admission-gate'
 import { MetricsTracker, AuthUser } from '../metrics'
+import { clearGrantedScopeChallenges } from '../scope-challenge'
 import { SERVER_INFO } from '../constants'
 
 import { AuthorizationError, CimdFetchError } from '@cloudflare/workers-oauth-provider'
@@ -407,12 +408,14 @@ export function createAuthHandlers() {
 
       const identity = await getCloudflareOAuthUser(access_token)
 
+      const issuedScopes = grantedScopes(oauthReqInfo.scope, upstreamScope)
+
       // Complete authorization
       const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
         request: oauthReqInfo,
         userId: identity.user.id,
         metadata: { label: identity.user.email },
-        scope: grantedScopes(oauthReqInfo.scope, upstreamScope),
+        scope: issuedScopes,
         props: {
           type: 'user_token',
           user: identity.user,
@@ -423,6 +426,12 @@ export function createAuthHandlers() {
           refreshToken: refresh_token
         } satisfies AuthProps
       })
+
+      await clearGrantedScopeChallenges(
+        env.OAUTH_KV,
+        { clientId: oauthReqInfo.clientId, userId: identity.user.id },
+        issuedScopes
+      )
 
       metrics.logEvent(new AuthUser({ userId: identity.user.id }))
 

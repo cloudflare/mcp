@@ -146,7 +146,7 @@ export function registerEventMethods(
     } catch (error) {
       const challenge =
         error instanceof EventApiError && error.refused
-          ? eventsStepUp(method, error.status, error.refused, connection, scopeChallenge)
+          ? await eventsStepUp(method, error.status, error.refused, connection, scopeChallenge)
           : undefined
       const { error: failure, protocol } = classify(
         error,

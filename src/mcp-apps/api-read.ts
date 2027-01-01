@@ -15,7 +15,7 @@ import { endpointPermissions } from '../endpoint-permissions'
 import { getPermissionPaths } from '../isolate-cache'
 import { rateLimitHint } from '../rate-limit'
 import { apiCallResult } from '../tools/api-call-result'
-import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
+import { WWW_AUTHENTICATE_META_KEY, ungrantedScopeMessage } from '../scope-challenge'
 import { truncateResponse } from '../truncate'
 import { fetchWithRetry } from '../utils/fetch-retry'
 import type { AppContext } from './define'
@@ -333,7 +333,7 @@ export function apiReader(
       acceptedPermissions(match?.operation)
     )
     const call = { method, path: requestPath, askFor }
-    const result = apiCallResult(
+    const result = await apiCallResult(
       {
         ...call,
         template: match?.template ?? requestPath,
@@ -390,7 +390,7 @@ export function apiReader(
       if (!refused && declared.answers?.includes(response.status)) {
         return { status: response.status, body }
       }
-      const result = apiCallResult(
+      const result = await apiCallResult(
         { ...call, template: match.template, permissions, status: response.status, body },
         [...rateLimitNotes(response), ...accountNotes(context, requestPath)],
         { ...context, formatResult: errorBody }
@@ -423,17 +423,23 @@ export function apiReader(
       const authorization = refused
         ? authorize(context.connection, GRAPHQL_REQUEST, GRAPHQL_PERMISSIONS[dataset])
         : undefined
+      let challenge: string | undefined
+      let scopeNote: string | undefined
+      if (authorization?.kind === 'missing' && authorization.scope) {
+        if (await context.scopeChallenge.claim(authorization.scope)) {
+          challenge = context.scopeChallenge.require(authorization.scope)
+        } else {
+          scopeNote = ungrantedScopeMessage(authorization.scope)
+        }
+      }
       const text = [
         `Cloudflare API error: POST /graphql returned HTTP ${response.status} with ${(body?.data ?? null) === null ? 'no data' : 'partial data'}.`,
         errorBody(messages),
-        authorization && explainRefusal(403, authorization)
+        authorization && explainRefusal(403, authorization),
+        scopeNote
       ]
         .filter(Boolean)
         .join('\n\n')
-      const challenge =
-        authorization?.kind === 'missing' && authorization.scope
-          ? context.scopeChallenge.require(authorization.scope)
-          : undefined
       const result: CallToolResult = { isError: true, content: [{ type: 'text', text }] }
       if (challenge) {
         result._meta = { [WWW_AUTHENTICATE_META_KEY]: [challenge] }

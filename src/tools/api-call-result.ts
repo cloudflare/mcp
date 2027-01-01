@@ -2,7 +2,7 @@ import type { CallToolResult } from '@modelcontextprotocol/server'
 import { authorize } from '../api-permissions'
 import type { Connection } from '../api-permissions'
 import { filteredListBody, refusalFor } from '../api-refusals'
-import { WWW_AUTHENTICATE_META_KEY } from '../scope-challenge'
+import { WWW_AUTHENTICATE_META_KEY, ungrantedScopeMessage } from '../scope-challenge'
 import type { ScopeChallenge } from '../scope-challenge'
 import { apiFailureKind, classified } from '../tool-errors'
 import type { FormatToolResult } from '../truncate'
@@ -40,7 +40,7 @@ export interface ApiCall {
  * @param notes - Extra guidance for an error, such as an unknown-account hint.
  * @returns The tool result.
  */
-export function apiCallResult(
+export async function apiCallResult(
   call: ApiCall,
   notes: ReadonlyArray<string>,
   {
@@ -48,7 +48,7 @@ export function apiCallResult(
     scopeChallenge,
     formatResult
   }: { connection: Connection; scopeChallenge: ScopeChallenge; formatResult: FormatToolResult }
-): CallToolResult {
+): Promise<CallToolResult> {
   const authorization = authorize(connection, call, call.permissions)
   const refusal = refusalFor(call.status, call.body, call.method, authorization, call.permissions)
   const ok = call.status >= 200 && call.status < 300
@@ -56,16 +56,26 @@ export function apiCallResult(
     return { content: [{ type: 'text', text: formatResult(call.body) }] }
   }
 
+  let challenge: string | undefined
+  let scopeNote: string | undefined
+  if (refusal?.scope) {
+    if (await scopeChallenge.claim(refusal.scope)) {
+      challenge = scopeChallenge.require(refusal.scope)
+    } else {
+      scopeNote = ungrantedScopeMessage(refusal.scope)
+    }
+  }
+
   const text = [
     `Cloudflare API error: ${call.method} ${call.path} returned HTTP ${refusal?.status ?? call.status}.`,
     formatResult(refusal?.filtered ? filteredListBody() : call.body),
     refusal?.hint,
+    scopeNote,
     ...notes
   ]
     .filter(Boolean)
     .join('\n\n')
   const failure: CallToolResult = { content: [{ type: 'text', text }], isError: true }
-  const challenge = refusal?.scope ? scopeChallenge.require(refusal.scope) : undefined
   const result = challenge
     ? { ...failure, _meta: { [WWW_AUTHENTICATE_META_KEY]: [challenge] } }
     : failure

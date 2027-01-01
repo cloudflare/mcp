@@ -401,7 +401,7 @@ async function callForgeTool(
   }
 
   const path = new URL(plan.url).pathname.slice(new URL(env.CLOUDFLARE_API_BASE).pathname.length)
-  const toolResult = apiCallResult(
+  const toolResult = await apiCallResult(
     {
       method: plan.method,
       path,
