@@ -73,7 +73,8 @@ function filtered(query: URLSearchParams): ApiRecord[] {
     (r) =>
       (!query.has('type') || r.type === query.get('type')) &&
       (!query.has('name.exact') || r.name === query.get('name.exact')) &&
-      (!query.has('name.endswith') || r.name.endsWith(query.get('name.endswith')!)) &&
+      (!query.has('name.endswith') ||
+        r.name.toLowerCase().endsWith(query.get('name.endswith')!.toLowerCase())) &&
       (!query.has('proxied') || String(r.proxied) === query.get('proxied')) &&
       (!query.has('search') ||
         r.name.includes(query.get('search')!) ||
@@ -534,6 +535,18 @@ describe('dns_records: mail', () => {
       ])
     )
     expect(reads).toHaveLength(4)
+  })
+
+  it('matches DKIM record names case-insensitively', async () => {
+    records = [rec('TXT', `S1._DOMAINKEY.${ZONE.toUpperCase()}`, '"v=DKIM1; k=rsa; p=MIGf"')]
+
+    const result = await call({ zone: ZONE, mail: true })
+
+    expect(result.structuredContent!.mail).toMatchObject({
+      missing: ['MX', 'SPF', 'DMARC'],
+      unread: [],
+      roles: { DKIM: [records[0]!.id] }
+    })
   })
 
   it('states each role the zone holds no record for, as a fact', async () => {

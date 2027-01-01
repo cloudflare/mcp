@@ -340,7 +340,8 @@ function mailReads(
     DMARC: { query: { 'name.exact': `_dmarc.${zoneName}` }, keep: isTextOrAlias },
     DKIM: {
       query: { 'name.endswith': `._domainkey.${zoneName}` },
-      keep: (record) => isTextOrAlias(record) && record.name.endsWith(`._domainkey.${zoneName}`)
+      keep: (record) =>
+        isTextOrAlias(record) && record.name.toLowerCase().endsWith(`._domainkey.${zoneName}`)
     }
   }
 }
