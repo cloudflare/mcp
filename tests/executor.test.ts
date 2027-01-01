@@ -1031,3 +1031,25 @@ describe('execute: requests sent together', () => {
     expect(counts.notSent).toBe(125 - calls)
   })
 })
+
+describe('execute: cloudflare.request path validation', () => {
+  it.each([
+    ['an object without a path', 'cloudflare.request({ method: "GET", url: "/accounts" })'],
+    ['positional arguments', 'cloudflare.request("GET", "/accounts")'],
+    ['an undefined path', 'cloudflare.request({ method: "GET", path: undefined })'],
+    ['a relative path', 'cloudflare.request({ method: "GET", path: "accounts" })'],
+    ['no arguments', 'cloudflare.request()']
+  ])('rejects %s with a clear error', async (_name, call) => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+
+    const result = await callTool(API_TOKEN, 'execute', {
+      code: `async () => ${call}`
+    })
+
+    expect(result.result?.isError).toBe(true)
+    expect(toolText(result)).toContain(
+      'cloudflare.request() requires a path string starting with "/"'
+    )
+    expect(toolText(result)).not.toContain('Cannot read properties of undefined')
+  })
+})
