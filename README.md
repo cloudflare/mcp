@@ -195,7 +195,7 @@ execute({
   code: `async () => {
     const response = await cloudflare.request({
       method: "POST",
-      path: "/client/v4/graphql",
+      path: "/graphql",
       body: {
         query: \`query {
           viewer {
