@@ -2,14 +2,20 @@ import { describe, expect, it } from 'vitest'
 
 import { REQUIRED_SCOPES, SCOPE_DEFINITIONS, SCOPE_TEMPLATES } from '../../src/auth/scopes'
 import {
+  CONSENT_TEMPLATE_COOKIE,
   displayClientName,
+  readRememberedTemplate,
+  rememberedTemplateCookie,
   renderApprovalDialog,
   renderErrorPage,
   type ApprovalDialogOptions
 } from '../../src/auth/workers-oauth-utils'
 
-function render(options: Partial<ApprovalDialogOptions> = {}): Promise<string> {
-  const response = renderApprovalDialog(new Request('https://mcp.cloudflare.com/authorize'), {
+function render(
+  options: Partial<ApprovalDialogOptions> = {},
+  request = new Request('https://mcp.cloudflare.com/authorize')
+): Promise<string> {
+  const response = renderApprovalDialog(request, {
     consent: {
       clientId: 'opaque-client-id',
       clientName: 'Test client',
@@ -471,5 +477,111 @@ describe('OAuth approval dialog Advanced section', () => {
 
     expect(body).not.toContain('</script><img')
     expect(body).toContain('\\u003c/script>\\u003cimg src=x>')
+  })
+})
+
+describe('OAuth approval dialog descriptions and remembered choice', () => {
+  const templates = {
+    scopeTemplates: SCOPE_TEMPLATES,
+    scopeDefinitions: SCOPE_DEFINITIONS,
+    requiredScopes: REQUIRED_SCOPES,
+    preselectableScopes: SCOPE_TEMPLATES['read-only'].scopes
+  }
+
+  it('embeds one plain sentence per template and states that Full access excludes billing', async () => {
+    const body = await render({
+      ...templates,
+      initialScopes: [...REQUIRED_SCOPES]
+    })
+
+    expect(body).toContain('"minimal":"Sign in only, with apps requesting permissions as needed."')
+    expect(body).toContain('"read-only":"View Cloudflare resources without making changes."')
+    expect(body).toContain(
+      '"full-access":"View and change Cloudflare resources, excluding billing."'
+    )
+    expect(visibleText(body)).toContain('Full access excludes billing permissions')
+  })
+
+  it('preselects the browser cookie choice for Read only when only required scopes are requested', async () => {
+    const cookieRequest = new Request('https://mcp.cloudflare.com/authorize', {
+      headers: { Cookie: `${CONSENT_TEMPLATE_COOKIE}=read-only` }
+    })
+    const body = await render({ ...templates, initialScopes: [...REQUIRED_SCOPES] }, cookieRequest)
+
+    expect(body).toContain('const INITIAL_TEMPLATE = "read-only";')
+    expect(body).toContain('const PRESELECT = true;')
+  })
+
+  it('does not preselect Full access from the browser cookie, keeping write access explicit', async () => {
+    // Even if another client previously got Full access in this browser, opening an unverified
+    // client must not preselect write access for one-click approval.
+    const cookieRequest = new Request('https://mcp.cloudflare.com/authorize', {
+      headers: { Cookie: `${CONSENT_TEMPLATE_COOKIE}=full-access` }
+    })
+    const body = await render({ ...templates, initialScopes: [...REQUIRED_SCOPES] }, cookieRequest)
+
+    expect(body).toContain('const INITIAL_TEMPLATE = "full-access";')
+    expect(body).toContain('const PRESELECT = false;')
+    expect(visibleText(body)).toContain(
+      'Your last choice can change your account, so nothing is selected for you.'
+    )
+  })
+
+  it('keeps write requests unselected even when the browser cookie remembers Full access', async () => {
+    const cookieRequest = new Request('https://mcp.cloudflare.com/authorize', {
+      headers: { Cookie: `${CONSENT_TEMPLATE_COOKIE}=full-access` }
+    })
+    const body = await render(
+      { ...templates, initialScopes: ['zone.write', ...REQUIRED_SCOPES] },
+      cookieRequest
+    )
+
+    expect(body).toContain('const INITIAL_TEMPLATE = "__requested__";')
+    expect(body).toContain('const PRESELECT = false;')
+  })
+
+  it('preserves a step-up read request instead of overriding it with the remembered cookie', async () => {
+    const cookieRequest = new Request('https://mcp.cloudflare.com/authorize', {
+      headers: { Cookie: `${CONSENT_TEMPLATE_COOKIE}=read-only` }
+    })
+    const body = await render(
+      { ...templates, initialScopes: ['page.read', ...REQUIRED_SCOPES] },
+      cookieRequest
+    )
+
+    expect(body).toContain('const INITIAL_TEMPLATE = "__requested__";')
+    expect(body).toContain('const PRESELECT = true;')
+  })
+
+  it('ignores unknown or prototype-property cookie values', () => {
+    for (const value of ['unknown', '__proto__', 'constructor', 'toString']) {
+      const req = new Request('https://mcp.cloudflare.com/authorize', {
+        headers: { Cookie: `${CONSENT_TEMPLATE_COOKIE}=${value}` }
+      })
+      expect(readRememberedTemplate(req, SCOPE_TEMPLATES)).toBeUndefined()
+    }
+  })
+
+  it('sets an HttpOnly SameSite=Lax Path=/authorize cookie for built-in templates only', () => {
+    const httpsReq = new Request('https://mcp.cloudflare.com/authorize')
+    const cookie = rememberedTemplateCookie(
+      httpsReq,
+      SCOPE_TEMPLATES,
+      SCOPE_TEMPLATES['read-only'].scopes,
+      REQUIRED_SCOPES
+    )
+    expect(cookie).toContain(`${CONSENT_TEMPLATE_COOKIE}=read-only`)
+    expect(cookie).toContain('Path=/authorize')
+    expect(cookie).toContain('HttpOnly')
+    expect(cookie).toContain('SameSite=Lax')
+    expect(cookie).toContain('Secure')
+
+    const custom = rememberedTemplateCookie(
+      httpsReq,
+      SCOPE_TEMPLATES,
+      ['dns.read', ...REQUIRED_SCOPES],
+      REQUIRED_SCOPES
+    )
+    expect(custom).toBeUndefined()
   })
 })
