@@ -48,7 +48,8 @@ Node 22.18+ required for the TypeScript Oxlint config.
 | `npm run lint` | Lint with oxlint: the shared preset, then `oxlint.repo-rules.config.ts` (MSW-only mocks, isolate caches) |
 | `npm run format`       | Format src/, tests/, scripts/ with oxfmt      |
 | `npm run format:check` | Check formatting without modifying            |
-| `npm run test`         | Run vitest test suite                         |
+| `npm run test`         | Run Node CLI tests, then Vitest               |
+| `npm run events:poll -- issues --smoke` | Check read-only polling against a running MCP server. See `docs/mcp-events-poll.md` for Pages, replay checks and private checkpoints. |
 | `npm run test:watch`   | Run vitest in watch mode                      |
 | `npm run check` | Run every CI check, plus `generate:check` |
 | `npm run seed:staging` | Seed skills to staging R2 (with `cf`)         |
