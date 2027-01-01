@@ -1,6 +1,7 @@
 import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import { CaretDownIcon, CornersOutIcon } from '@phosphor-icons/react'
-import { CountBadge, GapIcon, OpenInCloudflare, StatusPill, WorkerIcon } from './badges'
+import { WorkerIcon } from '../../mcp-apps/app-shell/worker-icon'
+import { CountBadge, GapIcon, OpenInCloudflare, StatusPill } from './badges'
 import { formatBadgeCount, formatDeployedOn } from './model'
 import { WIRE_INSET } from './wires'
 import type { CompactItem, CompactWorkerModel, DeploymentSummary } from './model'

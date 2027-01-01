@@ -1780,7 +1780,7 @@ button.dns-also-more {
 }
 
 /* ---------- focus ----------
-   One ring in every App (D1 Studio, the Worker diagram, DNS records): 2 px of the host's ring colour. Claude sends
+   One ring in every App (D1 Studio, the Worker diagram, DNS records, Workers trace): 2 px of the host's ring colour. Claude sends
    --color-ring-primary; the fallback is @openai/apps-sdk-ui's own --color-ring-primary (blue-500 / blue-400), so in
    ChatGPT it is ChatGPT's ring. 2 px is Kumo's ring width. Controls (rows, chips, phone cards, the band's buttons, sort
    headers, and Kumo's Buttons, segmented Tabs and pager) ring on :focus-visible only, so a click draws none. Fields

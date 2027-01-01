@@ -1,7 +1,7 @@
 import type { App } from '@modelcontextprotocol/ext-apps'
 
 /*
- * Asking the host for fullscreen, for every App (D1 Studio, DNS records): a host can list fullscreen in
+ * Asking the host for fullscreen, for every App (D1 Studio, DNS records, Workers trace): a host can list fullscreen in
  * availableDisplayModes and still refuse it, answer another mode, or not answer at all, so a tap reads the answer
  * (with a timeout) and does its work inline when it isn't fullscreen. See docs/mcp-apps.md.
  */

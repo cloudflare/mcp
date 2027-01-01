@@ -71,6 +71,13 @@ export interface ReadPost {
    * Defaults to the endpoint's own choice.
    */
   readonly askFor?: ReadonlyArray<string>
+  /**
+   * More permissions that accept this read, when the spec lists only what a write needs: Workers telemetry
+   * queries save the query unless the body says `dry: true`, so the spec lists only write permissions, and
+   * Cloudflare runs a dry query with read ones too. Counted only for this App's own read, never for `execute`
+   * or the direct tools, whose bodies can save. Defaults to none.
+   */
+  readonly accepts?: ReadonlyArray<string>
 }
 
 /** Code Mode's refusal of an App-only generated tool call no App's view would send. */

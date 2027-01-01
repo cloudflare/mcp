@@ -194,7 +194,7 @@ export function Breakable({ text }: { text: string }) {
   )
 }
 
-export { copyLater, copyText } from './clipboard'
+export { copyLater, copyText } from '../../mcp-apps/app-shell/clipboard'
 
 /** Select an element's text, for the user to copy themselves when the clipboard is refused. */
 export function selectText(el: Element | null) {

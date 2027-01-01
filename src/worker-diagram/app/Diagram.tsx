@@ -11,7 +11,8 @@ import {
   WarningCircleIcon,
   XIcon
 } from '@phosphor-icons/react'
-import { CountBadge, GapIcon, OpenInCloudflare, StatusPill, WorkerDot, WorkerIcon } from './badges'
+import { WorkerIcon } from '../../mcp-apps/app-shell/worker-icon'
+import { CountBadge, GapIcon, OpenInCloudflare, StatusPill, WorkerDot } from './badges'
 import { buildCompactModel, formatBadgeCount, inputGroupsToDraw, safeText } from './model'
 import type {
   CompactItem,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { endpointPermissions } from '../src/endpoint-permissions'
+import { authorize } from '../src/api-permissions'
 
 const ACCOUNT = '/accounts/00000000000000000000000000000001'
 const ZONE = '/zones/023e105f4ecef8ad9ca31a8372d0c353'
@@ -51,6 +52,18 @@ describe('endpointPermissions', () => {
     // Metadata Read still reads the database itself.
     expect(endpointPermissions('GET', database, listed).permissions).toEqual(listed)
     expect(endpointPermissions('POST', `${database}/raw`, undefined).permissions).toBeUndefined()
+  })
+
+  it('keeps the spec’s write list for telemetry queries, since a query without dry saves', () => {
+    const query = `${ACCOUNT}/workers/observability/telemetry/query`
+    const listed = ['Observability Write', 'Workers Observability Write']
+    const { permissions } = endpointPermissions('POST', query, listed)
+    expect(permissions).toEqual(listed)
+    // A refused save from a connection holding only the read scope is told what's missing.
+    const connection = { kind: 'oauth' as const, scopes: ['workers-observability.read'] }
+    expect(authorize(connection, { method: 'POST', path: query }, permissions)).toMatchObject({
+      kind: 'missing'
+    })
   })
 
   it('leaves an endpoint without permissions unlisted', () => {
