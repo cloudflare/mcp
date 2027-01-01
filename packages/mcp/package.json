@@ -27,6 +27,14 @@
     },
     "./vite/client": {
       "types": "./client.d.ts"
+    },
+    "./skills": {
+      "types": "./dist/skills/index.d.ts",
+      "default": "./dist/skills/index.js"
+    },
+    "./internal/skills-packed": {
+      "types": "./dist/skills/packed.d.ts",
+      "default": "./dist/skills/packed.js"
     }
   },
   "files": [
