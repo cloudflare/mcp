@@ -122,9 +122,11 @@ jobs:
   teardown:
     name: Delete preview
     if: >-
-      github.event.action == 'closed' ||
-      (github.event.action == 'unlabeled' && github.event.label.name == 'preview') ||
-      (github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'preview'))
+      vars.PREVIEW_ACCOUNT_ID != '' && (
+        github.event.action == 'closed' ||
+        (github.event.action == 'unlabeled' && github.event.label.name == 'preview') ||
+        (github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'preview'))
+      )
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -146,6 +148,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.PREVIEW_DEPLOY_TOKEN }}
           CLOUDFLARE_API_BASE_URL: https://api.cloudflare.com/client/v4
         run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "Preview deploy credentials not configured; skipping teardown"
+            exit 0
+          fi
           wrangler=base/node_modules/.bin/wrangler
           empty_env="$RUNNER_TEMP/empty.env"
           : > "$empty_env"
