@@ -194,6 +194,7 @@ describe('submit_feedback repro_steps, exact prompt intent, model and harness', 
     const oauthToken = ['cfoat', 'abc123.def'].join('_')
     const userToken = ['cfut', '98765'].join('_')
     const uploadToken = ['cfwau', 'part1.part2.part3'].join('_')
+    const pagesUploadToken = ['cfpau', bareJwt].join('_')
     const received = acceptFeedback()
 
     const result = await runSubmitFeedbackTool(
@@ -204,7 +205,8 @@ describe('submit_feedback repro_steps, exact prompt intent, model and harness', 
         repro_steps: [
           `1. execute PUT /accounts/${ACCOUNT_ID}/zones/${zoneId}/rulesets with ${oauthToken} and ${userToken}`,
           `2. header Authorization: ${authScheme} ${uploadToken} sent for bob@corp.example.co.uk with ${authScheme} header note`,
-          `3. X-Auth-Key: ${globalApiKey} token=${bareJwt}`
+          `3. X-Auth-Key: ${globalApiKey} token=${bareJwt}`,
+          `4. Pages upload JWT ${pagesUploadToken} was refused`
         ]
       },
       'codemode',
@@ -222,7 +224,8 @@ describe('submit_feedback repro_steps, exact prompt intent, model and harness', 
       repro_steps: [
         '1. execute PUT /accounts/<id>/zones/<id>/rulesets with <token> and <token>',
         '2. header Authorization: Bearer <token> sent for <email> with Bearer header note',
-        '3. X-Auth-Key: <token> token=<token>'
+        '3. X-Auth-Key: <token> token=<token>',
+        '4. Pages upload JWT <token> was refused'
       ]
     })
     const serialized = JSON.stringify(received[0].body)
@@ -236,6 +239,7 @@ describe('submit_feedback repro_steps, exact prompt intent, model and harness', 
     expect(serialized).not.toContain(oauthToken)
     expect(serialized).not.toContain(userToken)
     expect(serialized).not.toContain(uploadToken)
+    expect(serialized).not.toContain(pagesUploadToken)
     expect(serialized).not.toContain(bearerValue)
 
     expect(scrubFeedbackText('PUT /zones/{zone_id}/rulesets/{id}')).toBe(
