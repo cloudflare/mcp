@@ -13,7 +13,25 @@
  *   blob2   = MCP server version   (reserved, injected by the tracker)
  *   blob3   = userId
  *   blob4   = toolName (tool_call, response_schema_mismatch) | errorMessage (auth_user)
- *   double1 = errorCode (tool_call; always 0 for response_schema_mismatch)
+ *   double1 = errorCode (tool_call; always 0 for response_schema_mismatch;
+ *             grantedScopeCount for successful auth_user)
+ *
+ * `auth_user` (successful OAuth callback, see `src/auth/step-up-recovery.ts`) adds:
+ *   blob5   = OAuth client label (`chatgpt`, `codex`, or sanitized clientName;
+ *             never raw OAuth client ID)
+ *   blob6   = grant kind (`minimal` | `read-only` | `full-access` | `custom`)
+ *   blob7   = comma-joined sorted scopes added (vs the refused grant's scopes
+ *             when linked to a recent refusal, else vs required baseline; cut
+ *             at 128 chars with `,+N`), null when none were added
+ *   blob8   = step-up recovery outcome (`none` | `recovered` | `not_recovered`)
+ *   blob9   = the linked refusal's `tool_call` client name (`blob5`), else null
+ *   blob10  = the linked refusal's missing scope(s), else null
+ *   blob11  = how the linked step-up challenge was delivered (`http` | `tool`),
+ *             else null
+ *   double1 = number of scopes granted (excluding `offline_access`)
+ *   double2 = number of scopes added (vs refused grant when linked, else vs baseline)
+ *   double3 = seconds elapsed since the linked refusal, else 0
+ * Failed `auth_user` events leave blob5–blob11 and doubles out.
  *
  * `tool_call` adds who made the call (see {@link ToolCallClient}), so usage can
  * be broken down by harness:
@@ -131,6 +149,7 @@ import {
 import type { McpServer, ServerContext } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import type { AuthProps } from './auth/types'
+import type { AuthUserGrant } from './auth/step-up-recovery'
 import type { CallbackFailureReason } from './events/ans-bridge'
 import type { CallbackResult } from './events/callback-outcome'
 import { SERVER_INFO } from './constants'
@@ -308,17 +327,35 @@ export class AuthUser extends MetricsEvent {
     private authUser: {
       userId?: string
       errorMessage?: string
+      grant?: AuthUserGrant
     }
   ) {
     super()
   }
 
   toDataPoint(): AnalyticsEngineDataPoint {
+    const { grant } = this.authUser
     return {
       indexes: [MetricsEventIndexId.AUTH_USER],
       blobs: this.mapBlobs({
         blob3: this.authUser.userId,
-        blob4: this.authUser.errorMessage
+        blob4: this.authUser.errorMessage,
+        ...(grant && {
+          blob5: grant.client,
+          blob6: grant.grantKind,
+          blob7: grant.addedScopes,
+          blob8: grant.recovery,
+          blob9: grant.refusalClient,
+          blob10: grant.refusalScope,
+          blob11: grant.challengeDelivery
+        })
+      }),
+      ...(grant && {
+        doubles: this.mapDoubles({
+          double1: grant.grantedScopeCount,
+          double2: grant.addedScopeCount,
+          double3: grant.recoverySeconds
+        })
       })
     }
   }
@@ -619,6 +656,29 @@ export function toolCallClient(request: RequestClient, ctx?: ServerContext): Too
     mode: request.mode,
     connection: request.connection
   }
+}
+
+/**
+ * The client name (`blob5` on `tool_call`) for a parsed JSON-RPC body and HTTP User-Agent.
+ * Mirrors {@link toolCallClient} for callers outside the SDK tool callback, such as recording a
+ * step-up refusal after `handleAuthenticatedMcpRequest`.
+ */
+export function requestClientName(
+  body: unknown,
+  userAgent: string | null | undefined
+): string | undefined {
+  const params =
+    body !== null && typeof body === 'object' && 'params' in body ? body.params : undefined
+  const meta =
+    params !== null && typeof params === 'object' && '_meta' in params ? params._meta : undefined
+  const rawInfo =
+    meta !== null && typeof meta === 'object' && CLIENT_INFO_META_KEY in meta
+      ? // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Narrowed to a non-null object containing the key.
+        (meta as Record<string, unknown>)[CLIENT_INFO_META_KEY]
+      : undefined
+  const parsedInfo = ClientInfo.safeParse(rawInfo)
+  const name = parsedInfo.success ? clientField(parsedInfo.data.name) : undefined
+  return name ?? userAgentNameAndVersion(userAgentProduct(userAgent)).name
 }
 
 /** Record one tool call, and why its result failed, from a low-level protocol handler. */

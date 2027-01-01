@@ -11,6 +11,7 @@ import {
   ResponseSchemaMismatch,
   ToolCall,
   protocolVersionHeader,
+  requestClientName,
   toolCallClient,
   userAgentProduct
 } from '../src/metrics'
@@ -258,6 +259,55 @@ describe('AuthUser', () => {
 
     expect(dp.indexes).toEqual([MetricsEventIndexId.AUTH_USER])
     expect(dp.blobs).toEqual(['cloudflare-api', '0.1.0', 'user-1', 'denied'])
+  })
+
+  it('maps grant and step-up recovery fields in blob5-blob11 and double1-double3', () => {
+    const event = new AuthUser({
+      userId: 'user-1',
+      grant: {
+        client: 'chatgpt',
+        grantKind: 'custom',
+        addedScopes: 'page.read',
+        recovery: 'recovered',
+        refusalClient: 'openai-mcp',
+        refusalScope: 'page.read',
+        challengeDelivery: 'tool',
+        grantedScopeCount: 3,
+        addedScopeCount: 1,
+        recoverySeconds: 42
+      }
+    })
+    event.serverInfo = SERVER_INFO
+    const dp = event.toDataPoint()
+
+    expect(dp.indexes).toEqual([MetricsEventIndexId.AUTH_USER])
+    expect(dp.blobs).toEqual([
+      'cloudflare-api',
+      '0.1.0',
+      'user-1',
+      null,
+      'chatgpt',
+      'custom',
+      'page.read',
+      'recovered',
+      'openai-mcp',
+      'page.read',
+      'tool'
+    ])
+    expect(dp.doubles).toEqual([3, 1, 42])
+  })
+})
+
+describe('requestClientName', () => {
+  it('reads 2026-07-28 clientInfo.name and falls back to the User-Agent product name', () => {
+    expect(
+      requestClientName(
+        { params: { _meta: { 'io.modelcontextprotocol/clientInfo': { name: 'claude-code' } } } },
+        'node/22'
+      )
+    ).toBe('claude-code')
+    expect(requestClientName({}, 'Cursor/1.2 (darwin)')).toBe('Cursor')
+    expect(requestClientName(undefined, null)).toBeUndefined()
   })
 })
 

@@ -24,7 +24,8 @@ import { AuthProps as AuthPropsSchema } from './auth/types'
 import type { AuthProps } from './auth/types'
 import { cachedToolListResponse } from './tools/tool-list-response'
 import { getForgeToolList } from './isolate-cache'
-import { protocolVersionHeader, userAgentProduct } from './metrics'
+import { protocolVersionHeader, requestClientName, userAgentProduct } from './metrics'
+import { recordRecentRefusal } from './auth/step-up-recovery'
 import { declaresMcpApps, mcpAppsLogLine } from './mcp-apps/capability'
 
 export const MCP_ROUTE = '/mcp'
@@ -218,22 +219,6 @@ async function lookupClientBehavior(
   return behavior
 }
 
-/**
- * How this request's client takes a step-up challenge: the URL override, else
- * its behavior in `src/clients.ts`. Called only once a tool has recorded a
- * challenge.
- */
-async function challengeDelivery(
-  url: string,
-  clientId: string,
-  lookupRedirectUris: LookupRedirectUris
-): Promise<ClientBehavior['scopeChallenge']> {
-  return (
-    challengeDeliveryOverride(url) ??
-    (await lookupClientBehavior(clientId, lookupRedirectUris)).scopeChallenge
-  )
-}
-
 /** What the MCP route receives besides the request and `ctx.props`. */
 export interface AuthenticatedRequest {
   /** The Worker environment. MCP Events are served only when it is present. */
@@ -242,6 +227,8 @@ export interface AuthenticatedRequest {
   readonly auth?: OAuthResourceAuth
   /** Reads a registered client's redirect URIs, to identify it (`src/clients.ts`). */
   readonly lookupRedirectUris?: LookupRedirectUris
+  /** Runs background work (such as recording a step-up refusal) without delaying the response. */
+  readonly waitUntil?: (promise: Promise<unknown>) => void
 }
 
 /**
@@ -254,7 +241,7 @@ export interface AuthenticatedRequest {
 export async function handleAuthenticatedMcpRequest(
   request: Request,
   rawProps: unknown,
-  { env, auth, lookupRedirectUris = async () => [] }: AuthenticatedRequest = {}
+  { env, auth, lookupRedirectUris = async () => [], waitUntil }: AuthenticatedRequest = {}
 ): Promise<Response> {
   if (new URL(request.url).pathname !== MCP_ROUTE) {
     return new Response('Not Found', { status: 404 })
@@ -313,14 +300,35 @@ export async function handleAuthenticatedMcpRequest(
       : await createAuthenticatedHandler(props, context).fetch(request)
 
   const challenge = scopeChallenge.response
-  if (
-    challenge &&
-    issued?.clientId &&
-    response.headers.get('Content-Type')?.includes('application/json') &&
-    (await challengeDelivery(request.url, issued.clientId, lookupRedirectUris)) === 'http'
-  ) {
-    await response.body?.cancel()
-    return withCors(challenge, request)
+  if (challenge && issued?.clientId) {
+    const clientId = issued.clientId
+    const identified = await identifyClient({
+      clientId,
+      redirectUris: () => lookupRedirectUris(clientId)
+    })
+    const delivery = challengeDeliveryOverride(request.url) ?? identified.behavior.scopeChallenge
+    const sendHttpChallenge =
+      response.headers.get('Content-Type')?.includes('application/json') && delivery === 'http'
+    if (env?.OAUTH_KV && props.type === 'user_token' && scopeChallenge.missingScopes.length > 0) {
+      const record = recordRecentRefusal(env.OAUTH_KV, {
+        userId: props.user.id,
+        clientId,
+        client: requestClientName(body, request.headers.get('User-Agent')),
+        knownClient: identified.id,
+        missingScopes: scopeChallenge.missingScopes,
+        heldScopes: issued.scope,
+        delivery: sendHttpChallenge ? 'http' : 'tool'
+      })
+      if (waitUntil) {
+        waitUntil(record)
+      } else {
+        await record
+      }
+    }
+    if (sendHttpChallenge) {
+      await response.body?.cancel()
+      return withCors(challenge, request)
+    }
   }
   return withCors(response, request)
 }
@@ -339,7 +347,8 @@ export const oauthMcpHandler = {
       lookupRedirectUris: async (clientId) => {
         const client = await env.OAUTH_PROVIDER?.lookupClient(clientId)
         return client?.redirectUris ?? []
-      }
+      },
+      waitUntil: (promise) => ctx.waitUntil(promise)
     })
   }
 }
