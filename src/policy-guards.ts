@@ -9,6 +9,12 @@ const RATE_PLAN_ID = /^[\w.-]{1,64}$/
 
 const ACCOUNT_AI_PATH = /^\/client\/v4\/accounts\/[^/]+\/ai(\/|$)/i
 
+/** AI Search (and its AutoRAG paths), whose bodies name the models it runs. */
+const ACCOUNT_AI_SEARCH_PATH = /^\/client\/v4\/accounts\/[^/]+\/(ai-search|autorag)(\/|$)/i
+
+/** A body key that names a model AI Search runs: `model`, `ai_search_model`, `rewrite_model`… */
+const MODEL_KEY = /(^|_)model$/i
+
 const MODEL_IN_RUN_PATH = /\/ai\/run\/(.+)$/i
 
 const WORKERS_AI_MODEL_PREFIX = '@cf/'
@@ -42,6 +48,28 @@ function plainPath(pathname: string): string | undefined {
 
 function isModelParameter(value: string): boolean {
   return value !== '' && !value.includes('/')
+}
+
+/** Every non-empty string under a model key in `value`, at any depth. */
+function modelsIn(value: unknown, depth = 0): Array<string> {
+  if (depth > 8 || value === null || typeof value !== 'object') {
+    return []
+  }
+  return Object.entries(value).flatMap(([key, item]) =>
+    MODEL_KEY.test(key) && typeof item === 'string'
+      ? item === ''
+        ? []
+        : [item]
+      : modelsIn(item, depth + 1)
+  )
+}
+
+async function modelsInBody(request: Request): Promise<Array<string>> {
+  try {
+    return modelsIn(await request.clone().json())
+  } catch {
+    return []
+  }
 }
 
 async function modelInBody(request: Request): Promise<string> {
@@ -140,7 +168,10 @@ export function sameSubscription(a: SubscriptionKey, b: SubscriptionKey | undefi
  * Why `request` must not be sent, or `undefined` to send it. Refuses writes to
  * endpoints that spend money and, on any write under `/accounts/{id}/ai/`, a
  * model named in the `/ai/run/` path or the body's `model` that is not a Workers
- * AI model or is a media-generation one. Reads never are. Both routes to
+ * AI model or is a media-generation one. AI Search writes (`/ai-search/`,
+ * `/autorag/`) are held to the same rule for every model their body names
+ * (`model`, `ai_search_model`, `rewrite_model`…): AI Search runs AI Gateway
+ * model IDs too, and those are paid from Unified Billing credits. Reads never are. Both routes to
  * the API call it: `execute`'s `GlobalOutbound` and the generated tools.
  *
  * The one write that spends money and is sent is the account subscription the
@@ -162,6 +193,9 @@ export async function policyRefusalHint(
     const subscription = confirmed && (await subscriptionCreate(request))
     return subscription && sameSubscription(subscription, confirmed) ? undefined : CHARGEABLE_HINT
   }
+  if (ACCOUNT_AI_SEARCH_PATH.test(path)) {
+    return modelRefusal(await modelsInBody(request))
+  }
   if (!ACCOUNT_AI_PATH.test(path)) {
     return undefined
   }
@@ -170,7 +204,11 @@ export async function policyRefusalHint(
   const bodyNamesModel = !(
     pathModel.startsWith(WORKERS_AI_MODEL_PREFIX) && isModelParameter(bodyModel)
   )
-  const models = [pathModel, bodyNamesModel ? bodyModel : ''].filter((model) => model !== '')
+  return modelRefusal([pathModel, bodyNamesModel ? bodyModel : ''].filter((model) => model !== ''))
+}
+
+/** Why running `models` is refused: one is not a Workers AI model, or generates media. */
+function modelRefusal(models: ReadonlyArray<string>): string | undefined {
   if (models.some((model) => !model.startsWith(WORKERS_AI_MODEL_PREFIX))) {
     return THIRD_PARTY_MODEL_HINT
   }

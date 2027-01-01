@@ -163,6 +163,42 @@ describe('policyRefusalHint', () => {
     expect(await policyRefusalHint(apiRequest('POST', path))).toContain('Workers AI models')
   })
 
+  it.each([
+    [
+      `${ACCOUNT}/ai-search/namespaces/default/instances/docs/chat/completions`,
+      { model: 'openai/gpt-5.5' }
+    ],
+    [
+      `${ACCOUNT}/ai-search/instances/docs/search`,
+      {
+        ai_search_options: {
+          query_rewrite: { enabled: true, model: 'anthropic/claude-sonnet-4-5' }
+        }
+      }
+    ],
+    [
+      `${ACCOUNT}/ai-search/namespaces/default/instances`,
+      { id: 'docs', ai_search_model: 'openai/gpt-5.5' }
+    ],
+    [
+      `${ACCOUNT}/autorag/rags/docs/ai-search`,
+      { query: 'q', model: 'google-ai-studio/gemini-3-pro' }
+    ]
+  ])('refuses a third-party model in the body of AI Search POST %s', async (path, body) => {
+    expect(await policyRefusalHint(apiRequest('POST', path, body))).toContain('Workers AI models')
+  })
+
+  it.each([
+    [
+      `${ACCOUNT}/ai-search/namespaces/default/instances/docs/chat/completions`,
+      { model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', messages: [] }
+    ],
+    [`${ACCOUNT}/ai-search/instances/docs/search`, { query: 'q', model: '' }],
+    [`${ACCOUNT}/ai-search/namespaces/default/instances`, { id: 'docs', source: 'r2' }]
+  ])('allows AI Search POST %s with Workers AI or default models', async (path, body) => {
+    expect(await policyRefusalHint(apiRequest('POST', path, body))).toBeUndefined()
+  })
+
   it.each([`${ACCOUNT}/ai/v1/chat/completions`, `${ACCOUNT}/ai/v1/responses`])(
     'refuses a Workers AI media model in the body of POST %s',
     async (path) => {
