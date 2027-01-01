@@ -46,8 +46,15 @@ export function apiCallResult(
   {
     connection,
     scopeChallenge,
-    formatResult
-  }: { connection: Connection; scopeChallenge: ScopeChallenge; formatResult: FormatToolResult }
+    formatResult,
+    moreScopes
+  }: {
+    connection: Connection
+    scopeChallenge: ScopeChallenge
+    formatResult: FormatToolResult
+    /** Further missing scopes to ask for together with the refused request's. */
+    moreScopes?: (scope: string) => ReadonlyArray<string>
+  }
 ): CallToolResult {
   const authorization = authorize(connection, call, call.permissions)
   const refusal = refusalFor(call.status, call.body, call.method, authorization, call.permissions)
@@ -65,7 +72,9 @@ export function apiCallResult(
     .filter(Boolean)
     .join('\n\n')
   const failure: CallToolResult = { content: [{ type: 'text', text }], isError: true }
-  const challenge = refusal?.scope ? scopeChallenge.require(refusal.scope) : undefined
+  const challenge = refusal?.scope
+    ? scopeChallenge.require(refusal.scope, ...(moreScopes?.(refusal.scope) ?? []))
+    : undefined
   const result = challenge
     ? { ...failure, _meta: { [WWW_AUTHENTICATE_META_KEY]: [challenge] } }
     : failure

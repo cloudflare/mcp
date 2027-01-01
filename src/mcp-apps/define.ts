@@ -52,6 +52,25 @@ export interface AppContext {
    * App's definition for its collector; absent, none.
    */
   readonly readPosts?: ReadonlyArray<ReadPost>
+  /**
+   * The requests this App may send for one call; see
+   * {@link McpAppDefinition.scopeRequests}. `defineMcpApp` sets it from the
+   * App's definition for its collector; absent, none.
+   */
+  readonly scopeRequests?: ReadonlyArray<ScopeRequest>
+}
+
+/** A request an App may send for a call, for asking all missing scopes at once. */
+export interface ScopeRequest {
+  /** The request method, upper case, such as `GET`. */
+  readonly method: string
+  /** The endpoint's path template in the spec, such as `/zones/{zone_id}/dns_records`. */
+  readonly template: string
+  /**
+   * The permissions a refused request steps up to, when narrower than every one the endpoint accepts.
+   * Defaults to the endpoint's own choice.
+   */
+  readonly askFor?: ReadonlyArray<string>
 }
 
 /** A POST endpoint an App reads with through `postRead`; see {@link McpAppDefinition.readPosts}. */
@@ -197,6 +216,13 @@ export interface McpAppDefinition<Input extends z.ZodObject, Output extends z.Zo
    * view only this way.
    */
   readonly readPosts?: ReadonlyArray<ReadPost>
+  /**
+   * The requests the App may send while serving one call, by method and spec
+   * template. When a read is refused for a missing OAuth scope, the step-up
+   * asks for every missing scope in these requests at once, not just the
+   * refused request's. Defaults to none.
+   */
+  readonly scopeRequests?: ReadonlyArray<ScopeRequest>
   /**
    * The App's own controls (Run, Sort, Copy as CSV) its view records as
    * anonymous usage events, through `useRecordControl`, each a name matching
@@ -383,7 +409,11 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
       }
       const outcome = await definition.run(
         parsed.data,
-        { ...context, readPosts: definition.readPosts ?? [] },
+        {
+          ...context,
+          readPosts: definition.readPosts ?? [],
+          scopeRequests: definition.scopeRequests ?? []
+        },
         toolSignal(ctx)
       )
       // A view that renders the result may send anonymous usage events, when they are on.

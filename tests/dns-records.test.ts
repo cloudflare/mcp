@@ -580,6 +580,34 @@ describe('dns_records: mail', () => {
 })
 
 describe('dns_records: refusals step up', () => {
+  it('asks for Zone Read and DNS Read together when the zone lookup is refused', async () => {
+    const token = await connectWithOAuth(['user:read', 'account:read'], {
+      id: ACCOUNT,
+      name: 'Example Co'
+    })
+    server.use(
+      http.get(`${API_BASE}/zones`, () =>
+        HttpResponse.json(cfError([{ code: 10000, message: 'Authentication error' }]), {
+          status: 403
+        })
+      )
+    )
+
+    const response = await exports.default.fetch(
+      new Request(
+        `${MCP_URL}?scopeChallenge=http`,
+        mcpToolCallRequest(token, 'dns_records', { zone: ZONE })
+      )
+    )
+
+    expect(response.status).toBe(403)
+    const challenge = response.headers.get('WWW-Authenticate') ?? ''
+    expect(challenge).toContain('insufficient_scope')
+    const scopes = challenge.match(/scope="([^"]*)"/)?.[1].split(' ') ?? []
+    expect(scopes).toContain('zone.read')
+    expect(scopes).toContain('dns.read')
+  })
+
   it.each(
     (['http', 'tool'] as const).flatMap((delivery) =>
       [MCP_URL, DIRECT_URL].map((url) => [delivery, url] as const)
