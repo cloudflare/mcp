@@ -127,3 +127,17 @@ declare const cloudflare: {
 
 declare const accountId: string;
 `
+
+/**
+ * The largest MCP request body the server reads, in bytes (4 MiB): the
+ * `@modelcontextprotocol/server` default, set explicitly so that every read
+ * of the body applies the same bound and `execute` can state it.
+ *
+ * Each byte is held several times while a request is served: the tee'd
+ * request clone buffers the bytes, our read and the SDK's each make the text
+ * and parse it, and `execute` copies the code into the dynamic Worker's
+ * module source. A 4 MiB body costs some 25 MB or more, from an isolate's
+ * 128 MB that concurrent requests share, so raising the bound needs those
+ * copies cut first.
+ */
+export const MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024
