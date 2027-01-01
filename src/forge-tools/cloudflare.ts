@@ -26,10 +26,107 @@ const OPTIONAL_PATH_PARAMS: Readonly<Record<string, string>> = {
  *   `path.account_or_zone_id` is optional here like `path.account_id`, since
  *   the server fills in the session's account for `accounts`.
  *
+ * - `oneOf` branches that differ only in their annotations collapse into one
+ *   branch. The spec gives some parameters, such as an Access application's
+ *   `app_id`, a union of an identifier and a UUID that are both plain strings.
+ *   Any string matches both branches, so a client that validates the schema
+ *   rejects every value ("matches exactly one subschema (2 matches)").
+ *
  * When that leaves no path parameter required, `path` itself is optional.
  * The tool's operation is kept, so calls build the same requests.
  */
 export function cloudflareTool(tool: Tool): Tool {
+  const collapsed = collapseIdenticalOneOf(tool.inputSchema)
+  return accountPathPolicy(
+    collapsed === tool.inputSchema || !isObject(collapsed)
+      ? tool
+      : { ...tool, inputSchema: { ...collapsed, type: 'object' } }
+  )
+}
+
+/** Schema keywords that describe a value without constraining it. */
+const ANNOTATIONS = new Set(['description', 'title', 'example', 'examples'])
+
+/** A JSON object, not an array or `null`. */
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- A schema node holds arbitrary JSON Schema keywords.
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** The constraints of `schema`, without its annotations, as a comparable string. */
+function constraintsOf(schema: unknown): string {
+  if (!isObject(schema)) {
+    return JSON.stringify(schema)
+  }
+  const constraints = Object.entries(schema)
+    .filter(([key]) => !ANNOTATIONS.has(key))
+    .sort(([a], [b]) => a.localeCompare(b))
+  return JSON.stringify(constraints)
+}
+
+/** `branches` with those that only differ in their annotations joined into one. */
+function joinBranches(branches: Array<unknown>): Array<unknown> {
+  const groups = new Map<string, Array<unknown>>()
+  for (const branch of branches) {
+    const key = constraintsOf(branch)
+    groups.set(key, [...(groups.get(key) ?? []), branch])
+  }
+  return [...groups.values()].map((group) => {
+    const [first] = group
+    const descriptions = new Set<string>()
+    for (const branch of group) {
+      const description = isObject(branch) ? branch.description : undefined
+      if (typeof description === 'string') {
+        descriptions.add(description)
+      }
+    }
+    return isObject(first) && descriptions.size > 0
+      ? { ...first, description: [...descriptions].join(' / ') }
+      : first
+  })
+}
+
+/**
+ * `value` with every `oneOf` collapsed whose branches differ only in their
+ * annotations: the branches' descriptions join into one, and a `oneOf` left
+ * with one branch is replaced by that branch. A `value` with no such `oneOf`
+ * is returned as is.
+ */
+// oxlint-disable-next-line quality/no-unknown-returns -- The walker returns a schema node of any JSON shape.
+function collapseIdenticalOneOf(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    const items = value.map(collapseIdenticalOneOf)
+    return items.some((item, index) => item !== value[index]) ? items : value
+  }
+  if (!isObject(value)) {
+    return value
+  }
+
+  let changed = false
+  // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- A schema node holds arbitrary JSON Schema keywords.
+  const schema: Record<string, unknown> = {}
+  for (const [key, child] of Object.entries(value)) {
+    const collapsed = collapseIdenticalOneOf(child)
+    changed ||= collapsed !== child
+    schema[key] = collapsed
+  }
+
+  const { oneOf, ...rest } = schema
+  if (Array.isArray(oneOf)) {
+    const branches = joinBranches(oneOf)
+    if (branches.length < oneOf.length) {
+      const [only] = branches
+      // oxlint-disable-next-line quality/no-known-value-widening -- The branch is an element of a schema array, typed by the guard.
+      return branches.length === 1 && isObject(only)
+        ? { ...only, ...rest }
+        : { ...rest, oneOf: branches }
+    }
+  }
+  return changed ? schema : value
+}
+
+/** The account path parameters of `tool` made optional; see {@link cloudflareTool}. */
+function accountPathPolicy(tool: Tool): Tool {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Forge emits this shape for the generated path schema.
   const path = tool.inputSchema.properties?.path as PathSchema | undefined
   const params = path?.properties
