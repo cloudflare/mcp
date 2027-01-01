@@ -15,6 +15,7 @@ import { WorkerEntrypoint } from 'cloudflare:workers'
 import { operation, tools as generatedTools } from '../generated/forge-mcp'
 import type { Tool } from '../generated/forge-mcp/_/tool'
 import { cloudflareTool } from './cloudflare'
+import { slimForgeTool } from './slim-schema'
 import { planCall } from './plan'
 import type { Args, CallPlan, PlanOptions } from './plan'
 import { findMismatch } from '../response-schema-check'
@@ -27,14 +28,15 @@ import { isolate } from '../lib/isolate'
 const tools = generatedTools.map(cloudflareTool)
 
 /**
- * `tools/list` as one JSON string, with and without output schemas. A tool is
- * sent as it is: `JSON.stringify` leaves out its operation, which only the
- * server sees.
+ * `tools/list` as one JSON string, with and without output schemas. Wire
+ * listings pass through `slimForgeTool` (and `JSON.stringify` leaves out the
+ * operation symbol), while `toolsByName` and `toolsByOperation` keep the
+ * original tools for `plan()` and `checkResponse()`.
  */
 const listing = isolate.lazy(() =>
-  JSON.stringify(tools.map(({ outputSchema: _outputSchema, ...tool }) => tool))
+  JSON.stringify(tools.map(({ outputSchema: _outputSchema, ...tool }) => slimForgeTool(tool)))
 )
-const listingWithOutput = isolate.lazy(() => JSON.stringify(tools))
+const listingWithOutput = isolate.lazy(() => JSON.stringify(tools.map(slimForgeTool)))
 
 /** The generated tools by name. */
 const toolsByName = isolate.lazy(() => new Map(tools.map((tool) => [tool.name, tool])))

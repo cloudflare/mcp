@@ -75,8 +75,15 @@ const GetSkillParams = z.looseObject({ uri: z.string() })
 export function registerSkills(
   server: McpServer,
   staticResources: ReadonlyArray<StaticResource> = [],
-  { listStatic = true }: { listStatic?: boolean } = {}
+  {
+    listStatic = true,
+    listedStaticResources
+  }: {
+    listStatic?: boolean
+    listedStaticResources?: ReadonlyArray<StaticResource>
+  } = {}
 ): void {
+  const listedStatic = listStatic ? (listedStaticResources ?? staticResources) : []
   server.server.registerCapabilities({
     resources: {},
     extensions: { [SKILLS_EXTENSION_ID]: {} }
@@ -109,7 +116,7 @@ export function registerSkills(
           description: skill.frontmatter.description,
           mimeType: 'text/markdown'
         })),
-        ...(listStatic ? staticResources.map((resource) => resource.descriptor) : [])
+        ...listedStatic.map((resource) => resource.descriptor)
       ],
       ...CLIENT_DEPENDENT_LIST_CACHE
     }
