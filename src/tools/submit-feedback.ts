@@ -39,7 +39,7 @@ const OTHER_TYPE_LABEL = /^\S+(?:\s+\S+){0,2}$/
 const MODEL_ID_PATTERN = /^(?:@[A-Za-z0-9._:/-]+|[A-Za-z0-9._:/-]*)$/
 
 const BEARER_TOKEN_PATTERN = /\bBearer\s+([A-Za-z0-9._~+/=-]{4,})/gi
-const CLOUDFLARE_TOKEN_PATTERN = /\b(?:cfat|cfut|cfoat|cfort|cfwau|cfv1)_[A-Za-z0-9._-]+/gi
+const CLOUDFLARE_TOKEN_PATTERN = /\b(?:cfat|cfut|cfoat|cfort|cfwau|cfpau|cfv1)_[A-Za-z0-9._-]+/gi
 const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g
 const EMAIL_PATTERN = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\b/g
 const GLOBAL_API_KEY_PATTERN = /(?<![0-9a-fA-F])[0-9a-fA-F]{37}(?![0-9a-fA-F])/g
