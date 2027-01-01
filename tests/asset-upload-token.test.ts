@@ -63,10 +63,17 @@ describe('assetUploadAuthorization', () => {
     ).toEqual({ token: workers })
   })
 
-  it('ignores an expired cfwau_ JWT', () => {
+  it('keeps a cfpau_ Pages upload JWT with its prefix', () => {
+    const pages = `cfpau_${valid}`
+    expect(assetUploadAuthorization(post(pages), '/pages/assets/upload', SESSION, NOW)).toEqual({
+      token: pages
+    })
+  })
+
+  it.each(['cfwau_', 'cfpau_'])('ignores an expired %s JWT', (prefix) => {
     expect(
       assetUploadAuthorization(
-        post(`cfwau_${jwt({ exp: NOW - 120 })}`),
+        post(`${prefix}${jwt({ exp: NOW - 120 })}`),
         '/pages/assets/upload',
         SESSION,
         NOW
