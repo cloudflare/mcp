@@ -706,6 +706,20 @@ describe('draft verdicts', () => {
     expect(reasonOf(v)).toBe('Two statements. Run takes one at a time.')
   })
 
+  it('skips leading semicolons when counting and keeping the first statement', () => {
+    const sql = '; SELECT 1; SELECT 2'
+    const v = verdictOf(sql)
+    expect(v).toMatchObject({ kind: 'multiple', count: 2 })
+    expect(sql.slice(...markOf(v)!)).toBe('SELECT 2')
+    expect(fixOf(v, sql)).toEqual({ label: 'Keep the first', sql: '; SELECT 1;' })
+
+    const tailSql = ' ; ; SELECT 1; not sql'
+    const tailV = verdictOf(tailSql)
+    expect(tailV).toMatchObject({ kind: 'tail', keep: ' ; ; SELECT 1;' })
+    expect(tailSql.slice(...markOf(tailV)!)).toBe('not sql')
+    expect(fixOf(tailV, tailSql)).toEqual({ label: 'Remove it', sql: ' ; ; SELECT 1;' })
+  })
+
   it('suggests the statement a typo meant', () => {
     const sql = 'SELCT * FROM t'
     const v = verdictOf(sql)
