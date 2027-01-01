@@ -165,7 +165,14 @@ export async function queryCloudflareDocs(ai: Ai, query: string): Promise<Array<
   }))
 }
 
+export const NO_DOCS_RESULTS_TEXT =
+  'No Cloudflare documentation matched this query closely enough to be returned.'
+
 export function formatDocsResults(results: Array<DocsSearchResult>): string {
+  if (results.length === 0) {
+    return NO_DOCS_RESULTS_TEXT
+  }
+
   return results
     .map(
       (result) => `<result>

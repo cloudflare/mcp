@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import {
   extractTitle,
   formatDocsResults,
+  NO_DOCS_RESULTS_TEXT,
   queryCloudflareDocs,
   sourceToUrl
 } from '../src/tools/docs-search'
@@ -74,6 +75,15 @@ describe('docs search', () => {
 Create a KV namespace.
 </text>
 </result>`)
+  })
+
+  it('says so when nothing matched, rather than returning empty text', async () => {
+    const { ai } = makeAi({ ...aiSearchResponse, data: [] })
+
+    const results = await queryCloudflareDocs(ai, 'pages headers multiple matching rules')
+
+    expect(results).toEqual([])
+    expect(formatDocsResults(results)).toBe(NO_DOCS_RESULTS_TEXT)
   })
 
   it('turns docs filenames into developer docs URLs', () => {
