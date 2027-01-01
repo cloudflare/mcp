@@ -189,6 +189,96 @@ a `.d.ts` file (or include `"@cloudflare/mcp/vite/client"` in
 `compilerOptions.types`). That types `?source=openapi` imports without pulling Vite or
 Node types into the Worker project.
 
+## MCP Apps
+
+An MCP App pairs a tool with an HTML UI resource (`text/html;profile=mcp-app`).
+Pass an `AppResource` (or any plain `Resource`) to `tool({ ui })` and
+`createServer` registers the resource automatically, advertises the
+`resources` capability, and sets `_meta.ui.resourceUri` on the tool while
+preserving any other tool metadata (such as `_meta.ui.visibility`). When
+passing a plain `resource()`, give it a `ui://` URI and `MCP_APP_MIME_TYPE`
+(`text/html;profile=mcp-app`) on both the resource and each content item its
+`handle` returns so MCP Apps hosts render it.
+
+### Static or pre-built HTML (`appResource`)
+
+Use `appResource` with any HTML string — for example, a raw import
+(`import html from './card.html?raw'`), a pre-built single-file HTML bundle from
+a separate frontend build, or an inline string:
+
+```ts
+import ratioHtml from './ratio.html?raw'
+import { appResource, createServer, tool } from '@cloudflare/mcp'
+
+const ratio = appResource({
+  name: 'Ratio',
+  uri: 'ui://coffee/ratio.html',
+  html: ratioHtml
+})
+
+const coffeeRatio = tool({
+  name: 'coffee_ratio',
+  ui: ratio,
+  handle: () => ({ content: [{ type: 'text', text: 'Use 1 g coffee per 16 g water.' }] })
+})
+
+export default createServer({ name: 'coffee', version: '1.0.0', tools: [coffeeRatio] })
+```
+
+### Dynamic per-request HTML (e.g. Workers Static Assets)
+
+`html` also accepts `(context: HandleContext) => string | Promise<string>` so a
+Worker can load the HTML per request from a binding passed through `Context`:
+
+```ts
+import { appResource, createContext, createContextKey, createServer, tool } from '@cloudflare/mcp'
+
+const kAssets = createContextKey<Fetcher | undefined>(undefined, { description: 'ASSETS' })
+
+const method = appResource({
+  name: 'Method',
+  uri: 'ui://coffee/method.html',
+  html: async (context) => {
+    const assets = context.get(kAssets)
+    if (!assets) throw new Error('Missing ASSETS binding')
+    const response = await assets.fetch(new URL('/method.html', 'https://assets.invalid'))
+    if (!response.ok) throw new Error('Could not read /method.html')
+    return response.text()
+  }
+})
+
+const coffeeMethod = tool({
+  name: 'coffee_method',
+  ui: method,
+  handle: () => ({ content: [{ type: 'text', text: 'Rinse filter, bloom, pour.' }] })
+})
+
+const server = createServer({ name: 'coffee', version: '1.0.0', tools: [coffeeMethod] })
+
+export default {
+  fetch: (request, env) =>
+    server.fetch(request, { context: createContext().set(kAssets, env.ASSETS) })
+} satisfies ExportedHandler<{ ASSETS: Fetcher }>
+```
+
+### Shared references & overrides
+
+Passing the same `Resource` reference to multiple tools (or also listing it in
+`resources`) deduplicates automatically; different objects claiming the same
+URI throw at server creation. Spread an `AppResource` to override `name`,
+`uri`, or `_meta.ui` (such as `prefersBorder` or `csp`):
+
+```ts
+import type { AppResource } from '@cloudflare/mcp'
+
+const custom = {
+  ...ratio,
+  name: 'Custom ratio',
+  uri: 'ui://coffee/custom.html',
+  _meta: { ui: { prefersBorder: true } }
+} satisfies AppResource
+```
+
 ## Definitions
 
 - **Schemas.** Tool inputs and outputs, and prompt arguments, take any

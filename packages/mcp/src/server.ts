@@ -152,10 +152,23 @@ function copyMetadata(
 
 function toolEntry(definition: Tool): ToolEntry {
   const input = definition.inputSchema ?? ANY_OBJECT
-  const { name, outputSchema, annotations } = definition
+  const { name, outputSchema, annotations, ui } = definition
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- objectSchema has checked the input schema describes an object, as the SDK's Tool requires.
   const tool = { name, inputSchema: objectSchema('input', name, toJsonSchema(input)) } as SdkTool
   copyMetadata(tool, definition)
+  if (ui) {
+    const existingMeta = tool._meta
+    const existingUi = isObject(existingMeta?.ui) ? existingMeta.ui : undefined
+    if (typeof existingUi?.resourceUri === 'string' && existingUi.resourceUri !== ui.uri) {
+      throw new Error(
+        `Tool ${name} has conflicting UI resource URIs: _meta.ui.resourceUri (${existingUi.resourceUri}) does not match ui.uri (${ui.uri})`
+      )
+    }
+    tool._meta = {
+      ...existingMeta,
+      ui: { ...existingUi, resourceUri: ui.uri }
+    }
+  }
   if (outputSchema) {
     tool.outputSchema = objectSchema(
       'output',
@@ -357,11 +370,15 @@ export function createServer(options: ServerOptions): Server {
 
   // The options' own primitives first, then each source's.
   const sources: ReadonlyArray<Source> = [options, ...(options.sources ?? [])]
+  const toolUiResources: Array<Resource> = []
   for (const source of sources) {
     for (const definition of source.tools ?? []) {
       const entry = toolEntry(definition)
       addUnique(tools, 'tool name', entry.tool.name, entry)
       toolList.push(entry.tool)
+      if (definition.ui) {
+        toolUiResources.push(definition.ui)
+      }
     }
     for (const definition of source.prompts ?? []) {
       const entry = promptEntry(definition)
@@ -379,6 +396,17 @@ export function createServer(options: ServerOptions): Server {
       })
       templateList.push(templateListing(definition))
     }
+  }
+  for (const resource of toolUiResources) {
+    const existing = resources.get(resource.uri)
+    if (existing === resource) {
+      continue
+    }
+    if (existing) {
+      throw new Error(`Duplicate resource URI: ${resource.uri}`)
+    }
+    resources.set(resource.uri, resource)
+    resourceList.push(resourceListing(resource))
   }
 
   const capabilities: ServerCapabilities = {}
