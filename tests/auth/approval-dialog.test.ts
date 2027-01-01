@@ -54,17 +54,22 @@ function noticeText(html: string): string {
 }
 
 describe('OAuth page colour scheme', () => {
-  // Cloudflare's authorization screen, which follows the consent page, is always light.
-  it('renders the consent page in light mode regardless of the system preference', async () => {
+  it('lets the consent page follow the system light or dark preference', async () => {
     const body = await render()
-    expect(body).toContain('color-scheme: light;')
-    expect(body).not.toContain('color-scheme: light dark')
+    expect(body).toContain('color-scheme: light dark;')
+    // A pinned scheme would select one side of every light-dark() token.
+    expect(body).not.toContain('color-scheme: light;')
   })
 
-  it('renders the error page in light mode regardless of the system preference', async () => {
+  it('lets the error page follow the system light or dark preference', async () => {
     const body = await renderErrorPage('Server Error', 'Try again.').text()
-    expect(body).toContain('color-scheme: light;')
-    expect(body).not.toContain('color-scheme: light dark')
+    expect(body).toContain('color-scheme: light dark;')
+    expect(body).not.toContain('color-scheme: light;')
+  })
+
+  it('gives the unverified-client badge a colour for each scheme', async () => {
+    const body = await render()
+    expect(body).toMatch(/\.client-verification \{[^}]*color: light-dark\(/)
   })
 })
 
