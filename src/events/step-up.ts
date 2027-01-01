@@ -6,6 +6,8 @@ import { getPermissionPaths } from '../isolate-cache'
 import type { EventsMethod } from '../metrics'
 import type { ScopeChallenge } from '../scope-challenge'
 import { AUTOMATIONS, POLICIES, WEBHOOKS } from './api'
+import { PAGES_DEPLOYMENTS_TEMPLATE } from './pages-poll'
+import { ISSUES } from './poll'
 import type { RefusedRequest } from './api'
 
 const ACCOUNT = '/accounts/{account_id}'
@@ -22,6 +24,11 @@ interface MethodNeeds {
   readonly askFor: ReadonlyArray<string>
   /** Every request the method may send, as method and path template. */
   readonly requests: ReadonlyArray<readonly [method: string, template: string]>
+  /**
+   * Each request belongs to a different product, and a call sends only one of
+   * them: a refusal asks for that request's scope alone.
+   */
+  readonly independent?: true
 }
 
 const READ = ['Notifications Read', 'Workers Observability Read']
@@ -34,6 +41,14 @@ export const EVENTS_METHOD_NEEDS: Readonly<Record<EventsMethod, MethodNeeds>> = 
       ['GET', AVAILABLE_ALERTS],
       ['GET', `${ACCOUNT}${AUTOMATIONS}`]
     ]
+  },
+  'events/poll': {
+    askFor: ['Workers Observability Read', 'Pages Metadata Read'],
+    requests: [
+      ['GET', `${ACCOUNT}${ISSUES}`],
+      ['GET', `${ACCOUNT}${PAGES_DEPLOYMENTS_TEMPLATE}`]
+    ],
+    independent: true
   },
   'events/subscribe': {
     askFor: WRITE,
@@ -108,11 +123,14 @@ export function eventsStepUp(
   connection: Connection,
   scopeChallenge: ScopeChallenge
 ): string | undefined {
-  const { askFor, requests } = EVENTS_METHOD_NEEDS[method]
+  const { askFor, requests, independent } = EVENTS_METHOD_NEEDS[method]
   const { authorization, permissions } = decide(connection, refused.method, refused.path, askFor)
   const scope = refusalFor(status, refused.body, refused.method, authorization, permissions)?.scope
   if (!scope) {
     return undefined
+  }
+  if (independent) {
+    return scopeChallenge.require(scope)
   }
   const others = requests.flatMap(([verb, template]) => {
     const other = decide(connection, verb, template, askFor).authorization

@@ -500,7 +500,11 @@ describe('MCP Events through the real Worker', () => {
     })
     expect(capabilities?.events).toEqual({ listChanged: false })
     const list = await rpc('events/list')
-    expect(list.result?.events).toHaveLength(1)
+    expect(list.result?.events).toMatchObject([
+      { name: params.name, delivery: ['webhook'] },
+      { name: 'cloudflare.workers.issue_created', delivery: ['poll'] },
+      { name: 'cloudflare.pages.deployment', delivery: ['poll'] }
+    ])
     expect(catalogDestinationTypes).toEqual(['generic'])
     expect(requests.every((request) => request.method === 'GET')).toBe(true)
   })
@@ -919,13 +923,14 @@ describe('MCP Events through the real Worker', () => {
     expect([...resources.values()].every((collection) => collection.size === 0)).toBe(true)
   })
 
-  it('describes the event with a schema ChatGPT accepts', async () => {
+  it('describes every event with a schema ChatGPT accepts', async () => {
     const list = await rpc('events/list')
-    const [event] = (list.result?.events ?? []) as Array<{
+    const events = (list.result?.events ?? []) as Array<{
       inputSchema: Record<string, unknown>
       payloadSchema: Record<string, unknown>
     }>
-    for (const schema of [event.inputSchema, event.payloadSchema]) {
+    expect(events).toHaveLength(3)
+    for (const schema of events.flatMap((event) => [event.inputSchema, event.payloadSchema])) {
       expect(schema.type).toBe('object')
       for (const key of ['$schema', 'oneOf', 'anyOf', 'allOf', 'not'])
         expect(schema).not.toHaveProperty(key)
