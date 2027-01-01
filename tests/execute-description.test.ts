@@ -56,6 +56,10 @@ describe('execute description', () => {
     ['that charged plans are refused', "Plans with a base charge can't be created this way."],
     ['what a failed request throws', "the method, path, HTTP status and Cloudflare's errors"],
     ['what a refusal adds', 'it also names the permission the endpoint needs'],
+    [
+      'that a WebSocket off the API throws',
+      'a WebSocket to one, such as a Workers live tail, throws'
+    ],
     ['rate limit pacing', 'Requests are paced near a rate limit.'],
     ['held requests after a 429', 'requests under the same limit throw without being sent'],
     [

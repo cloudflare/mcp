@@ -491,6 +491,45 @@ globalThis.fetch = async (input, init) => {
   }
 };
 
+// new WebSocket() sends its upgrade through GlobalOutbound, which refuses a URL
+// outside the API base with a 403 and says why. A WebSocket drops the body of
+// a refused upgrade, so the code would see the 403 without the reason. Refuse
+// it here instead, before connecting, with the reason. A URL the native
+// constructor would reject (unparsable, or not ws: or wss:) is left to it.
+const NativeWebSocket = globalThis.WebSocket;
+if (NativeWebSocket) {
+  globalThis.WebSocket = class WebSocket extends NativeWebSocket {
+    constructor(url, protocols) {
+      let target;
+      try {
+        target = new URL(url);
+      } catch {}
+      if (target && (target.protocol === "ws:" || target.protocol === "wss:")) {
+        const shown = target.origin;
+        target.protocol = target.protocol === "wss:" ? "https:" : "http:";
+        const base = new URL(apiBase);
+        if (target.origin !== base.origin ||
+          (target.pathname !== apiBasePath && !target.pathname.startsWith(apiBasePath + "/"))) {
+          // The origin only: the path and query can hold the caller's values.
+          const outside = target.origin === base.origin ? "this path" : shown;
+          const host = target.hostname;
+          const tail = host === "tail.developers.workers.dev" || host.endsWith(".tail.developers.workers.dev");
+          const error = new Error("WebSocket not opened: code in execute reaches only the Cloudflare API at " + apiBase +
+            ", and " + outside + " is outside it." + (tail
+              ? " A Workers live tail can't be read here. For a Worker with Workers Logs enabled, its logs and exceptions" +
+                " can be queried with POST /accounts/{account_id}/workers/observability/telemetry/query."
+              : ""));
+          error.notSent = true;
+          error.errorKind = "policy_refused";
+          throw error;
+        }
+      }
+      if (protocols === undefined) super(url);
+      else super(url, protocols);
+    }
+  };
+}
+
 // "Cloudflare API error: GET /zones/x/dns_records returned HTTP 403 (Ray ID 8f...).",
 // then the error body as the API sent it, then the server's explanation of a
 // 401/403 or a 429. A request this sandbox answered itself is "not sent". The
@@ -798,7 +837,7 @@ account_id selects the account when the session has access to more than one. ${A
 
 An account subscription turns on a product for an account, such as R2: POST /accounts/{account_id}/subscriptions with body { rate_plan: { id } }. Rate plan IDs include r2_paid (R2 Storage) and teams_free (Zero Trust). Plans with a base charge can't be created this way.
 
-A failed request throws an Error with the method, path, HTTP status and Cloudflare's errors. For HTTP 401/403 on a request using the MCP connection, it also names the permission the endpoint needs. Requests are paced near a rate limit. After HTTP 429 the error gives how long Cloudflare asks to wait, and until then requests under the same limit throw without being sent. fetch() reaches only the Cloudflare API. A request to any other URL gets HTTP 403 and is not sent.
+A failed request throws an Error with the method, path, HTTP status and Cloudflare's errors. For HTTP 401/403 on a request using the MCP connection, it also names the permission the endpoint needs. Requests are paced near a rate limit. After HTTP 429 the error gives how long Cloudflare asks to wait, and until then requests under the same limit throw without being sent. fetch() and new WebSocket() reach only the Cloudflare API. A request to any other URL gets HTTP 403 and is not sent, and a WebSocket to one, such as a Workers live tail, throws.
 
 Static asset uploads use an upload JWT from the Pages project's GET upload-token or the Worker's POST assets-upload-session endpoint. The Pages asset POSTs (check-missing, upload, upsert-hashes) and the Workers assets/upload POST (multipart FormData with query: { base64: true }) take it in headers: { Authorization: "Bearer <upload JWT>" }. Deployments and Worker versions use the session's authorization, and the Workers upload completion JWT goes in version metadata at assets.jwt.
 
