@@ -50,6 +50,8 @@ import { binaryContent, bodyValue, bufferedWithin, readResponse } from './respon
 import { resendsAfterNetworkError } from './network-retry'
 import type { ScopeChallenge } from '../scope-challenge'
 import type { CallPlan } from '../forge-tools/plan'
+import { takesUploadToken } from '../forge-tools/cloudflare'
+import { WORKERS_ASSET_UPLOAD_TOOL, usableUploadToken } from '../asset-upload-token'
 import { FORGE_ACCOUNT_DISCOVERY_GUIDANCE, PERMISSIONS_EXTENSION } from '../forge-tools/policy'
 import { policyRefusalHint, subscriptionCreate } from '../policy-guards'
 import { DECLINED_HINT, askToConfirm, canConfirm, confirmationOf } from '../charge-confirmation'
@@ -166,11 +168,19 @@ export function registerForgeTools(
 // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- The generated tool's input schema owns these arguments.
 type ToolArguments = Record<string, unknown>
 
+const UPLOAD_ARGUMENT = WORKERS_ASSET_UPLOAD_TOOL.argument
+
+const MISSING_UPLOAD_TOKEN =
+  'This endpoint requires an upload JWT, so nothing was sent. Get one from workers_assets_upload_createSession (`result.jwt`) for this Worker and pass it as upload_token.'
+
+const UNUSABLE_UPLOAD_TOKEN =
+  'upload_token is not an unexpired upload JWT, so nothing was sent. Get a fresh one from workers_assets_upload_createSession (`result.jwt`).'
+
 /**
  * Call one generated tool: the forge tools service plans the request from
  * `args`, checked against the tool's input schema, and this Worker sends it
- * with the session's token. The direct tools call every generated tool this
- * way, and Code Mode the few an MCP App's view calls (`appTools`).
+ * with the session's token or the upload JWT. The direct tools call every
+ * generated tool this way, and Code Mode the few an MCP App's view calls (`appTools`).
  */
 export async function callGeneratedTool(
   name: string,
@@ -189,11 +199,31 @@ export async function callGeneratedTool(
   }
 ): Promise<CallToolResult | InputRequiredResult> {
   const sessionAccountId = autoResolvedAccountId(props)
-  const plan = await forgeTools().plan(name, args, {
+  // The upload JWT is only ever a bearer: the forge tools service plans the call without it.
+  const { [UPLOAD_ARGUMENT]: given, ...planned } = args
+  const plan = await forgeTools().plan(name, planned, {
     baseUrl: env.CLOUDFLARE_API_BASE,
     ...(sessionAccountId && { sessionAccountId })
   })
-  return callForgeTool(name, plan, props, formatResult, ctx, options)
+  const takesToken = plan.kind === 'request' && takesUploadToken(plan)
+  if (given !== undefined && plan.kind === 'request' && !takesToken) {
+    return notSentError(
+      `Input validation error: Invalid arguments for tool ${name}: ${UPLOAD_ARGUMENT} is only an argument of the Workers asset upload.`,
+      'invalid_arguments'
+    )
+  }
+  // The planner validates the arguments without the JWT, so require it here.
+  const uploadToken =
+    takesToken && typeof given === 'string'
+      ? usableUploadToken(given, props.accessToken)
+      : undefined
+  if (takesToken && !uploadToken) {
+    return notSentError(
+      given === undefined ? MISSING_UPLOAD_TOKEN : UNUSABLE_UPLOAD_TOKEN,
+      'policy_refused'
+    )
+  }
+  return callForgeTool(name, plan, props, formatResult, ctx, { ...options, uploadToken })
 }
 
 /**
@@ -297,7 +327,8 @@ async function callForgeTool(
     run,
     maxBytes,
     bodyAsStructuredContent,
-    answers
+    answers,
+    uploadToken
   }: {
     connection: Connection
     scopeChallenge: ScopeChallenge
@@ -312,6 +343,8 @@ async function callForgeTool(
     bodyAsStructuredContent?: boolean
     /** For an App's view: the POSTs whose listed error statuses are the product's answer ({@link answeredBody}). */
     answers?: ReadonlyArray<ReadPost>
+    /** The upload JWT a Workers asset upload is sent with, in place of the session's token. */
+    uploadToken?: string
   }
 ): Promise<CallToolResult | InputRequiredResult> {
   switch (plan.kind) {
@@ -358,11 +391,14 @@ async function callForgeTool(
     plan.url,
     {
       method: plan.method,
-      headers: { ...plan.headers, authorization: `Bearer ${props.accessToken}` },
-      body: plan.body
+      headers: { ...plan.headers, authorization: `Bearer ${uploadToken ?? props.accessToken}` },
+      body: plan.body,
+      // The upload JWT goes to the one endpoint, never on to a redirect.
+      ...(uploadToken && { redirect: 'manual' })
     },
     {
       caller: 'forge_tool_call',
+      ...(uploadToken && { maxRetries: 0 }),
       // Never a POST or PATCH, nor a tool an App's view writes with: see resendsAfterNetworkError.
       retryNetworkErrors: resendsAfterNetworkError(plan.method, name, MCP_APP_WRITE_TOOL_NAMES)
     }
@@ -381,6 +417,15 @@ async function callForgeTool(
   }
   const body = await readResponse(read)
   const result = bodyValue(body)
+
+  // The upload JWT was refused: reconnecting can't help, a fresh JWT can.
+  if (uploadToken && (response.status === 401 || response.status === 403)) {
+    return toolError(
+      `Cloudflare did not accept the upload_token (HTTP ${response.status}). It expires; get a fresh one from workers_assets_upload_createSession (\`result.jwt\`) for this Worker.\n\n${formatResult(result)}`,
+      'refused_other',
+      response.status
+    )
+  }
 
   // Background check against the spec's response schema; never affects the result.
   if (body.kind === 'json') {
