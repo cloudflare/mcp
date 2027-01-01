@@ -3,7 +3,7 @@
  * so this is a pkg.pr.new build of one commit, published by
  * .github/workflows/publish-preview.yml.
  */
-export const MCP_PACKAGE = 'https://pkg.pr.new/cloudflare/mcp/@cloudflare/mcp@5119543'
+export const MCP_PACKAGE = 'https://pkg.pr.new/cloudflare/mcp/@cloudflare/mcp@048b139'
 
 /**
  * Versions written into a new project. Keep them in step with what `cf init`
