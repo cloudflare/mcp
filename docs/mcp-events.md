@@ -1,22 +1,27 @@
 # MCP Events for real-time issues
 
-The authenticated `/mcp` endpoint implements webhook delivery from the
+The authenticated `/mcp` endpoint implements polling and webhook delivery from the
 [MCP Events extension](https://github.com/modelcontextprotocol/ext-events/blob/main/specification/beta/events/events.mdx)
-(`io.modelcontextprotocol/events`): `events/list`, `events/subscribe` and
+(`io.modelcontextprotocol/events`): `events/list`, `events/poll`, `events/subscribe` and
 `events/unsubscribe`. It declares the extension under
 `capabilities.extensions["io.modelcontextprotocol/events"]` with
 `{ listChanged: false }`, and also as a top-level `events` capability, which is
 where ChatGPT, built on the earlier
 [draft](https://github.com/modelcontextprotocol/experimental-ext-triggers-events/blob/main/docs/design-sketch-proposal.md),
-looks for it. Poll and push
-(`events/poll`, `events/stream`) are not offered. The supported event is
-`cloudflare.alert.workers_observability_real_time_issue`.
+looks for it. Push (`events/stream`) is not offered. The server offers two events:
+
+| Event | Delivery | Source |
+| --- | --- | --- |
+| `cloudflare.alert.workers_observability_real_time_issue` | webhook | ANS policy and Vega issue automation |
+| `cloudflare.workers.issue_created` | poll | Workers Observability issues list, read-only (see [Polling for new Workers issues](#polling-for-new-workers-issues)) |
 
 `events/list` describes event types and argument/payload schemas, not previous
-notifications. Discovery checks ANS eligibility and Vega issue automation access.
-User-account discovery is paginated with `nextCursor`.
+notifications. Discovery checks ANS eligibility and Vega issue automation access
+for the webhook event. User-account discovery is paginated with `nextCursor`. The
+first page also lists `cloudflare.workers.issue_created` after any webhook events,
+whatever access the credential has: it is static, and a poll checks access itself.
 
-## Subscription mapping
+## Webhook subscription mapping
 
 | MCP concept | Existing Cloudflare resource |
 | --- | --- |
@@ -137,13 +142,70 @@ ChatGPT supplies its callback URL and signing secret when the user asks it to
 monitor an event. The server verifies the signed callback challenge before creating
 resources. Refresh and unsubscribe use the original identity and arguments.
 
+## Polling for new Workers issues
+
+In [Claude Code](https://code.claude.com/docs/en/mcp), add the HTTP server directly
+rather than through a claude.ai connector. Start an eligible interactive session with
+Claude Code's Code Mode off:
+
+```sh
+CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0 claude
+```
+
+Ask: “Subscribe to `cloudflare.workers.issue_created` for the Worker `checkout` in
+my account. Tell me when a new issue appears. Don't change anything.” Approve the
+subscription when prompted. Omit the Worker to watch the account. The subscription
+ends when you stop it in `/tasks`, clear the session or exit Claude Code.
+
+`events/poll` with `cloudflare.workers.issue_created` reads
+`GET /accounts/{account_id}/workers/observability/issues?order=desc&orderBy=created&perPage=100&page=N`,
+with `&service=` when `arguments.service` is given (Vega matches it exactly). It
+creates nothing, needs no `events/subscribe`, and stores nothing: the cursor carries
+the position. Arguments are `account_id` (as for the webhook event) and an optional
+Worker `service`; there are no trigger options. Each event is a new issue, of any
+status, as `{ id, service, title, created }`, with `created` (Vega's immutable
+creation time, Unix milliseconds) as an ISO timestamp. `firstObserved` can move earlier as logs arrive, so the cursor uses `created`. The event ID is `<account_id>:<issue id>`.
+The source is the current list, not an event log. An issue merged into a group before
+the poll can disappear from that list. Groups themselves do not trigger events.
+
+- **Bootstrap.** A `null` or absent cursor reads page 1 once, to check the credential
+  may read issues, and returns no events and a cursor past every issue created up to
+  the poll's millisecond. `maxAgeMs` is ignored, as the extension says.
+- **Resume.** The cursor holds the last position returned, `(created, id)`, the
+  order Vega lists issues in reversed. The poll reads pages newest first until it
+  reaches an issue at or before that position, or `now - maxAgeMs` when that is
+  later, and returns what is newer, oldest first, at most `maxEvents` (default and
+  maximum 100), with `hasMore` when more are waiting and the cursor at the last one
+  returned. An issue already seen on an earlier page, pushed down by new issues, is
+  skipped.
+- **Closed milliseconds only.** Only issues created before the poll's millisecond are
+  returned, so an issue Vega writes later into the same millisecond is not passed
+  over. A newer issue is left for the next poll and doesn't set `hasMore`.
+- **Gaps.** `truncated: true` when `maxAgeMs` skipped an issue newer than the cursor,
+  or when five pages (500 issues) don't reach it, in which case the newest 500 are
+  returned. With `maxAgeMs` the cursor moves up to the floor even when nothing is
+  returned, without saying `truncated` unless an issue was skipped.
+- **Cursor.** Opaque, versioned, at most 4,096 characters, and bound to the account
+  and Worker it was minted for. It carries no authority: every poll uses the caller's
+  credentials and the account checks the other methods use. Malformed cursors and
+  cursors for other arguments return `-32602`.
+- `nextPollMs` is 60,000.
+
+`events/poll` of a webhook event answers Unsupported (`data: { feature:
+"deliveryMode", value: "poll" }`), and `events/subscribe` or `events/unsubscribe` of
+the poll event answers it with `value: "webhook"`. A poll needs Workers Observability
+Read: a Minimal OAuth connection refused by Cloudflare is asked for
+`workers-observability.read` alone (`EVENTS_METHOD_NEEDS["events/poll"]`). Cloudflare
+also refuses with 403 when Workers Observability is off for the account.
+
 ## Errors
 
 | Code | ChatGPT | When |
 | --- | --- | --- |
-| `-32602` InvalidParams | `-32602` | Arguments, callback URL or `whsec_` secret are invalid |
+| `-32602` InvalidParams | `-32602` | Arguments, callback URL, `whsec_` secret or poll cursor are invalid |
 | `-32023` NotFound (`data.kind: "event"`) | `-32011` | Unknown event, or not available on the account |
 | `-32024` Forbidden | `-32012` | Missing Cloudflare permissions, another account, or another principal's subscription |
+| `-32026` Unsupported | `-32014` | The event doesn't offer the delivery mode asked for |
 | `-32027` CallbackEndpointError | `-32015` | Verification failed; `data.reason` is `challenge_failed`, `timeout`, `connection_refused`, `tls_error`, `http_4xx` or `http_5xx` |
 | `-32603` | `-32603` | Cloudflare API failure; retry, partial resources are reused |
 
@@ -195,7 +257,7 @@ Verification and delivery use Workers' public Internet fetch path with
 `global_fetch_strictly_public`; no private-network binding is used. Workerd's default
 Internet network restricts connections to public addresses. Redirects are handled
 manually and never followed. Preserve those restrictions in other runtimes.
-Payloads are limited to 256 KiB. Events have no replay support (`cursor: null`).
+Payloads are limited to 256 KiB. Webhook events have no replay support (`cursor: null`).
 Callback acceptance acknowledges receipt, not completion of an investigation.
 
 Some alerts are acknowledged with a `204` and never reach the subscriber, and ANS doesn't
@@ -220,9 +282,11 @@ retry them:
 Two Analytics Engine events in the `mcp-metrics-*` dataset (`blob1 = 'cloudflare-api'`)
 say what happens to MCP Events. Their column layout is in `src/metrics.ts`.
 
-- `mcp_events_call`: one per `events/list`, `events/subscribe` and `events/unsubscribe`.
-  It names the method, the client (as `tool_call` does), the event and, for a failure,
-  its kind (`not_found`, `forbidden`, `callback_endpoint`, `api_error`, `internal`),
+- `mcp_events_call`: one per `events/list`, `events/poll`, `events/subscribe` and
+  `events/unsubscribe`. It names the method, the client (as `tool_call` does), the
+  event (for a poll, only `cloudflare.workers.issue_created`, never a name the client
+  made up) and, for a failure, its kind (`not_found`, `invalid_params`, `unsupported`,
+  `forbidden`, `callback_endpoint`, `api_error`, `internal`),
   the callback failure reason, the JSON-RPC code and the Cloudflare API status.
   Params the SDK rejects before the method runs are not recorded.
 - `mcp_events_callback`: one per request ANS makes to `/events/ans/{id}`. `blob4` is the

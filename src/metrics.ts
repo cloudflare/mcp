@@ -58,21 +58,25 @@
  *             (arrays past 25 items unchecked, or too large to count)
  * No blob holds a response value: those are customer data.
  *
- * `mcp_events_call` (one per `events/list`, `events/subscribe` and
- * `events/unsubscribe` request, see `src/events/methods.ts`) takes the
+ * `mcp_events_call` (one per `events/list`, `events/poll`, `events/subscribe`
+ * and `events/unsubscribe` request, see `src/events/methods.ts`) takes the
  * `tool_call` slots, with the method as the name:
  *   blob3   = userId (user tokens only)
- *   blob4   = method (`events/list` | `events/subscribe` | `events/unsubscribe`)
+ *   blob4   = method (`events/list` | `events/poll` | `events/subscribe` |
+ *             `events/unsubscribe`)
  *   blob5–blob10 = the client, exactly as `tool_call` (null where unknown)
- *   blob11  = error kind (`not_found`, `forbidden`, `callback_endpoint`,
- *             `api_error`, `internal`, see {@link EventsCallError}), null on success
+ *   blob11  = error kind (`not_found`, `invalid_params`, `unsupported`,
+ *             `forbidden`, `callback_endpoint`, `api_error`, `internal`, see
+ *             {@link EventsCallError}), null on success
  *   blob12  = the callback failure reason, for `callback_endpoint` only
  *             (`connection_refused`, `timeout`, `tls_error`, `http_4xx`,
  *             `http_5xx`, `challenge_failed`)
  *   blob13  = event name (`cloudflare.alert.…`, up to 128 characters) for
- *             subscribe and unsubscribe, null for list
- *   double1 = JSON-RPC error code sent (the extension's `-32023`, `-32024`, `-32027`,
- *             ChatGPT's `-32011`, `-32012`, `-32015`, or `-32603`), 0 on success
+ *             subscribe and unsubscribe; for poll only
+ *             `cloudflare.workers.issue_created`, else null; null for list
+ *   double1 = JSON-RPC error code sent (the extension's `-32023`, `-32024`,
+ *             `-32026`, `-32027`, ChatGPT's `-32011`, `-32012`, `-32014`,
+ *             `-32015`, `-32602` or `-32603`), 0 on success
  *   double2 = HTTP status of the Cloudflare API answer that failed it, else 0
  * Params the SDK rejects before the handler runs are not recorded.
  *
@@ -376,10 +380,12 @@ export class ResponseSchemaMismatch extends MetricsEvent {
   }
 }
 
-export type EventsMethod = 'events/list' | 'events/subscribe' | 'events/unsubscribe'
+export type EventsMethod = 'events/list' | 'events/poll' | 'events/subscribe' | 'events/unsubscribe'
 
 export type EventsCallError =
   | { readonly kind: 'not_found' }
+  | { readonly kind: 'invalid_params' }
+  | { readonly kind: 'unsupported' }
   | { readonly kind: 'forbidden'; readonly status?: number }
   | { readonly kind: 'callback_endpoint'; readonly reason: CallbackFailureReason }
   | { readonly kind: 'api_error'; readonly status: number }

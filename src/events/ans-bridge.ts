@@ -2,9 +2,9 @@ import { z } from 'zod'
 import type { CallbackResult, MismatchField, TransportFailureReason } from './callback-outcome'
 
 export const MAX_EVENT_BYTES = 256 * 1024
-export const SUPPORTED_ALERT_TYPES: ReadonlySet<string> = new Set([
-  'workers_observability_real_time_issue'
-])
+export const ISSUE_TYPE = 'workers_observability_real_time_issue'
+export const ISSUE_EVENT = `cloudflare.alert.${ISSUE_TYPE}`
+export const SUPPORTED_ALERT_TYPES: ReadonlySet<string> = new Set([ISSUE_TYPE])
 
 export const CallbackUrl = z
   .string()
@@ -174,7 +174,7 @@ const IssueNotificationPayload = AlertPayload.extend({
 
 // oxlint-disable-next-line quality/no-known-value-widening -- The notification type comes from the alert catalog at runtime.
 const EventPayloadSchemas: Readonly<Record<string, z.ZodType<NotificationPayload>>> = {
-  workers_observability_real_time_issue: IssueNotificationPayload
+  [ISSUE_TYPE]: IssueNotificationPayload
 }
 
 /**
@@ -183,7 +183,7 @@ const EventPayloadSchemas: Readonly<Record<string, z.ZodType<NotificationPayload
  * `oneOf`/`anyOf`/`not`. ChatGPT drops events whose schema it cannot use.
  * The "at most one trigger" rule is enforced by `AlertArguments` instead.
  */
-function descriptorSchema(schema: z.ZodType) {
+export function descriptorSchema(schema: z.ZodType) {
   const { $schema: _dialect, ...rest } = z.toJSONSchema(schema)
   return rest
 }
