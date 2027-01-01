@@ -5,7 +5,21 @@ const CHARGEABLE_WRITE =
 
 const ACCOUNT_SUBSCRIPTIONS_PATH = /^\/client\/v4\/accounts\/([0-9a-f]{32})\/subscriptions\/?$/i
 
+const REGISTRAR_REGISTRATIONS_PATH =
+  /^\/client\/v4\/accounts\/([0-9a-f]{32})\/registrar\/registrations\/?$/i
+
+const REGISTRAR_TRANSFER_PATH =
+  /^\/client\/v4\/accounts\/([0-9a-f]{32})\/registrar\/registrations\/([^/]+)\/transfer-in\/?$/i
+
+const REGISTRAR_DOMAIN_PATH =
+  /^\/client\/v4\/accounts\/([0-9a-f]{32})\/registrar\/registrations\/([^/]+)\/?$/i
+
 const RATE_PLAN_ID = /^[\w.-]{1,64}$/
+
+const DOMAIN_NAME =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i
+
+const MAX_DOMAIN_LENGTH = 253
 
 const ACCOUNT_AI_PATH = /^\/client\/v4\/accounts\/[^/]+\/ai(\/|$)/i
 
@@ -53,18 +67,60 @@ async function modelInBody(request: Request): Promise<string> {
   }
 }
 
-/** An account subscription a request would create: the one chargeable write a user can confirm. */
 export interface SubscriptionCreate {
+  readonly kind: 'subscription'
   readonly accountId: string
-  /** The body's `rate_plan.id`, such as `r2_paid`. */
   readonly ratePlan: string
-  /** The body's `frequency`, such as `monthly`, if it sets one. */
   readonly frequency?: string
-  /** The body's `component_values`, as component name to value. */
   readonly quantities: Readonly<Record<string, number>>
-  /** SHA-256 of the body, so a confirmation covers this exact request and nothing else. */
   readonly digest: string
 }
+
+export interface DomainRegistrationCreate {
+  readonly kind: 'domain_registration'
+  readonly accountId: string
+  readonly domainName: string
+  readonly years?: number
+  readonly autoRenew: boolean
+  readonly privacyMode: 'off' | 'redaction'
+  readonly acknowledgementKeys: ReadonlyArray<string>
+  readonly digest: string
+}
+
+export interface DomainTransferCreate {
+  readonly kind: 'domain_transfer'
+  readonly accountId: string
+  readonly domainName: string
+  readonly authCode?: string
+  readonly autoRenew?: boolean
+  readonly privacyMode?: 'off' | 'redaction'
+  readonly digest: string
+}
+
+export interface DomainAutoRenewEnable {
+  readonly kind: 'domain_auto_renew'
+  readonly accountId: string
+  readonly domainName: string
+  readonly autoRenew: true
+  readonly digest: string
+}
+
+export type ConfirmableCharge =
+  | SubscriptionCreate
+  | DomainRegistrationCreate
+  | DomainTransferCreate
+  | DomainAutoRenewEnable
+
+export type SubscriptionKey = Pick<SubscriptionCreate, 'kind' | 'accountId' | 'ratePlan' | 'digest'>
+
+export type DomainChargeKey = {
+  readonly kind: 'domain_registration' | 'domain_transfer' | 'domain_auto_renew'
+  readonly accountId: string
+  readonly domainName: string
+  readonly digest: string
+}
+
+export type ConfirmedChargeKey = SubscriptionKey | DomainChargeKey
 
 const SubscriptionBody = z.object({
   rate_plan: z.object({ id: z.string().regex(RATE_PLAN_ID) }),
@@ -72,38 +128,184 @@ const SubscriptionBody = z.object({
   component_values: z.array(z.object({ name: z.string(), value: z.number().optional() })).optional()
 })
 
+/** Acknowledgements suppressed from display because they are already shown in a dedicated line. */
+const HIDDEN_ACKNOWLEDGEMENT_KEYS = new Set(['price'])
+
+const PrivacyMode = z.enum(['off', 'redaction'])
+
+const ValidDomainName = z.string().max(MAX_DOMAIN_LENGTH).regex(DOMAIN_NAME)
+
+const DomainRegistrationBody = z
+  .object({
+    domain_name: ValidDomainName,
+    years: z.number().int().min(1).max(10).optional(),
+    auto_renew: z.boolean().optional(),
+    privacy_mode: PrivacyMode.optional(),
+    contacts: z.record(z.string(), z.unknown()).optional(),
+    contact_extensions: z.record(z.string(), z.unknown()).optional(),
+    acknowledgements: z.record(z.string(), z.unknown()).optional()
+  })
+  .strict()
+
+const DomainTransferBody = z
+  .object({
+    auth_code: z.string().min(1).optional(),
+    auto_renew: z.boolean().optional(),
+    privacy_mode: PrivacyMode.optional(),
+    contacts: z.record(z.string(), z.unknown()).optional(),
+    contact_extensions: z.record(z.string(), z.unknown()).optional()
+  })
+  .strict()
+
+const DomainAutoRenewEnableBody = z.object({ auto_renew: z.literal(true) }).strict()
+
+const DomainAutoRenewDisableBody = z.object({ auto_renew: z.literal(false) }).strict()
+
 async function sha256(text: string): Promise<string> {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
   return [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-/**
- * The account subscription `request` would create, if it is
- * `POST /accounts/{account_id}/subscriptions` with a rate plan in its body.
- * The body stays readable.
- */
+function hasDuplicateJsonKeys(text: string): boolean {
+  const stack: Array<
+    | { readonly kind: 'array' }
+    | { readonly kind: 'object'; readonly keys: Set<string>; expectKey: boolean }
+  > = []
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (ch === '"') {
+      const start = i
+      i++
+      while (i < text.length) {
+        if (text[i] === '\\') {
+          i += 2
+          continue
+        }
+        if (text[i] === '"') {
+          break
+        }
+        i++
+      }
+      const top = stack.at(-1)
+      if (top?.kind === 'object' && top.expectKey) {
+        const key: unknown = JSON.parse(text.slice(start, i + 1))
+        if (typeof key !== 'string' || top.keys.has(key)) {
+          return true
+        }
+        top.keys.add(key)
+        top.expectKey = false
+      }
+      continue
+    }
+    if (ch === '{') {
+      stack.push({ kind: 'object', keys: new Set(), expectKey: true })
+    } else if (ch === '[') {
+      stack.push({ kind: 'array' })
+    } else if (ch === '}' || ch === ']') {
+      stack.pop()
+    } else if (ch === ':') {
+      const top = stack.at(-1)
+      if (top?.kind === 'object') {
+        top.expectKey = false
+      }
+    } else if (ch === ',') {
+      const top = stack.at(-1)
+      if (top?.kind === 'object') {
+        top.expectKey = true
+      }
+    }
+  }
+  return false
+}
+
+function parseJsonWithoutDuplicateKeys(text: string): { ok: true; value: unknown } | { ok: false } {
+  try {
+    const value: unknown = JSON.parse(text)
+    if (hasDuplicateJsonKeys(text)) {
+      return { ok: false }
+    }
+    return { ok: true, value }
+  } catch {
+    return { ok: false }
+  }
+}
+
+function normalizeDomainName(raw: string): string | undefined {
+  const parsed = ValidDomainName.safeParse(raw)
+  return parsed.success ? parsed.data.toLowerCase() : undefined
+}
+
 export async function subscriptionCreate(
   request: Request
 ): Promise<SubscriptionCreate | undefined> {
-  if (request.method !== 'POST') {
-    return undefined
-  }
+  const charge = await confirmableCharge(request)
+  return charge?.kind === 'subscription' ? charge : undefined
+}
+
+export async function confirmableCharge(request: Request): Promise<ConfirmableCharge | undefined> {
   const path = plainPath(new URL(request.url).pathname)
-  const accountId = path === undefined ? undefined : ACCOUNT_SUBSCRIPTIONS_PATH.exec(path)?.[1]
-  if (!accountId) {
+  if (path === undefined) {
     return undefined
   }
+  if (request.method === 'POST') {
+    const subscriptionAccount = ACCOUNT_SUBSCRIPTIONS_PATH.exec(path)?.[1]
+    if (subscriptionAccount) {
+      return readBodyThen(request, (text) => subscriptionFromBody(subscriptionAccount, text))
+    }
+    const registrarAccount = REGISTRAR_REGISTRATIONS_PATH.exec(path)?.[1]
+    if (registrarAccount) {
+      return readBodyThen(request, (text) => domainRegistrationFromBody(registrarAccount, text))
+    }
+    const transferMatch = REGISTRAR_TRANSFER_PATH.exec(path)
+    if (transferMatch) {
+      return readBodyThen(request, (text) =>
+        domainTransferFromBody(transferMatch[1], transferMatch[2], text)
+      )
+    }
+    return undefined
+  }
+  if (request.method === 'PATCH') {
+    const updateMatch = REGISTRAR_DOMAIN_PATH.exec(path)
+    if (updateMatch) {
+      return readBodyThen(request, (text) =>
+        domainAutoRenewFromBody(updateMatch[1], updateMatch[2], text)
+      )
+    }
+  }
+  return undefined
+}
+
+async function readBodyThen<T>(
+  request: Request,
+  parse: (text: string) => Promise<T | undefined>
+): Promise<T | undefined> {
   try {
-    return await subscriptionFromBody(accountId, await request.clone().text())
+    return await parse(await request.clone().text())
   } catch {
     return undefined
   }
 }
 
-/**
- * The account subscription a create request with body `text` would make on
- * `accountId`, or `undefined` if the body names no valid rate plan.
- */
+async function isDomainAutoRenewDisable(request: Request, path: string): Promise<boolean> {
+  if (request.method !== 'PATCH') {
+    return false
+  }
+  const match = REGISTRAR_DOMAIN_PATH.exec(path)
+  if (!match || !normalizeDomainName(match[2])) {
+    return false
+  }
+  try {
+    const text = await request.clone().text()
+    const parsed = parseJsonWithoutDuplicateKeys(text)
+    if (!parsed.ok) {
+      return false
+    }
+    return DomainAutoRenewDisableBody.safeParse(parsed.value).success
+  } catch {
+    return false
+  }
+}
+
 export async function subscriptionFromBody(
   accountId: string,
   text: string
@@ -117,6 +319,7 @@ export async function subscriptionFromBody(
       (body.data.component_values ?? []).map((component) => [component.name, component.value ?? 0])
     )
     return {
+      kind: 'subscription',
       accountId: accountId.toLowerCase(),
       ratePlan: body.data.rate_plan.id,
       ...(body.data.frequency && { frequency: body.data.frequency }),
@@ -128,28 +331,109 @@ export async function subscriptionFromBody(
   }
 }
 
-/** What identifies a confirmed subscription: its account, rate plan and request body digest. */
-export type SubscriptionKey = Pick<SubscriptionCreate, 'accountId' | 'ratePlan' | 'digest'>
-
-/** Whether two subscriptions are the same account, rate plan and request body. */
-export function sameSubscription(a: SubscriptionKey, b: SubscriptionKey | undefined): boolean {
-  return a.accountId === b?.accountId && a.ratePlan === b.ratePlan && a.digest === b.digest
+export async function domainRegistrationFromBody(
+  accountId: string,
+  text: string
+): Promise<DomainRegistrationCreate | undefined> {
+  const parsed = parseJsonWithoutDuplicateKeys(text)
+  if (!parsed.ok) {
+    return undefined
+  }
+  const body = DomainRegistrationBody.safeParse(parsed.value)
+  if (!body.success) {
+    return undefined
+  }
+  return {
+    kind: 'domain_registration',
+    accountId: accountId.toLowerCase(),
+    domainName: body.data.domain_name.toLowerCase(),
+    ...(body.data.years !== undefined && { years: body.data.years }),
+    autoRenew: body.data.auto_renew ?? false,
+    privacyMode: body.data.privacy_mode ?? 'redaction',
+    acknowledgementKeys: body.data.acknowledgements
+      ? Object.keys(body.data.acknowledgements).filter(
+          (key) => !HIDDEN_ACKNOWLEDGEMENT_KEYS.has(key.toLowerCase())
+        )
+      : [],
+    digest: await sha256(text)
+  }
 }
 
-/**
- * Why `request` must not be sent, or `undefined` to send it. Refuses writes to
- * endpoints that spend money and, on any write under `/accounts/{id}/ai/`, a
- * model named in the `/ai/run/` path or the body's `model` that is not a Workers
- * AI model or is a media-generation one. Reads never are. Both routes to
- * the API call it: `execute`'s `GlobalOutbound` and the generated tools.
- *
- * The one write that spends money and is sent is the account subscription the
- * user `confirmed` (`src/charge-confirmation.ts`): the same account, rate plan
- * and request body.
- */
+export async function domainTransferFromBody(
+  accountId: string,
+  rawDomainName: string,
+  text: string
+): Promise<DomainTransferCreate | undefined> {
+  const domainName = normalizeDomainName(rawDomainName)
+  if (!domainName) {
+    return undefined
+  }
+  const parsed =
+    text.trim() === '' ? ({ ok: true, value: {} } as const) : parseJsonWithoutDuplicateKeys(text)
+  if (!parsed.ok) {
+    return undefined
+  }
+  const body = DomainTransferBody.safeParse(parsed.value)
+  if (!body.success) {
+    return undefined
+  }
+  return {
+    kind: 'domain_transfer',
+    accountId: accountId.toLowerCase(),
+    domainName,
+    ...(body.data.auth_code !== undefined && { authCode: body.data.auth_code }),
+    ...(body.data.auto_renew !== undefined && { autoRenew: body.data.auto_renew }),
+    ...(body.data.privacy_mode !== undefined && { privacyMode: body.data.privacy_mode }),
+    digest: await sha256(text)
+  }
+}
+
+export async function domainAutoRenewFromBody(
+  accountId: string,
+  rawDomainName: string,
+  text: string
+): Promise<DomainAutoRenewEnable | undefined> {
+  const domainName = normalizeDomainName(rawDomainName)
+  if (!domainName) {
+    return undefined
+  }
+  const parsed = parseJsonWithoutDuplicateKeys(text)
+  if (!parsed.ok) {
+    return undefined
+  }
+  const body = DomainAutoRenewEnableBody.safeParse(parsed.value)
+  if (!body.success) {
+    return undefined
+  }
+  return {
+    kind: 'domain_auto_renew',
+    accountId: accountId.toLowerCase(),
+    domainName,
+    autoRenew: true,
+    digest: await sha256(text)
+  }
+}
+
+export function sameCharge(a: ConfirmedChargeKey, b: ConfirmedChargeKey | undefined): boolean {
+  if (!b || a.kind !== b.kind || a.accountId !== b.accountId || a.digest !== b.digest) {
+    return false
+  }
+  if (a.kind === 'subscription' && b.kind === 'subscription') {
+    return a.ratePlan === b.ratePlan
+  }
+  if (a.kind !== 'subscription' && b.kind !== 'subscription') {
+    return a.domainName === b.domainName
+  }
+  return false
+}
+
+export function sameSubscription(a: SubscriptionKey, b: SubscriptionKey | undefined): boolean {
+  return sameCharge(a, b)
+}
+
 export async function policyRefusalHint(
   request: Request,
-  confirmed?: SubscriptionKey
+  confirmed?: ConfirmedChargeKey
 ): Promise<string | undefined> {
   if (request.method === 'GET' || request.method === 'HEAD') {
     return undefined
@@ -159,8 +443,11 @@ export async function policyRefusalHint(
     return UNREADABLE_PATH_HINT
   }
   if (CHARGEABLE_WRITE.test(path)) {
-    const subscription = confirmed && (await subscriptionCreate(request))
-    return subscription && sameSubscription(subscription, confirmed) ? undefined : CHARGEABLE_HINT
+    if (await isDomainAutoRenewDisable(request, path)) {
+      return undefined
+    }
+    const charge = confirmed && (await confirmableCharge(request))
+    return charge && sameCharge(charge, confirmed) ? undefined : CHARGEABLE_HINT
   }
   if (!ACCOUNT_AI_PATH.test(path)) {
     return undefined
