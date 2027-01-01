@@ -8,7 +8,8 @@
  *
  * Positional layout (must not change — the dataset columns are positional):
  *   index1  = event type (`tool_call` | `auth_user` | `response_schema_mismatch` |
- *             `mcp_events_call` | `mcp_events_callback` | `mcp_app_event`)
+ *             `mcp_events_call` | `mcp_events_callback` | `mcp_app_event` |
+ *             `docs_search`)
  *   blob1   = MCP server name      (reserved, injected by the tracker)
  *   blob2   = MCP server version   (reserved, injected by the tracker)
  *   blob3   = userId
@@ -114,6 +115,22 @@
  *   double1 = sample interval (1 / APP_EVENTS_SAMPLE_RATE); weight counts by it
  * The same events go to Sparrow; this copy is what the admin dashboard reads.
  *
+ * `docs_search` (one per `docs` tool call, in both tool modes, see
+ * `src/tools/docs-search.ts`) takes the `tool_call` slots:
+ *   blob3   = userId (user tokens only)
+ *   blob4   = toolName (`docs`)
+ *   blob5–blob10 = the client, exactly as `tool_call` (null where unknown)
+ *   blob11  = outcome (`ok` | `empty` | `error`)
+ *   blob12  = error kind (`not_configured`, `invalid_response`, `search_failed`,
+ *             see {@link DocsSearchError}), null unless the outcome is `error`
+ *   blob13  = the first result's URL without its query or fragment (up to 256
+ *             characters), null when there is none
+ *   double1 = errorCode (-1 on error, else 0)
+ *   double2 = number of results
+ *   double3 = milliseconds the search took
+ *   double4 = length of the query in UTF-16 code units (`query.length`)
+ * The query itself is never recorded: it can hold customer data.
+ *
  * Note: this server is stateless (a fresh McpServer per request) so it does not
  * emit `session_start` events the way the Durable-Object-backed Cloudflare MCP
  * servers do. MCP 2026-07-28 has no protocol session or initialize handshake;
@@ -145,7 +162,8 @@ export enum MetricsEventIndexId {
   RESPONSE_SCHEMA_MISMATCH = 'response_schema_mismatch',
   MCP_EVENTS_CALL = 'mcp_events_call',
   MCP_EVENTS_CALLBACK = 'mcp_events_callback',
-  MCP_APP_EVENT = 'mcp_app_event'
+  MCP_APP_EVENT = 'mcp_app_event',
+  DOCS_SEARCH = 'docs_search'
 }
 
 type Range1To20 =
@@ -499,6 +517,54 @@ export class McpAppEvent extends MetricsEvent {
   }
 }
 
+export type DocsSearchError = 'not_configured' | 'invalid_response' | 'search_failed'
+
+export interface DocsSearchFields {
+  userId?: string
+  client?: ToolCallClient
+  resultCount: number
+  topUrl?: string
+  latencyMs: number
+  queryLength: number
+  error?: DocsSearchError
+}
+
+const MAX_DOCS_URL = 256
+
+export class DocsSearch extends MetricsEvent {
+  constructor(private search: DocsSearchFields) {
+    super()
+  }
+
+  toDataPoint(): AnalyticsEngineDataPoint {
+    const { search } = this
+    const { client, error } = search
+    const outcome = error ? 'error' : search.resultCount === 0 ? 'empty' : 'ok'
+    return {
+      indexes: [MetricsEventIndexId.DOCS_SEARCH],
+      blobs: this.mapBlobs({
+        blob3: search.userId,
+        blob4: 'docs',
+        blob5: client?.name,
+        blob6: client?.version,
+        blob7: client?.userAgent,
+        blob8: client?.protocol,
+        blob9: client?.mode,
+        blob10: client?.connection,
+        blob11: outcome,
+        blob12: error,
+        blob13: search.topUrl?.split(/[?#]/, 1)[0].slice(0, MAX_DOCS_URL)
+      }),
+      doubles: this.mapDoubles({
+        double1: error ? -1 : 0,
+        double2: search.resultCount,
+        double3: search.latencyMs,
+        double4: search.queryLength
+      })
+    }
+  }
+}
+
 /**
  * Wraps the Analytics Engine binding. Tolerates a missing binding (e.g. in
  * tests or local dev where MCP_METRICS isn't configured) by becoming a no-op.
@@ -676,6 +742,16 @@ export function recordMcpAppEvents(
   for (const { event, detail } of events) {
     metrics.logEvent(new McpAppEvent({ view, event, detail, sampleInterval }))
   }
+}
+
+/** Record one docs search: how many results it found, never the query. */
+export function recordDocsSearch(
+  props: AuthProps | undefined,
+  search: Omit<DocsSearchFields, 'userId'>
+): void {
+  new MetricsTracker(env.MCP_METRICS, SERVER_INFO).logEvent(
+    new DocsSearch({ ...search, userId: userIdFromProps(props) })
+  )
 }
 
 // Only `mcpReq` is read from the context, so it is all this checks.

@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   AuthUser,
+  DocsSearch,
   MetricsEventIndexId,
   MetricsError,
   McpEventsCall,
@@ -502,6 +503,101 @@ describe('McpEventsCallback', () => {
   })
 })
 
+describe('DocsSearch', () => {
+  const client = {
+    name: 'claude-code',
+    version: '2.1.0',
+    userAgent: 'claude-code/2.1.0',
+    protocol: '2026-07-28',
+    mode: 'codemode',
+    connection: 'oauth'
+  } as const
+
+  function dataPoint(search: ConstructorParameters<typeof DocsSearch>[0]) {
+    const event = new DocsSearch(search)
+    event.serverInfo = SERVER_INFO
+    return event.toDataPoint()
+  }
+
+  it('puts a search with results in the tool_call slots, with the outcome after the client', () => {
+    const dp = dataPoint({
+      userId: 'user-1',
+      client,
+      resultCount: 3,
+      topUrl: 'https://developers.cloudflare.com/workers/runtime-apis/kv/',
+      latencyMs: 412,
+      queryLength: 26
+    })
+
+    expect(dp.indexes).toEqual(['docs_search'])
+    expect(slots(dp)).toEqual({
+      blob1: 'cloudflare-api',
+      blob2: '0.1.0',
+      blob3: 'user-1',
+      blob4: 'docs',
+      blob5: 'claude-code',
+      blob6: '2.1.0',
+      blob7: 'claude-code/2.1.0',
+      blob8: '2026-07-28',
+      blob9: 'codemode',
+      blob10: 'oauth',
+      blob11: 'ok',
+      blob12: null,
+      blob13: 'https://developers.cloudflare.com/workers/runtime-apis/kv/',
+      double1: 0,
+      double2: 3,
+      double3: 412,
+      double4: 26
+    })
+  })
+
+  it('records a search with no results as empty, with nulls for the missing client and URL', () => {
+    const dp = dataPoint({ resultCount: 0, latencyMs: 90, queryLength: 5 })
+
+    expect(dp.blobs).toEqual([
+      'cloudflare-api',
+      '0.1.0',
+      null,
+      'docs',
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      'empty',
+      null,
+      null
+    ])
+    expect(dp.doubles).toEqual([0, 0, 90, 5])
+  })
+
+  it.each(['not_configured', 'invalid_response', 'search_failed'] as const)(
+    'records the failure %s',
+    (error) => {
+      const dp = dataPoint({ client, resultCount: 0, latencyMs: 7, queryLength: 12, error })
+
+      expect(dp.blobs?.slice(10)).toEqual(['error', error, null])
+      expect(dp.doubles).toEqual([-1, 0, 7, 12])
+    }
+  )
+
+  it("drops the top URL's query and fragment and clips it to 256 characters", () => {
+    const long = `https://developers.cloudflare.com/${'a'.repeat(300)}`
+    expect(
+      dataPoint({
+        resultCount: 1,
+        topUrl: 'https://developers.cloudflare.com/r2/?q=secret#frag',
+        latencyMs: 1,
+        queryLength: 1
+      }).blobs?.[12]
+    ).toBe('https://developers.cloudflare.com/r2/')
+    expect(
+      dataPoint({ resultCount: 1, topUrl: long, latencyMs: 1, queryLength: 1 }).blobs?.[12]
+    ).toHaveLength(256)
+  })
+})
+
 describe('MetricsEvent guards', () => {
   it('throws when server info is not set', () => {
     const event = new ToolCall({ toolName: 'execute' })
@@ -917,5 +1013,136 @@ describe('tool_call emission via the real worker', () => {
     expect(dp.blobs?.[3]).toBe('search')
     expect(dp.blobs?.[10]).toBe('code_error')
     expect(dp.doubles?.[1]).toBe(0)
+  })
+})
+
+/**
+ * Worker-seam coverage for the `docs` tool in both tool modes: each search
+ * emits one docs_search datapoint, and none of them holds the query.
+ */
+describe('docs_search emission via the real worker', () => {
+  const QUERY = 'customer-acme kv binding'
+
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    Reflect.deleteProperty(env, 'AI')
+    await clearKv(env.OAUTH_KV)
+  })
+
+  function stubAi(search: () => Promise<unknown>) {
+    Object.defineProperty(env, 'AI', {
+      value: { autorag: () => ({ search }) },
+      configurable: true
+    })
+  }
+
+  const aiSearchResponse = (filenames: Array<string>) => ({
+    object: 'vector_store.search_results.page',
+    search_query: QUERY,
+    data: filenames.map((filename, i) => ({
+      file_id: `file-${i}`,
+      filename,
+      score: 0.9,
+      attributes: {},
+      content: [{ id: `chunk-${i}`, type: 'text', text: 'Some docs.' }]
+    })),
+    has_more: false,
+    next_page: null
+  })
+
+  function docsSearches(spy: ReturnType<typeof vi.spyOn>) {
+    return (spy.mock.calls as unknown[][])
+      .map(
+        (args) =>
+          args[0] as { indexes?: string[]; blobs?: Array<string | null>; doubles?: number[] }
+      )
+      .filter((dp) => dp?.indexes?.[0] === 'docs_search')
+  }
+
+  async function callDirect(args: Record<string, unknown>) {
+    const base = mcpToolCallRequest(API_TOKEN, 'docs', args)
+    return parseMcpResult(
+      await exports.default.fetch(new Request(`${MCP_URL}?codemode=false`, base))
+    )
+  }
+
+  it('records a Code Mode search with its result count, top URL and query length', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    stubAi(async () => aiSearchResponse(['workers/runtime-apis/kv/index.md', 'kv/api/index.md']))
+    const writeSpy = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+
+    const result = await callTool(API_TOKEN, 'docs', { query: QUERY })
+
+    expect(result.result?.isError).toBeFalsy()
+    const [dp, ...rest] = docsSearches(writeSpy)
+    expect(rest).toHaveLength(0)
+    expect(dp.blobs?.[3]).toBe('docs')
+    expect(dp.blobs?.[8]).toBe('codemode') // blob9 = tool mode
+    expect(dp.blobs?.slice(10)).toEqual([
+      'ok',
+      null,
+      'https://developers.cloudflare.com/workers/runtime-apis/kv/'
+    ])
+    expect(dp.doubles?.[0]).toBe(0)
+    expect(dp.doubles?.[1]).toBe(2)
+    expect(dp.doubles?.[3]).toBe(QUERY.length)
+    expect(JSON.stringify(writeSpy.mock.calls)).not.toContain('customer-acme')
+  })
+
+  it('records a direct-tool search that found nothing as empty', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    stubAi(async () => aiSearchResponse([]))
+    const writeSpy = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+
+    const result = await callDirect({ query: QUERY })
+
+    expect(result.result?.isError).toBeFalsy()
+    const [dp, ...rest] = docsSearches(writeSpy)
+    expect(rest).toHaveLength(0)
+    expect(dp.blobs?.[8]).toBe('direct')
+    expect(dp.blobs?.slice(10)).toEqual(['empty', null, null])
+    expect(dp.doubles?.slice(0, 2)).toEqual([0, 0])
+    expect(JSON.stringify(writeSpy.mock.calls)).not.toContain('customer-acme')
+  })
+
+  it('records a failed search and still fails the call as before', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    stubAi(async () => {
+      throw Object.assign(new Error('bad request'), { status: 400 })
+    })
+    const writeSpy = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+
+    const result = await callDirect({ query: QUERY })
+
+    expect(result.result?.isError).toBe(true)
+    expect(toolText(result)).toContain('bad request')
+    const [dp] = docsSearches(writeSpy)
+    expect(dp.blobs?.slice(10)).toEqual(['error', 'search_failed', null])
+    expect(dp.doubles?.[0]).toBe(-1)
+    const toolCall = (writeSpy.mock.calls as unknown[][])
+      .map((args) => args[0] as { indexes?: string[]; blobs?: Array<string | null> })
+      .find((point) => point?.indexes?.[0] === 'tool_call')
+    expect(toolCall?.blobs?.[10]).toBe('internal')
+  })
+
+  it('records a response that does not parse as invalid_response', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    stubAi(async () => ({ unexpected: true }))
+    const writeSpy = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+
+    await callDirect({ query: QUERY })
+
+    expect(docsSearches(writeSpy)[0].blobs?.slice(10, 12)).toEqual(['error', 'invalid_response'])
+  })
+
+  it('records a search where docs search is not configured', async () => {
+    mockIdentityProbe({ accounts: [{ id: ACCOUNT_ID, name: 'Acc' }] })
+    const writeSpy = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+
+    const result = await callTool(API_TOKEN, 'docs', { query: QUERY })
+
+    expect(toolText(result)).toContain('not configured')
+    expect(docsSearches(writeSpy)[0].blobs?.slice(10, 12)).toEqual(['error', 'not_configured'])
   })
 })
