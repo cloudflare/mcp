@@ -426,7 +426,10 @@ export function apiReader(
       const text = [
         `Cloudflare API error: POST /graphql returned HTTP ${response.status} with ${(body?.data ?? null) === null ? 'no data' : 'partial data'}.`,
         errorBody(messages),
-        authorization && explainRefusal(403, authorization)
+        authorization &&
+          explainRefusal(403, authorization, {
+            client: context.connection.kind === 'oauth' ? context.connection.client : undefined
+          })
       ]
         .filter(Boolean)
         .join('\n\n')

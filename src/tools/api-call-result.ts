@@ -50,7 +50,9 @@ export function apiCallResult(
   }: { connection: Connection; scopeChallenge: ScopeChallenge; formatResult: FormatToolResult }
 ): CallToolResult {
   const authorization = authorize(connection, call, call.permissions)
-  const refusal = refusalFor(call.status, call.body, call.method, authorization, call.permissions)
+  const refusal = refusalFor(call.status, call.body, call.method, authorization, call.permissions, {
+    client: connection.kind === 'oauth' ? connection.client : undefined
+  })
   const ok = call.status >= 200 && call.status < 300
   if (ok && !refusal) {
     return { content: [{ type: 'text', text: formatResult(call.body) }] }

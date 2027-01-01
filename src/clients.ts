@@ -92,6 +92,48 @@ function hostname(value: string): string | undefined {
   return URL.canParse(value) ? new URL(value).hostname : undefined
 }
 
+/** Which client's "how to grant a missing scope" instructions apply to a refused OAuth call. */
+export type RefusalClient = 'chatgpt' | 'claude' | 'codex' | 'other'
+
+/**
+ * Resolve which client's scope-grant instructions to include in refusal text, without I/O.
+ *
+ * Uses the known client ID when already resolved, otherwise checks Client ID Metadata Document
+ * URLs and the MCP `clientInfo.name` / User-Agent product name.
+ */
+export function refusalClientFor(info: {
+  readonly knownId?: string
+  readonly clientId?: string
+  readonly clientName?: string
+}): RefusalClient {
+  if (info.knownId === 'chatgpt' || info.knownId === 'codex') {
+    return info.knownId
+  }
+  if (info.clientId && URL.canParse(info.clientId)) {
+    const known = matchClientIdMetadataDocument(info.clientId)
+    if (known?.id === 'chatgpt' || known?.id === 'codex') {
+      return known.id
+    }
+    const url = new URL(info.clientId)
+    if (url.protocol === 'https:' && url.hostname === 'claude.ai') {
+      return 'claude'
+    }
+  }
+  const name = info.clientName?.trim()
+  if (name) {
+    if (/codex/i.test(name)) {
+      return 'codex'
+    }
+    if (/^openai-mcp(?:\s*\(chatgpt\))?$|^chatgpt$/i.test(name)) {
+      return 'chatgpt'
+    }
+    if (/^claude(?:$|[\s/-])|^anthropic\/claude/i.test(name)) {
+      return 'claude'
+    }
+  }
+  return 'other'
+}
+
 /**
  * Find the known client a connection belongs to.
  *

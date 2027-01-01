@@ -307,6 +307,66 @@ describe('explainRefusal', () => {
     const many = Array.from({ length: 12 }, (_, index) => `Permission ${index}`)
     expect(explain(403, DIRECT_CONNECTION, many)).toContain('and 4 more')
   })
+
+  it('gives ChatGPT web remove-and-re-add steps, naming Full access for write-only endpoints', () => {
+    const readDecision = authorize(BASELINE, { method: 'GET', path: DNS_PATH }, DNS)
+    const readText = explainRefusal(403, readDecision, { client: 'chatgpt' })
+    expect(readText).toContain('In ChatGPT, remove and re-add the Cloudflare connector')
+    expect(readText).toContain('choose Read only or Full access')
+
+    const writeDecision = authorize(BASELINE, { method: 'POST', path: DNS_PATH }, ['DNS Write'])
+    const writeText = explainRefusal(403, writeDecision, { client: 'chatgpt' })
+    expect(writeText).toContain('choose Full access')
+    expect(writeText).not.toContain('Read only or Full access')
+  })
+
+  it('tells Claude and Claude Code users to approve the prompt, and explains caught execute errors', () => {
+    const decision = authorize(BASELINE, { method: 'GET', path: DNS_PATH }, DNS)
+    const directText = explainRefusal(403, decision, { client: 'claude' })
+    expect(directText).toContain('In Claude or Claude Code, approve the permission prompt')
+    expect(directText).not.toContain('caught this error')
+
+    const executeText = explainRefusal(403, decision, { client: 'claude', inExecute: true })
+    expect(executeText).toContain('In Claude or Claude Code, approve the permission prompt')
+    expect(executeText).toContain('if execute code caught this error')
+    expect(executeText).toContain(
+      'let the call fail without catching the error (with no earlier writes)'
+    )
+
+    const writeDecision = authorize(BASELINE, { method: 'POST', path: DNS_PATH }, ['DNS Write'])
+    const caughtWriteText = explainRefusal(403, writeDecision, {
+      client: 'claude',
+      inExecute: true
+    })
+    expect(caughtWriteText).toContain('choose Full access')
+    expect(caughtWriteText).not.toContain('read-only call')
+    expect(caughtWriteText).toContain(
+      'let the call fail without catching the error (with no earlier writes)'
+    )
+  })
+
+  it('explains that billing scopes are not in Full access and names Advanced', () => {
+    const billingDecision = authorize(
+      BASELINE,
+      { method: 'GET', path: '/accounts/{account_id}/billing/profile' },
+      ['Billing Read', 'Billing Write']
+    )
+
+    const chatgptBilling = explainRefusal(403, billingDecision, { client: 'chatgpt' })
+    expect(chatgptBilling).toContain('Billing scopes are not included in Read only or Full access')
+    expect(chatgptBilling).toContain('remove and re-add the Cloudflare connector')
+    expect(chatgptBilling).toContain('open Advanced')
+    expect(chatgptBilling).toContain('`billing:read`')
+
+    const claudeBilling = explainRefusal(403, billingDecision, {
+      client: 'claude',
+      inExecute: true
+    })
+    expect(claudeBilling).toContain('Billing scopes are not included in Read only or Full access')
+    expect(claudeBilling).toContain('In Claude or Claude Code, approve the permission prompt')
+    expect(claudeBilling).toContain('open Advanced')
+    expect(claudeBilling).toContain('if execute code caught this error')
+  })
 })
 
 describe('emptyListProvesNothing', () => {

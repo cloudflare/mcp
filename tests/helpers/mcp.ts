@@ -86,6 +86,7 @@ export function modernMcpRequest(
     /** Declare MCP Apps (`io.modelcontextprotocol/ui`) in the client's capabilities. */
     mcpApps?: boolean
     clientCapabilities?: Record<string, unknown>
+    clientInfo?: { name: string; version?: string }
   } = {}
 ): Request {
   // Mcp-Name mirrors params.name (tools, prompts) or params.uri (resources/read).
@@ -117,8 +118,8 @@ export function modernMcpRequest(
         _meta: {
           'io.modelcontextprotocol/protocolVersion': MODERN_MCP_VERSION,
           'io.modelcontextprotocol/clientInfo': {
-            name: 'cloudflare-mcp-tests',
-            version: '1.0.0'
+            name: options.clientInfo?.name ?? 'cloudflare-mcp-tests',
+            version: options.clientInfo?.version ?? '1.0.0'
           },
           'io.modelcontextprotocol/clientCapabilities': {
             ...(options.mcpApps && MCP_APPS_CAPABILITIES),
