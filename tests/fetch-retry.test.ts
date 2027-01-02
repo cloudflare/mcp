@@ -549,4 +549,52 @@ describe('fetchWithRetry', () => {
     expect(result.status).toBe(200)
     expect(bodies).toEqual(['{"key":"value"}'])
   })
+
+  it('does not retry a Request whose own signal is already aborted', async () => {
+    const api = respondInSequence(TEST_URL, 200)
+    const controller = new AbortController()
+    controller.abort(new DOMException('cancelled', 'AbortError'))
+
+    const request = new Request(TEST_URL, { signal: controller.signal })
+    await expect(
+      fetchWithRetry(request, undefined, { maxRetries: 3, baseDelayMs: 1, jitter: false })
+    ).rejects.toThrow()
+
+    expect(api.calls()).toBe(0)
+    expect(warnSpy).not.toHaveBeenCalled()
+  })
+
+  it('cancels the discarded 429 response body before retrying', async () => {
+    respondInSequence(TEST_URL, 429, 200)
+    const cancelSpy = vi.spyOn(ReadableStream.prototype, 'cancel')
+
+    const result = await fetchWithRetry(TEST_URL, undefined, {
+      maxRetries: 2,
+      baseDelayMs: 1,
+      jitter: false
+    })
+
+    expect(result.status).toBe(200)
+    expect(cancelSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('preserves tuple-array init.headers and overrides lowercase user-agent', async () => {
+    let authHeader: string | null = null
+    let userAgent: string | null = null
+    respondInSequence(TEST_URL, async (request) => {
+      authHeader = request.headers.get('authorization')
+      userAgent = request.headers.get('user-agent')
+      return new Response('ok', { status: 200 })
+    })
+
+    await fetchWithRetry(TEST_URL, {
+      headers: [
+        ['Authorization', 'Bearer secret-token'],
+        ['user-agent', 'custom-agent']
+      ]
+    })
+
+    expect(authHeader).toBe('Bearer secret-token')
+    expect(userAgent).not.toContain('custom-agent')
+  })
 })
