@@ -336,23 +336,24 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
   const textTool: Tool = { ...plain, description: definition.descriptionWithoutView }
   const resource: StaticResource = {
     descriptor: { uri, name: resourceName, mimeType: MCP_APP_MIME },
-    // Read per request: the usage events tag follows the Worker's configuration.
+    // Read per request: the usage events tag and its signed grant follow the Worker's configuration.
     get content() {
-      return {
-        uri,
-        mimeType: MCP_APP_MIME,
-        text: withUsageEventsTag(html, definition.name),
-        _meta: {
-          ui: {
-            // A connection only when usage events are on, the view's only requests.
-            csp: {
-              connectDomains: usageEventsConfig() ? [workerOrigin()] : [],
-              resourceDomains: []
-            },
-            ...(prefersBorder !== undefined && { prefersBorder })
-          }
+      const meta = {
+        ui: {
+          // A connection only when usage events are on, the view's only requests.
+          csp: {
+            connectDomains: usageEventsConfig() ? [workerOrigin()] : [],
+            resourceDomains: []
+          },
+          ...(prefersBorder !== undefined && { prefersBorder })
         }
       }
+      return withUsageEventsTag(html, definition.name).then((text) => ({
+        uri,
+        mimeType: MCP_APP_MIME,
+        text,
+        _meta: meta
+      }))
     }
   }
   return {
@@ -387,7 +388,7 @@ export function defineMcpApp<Input extends z.ZodObject, Output extends z.ZodType
         toolSignal(ctx)
       )
       // A view that renders the result may send anonymous usage events, when they are on.
-      const events = context.view ? usageEventsMeta(definition.name) : undefined
+      const events = context.view ? await usageEventsMeta(definition.name) : undefined
       const merged = outcome.meta || events ? { ...outcome.meta, ...events } : undefined
       const meta = merged ? { _meta: merged } : {}
       if (!outcome.ok) {

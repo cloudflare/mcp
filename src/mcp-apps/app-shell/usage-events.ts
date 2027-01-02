@@ -1,10 +1,16 @@
 import type { App } from '@modelcontextprotocol/ext-apps'
 import type { CallToolResult } from '@modelcontextprotocol/client'
-import { MOST_USAGE_EVENTS_PER_REQUEST, USAGE_EVENTS_META_KEY } from './usage-event-fields'
+import {
+  MOST_USAGE_EVENTS_PER_REQUEST,
+  USAGE_EVENTS_META_KEY,
+  USAGE_EVENTS_SIGNATURE,
+  USAGE_VIEW_ID
+} from './usage-event-fields'
 import type {
   UsageAction,
   UsageEvent,
   UsageEventBatch,
+  UsageEventsGrant,
   UsageEventsTag,
   UsageOutcome
 } from './usage-event-fields'
@@ -22,13 +28,14 @@ export type UsageDetails = Pick<UsageEvent, 'outcome' | 'to' | 'tool' | 'control
  * A view's anonymous usage events, queued and sent in batches. Nothing is
  * recorded or sent unless the App's HTML carries the usage events tag (read
  * once, at mount, and sampled once per view) or, for HTML without the tag, a
- * tool result turns them on ({@link UsageEvents.enable}).
- * Recording never throws and never waits; a failed send is dropped.
+ * tool result turns them on ({@link UsageEvents.enable}); both carry the
+ * signed grant each batch sends back. Recording never throws and never waits;
+ * a failed send is dropped.
  */
 export interface UsageEvents {
   /**
-   * Turn events on, with the URL and App a tool result named, for HTML
-   * without the tag. The first URL and App are kept.
+   * Turn events on, with the URL, App and signed grant a tool result named, for
+   * HTML without the tag. The first URL and grant are kept.
    */
   enable(result: CallToolResult): void
   /** Record that the user did `action`. Ignored until events are on. */
@@ -44,8 +51,6 @@ export interface UsageEventsOptions {
   readonly send?: (url: string, batch: UsageEventBatch) => void
   /** Defaults to `setTimeout`. */
   readonly schedule?: (run: () => void, ms: number) => void
-  /** The view's ID. Defaults to a random UUID. */
-  readonly viewId?: string
   /**
    * The usage events tag's content: the page's `<meta name="cloudflare-app-events">`
    * (`mountMcpApp` reads it). Absent, only a result's `_meta` turns events on.
@@ -72,7 +77,23 @@ export function usageEventsTag(content: string | null | undefined): UsageEventsT
   const url = 'url' in tag && typeof tag.url === 'string' ? tag.url : undefined
   const app = 'app' in tag && typeof tag.app === 'string' ? tag.app : undefined
   const rate = 'rate' in tag && typeof tag.rate === 'number' ? tag.rate : undefined
-  return url && app && rate !== undefined && rate >= 0 && rate <= 1 ? { url, app, rate } : undefined
+  const view = 'view' in tag && typeof tag.view === 'string' ? tag.view : undefined
+  const exp = 'exp' in tag && typeof tag.exp === 'number' ? tag.exp : undefined
+  const sig = 'sig' in tag && typeof tag.sig === 'string' ? tag.sig : undefined
+  return url &&
+    app &&
+    rate !== undefined &&
+    rate >= 0 &&
+    rate <= 1 &&
+    view &&
+    USAGE_VIEW_ID.test(view) &&
+    exp !== undefined &&
+    Number.isSafeInteger(exp) &&
+    exp > 0 &&
+    sig &&
+    USAGE_EVENTS_SIGNATURE.test(sig)
+    ? { url, app, rate, view, exp, sig }
+    : undefined
 }
 
 /** A tool result's usage events `_meta`, if it has one. */
@@ -96,6 +117,26 @@ export function usageEventsApp(result: CallToolResult): string | undefined {
   return meta && 'app' in meta && typeof meta.app === 'string' && meta.app ? meta.app : undefined
 }
 
+/** The signed grant a tool result carries, if it has one the Worker could have made. */
+export function usageEventsGrant(result: CallToolResult): UsageEventsGrant | undefined {
+  const meta = usageEventsMetaOf(result)
+  if (!meta) {
+    return undefined
+  }
+  const view = 'view' in meta && typeof meta.view === 'string' ? meta.view : undefined
+  const exp = 'exp' in meta && typeof meta.exp === 'number' ? meta.exp : undefined
+  const sig = 'sig' in meta && typeof meta.sig === 'string' ? meta.sig : undefined
+  return view &&
+    USAGE_VIEW_ID.test(view) &&
+    exp !== undefined &&
+    Number.isSafeInteger(exp) &&
+    exp > 0 &&
+    sig &&
+    USAGE_EVENTS_SIGNATURE.test(sig)
+    ? { view, exp, sig }
+    : undefined
+}
+
 /**
  * How a drawn result ended, for its `view` event: a tool error is `error`
  * whether or not the App draws errors itself, never `malformed`, which means
@@ -106,18 +147,6 @@ export function viewOutcome(result: CallToolResult, parsed: boolean): UsageOutco
     return 'error'
   }
   return parsed ? 'result' : 'malformed'
-}
-
-/** A random v4 UUID, also where `crypto.randomUUID` is missing (it needs a secure context). */
-export function randomViewId(): string {
-  if (typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40
-  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80
-  const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
 /**
@@ -138,9 +167,8 @@ function post(url: string, batch: UsageEventBatch): void {
 export function usageEvents(options: UsageEventsOptions): UsageEvents {
   const send = options.send ?? post
   const schedule = options.schedule ?? ((run, ms) => void setTimeout(run, ms))
-  const view = options.viewId ?? randomViewId()
   let url: string | undefined
-  let app: string | undefined
+  let grant: (UsageEventsGrant & { readonly app: string }) | undefined
   // The tag, when the HTML has one, decides alone, sampled once: a result's `_meta` then changes nothing.
   let decided = false
   try {
@@ -149,7 +177,7 @@ export function usageEvents(options: UsageEventsOptions): UsageEvents {
       decided = true
       if ((options.random ?? Math.random)() < tag.rate) {
         url = tag.url
-        app = tag.app
+        grant = { app: tag.app, view: tag.view, exp: tag.exp, sig: tag.sig }
       }
     }
   } catch {
@@ -160,13 +188,19 @@ export function usageEvents(options: UsageEventsOptions): UsageEvents {
 
   const flush = () => {
     scheduled = false
-    if (!url || queue.length === 0) {
+    if (!url || !grant || queue.length === 0) {
       return
     }
     const events = queue
     queue = []
     for (let i = 0; i < events.length; i += MOST_USAGE_EVENTS_PER_REQUEST) {
-      send(url, { view, events: events.slice(i, i + MOST_USAGE_EVENTS_PER_REQUEST) })
+      send(url, {
+        app: grant.app,
+        view: grant.view,
+        exp: grant.exp,
+        sig: grant.sig,
+        events: events.slice(i, i + MOST_USAGE_EVENTS_PER_REQUEST)
+      })
     }
   }
 
@@ -175,16 +209,27 @@ export function usageEvents(options: UsageEventsOptions): UsageEvents {
       if (decided) {
         return
       }
-      url ??= usageEventsUrl(result)
-      app ??= usageEventsApp(result)
+      const resultUrl = usageEventsUrl(result)
+      const resultApp = usageEventsApp(result)
+      const resultGrant = usageEventsGrant(result)
+      if (!resultUrl || !resultApp || !resultGrant) {
+        return
+      }
+      url ??= resultUrl
+      grant ??= {
+        app: resultApp,
+        view: resultGrant.view,
+        exp: resultGrant.exp,
+        sig: resultGrant.sig
+      }
     },
     record(action, details) {
-      if (!url) {
+      if (!url || !grant) {
         return
       }
       try {
         const context = options.context()
-        queue.push({ ...context, app: app ?? context.app, action, ...details })
+        queue.push({ ...context, app: grant.app, action, ...details })
       } catch {
         return
       }
