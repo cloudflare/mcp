@@ -48,7 +48,9 @@ export interface StaticResource {
   /** The entry in `resources/list`. */
   readonly descriptor: Resource
   /** The content `resources/read` returns for the descriptor's URI. */
-  readonly content: ReadResourceResult['contents'][number]
+  readonly content:
+    | ReadResourceResult['contents'][number]
+    | Promise<ReadResourceResult['contents'][number]>
 }
 
 const ListSkillsParams = z.looseObject({ cursor: z.string().optional() }).optional()
@@ -124,7 +126,7 @@ export function registerSkills(
     const { uri } = request.params
     const shipped = staticResources.find((resource) => resource.descriptor.uri === uri)
     if (shipped) {
-      return { contents: [shipped.content], ...APP_VIEW_CACHE }
+      return { contents: [await shipped.content], ...APP_VIEW_CACHE }
     }
     const file = (await getSkills()).filesByUri.get(uri)
     if (!file) {

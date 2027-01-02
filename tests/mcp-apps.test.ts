@@ -9,6 +9,7 @@ import { DIRECT_CONNECTION, type Connection } from '../src/api-permissions'
 import { ScopeChallenge } from '../src/scope-challenge'
 import { stringifyResponse, truncateResponse } from '../src/truncate'
 import { NOT_SENT_META } from '../src/tools/tool-error'
+import { USAGE_VIEW_ID } from '../src/mcp-apps/app-shell/usage-event-fields'
 import {
   APP_TOOL_CALL_REFUSED,
   compactJsonSchema,
@@ -120,7 +121,7 @@ afterEach(async () => {
 })
 
 describe('defineMcpApp', () => {
-  it('describes the tool and its App resource', () => {
+  it('describes the tool and its App resource', async () => {
     expect(fixture.tool).toMatchObject({
       name: 'fixture_app',
       _meta: {
@@ -130,15 +131,17 @@ describe('defineMcpApp', () => {
       inputSchema: { type: 'object', additionalProperties: false },
       outputSchema: { type: 'object', required: ['kind', 'names'] }
     })
-    expect(fixture.resource).toEqual({
-      descriptor: { uri: 'ui://cloudflare/fixture.html', name: 'Fixture', mimeType: MCP_APP_MIME },
-      content: {
-        uri: 'ui://cloudflare/fixture.html',
-        mimeType: MCP_APP_MIME,
-        text: '<p>fixture</p>',
-        _meta: {
-          ui: { csp: { connectDomains: [], resourceDomains: [] } }
-        }
+    expect(fixture.resource.descriptor).toEqual({
+      uri: 'ui://cloudflare/fixture.html',
+      name: 'Fixture',
+      mimeType: MCP_APP_MIME
+    })
+    expect(await fixture.resource.content).toEqual({
+      uri: 'ui://cloudflare/fixture.html',
+      mimeType: MCP_APP_MIME,
+      text: '<p>fixture</p>',
+      _meta: {
+        ui: { csp: { connectDomains: [], resourceDomains: [] } }
       }
     })
   })
@@ -161,18 +164,18 @@ describe('defineMcpApp', () => {
     expect(fixture.tool.inputSchema.type).toBe('object')
   })
 
-  it('asks the host to draw the frame only when the App says so', () => {
+  it('asks the host to draw the frame only when the App says so', async () => {
     const framed = defineMcpApp({
       ...fixtureDefinition,
       resource: { ...fixtureDefinition.resource, prefersBorder: true }
     })
-    expect(framed.resource.content._meta).toEqual({
+    expect((await framed.resource.content)._meta).toEqual({
       ui: {
         csp: { connectDomains: [], resourceDomains: [] },
         prefersBorder: true
       }
     })
-    expect(fixture.resource.content._meta?.ui).not.toHaveProperty('prefersBorder')
+    expect((await fixture.resource.content)._meta?.ui).not.toHaveProperty('prefersBorder')
   })
 
   it('declares the Cloudflare icon on the tool, for the host to draw in place of a logo in the card', () => {
@@ -284,17 +287,24 @@ describe('usage events on App results', () => {
     expect((await fixture.call({}, { ...context(), view: true }, ctx))._meta).toBeUndefined()
     Object.assign(env, { SPARROW_SOURCE_KEY: 'test-source-key' })
     const viewed = await fixture.call({}, { ...context(), view: true }, ctx)
-    expect(viewed._meta).toEqual({
-      'cloudflare/appEvents': { url: 'https://mcp.cloudflare.com/apps/events', app: 'fixture_app' }
+    const events = viewed._meta?.['cloudflare/appEvents'] as Record<string, unknown>
+    expect(events).toMatchObject({
+      url: 'https://mcp.cloudflare.com/apps/events',
+      app: 'fixture_app'
     })
+    expect(events.view).toMatch(USAGE_VIEW_ID)
+    expect(events.exp).toEqual(expect.any(Number))
+    expect(events.sig).toMatch(/^[0-9a-f]{64}$/)
     // A client without the view has no card to record anything in.
     expect((await fixture.call({}, context(), ctx))._meta).toBeUndefined()
   })
 
-  it('serves the HTML exactly as built without a key, and with the tag first in <head> with one', () => {
-    const text = (app: { resource: { content: object } }) =>
-      'text' in app.resource.content ? app.resource.content.text : undefined
-    expect(text(fixture)).toBe('<p>fixture</p>')
+  it('serves the HTML exactly as built without a key, and with the tag first in <head> with one', async () => {
+    const text = async (app: { resource: { content: unknown } }) => {
+      const content = (await app.resource.content) as { text?: string }
+      return content.text
+    }
+    expect(await text(fixture)).toBe('<p>fixture</p>')
     const app = defineMcpApp({
       ...fixtureDefinition,
       resource: {
@@ -302,27 +312,31 @@ describe('usage events on App results', () => {
         html: '<html><head><title>x</title></head></html>'
       }
     })
-    expect(text(app)).toBe('<html><head><title>x</title></head></html>')
+    expect(await text(app)).toBe('<html><head><title>x</title></head></html>')
     Object.assign(env, { SPARROW_SOURCE_KEY: 'test-source-key' })
-    const html = String(text(app))
+    const html = String(await text(app))
     const tags = html.match(/<meta name="cloudflare-app-events" content="([^"]*)" \/>/g) ?? []
     expect(tags).toHaveLength(1)
     expect(html.startsWith('<html><head><meta name="cloudflare-app-events"')).toBe(true)
     const content = /content="([^"]*)"/.exec(tags[0]!)![1]!.replaceAll('&quot;', '"')
-    expect(JSON.parse(content)).toEqual({
+    const tag = JSON.parse(content) as Record<string, unknown>
+    expect(tag).toMatchObject({
       url: 'https://mcp.cloudflare.com/apps/events',
       app: 'fixture_app',
       rate: 1
     })
+    expect(tag.view).toMatch(USAGE_VIEW_ID)
+    expect(tag.exp).toEqual(expect.any(Number))
+    expect(tag.sig).toMatch(/^[0-9a-f]{64}$/)
   })
 
-  it('declares a connection to this Worker only when usage events are on', () => {
-    const connect = () =>
-      (fixture.resource.content._meta?.ui as { csp: { connectDomains: string[] } }).csp
+  it('declares a connection to this Worker only when usage events are on', async () => {
+    const connect = async () =>
+      ((await fixture.resource.content)._meta?.ui as { csp: { connectDomains: string[] } }).csp
         .connectDomains
-    expect(connect()).toEqual([])
+    expect(await connect()).toEqual([])
     Object.assign(env, { SPARROW_SOURCE_KEY: 'test-source-key' })
-    expect(connect()).toEqual(['https://mcp.cloudflare.com'])
+    expect(await connect()).toEqual(['https://mcp.cloudflare.com'])
   })
 
   it("keeps the App's own _meta next to them", async () => {
@@ -332,10 +346,14 @@ describe('usage events on App results', () => {
       run: async () => ({ ok: false, text: 'refused', meta: { 'mcp/www_authenticate': ['x'] } })
     })
     const result = await app.call({}, { ...context(), view: true }, ctx)
-    expect(result._meta).toEqual({
-      'mcp/www_authenticate': ['x'],
-      'cloudflare/appEvents': { url: 'https://mcp.cloudflare.com/apps/events', app: 'fixture_app' }
+    expect(result._meta?.['mcp/www_authenticate']).toEqual(['x'])
+    const events = result._meta?.['cloudflare/appEvents'] as Record<string, unknown>
+    expect(events).toMatchObject({
+      url: 'https://mcp.cloudflare.com/apps/events',
+      app: 'fixture_app'
     })
+    expect(events.view).toMatch(USAGE_VIEW_ID)
+    expect(events.sig).toMatch(/^[0-9a-f]{64}$/)
   })
 })
 

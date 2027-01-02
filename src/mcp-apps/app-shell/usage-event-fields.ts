@@ -16,13 +16,32 @@ export const USAGE_EVENTS_META_KEY = 'cloudflare/appEvents'
  */
 export const USAGE_EVENTS_TAG_NAME = 'cloudflare-app-events'
 
-/** What the usage events `<meta>` tag says: where to send, the App's tool name, and the share of views that send. */
-export interface UsageEventsTag {
+/** The signed parts of a usage events grant: the App, an expiry and the view's ID. */
+export interface UsageEventsGrant {
+  /** The view's ID the Worker made with the grant, a random UUID. */
+  readonly view: string
+  /** When the grant stops working, in Unix milliseconds. */
+  readonly exp: number
+  /** Hex HMAC-SHA256 over the App, expiry and view ID, with a key only the Worker holds. */
+  readonly sig: string
+}
+
+/** What the usage events `<meta>` tag says: where to send, the App's tool name, the share of views that send, and the signed grant. */
+export interface UsageEventsTag extends UsageEventsGrant {
   readonly url: string
   readonly app: string
   /** 0–1. */
   readonly rate: number
 }
+
+/** The `_meta` of an App tool result that turns usage events on, with the signed grant. */
+export interface UsageEventsResultMeta extends UsageEventsGrant {
+  readonly url: string
+  readonly app: string
+}
+
+/** A hex HMAC-SHA256 signature. */
+export const USAGE_EVENTS_SIGNATURE = /^[0-9a-f]{64}$/
 
 /** The path the Worker receives usage events on. */
 export const USAGE_EVENTS_PATH = '/apps/events'
@@ -104,9 +123,9 @@ export interface UsageEvent {
   readonly control?: string
 }
 
-/** The body of a request to {@link USAGE_EVENTS_PATH}. */
-export interface UsageEventBatch {
-  readonly view: string
+/** The body of a request to {@link USAGE_EVENTS_PATH}: the signed grant the view was served, and the events. */
+export interface UsageEventBatch extends UsageEventsGrant {
+  readonly app: string
   readonly events: ReadonlyArray<UsageEvent>
 }
 

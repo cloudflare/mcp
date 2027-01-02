@@ -14,7 +14,7 @@ import {
   USAGE_WIDTHS
 } from './app-shell/usage-event-fields'
 import { MCP_APP_GENERATED_TOOLS, MCP_APPS } from './registry'
-import { usageEventsConfig } from './usage-events-config'
+import { usageEventsConfig, verifyUsageEventsGrant } from './usage-events-config'
 import type { UsageEventsConfig } from './usage-events-config'
 
 /**
@@ -22,9 +22,12 @@ import type { UsageEventsConfig } from './usage-events-config'
  * views, forwarded to Sparrow and recorded in Analytics Engine
  * (`mcp_app_event` in `src/metrics.ts`), which the admin dashboard reads.
  *
- * Nothing here identifies anyone. A view sends a random ID made when it
- * mounts and fixed-vocabulary events (`./app-shell/usage-event-fields.ts`);
- * anything else is dropped, event by event. Sparrow gets no user or account
+ * Nothing here identifies anyone. The Worker gives each view a short-lived
+ * signed grant when it serves the App's HTML or result: its random view ID,
+ * an expiry and an HMAC over the App, expiry and view ID. A view sends that
+ * grant back with fixed-vocabulary events (`./app-shell/usage-event-fields.ts`);
+ * a batch whose signature is missing, wrong or expired is dropped, and
+ * anything else is dropped event by event. Sparrow gets no user or account
  * ID, and since this Worker sends, not the browser, not the user's IP address
  * or user agent either. No credential is needed or read.
  */
@@ -58,7 +61,10 @@ export const knownNames = isolate.lazy((): KnownNames => {
 
 const Batch = z.object({
   view: z.string().regex(USAGE_VIEW_ID),
-  events: z.array(z.unknown()).max(MOST_USAGE_EVENTS_PER_REQUEST)
+  events: z.array(z.unknown()).max(MOST_USAGE_EVENTS_PER_REQUEST),
+  app: z.string().optional(),
+  exp: z.number().optional(),
+  sig: z.string().optional()
 })
 
 /** A field that, when it isn't one of its values, is dropped alone. */
@@ -296,15 +302,24 @@ export async function handleUsageEvents(
   if (!batch.success) {
     return answer(400)
   }
-  const events = checkedUsageEvents(batch.data.events, known)
+  const grant = await verifyUsageEventsGrant(
+    { app: batch.data.app, view: batch.data.view, exp: batch.data.exp, sig: batch.data.sig },
+    { config }
+  )
+  if (!grant) {
+    return answer(204)
+  }
+  const events = checkedUsageEvents(batch.data.events, known).filter(
+    (event) => event.app === grant.app
+  )
   if (events.length > 0) {
     recordMcpAppEvents(
       env.MCP_METRICS,
-      batch.data.view,
+      grant.view,
       events.map((event) => ({ event, detail: usageEventDetail(event) })),
       config.sampleRate
     )
-    ctx.waitUntil(sendToSparrow(config, batch.data.view, events))
+    ctx.waitUntil(sendToSparrow(config, grant.view, events))
   }
   return answer(204)
 }

@@ -16,7 +16,6 @@ import {
   usageWidth
 } from '../src/mcp-apps/app-shell/usage-event-fields'
 import {
-  randomViewId,
   recordHostCalls,
   usageEvents,
   usageEventsApp,
@@ -34,10 +33,14 @@ import {
 } from '../src/mcp-apps/usage-events'
 import {
   parsedConfigs,
-  taggedHtml,
+  USAGE_EVENTS_GRANT_TTL_MS,
+  usageEventsGrant,
   usageEventsMeta,
+  verifyUsageEventsGrant,
   withUsageEventsTag
 } from '../src/mcp-apps/usage-events-config'
+// The app-shell and config modules both export a grant helper: the view parses one, the Worker mints one.
+import { usageEventsGrant as resultGrant } from '../src/mcp-apps/app-shell/usage-events'
 import { appHtml as d1StudioHtml } from '../src/d1-studio/app-html.generated'
 import { server } from './setup/msw'
 import { D1_STUDIO_CONTROLS } from '../src/d1-studio/usage-controls'
@@ -45,9 +48,13 @@ import { D1_STUDIO_CONTROLS } from '../src/d1-studio/usage-controls'
 const VIEW = '3f2b8c1e-5d4a-4b7e-9c2d-1a2b3c4d5e6f'
 const URL_ON = 'https://mcp.cloudflare.com/apps/events'
 const SPARROW_BATCH = 'https://staging.sparrow.cloudflare.com/api/v1/batch'
+const SIGNATURE = 'a'.repeat(64)
+const EXPIRES = 4_102_444_800_000
+const GRANT = { view: VIEW, exp: EXPIRES, sig: SIGNATURE }
+const BATCH_FIELDS = { app: 'workers_diagram', view: VIEW, exp: EXPIRES, sig: SIGNATURE }
 const KNOWN: KnownNames = {
-  apps: new Set(['workers_diagram']),
-  tools: new Set(['workers_diagram', 'alerting_policies_create']),
+  apps: new Set(['workers_diagram', 'd1_studio']),
+  tools: new Set(['workers_diagram', 'd1_studio', 'alerting_policies_create']),
   controls: new Map([['workers_diagram', new Set(['inspect', 'full_map'])]])
 }
 const EVENT: UsageEvent = {
@@ -59,14 +66,35 @@ const EVENT: UsageEvent = {
   width: '600-899',
   language: 'en'
 }
-const ON: CallToolResult = { content: [], _meta: { [USAGE_EVENTS_META_KEY]: { url: URL_ON } } }
-const ON_FOR_APP: CallToolResult = {
+const ON: CallToolResult = {
   content: [],
-  _meta: { [USAGE_EVENTS_META_KEY]: { url: URL_ON, app: 'workers_diagram' } }
+  _meta: { [USAGE_EVENTS_META_KEY]: { url: URL_ON, app: 'workers_diagram', ...GRANT } }
+}
+const ON_FOR_APP: CallToolResult = ON
+const URL_ONLY: CallToolResult = {
+  content: [],
+  _meta: { [USAGE_EVENTS_META_KEY]: { url: URL_ON, ...GRANT } }
 }
 
 function turnOn(extra: Record<string, string> = {}) {
   Object.assign(env, { SPARROW_SOURCE_KEY: 'test-source-key', ...extra })
+}
+
+/** A batch body with a genuine grant, made by the Worker for VIEW. */
+async function signedBody(
+  options: {
+    app?: string
+    view?: string
+    events?: unknown[]
+    expired?: boolean
+  } = {}
+) {
+  const app = options.app ?? 'workers_diagram'
+  const view = options.view ?? VIEW
+  const now = options.expired ? Date.now() - USAGE_EVENTS_GRANT_TTL_MS - 1000 : undefined
+  const grant = await usageEventsGrant(app, { view, now })
+  if (!grant) throw new Error('expected a grant')
+  return { app, ...grant, events: options.events ?? [EVENT] }
 }
 
 afterEach(() => {
@@ -103,10 +131,6 @@ describe('usage event fields', () => {
     expect(usageLanguage('x-private')).toBeUndefined()
     expect(usageLanguage(undefined)).toBeUndefined()
   })
-
-  it('makes view IDs the Worker accepts', () => {
-    expect(randomViewId()).toMatch(USAGE_VIEW_ID)
-  })
 })
 
 describe('a view’s usage events', () => {
@@ -115,7 +139,6 @@ describe('a view’s usage events', () => {
     const scheduled: Array<() => void> = []
     const events = usageEvents({
       context,
-      viewId: VIEW,
       send: (url, batch) => sent.push([url, batch]),
       schedule: (run) => scheduled.push(run)
     })
@@ -143,7 +166,7 @@ describe('a view’s usage events', () => {
       [
         URL_ON,
         {
-          view: VIEW,
+          ...BATCH_FIELDS,
           events: [
             { ...EVENT, action: 'view', outcome: 'result' },
             { ...EVENT, action: 'display_mode', to: 'fullscreen' }
@@ -156,7 +179,12 @@ describe('a view’s usage events', () => {
   it('keeps the first URL it was given', () => {
     const { events, sent } = recorder()
     events.enable(ON)
-    events.enable({ content: [], _meta: { [USAGE_EVENTS_META_KEY]: { url: 'https://elsewhere' } } })
+    events.enable({
+      content: [],
+      _meta: {
+        [USAGE_EVENTS_META_KEY]: { url: 'https://elsewhere', app: 'workers_diagram', ...GRANT }
+      }
+    })
     events.record('retry')
     events.flush()
     expect(sent.map(([url]) => url)).toEqual([URL_ON])
@@ -186,7 +214,6 @@ describe('a view’s usage events', () => {
     const sent: Array<[string, UsageEventBatch]> = []
     const events = usageEvents({
       context: () => ({ ...EVENT, app: '' }),
-      viewId: VIEW,
       send: (url, batch) => sent.push([url, batch]),
       schedule: () => undefined,
       tag: () => tag,
@@ -194,24 +221,30 @@ describe('a view’s usage events', () => {
     })
     return { events, sent }
   }
-  const TAG = JSON.stringify({ url: URL_ON, app: 'workers_diagram', rate: 1 })
+  const TAG = JSON.stringify({ url: URL_ON, app: 'workers_diagram', rate: 1, ...GRANT })
 
   it('is on from mount when the HTML carries the tag, with no result _meta', () => {
     const { events, sent } = tagged(TAG)
     events.record('view', { outcome: 'result' })
     events.flush()
     expect(sent).toEqual([
-      [URL_ON, { view: VIEW, events: [{ ...EVENT, action: 'view', outcome: 'result' }] }]
+      [URL_ON, { ...BATCH_FIELDS, events: [{ ...EVENT, action: 'view', outcome: 'result' }] }]
     ])
   })
 
   it('samples the tag once per view, and a result’s _meta then changes nothing', () => {
-    const out = tagged(JSON.stringify({ url: URL_ON, app: 'workers_diagram', rate: 0.25 }), 0.3)
+    const out = tagged(
+      JSON.stringify({ url: URL_ON, app: 'workers_diagram', rate: 0.25, ...GRANT }),
+      0.3
+    )
     out.events.enable(ON)
     out.events.record('view', { outcome: 'result' })
     out.events.flush()
     expect(out.sent).toEqual([])
-    const never = tagged(JSON.stringify({ url: URL_ON, app: 'workers_diagram', rate: 0 }), 0)
+    const never = tagged(
+      JSON.stringify({ url: URL_ON, app: 'workers_diagram', rate: 0, ...GRANT }),
+      0
+    )
     never.events.record('open_link')
     never.events.flush()
     expect(never.sent).toEqual([])
@@ -221,22 +254,34 @@ describe('a view’s usage events', () => {
     const { events, sent } = tagged(TAG)
     events.enable({
       content: [],
-      _meta: { [USAGE_EVENTS_META_KEY]: { url: 'https://elsewhere', app: 'd1_studio' } }
+      _meta: {
+        [USAGE_EVENTS_META_KEY]: { url: 'https://elsewhere', app: 'd1_studio', ...GRANT }
+      }
     })
     events.record('open_link')
     events.flush()
     events.flush()
-    expect(sent).toEqual([[URL_ON, { view: VIEW, events: [{ ...EVENT, action: 'open_link' }] }]])
+    expect(sent).toEqual([
+      [URL_ON, { ...BATCH_FIELDS, events: [{ ...EVENT, action: 'open_link' }] }]
+    ])
   })
 
-  it('reads only a whole tag', () => {
-    expect(usageEventsTag(TAG)).toEqual({ url: URL_ON, app: 'workers_diagram', rate: 1 })
+  it('reads only a whole signed tag', () => {
+    expect(usageEventsTag(TAG)).toEqual({
+      url: URL_ON,
+      app: 'workers_diagram',
+      rate: 1,
+      ...GRANT
+    })
     for (const bad of [
       null,
       '',
       'not json',
       '{"url":"x","app":"y"}',
-      '{"url":"x","app":"y","rate":2}'
+      JSON.stringify({ url: URL_ON, app: 'workers_diagram', rate: 1 }),
+      JSON.stringify({ url: URL_ON, app: 'workers_diagram', rate: 2, ...GRANT }),
+      JSON.stringify({ url: URL_ON, app: 'workers_diagram', rate: 1, ...GRANT, view: 'user-123' }),
+      JSON.stringify({ url: URL_ON, app: 'workers_diagram', rate: 1, ...GRANT, sig: 'not-hex' })
     ]) {
       expect(usageEventsTag(bad)).toBeUndefined()
     }
@@ -252,7 +297,7 @@ describe('a view’s usage events', () => {
 
   it('reads the App only from the usage events _meta', () => {
     expect(usageEventsApp(ON_FOR_APP)).toBe('workers_diagram')
-    expect(usageEventsApp(ON)).toBeUndefined()
+    expect(usageEventsApp(URL_ONLY)).toBeUndefined()
     expect(
       usageEventsApp({ content: [], _meta: { [USAGE_EVENTS_META_KEY]: { url: URL_ON, app: '' } } })
     ).toBeUndefined()
@@ -264,6 +309,27 @@ describe('a view’s usage events', () => {
     expect(usageEventsUrl({ content: [], _meta: { [USAGE_EVENTS_META_KEY]: { url: 1 } } })).toBe(
       undefined
     )
+  })
+
+  it('reads a result grant only when it is whole, and stays off without one', () => {
+    expect(resultGrant(ON)).toEqual(GRANT)
+    expect(
+      resultGrant({
+        content: [],
+        _meta: { [USAGE_EVENTS_META_KEY]: { url: URL_ON, app: 'workers_diagram' } }
+      })
+    ).toBeUndefined()
+    expect(
+      resultGrant({ content: [], _meta: { [USAGE_EVENTS_META_KEY]: { url: URL_ON } } })
+    ).toBeUndefined()
+    const { events, sent } = recorder()
+    events.enable({
+      content: [],
+      _meta: { [USAGE_EVENTS_META_KEY]: { url: URL_ON, app: 'workers_diagram' } }
+    })
+    events.record('open_link')
+    events.flush()
+    expect(sent).toEqual([])
   })
 })
 
@@ -323,7 +389,6 @@ describe('recordHostCalls', () => {
     const sent: Array<UsageEventBatch> = []
     const events = usageEvents({
       context: () => EVENT,
-      viewId: VIEW,
       send: (_, batch) => sent.push(batch),
       schedule: () => undefined
     })
@@ -413,8 +478,7 @@ describe('control events', () => {
     const events = usageEvents({
       context: () => ({ app: 'workers_diagram', host: 'claude' }),
       send: (_url, batch) => sent.push(batch),
-      schedule: () => undefined,
-      viewId: VIEW
+      schedule: () => undefined
     })
     events.enable(ON_FOR_APP)
     events.record('control', { control: 'inspect' })
@@ -550,7 +614,9 @@ describe('handleUsageEvents', () => {
         return new HttpResponse(null, { status: 200 })
       })
     )
-    const response = await handle(post({ view: VIEW, events: [EVENT, { ...EVENT, app: 'nope' }] }))
+    const response = await handle(
+      post(await signedBody({ events: [EVENT, { ...EVENT, app: 'nope' }] }))
+    )
     expect(response.status).toBe(204)
     expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*')
     expect(received).toEqual([
@@ -577,7 +643,7 @@ describe('handleUsageEvents', () => {
     const writes = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
     const control = { ...EVENT, action: 'control', control: 'inspect' } as const
     const response = await handle(
-      post({ view: VIEW, events: [EVENT, control, { ...EVENT, app: 'nope' }] })
+      post(await signedBody({ events: [EVENT, control, { ...EVENT, app: 'nope' }] }))
     )
     expect(response.status).toBe(204)
     const points = writes.mock.calls.map(([point]) => point)
@@ -619,7 +685,7 @@ describe('handleUsageEvents', () => {
         return new HttpResponse(null, { status: 200 })
       })
     )
-    const request = streamed(JSON.stringify({ view: VIEW, events: [EVENT] }))
+    const request = streamed(JSON.stringify(await signedBody()))
     expect(request.headers.get('Content-Length')).toBeNull()
     expect((await handle(request)).status).toBe(204)
     expect(received).toHaveLength(1)
@@ -633,8 +699,64 @@ describe('handleUsageEvents', () => {
 
   it('sends nothing when no event passes', async () => {
     turnOn()
-    const response = await handle(post({ view: VIEW, events: [{ ...EVENT, app: 'nope' }] }))
+    const response = await handle(post(await signedBody({ events: [{ ...EVENT, app: 'nope' }] })))
     expect(response.status).toBe(204)
+  })
+
+  it('drops a batch whose signature is missing, wrong or expired, without sending anything', async () => {
+    turnOn()
+    const received: Array<unknown> = []
+    server.use(
+      http.post(SPARROW_BATCH, async ({ request }) => {
+        received.push(await request.json())
+        return new HttpResponse(null, { status: 200 })
+      })
+    )
+    const writes = vi.spyOn(env.MCP_METRICS, 'writeDataPoint')
+    const valid = await signedBody()
+    const wrong = await signedBody()
+    wrong.sig = `${wrong.sig.slice(0, 63)}${wrong.sig.endsWith('0') ? '1' : '0'}`
+    const expired = await signedBody({ expired: true })
+    const cases: Array<[string, unknown]> = [
+      ['missing', { ...valid, sig: undefined }],
+      ['wrong', wrong],
+      ['expired', expired],
+      ['for another app', { ...valid, app: 'other_app' }]
+    ]
+    for (const [name, body] of cases) {
+      const response = await handle(post(body))
+      expect(response.status, name).toBe(204)
+    }
+    expect(received).toEqual([])
+    expect(writes).not.toHaveBeenCalled()
+  })
+
+  it('drops events for an App other than the signed one', async () => {
+    turnOn()
+    const received: Array<unknown> = []
+    server.use(
+      http.post(SPARROW_BATCH, async ({ request }) => {
+        received.push(await request.json())
+        return new HttpResponse(null, { status: 200 })
+      })
+    )
+    const response = await handle(
+      post(await signedBody({ events: [{ ...EVENT, app: 'd1_studio' }, EVENT] }))
+    )
+    expect(response.status).toBe(204)
+    expect(received).toEqual([
+      {
+        events: [
+          {
+            eventType: 'event',
+            deviceId: VIEW,
+            event: 'mcp app: workers_diagram open_link - - claude',
+            properties: EVENT,
+            userAgent: 'cloudflare-mcp-apps'
+          }
+        ]
+      }
+    ])
   })
 
   it.each([
@@ -682,36 +804,73 @@ describe('handleUsageEvents', () => {
 })
 
 describe('withUsageEventsTag', () => {
-  it('builds each App’s tagged HTML once per isolate, and again only when the tag changes', () => {
-    taggedHtml.reset()
+  const contentOf = (html: string) =>
+    JSON.parse(/content="([^"]*)"/.exec(html)![1]!.replaceAll('&quot;', '"')) as Record<
+      string,
+      unknown
+    >
+
+  it('adds a fresh signed grant on each read, and tags nothing without a key', async () => {
     parsedConfigs.reset()
     const html = '<html><head></head></html>'
-    expect(withUsageEventsTag(html, 'workers_diagram')).toBe(html)
+    expect(await withUsageEventsTag(html, 'workers_diagram')).toBe(html)
     turnOn()
-    const first = withUsageEventsTag(html, 'workers_diagram')
-    expect(withUsageEventsTag(html, 'workers_diagram')).toBe(first)
-    expect(taggedHtml.size).toBe(1)
+    const first = await withUsageEventsTag(html, 'workers_diagram')
+    const second = await withUsageEventsTag(html, 'workers_diagram')
+    expect(first.startsWith('<html><head><meta name="cloudflare-app-events"')).toBe(true)
+    const firstTag = contentOf(first)
+    const secondTag = contentOf(second)
+    expect(firstTag).toMatchObject({
+      url: URL_ON,
+      app: 'workers_diagram',
+      rate: 1,
+      exp: expect.any(Number),
+      sig: expect.stringMatching(/^[0-9a-f]{64}$/)
+    })
+    expect(firstTag.view).toMatch(USAGE_VIEW_ID)
+    expect(secondTag.view).not.toBe(firstTag.view)
+    expect(Number(firstTag.exp)).toBeGreaterThan(Date.now())
+    expect(Number(firstTag.exp)).toBeLessThanOrEqual(Date.now() + USAGE_EVENTS_GRANT_TTL_MS)
     // Off, then on: two configs parsed, however many reads.
     expect(parsedConfigs.size).toBe(2)
     turnOn({ APP_EVENTS_SAMPLE_RATE: '0.5' })
-    const half = withUsageEventsTag(html, 'workers_diagram')
+    const half = await withUsageEventsTag(html, 'workers_diagram')
     expect(half).toContain('&quot;rate&quot;:0.5')
-    expect(taggedHtml.size).toBe(1)
   })
 })
 
 describe('usageEventsMeta', () => {
-  it('turns events on with this Worker’s URL only when Sparrow has a key', () => {
-    expect(usageEventsMeta('workers_diagram')).toBeUndefined()
+  it('turns events on with this Worker’s URL and a signed grant only when Sparrow has a key', async () => {
+    expect(await usageEventsMeta('workers_diagram')).toBeUndefined()
     turnOn()
-    expect(usageEventsMeta('workers_diagram')).toEqual({
-      [USAGE_EVENTS_META_KEY]: { url: URL_ON, app: 'workers_diagram' }
+    const meta = (await usageEventsMeta('workers_diagram'))?.[USAGE_EVENTS_META_KEY] as
+      | Record<string, unknown>
+      | undefined
+    expect(meta).toMatchObject({
+      url: URL_ON,
+      app: 'workers_diagram',
+      exp: expect.any(Number),
+      sig: expect.stringMatching(/^[0-9a-f]{64}$/)
+    })
+    expect(meta?.view).toMatch(USAGE_VIEW_ID)
+    await expect(
+      verifyUsageEventsGrant({
+        app: meta?.app,
+        view: meta?.view,
+        exp: meta?.exp,
+        sig: meta?.sig
+      })
+    ).resolves.toEqual({
+      app: 'workers_diagram',
+      view: meta?.view,
+      exp: meta?.exp,
+      sig: meta?.sig
     })
   })
 
-  it('turns events on for the sampled share of results', () => {
+  it('turns events on for the sampled share of results', async () => {
     turnOn({ APP_EVENTS_SAMPLE_RATE: '0.25' })
-    expect(usageEventsMeta('workers_diagram', () => 0.2)).toBeDefined()
-    expect(usageEventsMeta('workers_diagram', () => 0.3)).toBeUndefined()
+    expect(await usageEventsMeta('workers_diagram', () => 0.2)).toBeDefined()
+    expect(await usageEventsMeta('workers_diagram', () => 0.3)).toBeUndefined()
   })
 })
